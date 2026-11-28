@@ -1249,6 +1249,149 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # ── Milestone 8.1: Network Foundation & Online Permission Gateway ─────────
+    def _get_network_status_handler() -> dict[str, Any]:
+        from friday.network.gateway import get_network_gateway
+        from friday.runtime_mode import external_network_allowed, get_mode
+
+        gw = get_network_gateway()
+        return {
+            "mode": get_mode(),
+            "external_network_allowed": external_network_allowed(),
+            "allowed_domains": sorted(gw.allowed_domains),
+            "allowed_capabilities": sorted(gw.allowed_capabilities),
+            "rate_limit_per_minute": gw.rate_limit_per_minute,
+        }
+
+    def _set_network_mode_handler(mode: str) -> dict[str, Any]:
+        from friday.runtime_mode import external_network_allowed, set_mode
+
+        new_mode = set_mode(mode)
+        return {
+            "mode": new_mode,
+            "external_network_allowed": external_network_allowed(),
+        }
+
+    def _check_connectivity_handler() -> dict[str, Any]:
+        from friday.runtime_mode import check_connectivity, external_network_allowed, get_mode
+
+        if not external_network_allowed():
+            return {
+                "connected": False,
+                "mode": get_mode(),
+                "reason": f"External network access is prohibited in '{get_mode()}' mode.",
+            }
+        return {
+            "connected": check_connectivity(),
+            "mode": get_mode(),
+        }
+
+    def _inspect_network_permissions_handler() -> dict[str, Any]:
+        from friday.network.credentials import get_credential_provider
+        from friday.network.gateway import get_network_gateway
+        from friday.runtime_mode import external_network_allowed, get_mode
+
+        gw = get_network_gateway()
+        creds = get_credential_provider()
+        return {
+            "mode": get_mode(),
+            "external_network_allowed": external_network_allowed(),
+            "allowed_domains": sorted(gw.allowed_domains),
+            "allowed_capabilities": sorted(gw.allowed_capabilities),
+            "approved_credential_services": creds.list_approved_services(),
+            "ssrf_protection": True,
+            "proxy_bypass_blocked": True,
+        }
+
+    def _preview_network_request_handler(url: str, capability: str = "api_query", method: str = "GET") -> dict[str, Any]:
+        from friday.network.gateway import NetworkRequest, get_network_gateway
+
+        gw = get_network_gateway()
+        return gw.preview_request(NetworkRequest(url=url, capability=capability, method=method, dry_run=True))
+
+    def _cancel_network_request_handler(request_id: str) -> dict[str, Any]:
+        from friday.network.gateway import get_network_gateway
+
+        gw = get_network_gateway()
+        gw.cancel_request(request_id)
+        return {"status": "cancelled", "request_id": request_id}
+
+    def _get_network_diagnostics_handler() -> dict[str, Any]:
+        from friday.network.gateway import get_network_gateway
+        from friday.runtime_mode import external_network_allowed, get_mode
+
+        gw = get_network_gateway()
+        return {
+            "mode": get_mode(),
+            "external_network_allowed": external_network_allowed(),
+            "audit_log_count": len(gw.get_audit_logs()),
+            "recent_audit_logs": gw.get_audit_logs()[-5:],
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="get_network_status",
+            description="Report current operating mode and network gateway status.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_network_status_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="set_network_mode",
+            description="Explicitly switch between offline, online, and private operating modes.",
+            risk=RiskTier.MEDIUM,
+            handler=_set_network_mode_handler,
+            arg_schema={"mode": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="check_internet_connectivity",
+            description="Check internet connectivity when explicitly authorized in online mode.",
+            risk=RiskTier.READ_ONLY,
+            handler=_check_connectivity_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="inspect_network_permissions",
+            description="Inspect domain allowlists, capabilities, and credential scopes.",
+            risk=RiskTier.READ_ONLY,
+            handler=_inspect_network_permissions_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="preview_network_request",
+            description="Dry-run preview of a network request without sending external traffic.",
+            risk=RiskTier.READ_ONLY,
+            handler=_preview_network_request_handler,
+            arg_schema={"url": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="cancel_network_request",
+            description="Cancel an active or pending network request by ID.",
+            risk=RiskTier.LOW,
+            handler=_cancel_network_request_handler,
+            arg_schema={"request_id": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="get_network_diagnostics",
+            description="Return privacy-filtered network diagnostics and recent audit logs.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_network_diagnostics_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 
