@@ -1,7 +1,8 @@
 from unittest.mock import MagicMock
 
-from friday import llm_router
 import requests
+
+from friday import llm_router
 
 
 def test_ollama_router_success(monkeypatch):

@@ -1,7 +1,6 @@
-from friday import llm_router
 import requests
 
-from friday import runtime_mode
+from friday import llm_router, runtime_mode
 from friday.cli import build_parser
 
 

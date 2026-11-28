@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 
 import pytest
+
 from friday.security.privacy_guard import (
     PROTECTED_FOLDER_PATH,
     PrivacyViolationError,

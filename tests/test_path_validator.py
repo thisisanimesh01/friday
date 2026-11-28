@@ -1,6 +1,7 @@
 import os
 
 import pytest
+
 from friday.security import path_validator
 
 
