@@ -2,6 +2,15 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 8, Milestone 8.6]: Hybrid Online/Offline Intelligence
+- **Unified Capability Router:** Implemented `src/friday/core/router.py` with multi-dimensional classification (intent, capability, freshness, network, privacy, resource tier, authorization) and sub-millisecond decision latency (< 0.1ms).
+- **Four Runtime Operating Modes:** Updated `src/friday/runtime_mode.py` supporting `offline` (default, 0 external network), `online`, `hybrid` (previews external requests and prompts for approval), and `private` (0 external network, 0 persistence, 0 disk caching, loopback Ollama allowed).
+- **Circuit Breaker & Connectivity:** Implemented `src/friday/network/circuit.py` providing on-demand socket connectivity checks (zero background polling) and service-level circuit breakers (`CLOSED`, `OPEN`, `HALF_OPEN`) with cooldowns.
+- **Public Information Cache:** Implemented `src/friday/network/cache.py` with bounded in-memory LRU/TTL caching of non-sensitive public web/API data, strict sensitivity filters, source URL attribution, and freshness classification (`CURRENT`, `CACHED`, `STALE`, `LOCALLY_INFERRED`, `UNAVAILABLE`).
+- **AST Calculator Hardening:** Added strict AST complexity bounds (`MAX_AST_NODES = 100`, `MAX_AST_DEPTH = 20`, `MAX_NUMERIC_DIGITS = 1000`) and power attack defenses.
+- **ActionRegistry, CLI & Intent Routing:** Registered 5 actions (`inspect_route`, `preview_capability`, `provider_availability`, `inspect_cache`, `clear_cache`), CLI flags (`--mode hybrid`, `--inspect-route`, `--preview-capability`, `--provider-availability`, `--inspect-cache`, `--clear-cache`), and English/Hinglish intent routing (`"work offline"`, `"switch to hybrid"`, `"cache dikhao"`, `"cache saaf karo"`).
+- **Validation Suite:** Implemented 120-scenario validation suite in `scripts/milestone_8_6_validation.py` (120/120 passed) and unit tests in `tests/test_hybrid_intelligence.py` (257 total pytest tests passing).
+
 ## [Phase 8, Milestone 8.5]: Plugin Framework & External API Integration
 - **Modular Plugin Framework:** Implemented `src/friday/plugins/framework.py` with typed `PluginManifest` schema validation, semantic versioning, risk-level permission declarations, crash-isolated lazy execution (`initialize()`, `execute()`, `cleanup()`), and health monitoring.
 - **External API Adapter Layer:** Implemented `src/friday/network/api_adapter.py` providing HTTPS-only enforcement, integration with `NetworkGateway` (SSRF defenses, DNS validation, 2MB payload ceiling), scoped credential lookups via `CredentialProvider`, and normalized JSON responses.

@@ -180,11 +180,18 @@ class SafeCalculator:
         ast.USub: operator.neg,
     }
 
+    MAX_AST_NODES = 100
+    MAX_AST_DEPTH = 20
+    MAX_NUMERIC_DIGITS = 1000
+
     @classmethod
     def evaluate(cls, expression: str) -> float | int:
         """Safely parse and evaluate mathematical expression string."""
         if not expression or not expression.strip():
             raise ValueError("Expression cannot be empty.")
+
+        if len(expression) > 2000:
+            raise ValueError("Mathematical expression exceeds maximum character length (2000).")
 
         # Reject dangerous keywords before AST parsing
         expr_lower = expression.lower()
@@ -198,17 +205,27 @@ class SafeCalculator:
         except SyntaxError as e:
             raise ValueError(f"Invalid math expression syntax: {e}")
 
-        return cls._eval_node(node.body)
+        # Enforce AST node count and depth bounds
+        node_count = sum(1 for _ in ast.walk(node))
+        if node_count > cls.MAX_AST_NODES:
+            raise ValueError(f"Expression exceeds maximum AST node complexity ({node_count} > {cls.MAX_AST_NODES}).")
+
+        return cls._eval_node(node.body, depth=1)
 
     @classmethod
-    def _eval_node(cls, node: ast.AST) -> float | int:
+    def _eval_node(cls, node: ast.AST, depth: int = 1) -> float | int:
+        if depth > cls.MAX_AST_DEPTH:
+            raise ValueError(f"Expression exceeds maximum AST recursion depth ({cls.MAX_AST_DEPTH}).")
+
         if isinstance(node, ast.Constant):
             if isinstance(node.value, (int, float)):
+                if isinstance(node.value, int) and len(str(abs(node.value))) > cls.MAX_NUMERIC_DIGITS:
+                    raise ValueError("Numeric constant exceeds maximum digit bound.")
                 return node.value
             raise ValueError(f"Unsupported constant type: {type(node.value)}")
         elif isinstance(node, ast.BinOp):
-            left = cls._eval_node(node.left)
-            right = cls._eval_node(node.right)
+            left = cls._eval_node(node.left, depth=depth + 1)
+            right = cls._eval_node(node.right, depth=depth + 1)
             op_type = type(node.op)
             if op_type not in cls._OPERATORS:
                 raise ValueError(f"Unsupported binary operator: {op_type.__name__}")
@@ -216,9 +233,13 @@ class SafeCalculator:
                 raise ZeroDivisionError("Division by zero in mathematical expression.")
             if op_type == ast.Pow and (right > 1000 or (isinstance(left, (int, float)) and abs(left) > 1e6)):
                 raise ValueError("Exponentiation exceeds safety limits.")
-            return cls._OPERATORS[op_type](left, right)
+
+            result = cls._OPERATORS[op_type](left, right)
+            if isinstance(result, int) and len(str(abs(result))) > cls.MAX_NUMERIC_DIGITS:
+                raise ValueError("Intermediate numeric calculation exceeds safety size limit.")
+            return result
         elif isinstance(node, ast.UnaryOp):
-            operand = cls._eval_node(node.operand)
+            operand = cls._eval_node(node.operand, depth=depth + 1)
             op_type = type(node.op)
             if op_type not in cls._UNARY_OPERATORS:
                 raise ValueError(f"Unsupported unary operator: {op_type.__name__}")
@@ -405,6 +426,13 @@ class PluginManager:
                 state=HealthState.UNHEALTHY,
                 message=f"Health check threw exception: {e}",
             )
+
+    def health_check_all(self) -> Dict[str, PluginHealthResult]:
+        """Run health checks across all registered plugins."""
+        results = {}
+        for pid in list(self._manifests.keys()):
+            results[pid] = self.health_check(pid)
+        return results
 
 
 # Global default plugin manager singleton

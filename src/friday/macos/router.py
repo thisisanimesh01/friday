@@ -707,19 +707,64 @@ def route_macos_intent(
             plugin_id=m_plugin_health.group(1).lower(),
         )
 
-    if re.search(r"(?i)\b(?:internet\s+band\s+karo|go\s+offline|enable\s+offline\s+mode)\b", cleaned):
+    # Milestone 8.6: Hybrid Mode, Routing, Cache, and Provider Intents
+    if re.search(r"(?i)\b(?:work\s+offline|switch\s+to\s+offline|go\s+offline|enable\s+offline\s+mode|internet\s+band\s+karo|offline\s+mode)\b", cleaned):
         return True, default_registry.execute(
             name="set_network_mode",
             dry_run=dry_run,
             confirmed=confirmed,
             mode="offline",
         )
-    if re.search(r"(?i)\b(?:internet\s+chalu\s+karo|go\s+online|enable\s+online\s+mode)\b", cleaned):
+    if re.search(r"(?i)\b(?:work\s+online|switch\s+to\s+online|go\s+online|enable\s+online\s+mode|internet\s+chalu\s+karo|online\s+mode)\b", cleaned):
         return True, default_registry.execute(
             name="set_network_mode",
             dry_run=dry_run,
             confirmed=confirmed,
             mode="online",
+        )
+    if re.search(r"(?i)\b(?:switch\s+to\s+hybrid|work\s+in\s+hybrid|hybrid\s+mode)\b", cleaned):
+        return True, default_registry.execute(
+            name="set_network_mode",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            mode="hybrid",
+        )
+    if re.search(r"(?i)\b(?:start\s+a\s+private\s+session|go\s+private|private\s+mode|incognito\s+mode)\b", cleaned):
+        return True, default_registry.execute(
+            name="set_network_mode",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            mode="private",
+        )
+
+    m_inspect_route = re.search(r"(?i)\b(?:why\s+did\s+you\s+choose\s+this|inspect\s+route|route\s+info|explain\s+route)\s+(.+)$", cleaned)
+    if m_inspect_route:
+        return True, default_registry.execute(
+            name="inspect_route",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            query=m_inspect_route.group(1).strip(),
+        )
+
+    if re.search(r"(?i)\b(?:provider\s+availability|check\s+providers|circuit\s+status|network\s+providers)\b", cleaned):
+        return True, default_registry.execute(
+            name="provider_availability",
+            dry_run=dry_run,
+            confirmed=confirmed,
+        )
+
+    if re.search(r"(?i)\b(?:inspect\s+cache|cache\s+status|show\s+cache|cache\s+dikhao)\b", cleaned):
+        return True, default_registry.execute(
+            name="inspect_cache",
+            dry_run=dry_run,
+            confirmed=confirmed,
+        )
+
+    if re.search(r"(?i)\b(?:clear\s+cache|empty\s+cache|flush\s+cache|cache\s+saaf\s+karo)\b", cleaned):
+        return True, default_registry.execute(
+            name="clear_cache",
+            dry_run=dry_run,
+            confirmed=confirmed,
         )
 
     for pat, action_name, arg_extractor in ROUTING_PATTERNS:
@@ -1054,5 +1099,51 @@ def format_action_result(action_result: ActionResult) -> str:
 
     if act == "ask_document" and isinstance(data, dict):
         return f"Q: {data.get('question')}\nA: {data.get('answer')}"
+
+    # ── Milestone 8.6 Hybrid Intelligence Formatters ─────────────────────────
+    if act == "set_network_mode" and isinstance(data, dict):
+        mode = data.get("mode", "").upper()
+        net = "Allowed" if data.get("external_network_allowed") else "Blocked"
+        return f"Friday operating mode switched to **{mode}** (External Network: {net})."
+
+    if act == "inspect_route" and isinstance(data, dict):
+        return (
+            f"Routing Analysis for: *'{data.get('query')}'*\n"
+            f"  • Intent: {data.get('intent')}\n"
+            f"  • Primary Capability: {data.get('primary_capability')}\n"
+            f"  • Target Handler: {data.get('target_handler')}\n"
+            f"  • Operating Mode: {data.get('mode')}\n"
+            f"  • Requires Network: {data.get('requires_network')}\n"
+            f"  • Authorized: {data.get('authorized')} ({data.get('authorization_reason')})\n"
+            f"  • Decision Latency: {data.get('latency_ms')} ms\n"
+            f"  • Plan Steps: {len(data.get('plan_steps', []))}"
+        )
+
+    if act == "preview_capability" and isinstance(data, dict):
+        return (
+            f"Capability Preview for: *'{data.get('query')}'*\n"
+            f"  • Capability: {data.get('primary_capability')}\n"
+            f"  • Mode: {data.get('mode')}\n"
+            f"  • Authorized: {data.get('authorized')} ({data.get('authorization_reason')})\n"
+            f"  • Fallback Available: {data.get('fallback_available')}"
+        )
+
+    if act == "provider_availability" and isinstance(data, dict):
+        circuits = data.get("circuits", {})
+        c_lines = [f"  • {name}: state={info['state']}, failures={info['consecutive_failures']}" for name, info in circuits.items()]
+        c_str = "\n".join(c_lines) if c_lines else "  • No circuits tripped"
+        return (
+            f"Provider & Network Availability:\n"
+            f"  • Connectivity Status: {data.get('connectivity_status').upper()}\n"
+            f"  • Diagnostics: {data.get('connectivity_message')}\n"
+            f"Circuit Breakers:\n{c_str}"
+        )
+
+    if act == "inspect_cache" and isinstance(data, dict):
+        cnt = data.get("entry_count", 0)
+        return f"Public Information Cache: {cnt} active non-sensitive entries."
+
+    if act == "clear_cache" and isinstance(data, dict):
+        return f"Public Information Cache cleared ({data.get('cleared_count', 0)} entries removed)."
 
     return str(data)
