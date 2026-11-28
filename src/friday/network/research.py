@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import requests
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.network.gateway import NetworkGateway, get_network_gateway
 from friday.network.search import SearchResponse, WebSearchEngine, get_web_search_engine

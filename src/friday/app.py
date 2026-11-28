@@ -14,13 +14,13 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 
-from brain import ask_friday, ask_friday_stream
-from commands import execute_command, extract_filename
-from memory.memory_manager import get_current_summary, get_rich_context, retrieve_memory, store_memory, trigger_summarization
-from personality import get_personality_config, sanitize_terminal_text
-from plugin_loader import handle_plugin, load_plugins
-from sandbox.file_manager import delete_file, delete_folder, empty_trash
-from security.permission_manager import confirm_action
+from friday.brain import ask_friday, ask_friday_stream
+from friday.commands import execute_command, extract_filename
+from friday.memory.memory_manager import get_current_summary, get_rich_context, retrieve_memory, store_memory, trigger_summarization
+from friday.personality import get_personality_config, sanitize_terminal_text
+from friday.plugin_loader import handle_plugin, load_plugins
+from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
+from friday.security.permission_manager import confirm_action
 
 pending_action = None
 

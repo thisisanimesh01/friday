@@ -4,11 +4,11 @@ from collections.abc import Generator
 import requests
 from dotenv import load_dotenv
 from groq import Groq
-from commands import execute_command
-from intent_parser import detect_intent, extract_filename
-from memory.local import get_all
-from memory.intelligence import parse_memory_command, sanitize_memory_text
-from memory.memory_manager import (
+from friday.commands import execute_command
+from friday.intent_parser import detect_intent, extract_filename
+from friday.memory.local import get_all
+from friday.memory.intelligence import parse_memory_command, sanitize_memory_text
+from friday.memory.memory_manager import (
     forget_memory,
     get_user_preferences,
     load_personality,
@@ -18,16 +18,16 @@ from memory.memory_manager import (
     store_memory,
     update_context,
 )
-from personality import build_personality_system_prompt
-from plugin_loader import handle_plugin, load_plugins
-from macos.router import format_action_result, route_macos_intent
+from friday.personality import build_personality_system_prompt
+from friday.plugin_loader import handle_plugin, load_plugins
+from friday.macos.router import format_action_result, route_macos_intent
 
 
 load_plugins()
 load_dotenv()
 
-from logger import get_logger
-from runtime_mode import cloud_fallback_allowed, is_offline_mode
+from friday.logger import get_logger
+from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
 logger = get_logger("Brain")
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()

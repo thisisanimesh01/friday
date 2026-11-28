@@ -37,8 +37,8 @@ import subprocess
 import time
 from typing import Any
 
-from logger import get_logger
-from security.privacy_guard import (
+from friday.logger import get_logger
+from friday.security.privacy_guard import (
     validate_workspace_path,
 )
 

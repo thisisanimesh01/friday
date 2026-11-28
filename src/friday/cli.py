@@ -2093,10 +2093,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
-    _pkg_dir = os.path.dirname(os.path.abspath(__file__))
-    if _pkg_dir not in sys.path:
-        sys.path.insert(0, _pkg_dir)
-
     from friday.app import run_friday
 
     try:

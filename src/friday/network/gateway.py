@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import requests
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.macos.redaction import SensitiveDataRedactor
 from friday.runtime_mode import external_network_allowed, get_mode, is_private_mode

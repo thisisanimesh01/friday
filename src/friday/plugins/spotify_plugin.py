@@ -9,7 +9,7 @@ Never claims success when the command failed.
 import subprocess
 import os
 import re
-from logger import get_logger
+from friday.logger import get_logger
 
 logger = get_logger("SpotifyPlugin")
 

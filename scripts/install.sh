@@ -49,6 +49,7 @@ SHIM_CONTENT="#!/bin/bash
 
 FRIDAY_ROOT=\"${FRIDAY_ROOT}\"
 FRIDAY_VENV=\"\${FRIDAY_ROOT}/.venv/bin/python3\"
+MAIN_SCRIPT=\"\${FRIDAY_ROOT}/main.py\"
 
 if [ ! -x \"\$FRIDAY_VENV\" ]; then
     echo \"Error: Friday virtual environment not found at \${FRIDAY_ROOT}/.venv\"
@@ -56,8 +57,13 @@ if [ ! -x \"\$FRIDAY_VENV\" ]; then
     exit 1
 fi
 
+if [ ! -f \"\$MAIN_SCRIPT\" ]; then
+    echo \"Error: Friday entry point not found at \${MAIN_SCRIPT}\"
+    exit 1
+fi
+
 cd \"\$FRIDAY_ROOT\" || exit 1
-exec \"\$FRIDAY_VENV\" main.py \"\$@\"
+exec \"\$FRIDAY_VENV\" \"\$MAIN_SCRIPT\" \"\$@\"
 "
 
 echo "→  Installing friday command to ${INSTALL_PATH}..."

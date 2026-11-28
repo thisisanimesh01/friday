@@ -5,13 +5,13 @@ import sys
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 _SRC = os.path.join(_ROOT, "src")
-_PKG = os.path.join(_SRC, "friday")
 
-for _path in (_PKG, _SRC):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+# Ensure 'src' is on sys.path so 'friday' package is resolvable
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
 
 from friday.cli import main  # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

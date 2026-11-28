@@ -1,6 +1,6 @@
 import os
 
-from sandbox import file_manager
+from friday.sandbox import file_manager
 
 
 def test_create_read_delete_restore_flow(tmp_path, monkeypatch):
@@ -12,7 +12,7 @@ def test_create_read_delete_restore_flow(tmp_path, monkeypatch):
     monkeypatch.setattr(file_manager, "BASE_DIR", str(workspace))
     monkeypatch.setattr(file_manager, "TRASH_DIR", str(trash))
 
-    from security import path_validator
+    from friday.security import path_validator
     monkeypatch.setattr(path_validator, "BASE_DIR", str(workspace))
 
     msg = file_manager.create_file("demo.txt", "hello friday")

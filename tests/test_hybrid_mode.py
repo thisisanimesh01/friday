@@ -1,4 +1,4 @@
-import llm_router
+from friday import llm_router
 import requests
 
 from friday import runtime_mode

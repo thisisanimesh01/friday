@@ -38,8 +38,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from logger import get_logger
-from security.privacy_guard import (
+from friday.logger import get_logger
+from friday.security.privacy_guard import (
     is_path_permanently_protected,
     validate_workspace_path,
 )

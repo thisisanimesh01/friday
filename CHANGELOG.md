@@ -2,7 +2,14 @@
 
 All notable changes to **Friday** are documented in this file.
 
-## [Unreleased] - Phase 8, Milestone 8.4: Controlled Browser Automation
+## [Unreleased] - Maintenance: Permanent CLI Import & Launcher Stabilization
+- **Absolute Package Namespace Migration:** Replaced all 87+ fragile unanchored imports across 34 files in `src/friday` and all test modules with absolute `friday.<module>` imports (`friday.brain`, `friday.commands`, `friday.personality`, `friday.macos`, `friday.network`, `friday.memory`, etc.).
+- **Setuptools & pyproject.toml Package Finding:** Configured `pyproject.toml` package finding explicitly (`[tool.setuptools.packages.find] where = ["src"] include = ["friday*"]`), making editable installs work out of the box without manual `.pth` hacks.
+- **Global Launcher Hardening:** Hardened `/usr/local/bin/friday` and `scripts/install.sh` to enforce absolute paths to the project virtual environment Python and `main.py` entrypoint, guaranteeing execution regardless of working directory or shell activation status.
+- **Cross-Directory Execution Tests:** Added comprehensive regression tests in `tests/test_cli_launcher_regression.py` testing `--version`, `-h`, and `m` activations across home directory (`~`), workspace (`~/Desktop/friday workspace`), project root, and arbitrary temp directories (`/tmp`).
+- **Test Isolation Hardening:** Scoped streaming mock fixtures in `tests/test_streaming.py` to prevent global `sys.modules` pollution across test suites.
+
+## [Phase 8, Milestone 8.4]: Controlled Browser Automation
 - **Controlled Browser Engine:** Implemented `src/friday/browser/engine.py` supporting ephemeral profile directories (`/tmp/friday_browser_XXXXXX`), zero profile/cookie/history coupling with personal browsers, tab bounds (max 5 tabs), semantic accessible DOM element discovery, navigation, clicking, typing, scrolling, and downloads.
 - **Browser Security & Prompt-Injection Defense:** Implemented `src/friday/browser/security.py` enforcing NetworkGateway destination validation, blocking unsafe schemes (`file://`, `chrome://`, `about:`, `javascript:`), SSRF destinations (loopback, RFC1918, link-local, cloud metadata), sensitive input field typing (passwords, tokens, cards), and prompt-injection detection.
 - **ActionRegistry, CLI & Multilingual Routing:** Registered 9 browser actions (`browser_launch`, `browser_close`, `browser_navigate`, `browser_read_page`, `browser_click`, `browser_type`, `browser_scroll`, `browser_tabs`, `browser_download`), added CLI flags, and English/Hindi/Hinglish intent routing.

@@ -1,8 +1,8 @@
 import requests
-from logger import get_logger
-from memory.local import get_unsynced, mark_synced
-from memory.supabase import save_cloud
-from runtime_mode import is_offline_mode
+from friday.logger import get_logger
+from friday.memory.local import get_unsynced, mark_synced
+from friday.memory.supabase import save_cloud
+from friday.runtime_mode import is_offline_mode
 
 logger = get_logger("MemorySync")
 

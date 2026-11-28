@@ -27,8 +27,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from logger import get_logger
-from security.privacy_guard import (
+from friday.logger import get_logger
+from friday.security.privacy_guard import (
     get_workspace_path,
     validate_workspace_path,
 )

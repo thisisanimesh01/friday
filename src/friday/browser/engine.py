@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.browser.security import BrowserSecurityEnforcer
 from friday.network.gateway import NetworkGateway, get_network_gateway

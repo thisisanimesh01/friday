@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway
 from friday.security.privacy_guard import get_workspace_path, validate_workspace_path

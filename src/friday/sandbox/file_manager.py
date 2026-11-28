@@ -1,6 +1,6 @@
 import os
 import shutil
-from security.path_validator import BASE_DIR, get_safe_path
+from friday.security.path_validator import BASE_DIR, get_safe_path
 import subprocess
 
 MAX_DELETE_LIMIT = 10

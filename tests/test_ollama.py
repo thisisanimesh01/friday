@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock
 
-import llm_router
+from friday import llm_router
 import requests
 
 

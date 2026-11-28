@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.network.gateway import NetworkError, NetworkErrorCode, NetworkGateway, get_network_gateway
 from friday.runtime_mode import external_network_allowed, is_offline_mode, is_private_mode

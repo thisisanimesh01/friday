@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 
 import pytest
-from security.privacy_guard import (
+from friday.security.privacy_guard import (
     PROTECTED_FOLDER_PATH,
     PrivacyViolationError,
     is_path_permanently_protected,
@@ -69,7 +69,7 @@ def test_validate_workspace_path_confinement(tmp_path, monkeypatch):
     """Verify that validate_workspace_path enforces dedicated workspace root."""
     fake_workspace = tmp_path / "friday workspace"
     fake_workspace.mkdir()
-    monkeypatch.setattr("security.privacy_guard.WORKSPACE_ROOT", fake_workspace)
+    monkeypatch.setattr("friday.security.privacy_guard.WORKSPACE_ROOT", fake_workspace)
 
     # Valid relative file
     p = validate_workspace_path("test.txt")
@@ -94,7 +94,7 @@ def test_validate_workspace_path_blocks_protected_folder(tmp_path, monkeypatch):
     """Verify validate_workspace_path immediately raises PrivacyViolationError for protected targets."""
     fake_workspace = tmp_path / "friday workspace"
     fake_workspace.mkdir()
-    monkeypatch.setattr("security.privacy_guard.WORKSPACE_ROOT", fake_workspace)
+    monkeypatch.setattr("friday.security.privacy_guard.WORKSPACE_ROOT", fake_workspace)
 
     with pytest.raises(PrivacyViolationError):
         validate_workspace_path("me and she/notes.txt")
@@ -124,7 +124,7 @@ def test_hard_link_bypass_blocked(tmp_path, monkeypatch):
     secret_file.write_text("top secret")
 
     # Add fake_protected to BLOCKED_LOCATIONS
-    from security import privacy_guard
+    from friday.security import privacy_guard
     monkeypatch.setattr(privacy_guard, "BLOCKED_LOCATIONS", privacy_guard.BLOCKED_LOCATIONS + [secret_file])
 
     hardlink_file = tmp_path / "innocent.txt"
@@ -139,7 +139,7 @@ def test_hard_link_bypass_blocked(tmp_path, monkeypatch):
 def test_private_session_suppresses_audit_log(tmp_path, monkeypatch):
     """Verify that private session suppresses audit logs to disk."""
     fake_log = tmp_path / "macos_actions.jsonl"
-    from macos import registry
+    from friday.macos import registry
     monkeypatch.setattr(registry, "AUDIT_LOG_FILE", fake_log)
 
     from friday.memory.memory_manager import set_private_session

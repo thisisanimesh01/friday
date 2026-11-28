@@ -5,7 +5,7 @@ Terminal:  WARNING and above only (no httpx/groq/urllib3 noise).
 friday.log: Everything from INFO and above (full debug trail).
 
 Usage:
-    from logger import get_logger
+    from friday.logger import get_logger
     logger = get_logger("MyModule")
     logger.info("Something happened")
 """

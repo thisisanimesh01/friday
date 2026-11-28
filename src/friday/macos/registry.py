@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from logger import get_logger
+from friday.logger import get_logger
 
 logger = get_logger("MacOSControl")
 
@@ -188,7 +188,7 @@ def record_audit_log(
     to prevent logging user actions or activity to disk.
     """
     try:
-        from memory.memory_manager import is_private_session
+        from friday.memory.memory_manager import is_private_session
         if is_private_session():
             logger.debug(f"Private session active; suppressing audit log for '{action_name}'.")
             return

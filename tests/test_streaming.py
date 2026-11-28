@@ -1,53 +1,30 @@
 import json
-import sys
-from types import ModuleType
 from unittest.mock import MagicMock
 
-# Stub memory package before importing brain so numpy/supabase are not required
-if "memory" not in sys.modules:
-    _mem = ModuleType("memory")
-    _mm = ModuleType("memory.memory_manager")
-    _mm.load_personality = MagicMock()
-    _mm.save_personality = MagicMock()
-    _mm.update_context = MagicMock(return_value="")
-    _mm.store_memory = MagicMock()
-    _mm.retrieve_memory = MagicMock(return_value=[])
-    _mm.search_memory = MagicMock(return_value=[])
-    _mm.get_user_preferences = MagicMock(return_value={})
-    _mm.forget_memory = MagicMock(return_value=(True, "Forgotten."))
-    _mem.memory_manager = _mm
-    sys.modules["memory"] = _mem
-    sys.modules["memory.memory_manager"] = _mm
-else:
-    _mm = ModuleType("memory.memory_manager")
-    _mm.load_personality = MagicMock()
-    _mm.save_personality = MagicMock()
-    _mm.update_context = MagicMock(return_value="")
-    _mm.store_memory = MagicMock()
-    _mm.retrieve_memory = MagicMock(return_value=[])
-    _mm.search_memory = MagicMock(return_value=[])
-    _mm.get_user_preferences = MagicMock(return_value={})
-    _mm.forget_memory = MagicMock(return_value=(True, "Forgotten."))
-    sys.modules["memory"].memory_manager = _mm
-    sys.modules["memory.memory_manager"] = _mm
+import pytest
+import requests
 
-if "memory.local" not in sys.modules:
-    _ml = ModuleType("memory.local")
-    _ml.get_all = MagicMock(return_value=[])
-    sys.modules["memory.local"] = _ml
+from friday import brain
 
-if "plugin_loader" not in sys.modules:
-    _pl = ModuleType("plugin_loader")
-    _pl.load_plugins = MagicMock()
-    _pl.handle_plugin = MagicMock()
-    sys.modules["plugin_loader"] = _pl
 
-import brain  # noqa: E402
-import requests  # noqa: E402
+@pytest.fixture(autouse=True)
+def _mock_memory_for_streaming(monkeypatch):
+    """Stub memory and plugin components for streaming tests safely via monkeypatch."""
+    monkeypatch.setattr(brain, "load_personality", lambda: "")
+    monkeypatch.setattr(brain, "save_personality", lambda p: None)
+    monkeypatch.setattr(brain, "update_context", lambda u, a: "")
+    monkeypatch.setattr(brain, "store_memory", lambda u, a: None)
+    monkeypatch.setattr(brain, "retrieve_memory", lambda p: [])
+    monkeypatch.setattr(brain, "search_memory", lambda q: [])
+    monkeypatch.setattr(brain, "get_user_preferences", lambda: {})
+    monkeypatch.setattr(brain, "forget_memory", lambda q: (True, "Forgotten."))
+    monkeypatch.setattr(brain, "load_plugins", lambda: None)
+    monkeypatch.setattr(brain, "handle_plugin", lambda p: None)
+    monkeypatch.setattr(brain, "LLM_PROVIDER", "ollama")
+    yield
 
 
 def test_ask_friday_stream_success(monkeypatch):
-    monkeypatch.setattr(brain, "LLM_PROVIDER", "ollama")
     monkeypatch.setattr(brain, "OLLAMA_BASE_URL", "http://localhost:11434")
 
     chunks = [
@@ -66,7 +43,6 @@ def test_ask_friday_stream_success(monkeypatch):
 
 
 def test_ask_friday_stream_fallback_offline(monkeypatch):
-    monkeypatch.setattr(brain, "LLM_PROVIDER", "ollama")
     monkeypatch.setattr(brain, "OLLAMA_STRICT_OFFLINE", True)
     monkeypatch.setattr(brain, "retrieve_memory", lambda p: [("1", "hi", "I remember you.")])
 
@@ -79,8 +55,6 @@ def test_ask_friday_stream_fallback_offline(monkeypatch):
 
 
 def test_ask_friday_stream_cancellation(monkeypatch):
-    monkeypatch.setattr(brain, "LLM_PROVIDER", "ollama")
-
     def infinite_chunks():
         yield json.dumps({"message": {"content": "Token 1"}}).encode("utf-8")
         raise KeyboardInterrupt()

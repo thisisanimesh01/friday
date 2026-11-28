@@ -17,7 +17,7 @@ import urllib.parse
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway
 

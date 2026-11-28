@@ -1,27 +1,27 @@
 import os
 import webbrowser
 import subprocess
-from logger import get_logger
+from friday.logger import get_logger
 import urllib.parse
 import yt_dlp
-from reminder import set_reminder, send_telegram_to
-from contacts import get_chat_id
+from friday.reminder import set_reminder, send_telegram_to
+from friday.contacts import get_chat_id
 import re
-from news import get_news
-from weather import get_weather
-from time_date import get_time, get_date, get_day
-from maps import get_distance, get_location
-from memory.memory_manager import store_memory, retrieve_memory
-from sandbox.file_manager import create_file, read_file, delete_file, list_files, open_file, restore_file, list_trash, empty_trash
-from sandbox.file_manager import create_folder , delete_folder
-from security.action_guard import is_dangerous
-from security.permission_manager import require_confirmation, get_browser_for_url
-from browser_manager import open_or_reuse_tab
-from browser_manager import search_and_play_youtube, search_and_play_spotify, open_url
+from friday.news import get_news
+from friday.weather import get_weather
+from friday.time_date import get_time, get_date, get_day
+from friday.maps import get_distance, get_location
+from friday.memory.memory_manager import store_memory, retrieve_memory
+from friday.sandbox.file_manager import create_file, read_file, delete_file, list_files, open_file, restore_file, list_trash, empty_trash
+from friday.sandbox.file_manager import create_folder , delete_folder
+from friday.security.action_guard import is_dangerous
+from friday.security.permission_manager import require_confirmation, get_browser_for_url
+from friday.browser_manager import open_or_reuse_tab
+from friday.browser_manager import search_and_play_youtube, search_and_play_spotify, open_url
 
 logger = get_logger("Browser")
-from security.path_validator import get_safe_path
-from llm_router import route_command
+from friday.security.path_validator import get_safe_path
+from friday.llm_router import route_command
 
 def extract_filename(command: str):
     match = re.search(
@@ -131,7 +131,7 @@ def execute_command(command):
     if is_dangerous(command):
         return "Blocked: Dangerous command detected."
 
-    from runtime_mode import is_offline_mode
+    from friday.runtime_mode import is_offline_mode
 
     command_lower = command.lower()
     if is_offline_mode() and any(
@@ -260,7 +260,7 @@ def execute_command(command):
                         video = info["entries"][0]
                         url = f"https://www.youtube.com/watch?v={video['id']}"
                         try:
-                            from browser_manager import play_youtube_watch
+                            from friday.browser_manager import play_youtube_watch
                             ok, status = play_youtube_watch(url, browser_pref="brave")
                             if ok:
                                 return f"Playing {query} on YouTube."

@@ -1,4 +1,4 @@
-import llm_router
+from friday import llm_router
 
 
 def test_explicit_url_routing():
