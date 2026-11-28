@@ -48,6 +48,27 @@ ROUTING_PATTERNS = [
         lambda m, text: {},
     ),
     # ── Milestone 6.2 Application Patterns (English, Hindi, Hinglish) ─────────
+    # Controlled browser actions (prioritized over generic app launch/quit)
+    (
+        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+browser\b"),
+        "browser_launch",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:close|quit|exit|band\s+karo)\s+browser\b"),
+        "browser_close",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\bbrowser\s+(?:kholo|chalu\s+karo)\b"),
+        "browser_launch",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\bbrowser\s+(?:band\s+karo|close\s+karo)\b"),
+        "browser_close",
+        lambda m, text: {},
+    ),
     # Active application query
     (
         re.compile(r"(?i)\b(?:active\s+app|frontmost\s+app|which\s+app\s+is\s+active|current\s+app|kaunsa\s+app\s+chal\s+raha\s+hai)\b"),
@@ -572,6 +593,52 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)\b(?:fact\s+check|verify\s+claim|sach\s+hai\s+kya)\s+([^\s].*)\b"),
         "fact_check",
         lambda m, text: {"claim": m.group(1).strip()},
+    ),
+    # ── Milestone 8.4: Controlled Browser Automation Intents ─────────────────
+    (
+        re.compile(r"(?i)\b(?:open\s+browser|launch\s+browser|start\s+browser|browser\s+kholo|browser\s+chalu\s+karo)\b"),
+        "browser_launch",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:close\s+browser|quit\s+browser|exit\s+browser|browser\s+band\s+karo)\b"),
+        "browser_close",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:browser\s+navigate|go\s+to\s+url|open\s+url|browser\s+me\s+kholo)\s+(https?://[^\s]+)\b"),
+        "browser_navigate",
+        lambda m, text: {"url": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:read\s+this\s+webpage|read\s+current\s+page|what\s+is\s+on\s+the\s+screen|page\s+padho)\b"),
+        "browser_read_page",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:click\s+(?:the\s+)?button|click\s+on|tap\s+on|click\s+karo)\s+([^\s].*)\b"),
+        "browser_click",
+        lambda m, text: {"target": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:scroll\s+down|neeche\s+scroll\s+karo)\b"),
+        "browser_scroll",
+        lambda m, text: {"direction": "down"},
+    ),
+    (
+        re.compile(r"(?i)\b(?:scroll\s+up|upar\s+scroll\s+karo)\b"),
+        "browser_scroll",
+        lambda m, text: {"direction": "up"},
+    ),
+    (
+        re.compile(r"(?i)\b(?:open\s+a\s+new\s+tab|new\s+tab|naya\s+tab\s+kholo)\b"),
+        "browser_tabs",
+        lambda m, text: {"action": "new"},
+    ),
+    (
+        re.compile(r"(?i)\b(?:list\s+tabs|show\s+tabs|tabs\s+dikhao)\b"),
+        "browser_tabs",
+        lambda m, text: {"action": "list"},
     ),
 ]
 

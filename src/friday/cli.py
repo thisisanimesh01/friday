@@ -682,6 +682,62 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="CLAIM",
         help="Fact check a claim against multi-source evidence and check contradictions.",
     )
+    # ── Milestone 8.4: Controlled Browser Automation Flags ───────────────────
+    parser.add_argument(
+        "--browser-launch",
+        action="store_true",
+        help="Launch isolated temporary browser session.",
+    )
+    parser.add_argument(
+        "--browser-close",
+        action="store_true",
+        help="Close browser session and purge ephemeral user data.",
+    )
+    parser.add_argument(
+        "--browser-open",
+        type=str,
+        default=None,
+        metavar="URL",
+        help="Open an authorized public HTTPS URL in controlled browser.",
+    )
+    parser.add_argument(
+        "--browser-read",
+        action="store_true",
+        help="Read sanitized text from current active browser tab.",
+    )
+    parser.add_argument(
+        "--browser-click",
+        type=str,
+        default=None,
+        metavar="TARGET",
+        help="Click on an accessible element (button or link) in active browser tab.",
+    )
+    parser.add_argument(
+        "--browser-type",
+        nargs=2,
+        default=None,
+        metavar=("FIELD", "TEXT"),
+        help="Type text into an accessible input field in active browser tab.",
+    )
+    parser.add_argument(
+        "--browser-scroll",
+        choices=["up", "down"],
+        default=None,
+        help="Scroll active browser tab up or down.",
+    )
+    parser.add_argument(
+        "--browser-tabs",
+        choices=["list", "new"],
+        default=None,
+        help="Manage browser tabs (list or new).",
+    )
+    parser.add_argument(
+        "--browser-download",
+        type=str,
+        default=None,
+        metavar="URL",
+        help="Download file safely to ~/Desktop/friday workspace/downloads/ with confirmation.",
+    )
     parser.add_argument(
         "--voice",
         type=str,
@@ -1501,6 +1557,86 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(f" - {c}")
         else:
             print(f"Fact check error: {res.error}")
+        return 0 if res.success else 1
+
+    # ── Milestone 8.4 Controlled Browser CLI Handlers ────────────────────────
+    if args.browser_launch:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_launch", dry_run=args.dry_run)
+        print(f"Browser Launch: {res.data.get('message') if isinstance(res.data, dict) else res.data}")
+        return 0 if res.success else 1
+
+    if args.browser_close:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_close")
+        print(f"Browser Close: {res.data.get('message') if isinstance(res.data, dict) else res.data}")
+        return 0 if res.success else 1
+
+    if args.browser_open:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_navigate", url=args.browser_open, dry_run=args.dry_run)
+        if res.success:
+            msg = res.data.get('message') if isinstance(res.data, dict) else res.data
+            tab_id = res.data.get('tab_id', 1) if isinstance(res.data, dict) else 1
+            print(f"Browser Navigate: {msg} [Tab #{tab_id}]")
+        else:
+            print(f"Browser Navigate Error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.browser_read:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_read_page")
+        if res.success and isinstance(res.data, dict):
+            print(f"\n--- {res.data.get('title')} ({res.data.get('url')}) ---")
+            print(res.data.get("content", ""))
+        else:
+            print(f"Browser Read Error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.browser_click:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_click", target=args.browser_click, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"Browser Click: {res.data.get('message')}")
+        else:
+            print(f"Browser Click Error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.browser_type:
+        from friday.macos.registry import default_registry
+        field_target, text_val = args.browser_type
+        res = default_registry.execute("browser_type", field=field_target, text=text_val, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"Browser Type: {res.data.get('message')}")
+        else:
+            print(f"Browser Type Error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.browser_scroll:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_scroll", direction=args.browser_scroll)
+        if res.success and isinstance(res.data, dict):
+            print(f"Browser Scroll: {res.data.get('message')}")
+        else:
+            print(f"Browser Scroll Error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.browser_tabs:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_tabs", action=args.browser_tabs)
+        if res.success and isinstance(res.data, dict):
+            print(f"Browser Tabs ({args.browser_tabs}): {res.data}")
+        else:
+            print(f"Browser Tabs Error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.browser_download:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("browser_download", url=args.browser_download, confirmed=args.yes, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"Browser Download: {res.data.get('message')}")
+        else:
+            print(f"Browser Download Error: {res.error}")
         return 0 if res.success else 1
         print("=======================================================\n")
         return 0
