@@ -1706,6 +1706,114 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # ── Milestone 8.5: Plugin Framework Actions ──────────────────────────────
+    def _list_plugins_handler() -> Dict[str, Any]:
+        from friday.plugins.builtin import default_plugin_manager
+        plugins = default_plugin_manager.list_plugins()
+        return {"plugins": plugins, "count": len(plugins)}
+
+    def _plugin_info_handler(plugin_id: str) -> Dict[str, Any]:
+        from friday.plugins.builtin import default_plugin_manager
+        manifest = default_plugin_manager.get_manifest(plugin_id)
+        if not manifest:
+            raise ValueError(f"Plugin '{plugin_id}' not found.")
+        data = manifest.to_dict()
+        data["is_enabled"] = default_plugin_manager.is_enabled(plugin_id)
+        return data
+
+    def _enable_plugin_handler(plugin_id: str) -> Dict[str, Any]:
+        from friday.plugins.builtin import default_plugin_manager
+        success = default_plugin_manager.enable_plugin(plugin_id)
+        if not success:
+            raise ValueError(f"Failed to enable plugin '{plugin_id}'.")
+        return {"plugin_id": plugin_id, "enabled": True, "message": f"Plugin '{plugin_id}' enabled."}
+
+    def _disable_plugin_handler(plugin_id: str) -> Dict[str, Any]:
+        from friday.plugins.builtin import default_plugin_manager
+        success = default_plugin_manager.disable_plugin(plugin_id)
+        if not success:
+            raise ValueError(f"Failed to disable plugin '{plugin_id}'.")
+        return {"plugin_id": plugin_id, "enabled": False, "message": f"Plugin '{plugin_id}' disabled."}
+
+    def _plugin_health_handler(plugin_id: str) -> Dict[str, Any]:
+        from friday.plugins.builtin import default_plugin_manager
+        res = default_plugin_manager.health_check(plugin_id)
+        return {
+            "plugin_id": res.plugin_id,
+            "state": res.state.value,
+            "message": res.message,
+            "latency_ms": res.latency_ms,
+            "details": res.details,
+        }
+
+    def _run_plugin_handler(plugin_id: str, action: str, **kwargs: Any) -> Dict[str, Any]:
+        from friday.plugins.builtin import default_plugin_manager
+        res = default_plugin_manager.execute_action(plugin_id, action, **kwargs)
+        if not res.success:
+            raise RuntimeError(res.error or "Plugin action failed.")
+        return {
+            "plugin_id": res.plugin_id,
+            "action": res.action,
+            "success": res.success,
+            "data": res.data,
+            "execution_time_ms": res.execution_time_ms,
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="list_plugins",
+            description="List all available Friday plugins and their enabled status.",
+            risk=RiskTier.READ_ONLY,
+            handler=_list_plugins_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="plugin_info",
+            description="Inspect detailed manifest, permissions, and metadata of a plugin.",
+            risk=RiskTier.READ_ONLY,
+            handler=_plugin_info_handler,
+            arg_schema={"plugin_id": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="enable_plugin",
+            description="Enable a registered Friday plugin.",
+            risk=RiskTier.LOW,
+            handler=_enable_plugin_handler,
+            arg_schema={"plugin_id": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="disable_plugin",
+            description="Disable a registered Friday plugin and release its resources.",
+            risk=RiskTier.LOW,
+            handler=_disable_plugin_handler,
+            arg_schema={"plugin_id": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="plugin_health",
+            description="Run diagnostics and health check for a plugin.",
+            risk=RiskTier.READ_ONLY,
+            handler=_plugin_health_handler,
+            arg_schema={"plugin_id": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="run_plugin",
+            description="Execute a specific capability action on an enabled plugin.",
+            risk=RiskTier.MEDIUM,
+            handler=_run_plugin_handler,
+            arg_schema={"plugin_id": str, "action": str},
+        )
+    )
+
     return reg
 
 

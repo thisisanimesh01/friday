@@ -2,6 +2,21 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 8, Milestone 8.5]: Plugin Framework & External API Integration
+- **Modular Plugin Framework:** Implemented `src/friday/plugins/framework.py` with typed `PluginManifest` schema validation, semantic versioning, risk-level permission declarations, crash-isolated lazy execution (`initialize()`, `execute()`, `cleanup()`), and health monitoring.
+- **External API Adapter Layer:** Implemented `src/friday/network/api_adapter.py` providing HTTPS-only enforcement, integration with `NetworkGateway` (SSRF defenses, DNS validation, 2MB payload ceiling), scoped credential lookups via `CredentialProvider`, and normalized JSON responses.
+- **Built-in First-Party Plugins:** Delivered 8 curated plugins (`src/friday/plugins/builtin/`):
+  - `github`: Read-only public repository inspection (metadata, issues, releases).
+  - `weather`: Public, keyless weather conditions via Open-Meteo.
+  - `academic_research`: Scholarly preprint and paper searches via Crossref and arXiv.
+  - `currency_exchange`: Exchange rate conversions via ECB / Frankfurter API.
+  - `web_intelligence`: Unified search, site reader, and research synthesis.
+  - `system_monitor`: Local macOS hardware metrics, CPU/RAM/disk via `psutil`.
+  - `workspace_manager`: Safe inspection and listing of authorized `~/Desktop/friday workspace/`.
+  - `calculator`: Safe AST mathematical expression evaluator blocking code execution (`eval`/`exec`).
+- **ActionRegistry, CLI & Intent Routing:** Registered 6 plugin actions (`list_plugins`, `plugin_info`, `enable_plugin`, `disable_plugin`, `plugin_health`, `run_plugin`), CLI flags (`--list-plugins`, `--plugin-info`, `--enable-plugin`, `--disable-plugin`, `--plugin-health`, `--run-plugin`, `--plugin-arg`), and English/Hinglish intent routing.
+- **Validation Suite:** Created and passed 120-scenario validation suite in `scripts/milestone_8_5_validation.py` (123/123 passed) and 5 unit tests in `tests/test_plugin_framework.py` (252 total pytest tests passing).
+
 ## [Unreleased] - Maintenance: Permanent CLI Import & Launcher Stabilization
 - **Absolute Package Namespace Migration:** Replaced all 87+ fragile unanchored imports across 34 files in `src/friday` and all test modules with absolute `friday.<module>` imports (`friday.brain`, `friday.commands`, `friday.personality`, `friday.macos`, `friday.network`, `friday.memory`, etc.).
 - **Setuptools & pyproject.toml Package Finding:** Configured `pyproject.toml` package finding explicitly (`[tool.setuptools.packages.find] where = ["src"] include = ["friday*"]`), making editable installs work out of the box without manual `.pth` hacks.

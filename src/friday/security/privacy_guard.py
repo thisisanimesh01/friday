@@ -184,7 +184,10 @@ def validate_workspace_path(subpath: str | Path, subfolder: str | None = None) -
     base = WORKSPACE_ROOT
     if subfolder:
         base = (WORKSPACE_ROOT / subfolder).resolve()
-        base.mkdir(parents=True, exist_ok=True)
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
 
     # Sanitize path traversal attempts (../, /, ~)
     raw_sub = str(subpath).strip()

@@ -738,6 +738,54 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="URL",
         help="Download file safely to ~/Desktop/friday workspace/downloads/ with confirmation.",
     )
+    # Milestone 8.5: Plugin Management Flags
+    parser.add_argument(
+        "--list-plugins",
+        action="store_true",
+        help="List all installed Friday plugins, versions, and enable/disable status.",
+    )
+    parser.add_argument(
+        "--plugin-info",
+        type=str,
+        default=None,
+        metavar="PLUGIN_ID",
+        help="Display detailed manifest, capabilities, and permissions for a plugin.",
+    )
+    parser.add_argument(
+        "--enable-plugin",
+        type=str,
+        default=None,
+        metavar="PLUGIN_ID",
+        help="Enable a registered Friday plugin.",
+    )
+    parser.add_argument(
+        "--disable-plugin",
+        type=str,
+        default=None,
+        metavar="PLUGIN_ID",
+        help="Disable a registered Friday plugin.",
+    )
+    parser.add_argument(
+        "--plugin-health",
+        type=str,
+        default=None,
+        metavar="PLUGIN_ID",
+        help="Run health diagnostics for a specific plugin or 'all'.",
+    )
+    parser.add_argument(
+        "--run-plugin",
+        nargs=2,
+        default=None,
+        metavar=("PLUGIN_ID", "ACTION"),
+        help="Execute an action on a plugin directly (e.g. --run-plugin calculator calculate).",
+    )
+    parser.add_argument(
+        "--plugin-arg",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Pass key=value argument to --run-plugin (repeatable).",
+    )
     parser.add_argument(
         "--voice",
         type=str,
@@ -1638,8 +1686,118 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(f"Browser Download Error: {res.error}")
         return 0 if res.success else 1
-        print("=======================================================\n")
-        return 0
+
+    # Milestone 8.5: Plugin Handlers
+    if args.list_plugins:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("list_plugins")
+        if res.success and isinstance(res.data, dict):
+            plugins = res.data.get("plugins", [])
+            print(f"Friday Installed Plugins ({len(plugins)} total):")
+            print("=" * 65)
+            for p in plugins:
+                status = "ENABLED" if p.get("enabled") else "DISABLED"
+                loaded = "[Loaded]" if p.get("is_loaded") else "[Lazy]"
+                print(f"  • {p.get('plugin_id'):<20} v{p.get('version'):<8} [{status}] {loaded}")
+                print(f"    {p.get('description')}")
+            print("=" * 65)
+        else:
+            print(f"Error listing plugins: {res.error}")
+        return 0 if res.success else 1
+
+    if args.plugin_info:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("plugin_info", plugin_id=args.plugin_info)
+        if res.success and isinstance(res.data, dict):
+            d = res.data
+            status = "ENABLED" if d.get("is_enabled") else "DISABLED"
+            print(f"Plugin Manifest: {d.get('name')} ({d.get('plugin_id')}) v{d.get('version')}")
+            print("=" * 65)
+            print(f"Status      : {status}")
+            print(f"Author      : {d.get('author')}")
+            print(f"Description : {d.get('description')}")
+            print(f"Entrypoint  : {d.get('entrypoint')}")
+            print(f"Timeout     : {d.get('timeout_seconds')}s")
+            print(f"Capabilities: {', '.join(d.get('capabilities', []))}")
+            perms = d.get("permissions", [])
+            print(f"Permissions ({len(perms)}):")
+            for pm in perms:
+                net = "[Network]" if pm.get("requires_network") else "[Local]"
+                print(f"  • {pm.get('scope')} (Risk: {pm.get('risk_level')}) {net}: {pm.get('description')}")
+            print("=" * 65)
+        else:
+            print(f"Error inspecting plugin: {res.error}")
+        return 0 if res.success else 1
+
+    if args.enable_plugin:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("enable_plugin", plugin_id=args.enable_plugin)
+        if res.success and isinstance(res.data, dict):
+            print(f"✓ {res.data.get('message')}")
+        else:
+            print(f"Error enabling plugin: {res.error}")
+        return 0 if res.success else 1
+
+    if args.disable_plugin:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("disable_plugin", plugin_id=args.disable_plugin)
+        if res.success and isinstance(res.data, dict):
+            print(f"✓ {res.data.get('message')}")
+        else:
+            print(f"Error disabling plugin: {res.error}")
+        return 0 if res.success else 1
+
+    if args.plugin_health:
+        from friday.macos.registry import default_registry
+        target = args.plugin_health
+        if target.lower() == "all":
+            from friday.plugins.builtin import default_plugin_manager
+            plugins = default_plugin_manager.list_plugins()
+            print("Friday Plugins Health Diagnostic Report:")
+            print("=" * 65)
+            all_ok = True
+            for p in plugins:
+                h = default_registry.execute("plugin_health", plugin_id=p["plugin_id"])
+                if h.success and isinstance(h.data, dict):
+                    st = h.data.get("state", "UNKNOWN").upper()
+                    lat = h.data.get("latency_ms", 0.0)
+                    print(f"  • {p['plugin_id']:<20}: {st:<10} ({lat:.1f}ms) — {h.data.get('message')}")
+                else:
+                    all_ok = False
+                    print(f"  • {p['plugin_id']:<20}: FAILED — {h.error}")
+            print("=" * 65)
+            return 0 if all_ok else 1
+        else:
+            res = default_registry.execute("plugin_health", plugin_id=target)
+            if res.success and isinstance(res.data, dict):
+                st = res.data.get("state", "UNKNOWN").upper()
+                lat = res.data.get("latency_ms", 0.0)
+                print(f"Plugin '{target}' Health: {st} ({lat:.1f}ms)")
+                print(f"Message: {res.data.get('message')}")
+                if res.data.get("details"):
+                    print(f"Details: {res.data.get('details')}")
+            else:
+                print(f"Health check failed for '{target}': {res.error}")
+            return 0 if res.success else 1
+
+    if args.run_plugin:
+        from friday.macos.registry import default_registry
+        pid, act = args.run_plugin
+        # Parse extra key=value arguments from --plugin-arg
+        kwargs_dict = {}
+        for item in args.plugin_arg:
+            if "=" in item:
+                k, v = item.split("=", 1)
+                kwargs_dict[k.strip()] = v.strip()
+
+        res = default_registry.execute("run_plugin", plugin_id=pid, action=act, **kwargs_dict)
+        if res.success and isinstance(res.data, dict):
+            import json
+            print(f"Plugin Execution: {pid} -> {act} ({res.data.get('execution_time_ms', 0):.1f}ms)")
+            print(json.dumps(res.data.get("data"), indent=2))
+        else:
+            print(f"Plugin Execution Error ({pid}.{act}): {res.error}")
+        return 0 if res.success else 1
 
     if args.benchmark_doc:
         import resource
