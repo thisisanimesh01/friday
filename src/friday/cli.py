@@ -15,6 +15,13 @@ def build_parser() -> argparse.ArgumentParser:
         description="Friday — A modular AI-powered terminal assistant.",
     )
     parser.add_argument(
+        "activation",
+        nargs="?",
+        choices=["m"],
+        default=None,
+        help="Optional 'm' shortcut to activate interactive/manual mode.",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
@@ -32,9 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=["auto", "offline", "online"],
+        choices=["offline", "online", "private", "auto"],
         default=None,
-        help="Set operating mode (auto, offline, online).",
+        help="Set operating mode (offline [default], online, private).",
     )
     parser.add_argument(
         "--list-mics",
@@ -538,6 +545,40 @@ def build_parser() -> argparse.ArgumentParser:
         "--audit-vision-privacy",
         action="store_true",
         help="Audit Vision & Screen Awareness security, isolation, and privacy status.",
+    )
+    parser.add_argument(
+        "--network-status",
+        action="store_true",
+        help="Show current operating mode and network gateway status.",
+    )
+    parser.add_argument(
+        "--network-permissions",
+        action="store_true",
+        help="Inspect domain allowlists, capabilities, and credential scopes.",
+    )
+    parser.add_argument(
+        "--check-connectivity",
+        action="store_true",
+        help="Check internet connectivity (only permitted in explicit online mode).",
+    )
+    parser.add_argument(
+        "--network-diagnostics",
+        action="store_true",
+        help="Display privacy-filtered network diagnostics and recent audit logs.",
+    )
+    parser.add_argument(
+        "--preview-request",
+        type=str,
+        default=None,
+        metavar="URL",
+        help="Dry-run preview of an external network request without sending traffic.",
+    )
+    parser.add_argument(
+        "--cancel-request",
+        type=str,
+        default=None,
+        metavar="REQUEST_ID",
+        help="Cancel an active or pending network request by ID.",
     )
     parser.add_argument(
         "--voice",
@@ -1174,6 +1215,55 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("5. Workspace Confinement: ENFORCED (~/Desktop/friday workspace/)")
         print("6. Private Session Behavior: ENFORCED (Zero visual memory storage, in-memory ephemeral mode)")
         print("7. Offline Mode: ENFORCED (100% local Apple Silicon execution, zero external sockets)")
+        return 0
+
+    if args.network_status:
+        import json
+
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("get_network_status")
+        print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
+
+    if args.network_permissions:
+        import json
+
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("inspect_network_permissions")
+        print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
+
+    if args.check_connectivity:
+        import json
+
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("check_internet_connectivity")
+        print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
+
+    if args.network_diagnostics:
+        import json
+
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("get_network_diagnostics")
+        print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
+
+    if args.preview_request:
+        import json
+
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("preview_network_request", url=args.preview_request)
+        print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
+
+    if args.cancel_request:
+        import json
+
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("cancel_network_request", request_id=args.cancel_request)
+        print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
         print("=======================================================\n")
         return 0
 

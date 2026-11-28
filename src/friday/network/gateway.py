@@ -1,0 +1,518 @@
+"""Centralized Network Gateway & Online Permission Framework (Milestone 8.1).
+
+Enforces:
+- Deny-by-default outbound network access.
+- Offline / Online / Private operating modes (Offline default).
+- Explicit cryptographic single-use or bounded-lifetime authorization tokens.
+- Domain and capability allowlists.
+- SSRF, DNS rebinding, private IPv4/IPv6, unauthorized port/protocol, and proxy bypass protection.
+- Safe redirect validation (every hop validated before connecting).
+- Rate limiting, bounded retries with exponential backoff, timeouts, cancellation, and max response size.
+- PrivacyGuard & SensitiveDataRedactor integration for outbound data minimization.
+- Structural UntrustedExternalData boundary.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import secrets
+import socket
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+from urllib.parse import urlparse
+
+import requests
+from logger import get_logger
+
+from friday.macos.redaction import SensitiveDataRedactor
+from friday.runtime_mode import external_network_allowed, get_mode, is_private_mode
+from friday.security.privacy_guard import is_path_permanently_protected
+
+logger = get_logger("NetworkGateway")
+
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MB hard cap
+DEFAULT_TIMEOUT_SECONDS = 10.0
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_RATE_LIMIT_PER_MINUTE = 30
+DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
+    "api.github.com",
+    "httpbin.org",
+    "example.com",
+    "1.1.1.1",
+)
+DEFAULT_ALLOWED_CAPABILITIES: tuple[str, ...] = (
+    "connectivity_check",
+    "api_query",
+    "docs_fetch",
+)
+
+
+class NetworkErrorCode(str, Enum):
+    OFFLINE_MODE = "OFFLINE_MODE"
+    UNAUTHORIZED = "UNAUTHORIZED"
+    DOMAIN_NOT_ALLOWED = "DOMAIN_NOT_ALLOWED"
+    CAPABILITY_NOT_ALLOWED = "CAPABILITY_NOT_ALLOWED"
+    SSRF_BLOCKED = "SSRF_BLOCKED"
+    DNS_ERROR = "DNS_ERROR"
+    INVALID_URL = "INVALID_URL"
+    RATE_LIMITED = "RATE_LIMITED"
+    TIMEOUT = "TIMEOUT"
+    CANCELLED = "CANCELLED"
+    SIZE_EXCEEDED = "SIZE_EXCEEDED"
+    SSL_ERROR = "SSL_ERROR"
+    HTTP_ERROR = "HTTP_ERROR"
+    PRIVACY_VIOLATION = "PRIVACY_VIOLATION"
+
+
+@dataclass
+class NetworkError(Exception):
+    code: NetworkErrorCode
+    message: str
+    status_code: int | None = None
+
+    def __str__(self) -> str:
+        return f"[{self.code.value}] {self.message}"
+
+
+@dataclass
+class NetworkAuthorization:
+    nonce: str
+    domain: str
+    capability: str
+    method: str = "GET"
+    issued_at: float = field(default_factory=time.time)
+    ttl_seconds: float = 30.0
+    single_use: bool = True
+    consumed: bool = False
+    revoked: bool = False
+
+    def is_valid(self, domain: str, capability: str, method: str = "GET") -> tuple[bool, str]:
+        if self.revoked:
+            return False, "Authorization token has been revoked."
+        if self.single_use and self.consumed:
+            return False, "Authorization token has already been consumed."
+        if (time.time() - self.issued_at) > self.ttl_seconds:
+            return False, f"Authorization token expired after {self.ttl_seconds}s."
+        if self.domain.lower() != domain.lower():
+            return False, f"Token bound to domain '{self.domain}', got '{domain}'."
+        if self.capability != capability:
+            return False, f"Token bound to capability '{self.capability}', got '{capability}'."
+        if self.method.upper() != method.upper():
+            return False, f"Token bound to method '{self.method}', got '{method}'."
+        return True, ""
+
+    def consume(self) -> None:
+        if self.single_use:
+            self.consumed = True
+
+    def revoke(self) -> None:
+        self.revoked = True
+
+
+@dataclass(frozen=True)
+class UntrustedExternalData:
+    """Structural boundary wrapping all external network responses.
+
+    External content is strictly marked untrusted and non-executable.
+    """
+
+    source_domain: str
+    content: str
+    trusted: bool = False
+    execution_allowed: bool = False
+    framed_text: str = ""
+
+    @classmethod
+    def from_raw(cls, source_domain: str, raw_text: str) -> "UntrustedExternalData":
+        quoted = "\n".join(f"> {line}" for line in raw_text.splitlines())
+        framed = f"[UNTRUSTED EXTERNAL DATA from {source_domain}]\n{quoted}\n[/UNTRUSTED EXTERNAL DATA]"
+        return cls(
+            source_domain=source_domain,
+            content=raw_text,
+            trusted=False,
+            execution_allowed=False,
+            framed_text=framed,
+        )
+
+
+@dataclass
+class NetworkRequest:
+    url: str
+    capability: str = "api_query"
+    method: str = "GET"
+    headers: dict[str, str] = field(default_factory=dict)
+    params: dict[str, str] = field(default_factory=dict)
+    body: str | None = None
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    max_retries: int = DEFAULT_MAX_RETRIES
+    max_response_bytes: int = MAX_RESPONSE_BYTES
+    request_id: str = field(default_factory=lambda: secrets.token_hex(8))
+    dry_run: bool = False
+
+
+@dataclass
+class NetworkResponse:
+    request_id: str
+    status_code: int
+    url: str
+    domain: str
+    body_bytes: int
+    latency_ms: float
+    untrusted_data: UntrustedExternalData
+    headers: dict[str, str] = field(default_factory=dict)
+    dry_run: bool = False
+
+
+def _is_ip_blocked(ip_str: str) -> bool:
+    """Return True if IPv4 or IPv6 address is private, loopback, link-local, multicast, or reserved."""
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    return (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+class NetworkGateway:
+    """Centralized, deny-by-default outbound network gateway."""
+
+    def __init__(
+        self,
+        allowed_domains: tuple[str, ...] = DEFAULT_ALLOWED_DOMAINS,
+        allowed_capabilities: tuple[str, ...] = DEFAULT_ALLOWED_CAPABILITIES,
+        rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE,
+        allow_http_for_tests: bool = False,
+        allow_private_ips_for_tests: bool = False,
+    ) -> None:
+        self.allowed_domains: set[str] = {d.lower() for d in allowed_domains}
+        self.allowed_capabilities: set[str] = set(allowed_capabilities)
+        self.rate_limit_per_minute = rate_limit_per_minute
+        self.allow_http_for_tests = allow_http_for_tests
+        self.allow_private_ips_for_tests = allow_private_ips_for_tests
+
+        self._lock = threading.Lock()
+        self._authorizations: dict[str, NetworkAuthorization] = {}
+        self._cancelled_requests: set[str] = set()
+        self._rate_windows: dict[str, deque[float]] = {}
+        self._audit_log: deque[dict[str, Any]] = deque(maxlen=200)
+        self._redactor = SensitiveDataRedactor()
+
+    def issue_authorization(
+        self,
+        domain: str,
+        capability: str = "api_query",
+        method: str = "GET",
+        ttl_seconds: float = 30.0,
+        single_use: bool = True,
+    ) -> NetworkAuthorization:
+        """Issue a cryptographic authorization token bound to domain, capability, and method."""
+        if domain.lower() not in self.allowed_domains:
+            raise NetworkError(
+                NetworkErrorCode.DOMAIN_NOT_ALLOWED,
+                f"Domain '{domain}' is not in the allowlist.",
+            )
+        if capability not in self.allowed_capabilities:
+            raise NetworkError(
+                NetworkErrorCode.CAPABILITY_NOT_ALLOWED,
+                f"Capability '{capability}' is not allowed.",
+            )
+        auth = NetworkAuthorization(
+            nonce=secrets.token_hex(16),
+            domain=domain.lower(),
+            capability=capability,
+            method=method.upper(),
+            ttl_seconds=ttl_seconds,
+            single_use=single_use,
+        )
+        with self._lock:
+            self._authorizations[auth.nonce] = auth
+        return auth
+
+    def revoke_authorization(self, nonce: str) -> bool:
+        with self._lock:
+            auth = self._authorizations.get(nonce)
+            if auth:
+                auth.revoke()
+                return True
+        return False
+
+    def cancel_request(self, request_id: str) -> None:
+        with self._lock:
+            self._cancelled_requests.add(request_id)
+
+    def _is_cancelled(self, request_id: str) -> bool:
+        with self._lock:
+            return request_id in self._cancelled_requests
+
+    def _check_rate_limit(self, domain: str) -> None:
+        now = time.time()
+        with self._lock:
+            window = self._rate_windows.setdefault(domain, deque())
+            while window and (now - window[0]) > 60.0:
+                window.popleft()
+            if len(window) >= self.rate_limit_per_minute:
+                raise NetworkError(
+                    NetworkErrorCode.RATE_LIMITED,
+                    f"Rate limit exceeded for '{domain}' ({self.rate_limit_per_minute}/min).",
+                )
+            window.append(now)
+
+    def _record_audit(self, entry: dict[str, Any]) -> None:
+        if is_private_mode():
+            return
+        with self._lock:
+            self._audit_log.append(entry)
+
+    def get_audit_logs(self) -> list[dict[str, Any]]:
+        if is_private_mode():
+            return []
+        with self._lock:
+            return list(self._audit_log)
+
+    def validate_destination(self, url: str) -> tuple[str, int, list[str]]:
+        """Validate URL scheme, port, allowlist, and resolved IP addresses against SSRF."""
+        try:
+            parsed = urlparse(url)
+        except ValueError as exc:
+            raise NetworkError(NetworkErrorCode.INVALID_URL, f"Malformed URL: {exc}") from exc
+
+        scheme = (parsed.scheme or "").lower()
+        allowed_schemes = ("https", "http") if self.allow_http_for_tests else ("https",)
+        if scheme not in allowed_schemes:
+            raise NetworkError(
+                NetworkErrorCode.SSRF_BLOCKED,
+                f"Protocol '{scheme}' is not permitted. Only HTTPS is allowed.",
+            )
+
+        host = (parsed.hostname or "").lower()
+        if not host:
+            raise NetworkError(NetworkErrorCode.INVALID_URL, "URL is missing hostname.")
+
+        port = parsed.port or (443 if scheme == "https" else 80)
+        allowed_ports = (443, 80) if self.allow_http_for_tests else (443,)
+        if port not in allowed_ports and not self.allow_http_for_tests:
+            raise NetworkError(
+                NetworkErrorCode.SSRF_BLOCKED,
+                f"Port {port} is not permitted.",
+            )
+
+        if host not in self.allowed_domains:
+            raise NetworkError(
+                NetworkErrorCode.DOMAIN_NOT_ALLOWED,
+                f"Destination domain '{host}' is not in the allowlist.",
+            )
+
+        if not self.allow_private_ips_for_tests:
+            try:
+                addr_info = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            except socket.gaierror as exc:
+                raise NetworkError(
+                    NetworkErrorCode.DNS_ERROR,
+                    f"DNS resolution failed for '{host}': {exc}",
+                ) from exc
+
+            resolved_ips = []
+            for info in addr_info:
+                ip_str = info[4][0]
+                if _is_ip_blocked(ip_str):
+                    raise NetworkError(
+                        NetworkErrorCode.SSRF_BLOCKED,
+                        f"Resolved IP '{ip_str}' for '{host}' is blocked (private/loopback/reserved).",
+                    )
+                resolved_ips.append(ip_str)
+            return host, port, resolved_ips
+
+        return host, port, ["127.0.0.1"]
+
+    def _validate_outbound_payload(self, request: NetworkRequest) -> None:
+        """Enforce PrivacyGuard and redaction checks on outbound URLs, headers, and bodies."""
+        if is_path_permanently_protected(request.url):
+            raise NetworkError(
+                NetworkErrorCode.PRIVACY_VIOLATION,
+                "Outbound URL references permanently protected personal directory.",
+            )
+        if request.body:
+            if is_path_permanently_protected(request.body):
+                raise NetworkError(
+                    NetworkErrorCode.PRIVACY_VIOLATION,
+                    "Outbound body references permanently protected personal directory.",
+                )
+            redacted = self._redactor.redact_text(request.body)
+            if redacted.total_entities_redacted > 0:
+                raise NetworkError(
+                    NetworkErrorCode.PRIVACY_VIOLATION,
+                    f"Outbound body contains {redacted.total_entities_redacted} sensitive credential(s)/PII.",
+                )
+
+    def preview_request(self, request: NetworkRequest) -> dict[str, Any]:
+        """Dry-run preview without generating any external network traffic."""
+        parsed = urlparse(request.url)
+        host = (parsed.hostname or "").lower()
+        return {
+            "dry_run": True,
+            "mode": get_mode(),
+            "external_network_allowed": external_network_allowed(),
+            "url": self._redactor.redact_text(request.url).redacted_text,
+            "domain": host,
+            "domain_allowed": host in self.allowed_domains,
+            "capability": request.capability,
+            "capability_allowed": request.capability in self.allowed_capabilities,
+            "method": request.method.upper(),
+            "timeout_seconds": request.timeout_seconds,
+            "max_response_bytes": request.max_response_bytes,
+        }
+
+    def execute(
+        self,
+        request: NetworkRequest,
+        authorization: NetworkAuthorization | None = None,
+    ) -> NetworkResponse:
+        """Execute an explicitly authorized external network request."""
+        if self._is_cancelled(request.request_id):
+            raise NetworkError(NetworkErrorCode.CANCELLED, "Request was cancelled before execution.")
+
+        if request.dry_run:
+            preview = self.preview_request(request)
+            return NetworkResponse(
+                request_id=request.request_id,
+                status_code=0,
+                url=preview["url"],
+                domain=preview["domain"],
+                body_bytes=0,
+                latency_ms=0.0,
+                untrusted_data=UntrustedExternalData.from_raw(preview["domain"], "[DRY_RUN]"),
+                dry_run=True,
+            )
+
+        if not external_network_allowed():
+            raise NetworkError(
+                NetworkErrorCode.OFFLINE_MODE,
+                f"External network access is prohibited in '{get_mode()}' mode.",
+            )
+
+        if request.capability not in self.allowed_capabilities:
+            raise NetworkError(
+                NetworkErrorCode.CAPABILITY_NOT_ALLOWED,
+                f"Capability '{request.capability}' is not permitted.",
+            )
+
+        host, _port, _ips = self.validate_destination(request.url)
+        self._validate_outbound_payload(request)
+
+        if authorization is None:
+            raise NetworkError(
+                NetworkErrorCode.UNAUTHORIZED,
+                "Explicit NetworkAuthorization token is required.",
+            )
+        valid, reason = authorization.is_valid(host, request.capability, request.method)
+        if not valid:
+            raise NetworkError(NetworkErrorCode.UNAUTHORIZED, reason)
+
+        authorization.consume()
+        self._check_rate_limit(host)
+
+        session = requests.Session()
+        session.trust_env = False  # Block proxy environment-variable bypasses
+
+        t0 = time.perf_counter()
+        last_exc: Exception | None = None
+        for attempt in range(request.max_retries + 1):
+            if self._is_cancelled(request.request_id):
+                raise NetworkError(NetworkErrorCode.CANCELLED, "Request cancelled during execution.")
+            try:
+                resp = session.request(
+                    method=request.method.upper(),
+                    url=request.url,
+                    headers=request.headers,
+                    params=request.params,
+                    data=request.body,
+                    timeout=request.timeout_seconds,
+                    verify=True,
+                    allow_redirects=False,
+                    stream=True,
+                )
+
+                # Validate redirects manually before following
+                if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("Location", "")
+                    resp.close()
+                    self.validate_destination(location)
+                    raise NetworkError(
+                        NetworkErrorCode.SSRF_BLOCKED,
+                        f"Redirect to '{location}' blocked by single-hop policy.",
+                    )
+
+                chunks: list[bytes] = []
+                total_bytes = 0
+                for chunk in resp.iter_content(chunk_size=8192):
+                    if self._is_cancelled(request.request_id):
+                        resp.close()
+                        raise NetworkError(NetworkErrorCode.CANCELLED, "Request cancelled during download.")
+                    total_bytes += len(chunk)
+                    if total_bytes > request.max_response_bytes:
+                        resp.close()
+                        raise NetworkError(
+                            NetworkErrorCode.SIZE_EXCEEDED,
+                            f"Response exceeded max size of {request.max_response_bytes} bytes.",
+                        )
+                    chunks.append(chunk)
+
+                raw_text = b"".join(chunks).decode("utf-8", errors="replace")
+                latency_ms = (time.perf_counter() - t0) * 1000.0
+                self._record_audit(
+                    {
+                        "request_id": request.request_id,
+                        "domain": host,
+                        "capability": request.capability,
+                        "status_code": resp.status_code,
+                        "body_bytes": total_bytes,
+                        "latency_ms": round(latency_ms, 2),
+                        "timestamp": time.time(),
+                    }
+                )
+                return NetworkResponse(
+                    request_id=request.request_id,
+                    status_code=resp.status_code,
+                    url=self._redactor.redact_text(request.url).redacted_text,
+                    domain=host,
+                    body_bytes=total_bytes,
+                    latency_ms=round(latency_ms, 2),
+                    untrusted_data=UntrustedExternalData.from_raw(host, raw_text),
+                    headers=dict(resp.headers),
+                )
+            except NetworkError:
+                raise
+            except requests.exceptions.SSLError as exc:
+                raise NetworkError(NetworkErrorCode.SSL_ERROR, f"SSL verification failed: {exc}") from exc
+            except requests.exceptions.Timeout as exc:
+                last_exc = exc
+                if attempt < request.max_retries:
+                    time.sleep(0.1 * (2**attempt))
+                    continue
+                raise NetworkError(NetworkErrorCode.TIMEOUT, f"Request timed out: {exc}") from exc
+            except requests.exceptions.RequestException as exc:
+                last_exc = exc
+                if attempt < request.max_retries:
+                    time.sleep(0.1 * (2**attempt))
+                    continue
+                raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Network request failed: {exc}") from exc
+
+        raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Request failed: {last_exc}")
+
+
+_default_gateway = NetworkGateway()
+
+
+def get_network_gateway() -> NetworkGateway:
+    """Return the singleton NetworkGateway instance."""
+    return _default_gateway

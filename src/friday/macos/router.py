@@ -490,6 +490,37 @@ ROUTING_PATTERNS = [
         "redact_text",
         lambda m, text: {"text": m.group(1).strip()},
     ),
+    # ── Milestone 8.1: Network Foundation & Online Permission Intents ────────
+    (
+        re.compile(r"(?i)\b(?:enable\s+online\s+mode|go\s+online|online\s+mode\s+on|internet\s+chalu\s+karo)\b"),
+        "set_network_mode",
+        lambda m, text: {"mode": "online"},
+    ),
+    (
+        re.compile(r"(?i)\b(?:go\s+offline|enable\s+offline\s+mode|offline\s+mode\s+on|internet\s+band\s+karo)\b"),
+        "set_network_mode",
+        lambda m, text: {"mode": "offline"},
+    ),
+    (
+        re.compile(r"(?i)\b(?:check\s+internet\s+connectivity|check\s+connectivity|internet\s+check\s+karo|is\s+internet\s+connected)\b"),
+        "check_internet_connectivity",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:show\s+network\s+permissions|inspect\s+network\s+permissions|network\s+permissions)\b"),
+        "inspect_network_permissions",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:network\s+status|show\s+network\s+status|operating\s+mode)\b"),
+        "get_network_status",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:cancel\s+(?:the\s+)?network\s+request)\s*([a-zA-Z0-9_-]*)\b"),
+        "cancel_network_request",
+        lambda m, text: {"request_id": m.group(1).strip() or "active"},
+    ),
 ]
 
 
@@ -507,6 +538,21 @@ def route_macos_intent(
         return False, None
 
     cleaned = user_input.strip()
+
+    if re.search(r"(?i)\b(?:internet\s+band\s+karo|go\s+offline|enable\s+offline\s+mode)\b", cleaned):
+        return True, default_registry.execute(
+            name="set_network_mode",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            mode="offline",
+        )
+    if re.search(r"(?i)\b(?:internet\s+chalu\s+karo|go\s+online|enable\s+online\s+mode)\b", cleaned):
+        return True, default_registry.execute(
+            name="set_network_mode",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            mode="online",
+        )
 
     for pat, action_name, arg_extractor in ROUTING_PATTERNS:
         match = pat.search(cleaned)
