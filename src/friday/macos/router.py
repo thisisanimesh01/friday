@@ -521,6 +521,27 @@ ROUTING_PATTERNS = [
         "cancel_network_request",
         lambda m, text: {"request_id": m.group(1).strip() or "active"},
     ),
+    # ── Milestone 8.2: Web Search & Website Understanding Intents ────────────
+    (
+        re.compile(r"(?i)\b(?:search\s+for|search\s+web\s+for|web\s+search|internet\s+par\s+search\s+karo)\s+([^\s].*)\b"),
+        "web_search",
+        lambda m, text: {"query": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:summarize\s+website|summarize\s+url|website\s+summarize\s+karo)\s+(https?://[^\s]+)\b"),
+        "summarize_url",
+        lambda m, text: {"url": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:read\s+website|read\s+url|fetch\s+website|inspect\s+url)\s+(https?://[^\s]+)\b"),
+        "read_url",
+        lambda m, text: {"url": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:export\s+website|save\s+website)\s+(https?://[^\s]+)\b"),
+        "export_website",
+        lambda m, text: {"url": m.group(1).strip()},
+    ),
 ]
 
 

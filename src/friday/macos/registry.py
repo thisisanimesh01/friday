@@ -1392,6 +1392,86 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # ── Milestone 8.2: Web Search & Website Understanding Actions ────────────
+    def _web_search_handler(query: str, limit: int = 5, provider: str = "auto") -> dict[str, Any]:
+        from friday.network.search import get_web_search_engine
+        engine = get_web_search_engine()
+        res = engine.search(query=query, limit=int(limit), provider=provider)
+        return res.to_dict()
+
+    def _read_url_handler(url: str) -> dict[str, Any]:
+        from friday.network.website import get_website_engine
+        engine = get_website_engine()
+        parsed = engine.fetch_and_parse(url)
+        return parsed.to_dict()
+
+    def _summarize_url_handler(url: str) -> dict[str, Any]:
+        from friday.network.website import get_website_engine
+        engine = get_website_engine()
+        parsed = engine.fetch_and_parse(url)
+        summary = engine.summarize(parsed)
+        return {"url": url, "summary": summary, "title": parsed.title}
+
+    def _ask_url_handler(url: str, question: str) -> dict[str, Any]:
+        from friday.network.website import get_website_engine
+        engine = get_website_engine()
+        parsed = engine.fetch_and_parse(url)
+        answer = engine.ask(parsed, question)
+        return {"url": url, "question": question, "answer": answer, "title": parsed.title}
+
+    def _export_website_handler(url: str, format_type: str = "txt") -> dict[str, Any]:
+        from friday.network.website import get_website_engine
+        engine = get_website_engine()
+        parsed = engine.fetch_and_parse(url)
+        out_p = engine.export(parsed, format_type=format_type)
+        return {"status": "success", "export_path": str(out_p)}
+
+    reg.register(
+        ActionDefinition(
+            name="web_search",
+            description="Perform a public web search via DuckDuckGo or Brave through NetworkGateway.",
+            risk=RiskTier.READ_ONLY,
+            handler=_web_search_handler,
+            arg_schema={"query": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="read_url",
+            description="Retrieve and parse a public HTTPS webpage, extracting text, headings, and tables.",
+            risk=RiskTier.READ_ONLY,
+            handler=_read_url_handler,
+            arg_schema={"url": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="summarize_url",
+            description="Retrieve and summarize a public webpage locally using Ollama qwen2.5:3b.",
+            risk=RiskTier.READ_ONLY,
+            handler=_summarize_url_handler,
+            arg_schema={"url": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="ask_url",
+            description="Answer questions grounded in public webpage content using Ollama qwen2.5:3b.",
+            risk=RiskTier.READ_ONLY,
+            handler=_ask_url_handler,
+            arg_schema={"url": str, "question": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="export_website",
+            description="Export parsed webpage contents to txt, md, or json in ~/Desktop/friday workspace/exports/.",
+            risk=RiskTier.LOW,
+            handler=_export_website_handler,
+            arg_schema={"url": str},
+        )
+    )
+
     return reg
 
 
