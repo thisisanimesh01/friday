@@ -1814,6 +1814,98 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # ── Milestone 8.6: Hybrid Online/Offline Intelligence Actions ────────────
+    def _inspect_route_handler(query: str) -> dict[str, Any]:
+        from friday.core import get_capability_router
+        router = get_capability_router()
+        decision = router.route(query)
+        return decision.to_dict()
+
+    def _preview_capability_handler(query: str) -> dict[str, Any]:
+        from friday.core import get_capability_router
+        router = get_capability_router()
+        decision = router.route(query)
+        return {
+            "query": decision.raw_query,
+            "intent": decision.intent,
+            "primary_capability": decision.primary_capability.value,
+            "target_handler": decision.target_handler,
+            "requires_network": decision.requires_network,
+            "mode": decision.mode,
+            "authorized": decision.authorized,
+            "authorization_reason": decision.authorization_reason,
+            "steps": [s.to_dict() for s in decision.plan],
+            "fallback_available": decision.fallback_available,
+        }
+
+    def _provider_availability_handler() -> dict[str, Any]:
+        from friday.network.circuit import get_connectivity_manager
+        mgr = get_connectivity_manager()
+        return mgr.status_report()
+
+    def _inspect_cache_handler() -> dict[str, Any]:
+        from friday.network.cache import get_public_cache
+        cache = get_public_cache()
+        return {
+            "entry_count": cache.size(),
+            "entries": cache.inspect(),
+        }
+
+    def _clear_cache_handler() -> dict[str, Any]:
+        from friday.network.cache import get_public_cache
+        cache = get_public_cache()
+        cleared = cache.clear()
+        return {
+            "cleared_count": cleared,
+            "status": "success",
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="inspect_route",
+            description="Inspect unified router classification, capability choice, and execution plan for a query.",
+            risk=RiskTier.READ_ONLY,
+            handler=_inspect_route_handler,
+            arg_schema={"query": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="preview_capability",
+            description="Preview capability execution plan, authorization status, and fallbacks.",
+            risk=RiskTier.READ_ONLY,
+            handler=_preview_capability_handler,
+            arg_schema={"query": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="provider_availability",
+            description="Report on-demand network connectivity and circuit breaker availability status.",
+            risk=RiskTier.READ_ONLY,
+            handler=_provider_availability_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="inspect_cache",
+            description="Inspect active non-sensitive public cache entries, sources, and freshness.",
+            risk=RiskTier.READ_ONLY,
+            handler=_inspect_cache_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="clear_cache",
+            description="Clear all non-sensitive public cache entries.",
+            risk=RiskTier.LOW,
+            handler=_clear_cache_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 

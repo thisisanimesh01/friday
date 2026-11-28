@@ -39,9 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=["offline", "online", "private", "auto"],
+        choices=["offline", "online", "hybrid", "private", "auto"],
         default=None,
-        help="Set operating mode (offline [default], online, private).",
+        help="Set operating mode (offline [default], online, hybrid, private).",
     )
     parser.add_argument(
         "--list-mics",
@@ -785,6 +785,36 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="KEY=VALUE",
         help="Pass key=value argument to --run-plugin (repeatable).",
+    )
+    # Milestone 8.6: Hybrid Online/Offline Intelligence Flags
+    parser.add_argument(
+        "--inspect-route",
+        type=str,
+        default=None,
+        metavar="QUERY",
+        help="Inspect capability router classification and execution plan for a query.",
+    )
+    parser.add_argument(
+        "--preview-capability",
+        type=str,
+        default=None,
+        metavar="QUERY",
+        help="Preview capability steps and authorization requirements for a query.",
+    )
+    parser.add_argument(
+        "--provider-availability",
+        action="store_true",
+        help="Check on-demand network connectivity and circuit breaker status.",
+    )
+    parser.add_argument(
+        "--inspect-cache",
+        action="store_true",
+        help="Inspect active non-sensitive public cache entries and expiration.",
+    )
+    parser.add_argument(
+        "--clear-cache",
+        action="store_true",
+        help="Clear all non-sensitive public cache entries.",
     )
     parser.add_argument(
         "--voice",
@@ -1797,6 +1827,47 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(res.data.get("data"), indent=2))
         else:
             print(f"Plugin Execution Error ({pid}.{act}): {res.error}")
+        return 0 if res.success else 1
+
+    # Milestone 8.6 CLI Handlers
+    if args.inspect_route:
+        from friday.macos.registry import default_registry
+        from friday.macos.router import format_action_result
+
+        res = default_registry.execute(name="inspect_route", query=args.inspect_route)
+        print(format_action_result(res))
+        return 0 if res.success else 1
+
+    if args.preview_capability:
+        from friday.macos.registry import default_registry
+        from friday.macos.router import format_action_result
+
+        res = default_registry.execute(name="preview_capability", query=args.preview_capability)
+        print(format_action_result(res))
+        return 0 if res.success else 1
+
+    if args.provider_availability:
+        from friday.macos.registry import default_registry
+        from friday.macos.router import format_action_result
+
+        res = default_registry.execute(name="provider_availability")
+        print(format_action_result(res))
+        return 0 if res.success else 1
+
+    if args.inspect_cache:
+        from friday.macos.registry import default_registry
+        from friday.macos.router import format_action_result
+
+        res = default_registry.execute(name="inspect_cache")
+        print(format_action_result(res))
+        return 0 if res.success else 1
+
+    if args.clear_cache:
+        from friday.macos.registry import default_registry
+        from friday.macos.router import format_action_result
+
+        res = default_registry.execute(name="clear_cache")
+        print(format_action_result(res))
         return 0 if res.success else 1
 
     if args.benchmark_doc:

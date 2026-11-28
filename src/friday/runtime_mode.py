@@ -6,7 +6,7 @@ import os
 from urllib.parse import urlparse
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-VALID_MODES = ("offline", "online", "private")
+VALID_MODES = ("offline", "online", "hybrid", "private")
 
 
 def validate_local_ollama_url(url: str) -> bool:
@@ -22,7 +22,7 @@ def validate_local_ollama_url(url: str) -> bool:
 def get_mode() -> str:
     """Return the active operating mode.
 
-    Defaults to 'offline' unless explicitly set to 'online' or 'private'.
+    Defaults to 'offline' unless explicitly set to 'online', 'hybrid', or 'private'.
     """
     mode = os.getenv("FRIDAY_MODE", "offline").strip().lower()
     if mode in VALID_MODES:
@@ -51,13 +51,19 @@ def is_online_mode() -> bool:
     return get_mode() == "online"
 
 
+def is_hybrid_mode() -> bool:
+    """Return True only if operating in hybrid mode."""
+    return get_mode() == "hybrid"
+
+
 def is_private_mode() -> bool:
     """Return True if operating in ephemeral private mode."""
     return get_mode() == "private"
 
 
 def external_network_allowed() -> bool:
-    """Return True only when operating in explicit online mode."""
+    """Return True only when operating in explicit online mode or authorized hybrid mode."""
+    return is_online_mode() or is_hybrid_mode()
     return is_online_mode()
 
 
