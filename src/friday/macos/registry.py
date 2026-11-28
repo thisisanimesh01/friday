@@ -1570,6 +1570,142 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # ── Milestone 8.4: Controlled Browser Automation Actions ─────────────────
+    def _browser_launch_handler(dry_run: bool = False) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.launch(dry_run=dry_run).to_dict()
+
+    def _browser_close_handler() -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.close().to_dict()
+
+    def _browser_navigate_handler(url: str, dry_run: bool = False) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.navigate(url=url, dry_run=dry_run).to_dict()
+
+    def _browser_read_page_handler() -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        text = engine.read_page()
+        return {"url": engine.active_tab.url, "title": engine.active_tab.title, "content": text}
+
+    def _browser_click_handler(target: str, dry_run: bool = False) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.click(target_name=target, dry_run=dry_run).to_dict()
+
+    def _browser_type_handler(field: str, text: str, dry_run: bool = False) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.type_text(field_name=field, text=text, dry_run=dry_run).to_dict()
+
+    def _browser_scroll_handler(direction: str = "down", amount: int = 400) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.scroll(direction=direction, amount_px=int(amount)).to_dict()
+
+    def _browser_tabs_handler(action: str = "list", tab_id: int | None = None) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        if action == "new":
+            return engine.new_tab().to_dict()
+        if action == "close" and tab_id is not None:
+            return engine.close_tab(tab_id=int(tab_id)).to_dict()
+        if action == "switch" and tab_id is not None:
+            return engine.switch_tab(tab_id=int(tab_id)).to_dict()
+        return {"tabs": engine.list_tabs(), "active_tab": engine.active_tab_id}
+
+    def _browser_download_handler(url: str, confirmed: bool = False, dry_run: bool = False) -> dict[str, Any]:
+        from friday.browser.engine import get_browser_engine
+        engine = get_browser_engine()
+        return engine.download_file(url=url, confirmed=confirmed, dry_run=dry_run).to_dict()
+
+    reg.register(
+        ActionDefinition(
+            name="browser_launch",
+            description="Launch isolated temporary browser session.",
+            risk=RiskTier.LOW,
+            handler=_browser_launch_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_close",
+            description="Close browser session and wipe ephemeral profile.",
+            risk=RiskTier.LOW,
+            handler=_browser_close_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_navigate",
+            description="Navigate active tab to an authorized public HTTPS URL.",
+            risk=RiskTier.READ_ONLY,
+            handler=_browser_navigate_handler,
+            arg_schema={"url": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_read_page",
+            description="Read clean sanitized text from active browser tab.",
+            risk=RiskTier.READ_ONLY,
+            handler=_browser_read_page_handler,
+            arg_schema={},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_click",
+            description="Click on an accessible element (button, link) in active tab.",
+            risk=RiskTier.LOW,
+            handler=_browser_click_handler,
+            arg_schema={"target": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_type",
+            description="Type non-sensitive text into an accessible form input field.",
+            risk=RiskTier.LOW,
+            handler=_browser_type_handler,
+            arg_schema={"field": str, "text": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_scroll",
+            description="Scroll active browser tab up or down.",
+            risk=RiskTier.READ_ONLY,
+            handler=_browser_scroll_handler,
+            arg_schema={"direction": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_tabs",
+            description="Manage browser tabs (list, new, switch, close).",
+            risk=RiskTier.READ_ONLY,
+            handler=_browser_tabs_handler,
+            arg_schema={"action": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="browser_download",
+            description="Download file safely to ~/Desktop/friday workspace/downloads/ with confirmation.",
+            risk=RiskTier.MEDIUM,
+            requires_confirmation=True,
+            handler=_browser_download_handler,
+            arg_schema={"url": str},
+        )
+    )
+
     return reg
 
 

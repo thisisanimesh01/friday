@@ -2,7 +2,13 @@
 
 All notable changes to **Friday** are documented in this file.
 
-## [Unreleased] - Phase 8, Milestone 8.3: Intelligent Web Research & Real-Time Information
+## [Unreleased] - Phase 8, Milestone 8.4: Controlled Browser Automation
+- **Controlled Browser Engine:** Implemented `src/friday/browser/engine.py` supporting ephemeral profile directories (`/tmp/friday_browser_XXXXXX`), zero profile/cookie/history coupling with personal browsers, tab bounds (max 5 tabs), semantic accessible DOM element discovery, navigation, clicking, typing, scrolling, and downloads.
+- **Browser Security & Prompt-Injection Defense:** Implemented `src/friday/browser/security.py` enforcing NetworkGateway destination validation, blocking unsafe schemes (`file://`, `chrome://`, `about:`, `javascript:`), SSRF destinations (loopback, RFC1918, link-local, cloud metadata), sensitive input field typing (passwords, tokens, cards), and prompt-injection detection.
+- **ActionRegistry, CLI & Multilingual Routing:** Registered 9 browser actions (`browser_launch`, `browser_close`, `browser_navigate`, `browser_read_page`, `browser_click`, `browser_type`, `browser_scroll`, `browser_tabs`, `browser_download`), added CLI flags, and English/Hindi/Hinglish intent routing.
+- **Testing & Benchmarks:** Added 120-scenario validation suite in `scripts/milestone_8_4_validation.py` (120/120 passed) and unit tests in `tests/test_controlled_browser.py` (245 total pytest tests passing).
+
+## [Phase 8, Milestone 8.3]: Intelligent Web Research & Real-Time Information
 - **Intelligent Web Research Engine:** Implemented `src/friday/network/research.py` with multi-query topic decomposition, bounded multi-source retrieval (quick=3, standard=5, deep=10 sources), syndicated duplicate detection via SHA256 content hashing, and bounded research session history.
 - **Evidence & Contradiction Verification:** Structured `EvidenceItem` tracking claim-level source URLs, canonical titles, confidence scores, and direct quotation verification; added contradiction detection across divergent reporting.
 - **Real-Time Information Adapters:** Implemented `src/friday/network/realtime.py` providing public, keyless adapters for Open-Meteo weather forecasts (`api.open-meteo.com`), Frankfurter currency exchange rates (`api.frankfurter.dev`), and Crossref academic paper discovery (`api.crossref.org`).
