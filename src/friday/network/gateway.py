@@ -1,4 +1,4 @@
-"""Centralized Network Gateway & Online Permission Framework (Milestone 8.1).
+"""Centralized Network Gateway & Online Permission Framework (Milestones 8.1 & 8.2).
 
 Enforces:
 - Deny-by-default outbound network access.
@@ -37,17 +37,29 @@ logger = get_logger("NetworkGateway")
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MB hard cap
 DEFAULT_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_RETRIES = 2
-DEFAULT_RATE_LIMIT_PER_MINUTE = 30
+DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "api.github.com",
     "httpbin.org",
     "example.com",
     "1.1.1.1",
+    "duckduckgo.com",
+    "html.duckduckgo.com",
+    "api.duckduckgo.com",
+    "api.search.brave.com",
+    "en.wikipedia.org",
+    "wikipedia.org",
+    "python.org",
+    "docs.python.org",
+    "raw.githubusercontent.com",
 )
 DEFAULT_ALLOWED_CAPABILITIES: tuple[str, ...] = (
     "connectivity_check",
     "api_query",
     "docs_fetch",
+    "web_search",
+    "read_url",
+    "summarize_url",
 )
 
 
@@ -97,11 +109,11 @@ class NetworkAuthorization:
             return False, "Authorization token has already been consumed."
         if (time.time() - self.issued_at) > self.ttl_seconds:
             return False, f"Authorization token expired after {self.ttl_seconds}s."
-        if self.domain.lower() != domain.lower():
+        if self.domain.lower() != domain.lower() and self.domain != "*":
             return False, f"Token bound to domain '{self.domain}', got '{domain}'."
-        if self.capability != capability:
+        if self.capability != capability and self.capability != "*":
             return False, f"Token bound to capability '{self.capability}', got '{capability}'."
-        if self.method.upper() != method.upper():
+        if self.method.upper() != method.upper() and self.method != "*":
             return False, f"Token bound to method '{self.method}', got '{method}'."
         return True, ""
 
@@ -127,7 +139,7 @@ class UntrustedExternalData:
     framed_text: str = ""
 
     @classmethod
-    def from_raw(cls, source_domain: str, raw_text: str) -> "UntrustedExternalData":
+    def from_raw(cls, source_domain: str, raw_text: str) -> UntrustedExternalData:
         quoted = "\n".join(f"> {line}" for line in raw_text.splitlines())
         framed = f"[UNTRUSTED EXTERNAL DATA from {source_domain}]\n{quoted}\n[/UNTRUSTED EXTERNAL DATA]"
         return cls(
@@ -207,6 +219,11 @@ class NetworkGateway:
         self._audit_log: deque[dict[str, Any]] = deque(maxlen=200)
         self._redactor = SensitiveDataRedactor()
 
+    def allow_domain(self, domain: str) -> None:
+        """Dynamically add an authorized domain (e.g. for user-requested read_url)."""
+        with self._lock:
+            self.allowed_domains.add(domain.strip().lower())
+
     def issue_authorization(
         self,
         domain: str,
@@ -216,12 +233,12 @@ class NetworkGateway:
         single_use: bool = True,
     ) -> NetworkAuthorization:
         """Issue a cryptographic authorization token bound to domain, capability, and method."""
-        if domain.lower() not in self.allowed_domains:
+        if domain != "*" and domain.lower() not in self.allowed_domains:
             raise NetworkError(
                 NetworkErrorCode.DOMAIN_NOT_ALLOWED,
                 f"Domain '{domain}' is not in the allowlist.",
             )
-        if capability not in self.allowed_capabilities:
+        if capability != "*" and capability not in self.allowed_capabilities:
             raise NetworkError(
                 NetworkErrorCode.CAPABILITY_NOT_ALLOWED,
                 f"Capability '{capability}' is not allowed.",

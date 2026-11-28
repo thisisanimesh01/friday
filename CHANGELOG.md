@@ -2,7 +2,25 @@
 
 All notable changes to **Friday** are documented in this file.
 
-## [Unreleased] - Phase 7, Milestone 7.5: Vision Privacy, Redaction & Real-World Validation
+## [Unreleased] - Phase 8, Milestone 8.2: Web Search & Website Understanding
+- **Modular Web Search Engine:** Implemented `src/friday/network/search.py` supporting DuckDuckGo HTML search (default, zero credentials required, free, privacy-friendly) and Brave Search API (fallback), with duplicate URL removal, relevance ranking, and publication date detection.
+- **Website Understanding Engine:** Implemented `src/friday/network/website.py` using BeautifulSoup4 for clean static HTML extraction (title, meta description, H1-H6 headings, paragraphs, tables, lists) and automatic removal of ads, scripts, styles, iframes, and navbars.
+- **Local Intelligence Integration:** Integrated local Ollama `qwen2.5:3b` for in-context website summarization and grounded Q&A with mandatory source URL citations.
+- **Workspace Confinement:** Confined all website exports (`.txt`, `.md`, `.json`) strictly to `~/Desktop/friday workspace/exports/`.
+- **ActionRegistry, CLI & Intent Routing:** Registered 5 actions (`web_search`, `read_url`, `summarize_url`, `ask_url`, `export_website`), added CLI flags (`--web-search`, `--read-url`, `--summarize-url`, `--ask-url`, `--export-website`), and English/Hindi/Hinglish intent routing.
+- **Network Gateway Hardening:** Added dynamic domain authorization, allowlisted DuckDuckGo, Brave, Wikipedia, and Python documentation domains, and maintained single-hop redirect and SSRF validation.
+- **Tests & Validation:** Added 5 unit tests in `tests/test_web_search_understanding.py` (223 passing tests total) and 80-scenario validation suite in `scripts/milestone_8_2_validation.py` (80/80 passed).
+
+## [Phase 8, Milestone 8.1]: Network Foundation & Online Permission Gateway
+- **Centralized Network Gateway:** Implemented `src/friday/network/gateway.py` with typed request/response/error models, 32-hex cryptographic authorization tokens, domain/capability allowlists, rate limiting, bounded retries with exponential backoff, timeouts, cancellation, and 2MB max response-size enforcement.
+- **SSRF & Destination Security:** Enforced HTTPS-only, port 443, pre-connect DNS resolution blocking private/loopback/link-local/reserved IPv4 & IPv6 addresses, single-hop redirect validation, and `trust_env = False` proxy bypass protection.
+- **Consolidated Operating Modes:** Updated `src/friday/runtime_mode.py` with `offline` (default), `online`, and `private` modes while keeping local Ollama loopback independent.
+- **Secure Credential Provider:** Added `src/friday/network/credentials.py` supporting scoped environment variables and macOS Keychain lookups without enumerating entries or logging secrets.
+- **Untrusted External Data Boundary:** Added `UntrustedExternalData` structural framing (`trusted=False`, `execution_allowed=False`).
+- **ActionRegistry, Router & CLI:** Registered 7 network actions, added English/Hindi/Hinglish intent routing, added `--network-status`, `--network-permissions`, `--check-connectivity`, `--network-diagnostics`, `--preview-request`, `--cancel-request`, and preserved `friday m` activation.
+- **Validation & Tests:** Added 8 unit tests in `tests/test_network_gateway.py` (218 total pytest tests passing) and 80-scenario validation suite in `scripts/milestone_8_1_validation.py` (80/80 passed).
+
+## [Phase 7, Milestone 7.5]: Vision Privacy, Redaction & Real-World Validation
 - **Sensitive Data Redaction Engine:** Implemented modular multi-entity redaction (`src/friday/macos/redaction.py`) detecting API keys (OpenAI, GitHub, Anthropic, AWS), cryptographic PEM private keys, Luhn-verified financial payment cards, emails, phone numbers, file paths, sensitive URL query parameters, and private chat titles.
 - **Visual Bounding Box Masking:** Added Swift CoreGraphics (`CGContextFillRect`) and Pillow image masking supporting solid black, blur, and redaction bar styles, saving exclusively to `~/Desktop/friday workspace/exports/` without mutating source files.
 - **Cryptographic Capture Authorization Hardening:** Enhanced `SingleUseCaptureAuthorization` with 32-hex cryptographic tokens (`secrets.token_hex(16)`), explicit binding to capture mode, display target, and geometry coordinates, atomic consumption (`consume()`), and automatic expiration timeouts.

@@ -581,6 +581,59 @@ def build_parser() -> argparse.ArgumentParser:
         help="Cancel an active or pending network request by ID.",
     )
     parser.add_argument(
+        "--web-search",
+        type=str,
+        default=None,
+        metavar="QUERY",
+        help="Search public web using DuckDuckGo or Brave through NetworkGateway.",
+    )
+    parser.add_argument(
+        "--search-limit",
+        type=int,
+        default=5,
+        help="Maximum search results to return (default: 5).",
+    )
+    parser.add_argument(
+        "--search-provider",
+        choices=["auto", "duckduckgo", "brave"],
+        default="auto",
+        help="Web search provider backend (default: auto -> duckduckgo).",
+    )
+    parser.add_argument(
+        "--read-url",
+        type=str,
+        default=None,
+        metavar="URL",
+        help="Retrieve and parse a public HTTPS webpage into clean structured text.",
+    )
+    parser.add_argument(
+        "--summarize-url",
+        type=str,
+        default=None,
+        metavar="URL",
+        help="Summarize a public webpage locally using Ollama qwen2.5:3b.",
+    )
+    parser.add_argument(
+        "--ask-url",
+        nargs=2,
+        default=None,
+        metavar=("URL", "QUESTION"),
+        help="Ask a question grounded in a public webpage's contents.",
+    )
+    parser.add_argument(
+        "--export-website",
+        type=str,
+        default=None,
+        metavar="URL",
+        help="Export parsed webpage contents to ~/Desktop/friday workspace/exports/.",
+    )
+    parser.add_argument(
+        "--website-export-format",
+        choices=["txt", "md", "json"],
+        default="txt",
+        help="Export format for website extraction (txt, md, json).",
+    )
+    parser.add_argument(
         "--voice",
         type=str,
         default=None,
@@ -1263,6 +1316,68 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.macos.registry import default_registry
         res = default_registry.execute("cancel_network_request", request_id=args.cancel_request)
         print(json.dumps(res.data, indent=2))
+        return 0 if res.success else 1
+
+    if args.web_search:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute(
+            "web_search",
+            query=args.web_search,
+            limit=args.search_limit,
+            provider=args.search_provider,
+        )
+        if res.success and isinstance(res.data, dict):
+            results = res.data.get("results", [])
+            print(f"\nWeb Search Results for '{args.web_search}' ({len(results)} found):")
+            for idx, item in enumerate(results, 1):
+                print(f"\n{idx}. {item.get('title')}")
+                print(f"   URL: {item.get('url')}")
+                if item.get("snippet"):
+                    print(f"   Snippet: {item.get('snippet')}")
+        else:
+            print(f"Web search error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.read_url:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("read_url", url=args.read_url)
+        if res.success and isinstance(res.data, dict):
+            print(f"\n--- Webpage: {res.data.get('title')} ---")
+            print(f"Domain: {res.data.get('domain')}")
+            print(f"URL: {res.data.get('url')}\n")
+            print(res.data.get("clean_text_preview", ""))
+        else:
+            print(f"Read URL error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.summarize_url:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("summarize_url", url=args.summarize_url)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nWebsite Summary ({res.data.get('title')}):")
+            print(res.data.get("summary", ""))
+        else:
+            print(f"Summarize URL error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.ask_url:
+        from friday.macos.registry import default_registry
+        url, question = args.ask_url
+        res = default_registry.execute("ask_url", url=url, question=question)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nAnswer for: {res.data.get('question')}")
+            print(res.data.get("answer", ""))
+        else:
+            print(f"Ask URL error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.export_website:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("export_website", url=args.export_website, format_type=args.website_export_format)
+        if res.success and isinstance(res.data, dict):
+            print(f"Exported website to: {res.data.get('export_path')}")
+        else:
+            print(f"Export website error: {res.error}")
         return 0 if res.success else 1
         print("=======================================================\n")
         return 0

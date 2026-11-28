@@ -151,7 +151,7 @@ python3 -m compileall -q .
   - **Milestone 7.5:** Vision Privacy, Redaction & Real-World Validation — **Completed**.
 * **Phase 8 — Online Intelligence & Plugins:**
   - **Milestone 8.1:** Network Foundation & Online Permission Gateway — **Completed**.
-  - **Milestone 8.2:** Web Search & Website Understanding.
+  - **Milestone 8.2:** Web Search & Website Understanding — **Completed**.
   - **Milestone 8.3:** Intelligent Web Research & Real-Time Information.
   - **Milestone 8.4:** Controlled Browser Automation.
   - **Milestone 8.5:** Plugin Framework & External API Integration.
