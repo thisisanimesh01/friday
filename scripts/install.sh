@@ -39,6 +39,7 @@ fi
 # ── 2. Install project dependencies ─────────────────────────────────────────
 echo "→  Installing dependencies..."
 "${FRIDAY_VENV}/bin/pip" install --quiet -e "${FRIDAY_ROOT}"
+"${FRIDAY_VENV}/bin/python3" -c "import requests, bs4; print('✓  Core runtime dependencies verified (requests, beautifulsoup4).')"
 echo "✓  Dependencies installed."
 
 # ── 3. Write the global shim ─────────────────────────────────────────────────
