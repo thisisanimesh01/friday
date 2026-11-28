@@ -14,6 +14,7 @@ Enforces:
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import secrets
 import socket
@@ -26,8 +27,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 import requests
-from friday.logger import get_logger
 
+from friday.logger import get_logger
 from friday.macos.redaction import SensitiveDataRedactor
 from friday.runtime_mode import external_network_allowed, get_mode, is_private_mode
 from friday.security.privacy_guard import is_path_permanently_protected
@@ -106,13 +107,20 @@ class NetworkAuthorization:
     domain: str
     capability: str
     method: str = "GET"
+    payload_hash: str | None = None
     issued_at: float = field(default_factory=time.time)
     ttl_seconds: float = 30.0
     single_use: bool = True
     consumed: bool = False
     revoked: bool = False
 
-    def is_valid(self, domain: str, capability: str, method: str = "GET") -> tuple[bool, str]:
+    def is_valid(
+        self,
+        domain: str,
+        capability: str,
+        method: str = "GET",
+        payload: str | bytes | None = None,
+    ) -> tuple[bool, str]:
         if self.revoked:
             return False, "Authorization token has been revoked."
         if self.single_use and self.consumed:
@@ -125,6 +133,11 @@ class NetworkAuthorization:
             return False, f"Token bound to capability '{self.capability}', got '{capability}'."
         if self.method.upper() != method.upper() and self.method != "*":
             return False, f"Token bound to method '{self.method}', got '{method}'."
+        if self.payload_hash is not None:
+            raw_b = payload.encode("utf-8") if isinstance(payload, str) else (payload or b"")
+            h = hashlib.sha256(raw_b).hexdigest()
+            if h != self.payload_hash:
+                return False, f"Token payload hash mismatch. Expected {self.payload_hash[:8]}..., got {h[:8]}..."
         return True, ""
 
     def consume(self) -> None:
@@ -239,10 +252,11 @@ class NetworkGateway:
         domain: str,
         capability: str = "api_query",
         method: str = "GET",
+        payload: str | bytes | None = None,
         ttl_seconds: float = 30.0,
         single_use: bool = True,
     ) -> NetworkAuthorization:
-        """Issue a cryptographic authorization token bound to domain, capability, and method."""
+        """Issue a cryptographic authorization token bound to domain, capability, method, and optional payload."""
         if domain != "*" and domain.lower() not in self.allowed_domains:
             raise NetworkError(
                 NetworkErrorCode.DOMAIN_NOT_ALLOWED,
@@ -253,11 +267,18 @@ class NetworkGateway:
                 NetworkErrorCode.CAPABILITY_NOT_ALLOWED,
                 f"Capability '{capability}' is not allowed.",
             )
+
+        p_hash: str | None = None
+        if payload is not None:
+            raw_b = payload.encode("utf-8") if isinstance(payload, str) else payload
+            p_hash = hashlib.sha256(raw_b).hexdigest()
+
         auth = NetworkAuthorization(
             nonce=secrets.token_hex(16),
             domain=domain.lower(),
             capability=capability,
             method=method.upper(),
+            payload_hash=p_hash,
             ttl_seconds=ttl_seconds,
             single_use=single_use,
         )
@@ -441,7 +462,12 @@ class NetworkGateway:
                 NetworkErrorCode.UNAUTHORIZED,
                 "Explicit NetworkAuthorization token is required.",
             )
-        valid, reason = authorization.is_valid(host, request.capability, request.method)
+        valid, reason = authorization.is_valid(
+            domain=host,
+            capability=request.capability,
+            method=request.method,
+            payload=request.body,
+        )
         if not valid:
             raise NetworkError(NetworkErrorCode.UNAUTHORIZED, reason)
 
