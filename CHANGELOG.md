@@ -2,7 +2,15 @@
 
 All notable changes to **Friday** are documented in this file.
 
-## [Unreleased] - Phase 8, Milestone 8.2: Web Search & Website Understanding
+## [Unreleased] - Phase 8, Milestone 8.3: Intelligent Web Research & Real-Time Information
+- **Intelligent Web Research Engine:** Implemented `src/friday/network/research.py` with multi-query topic decomposition, bounded multi-source retrieval (quick=3, standard=5, deep=10 sources), syndicated duplicate detection via SHA256 content hashing, and bounded research session history.
+- **Evidence & Contradiction Verification:** Structured `EvidenceItem` tracking claim-level source URLs, canonical titles, confidence scores, and direct quotation verification; added contradiction detection across divergent reporting.
+- **Real-Time Information Adapters:** Implemented `src/friday/network/realtime.py` providing public, keyless adapters for Open-Meteo weather forecasts (`api.open-meteo.com`), Frankfurter currency exchange rates (`api.frankfurter.dev`), and Crossref academic paper discovery (`api.crossref.org`).
+- **ActionRegistry, Router & CLI:** Registered 6 new actions (`research_topic`, `get_weather`, `get_news`, `find_papers`, `get_exchange_rate`, `fact_check`), mapped natural language routing intents, and added CLI flags (`--research`, `--research-depth`, `--weather`, `--news`, `--find-papers`, `--exchange-rate`, `--fact-check`).
+- **Network Gateway Hardening:** Added `api.open-meteo.com`, `api.crossref.org`, `export.arxiv.org`, and `api.frankfurter.dev` to allowlisted domains with dedicated capabilities (`research`, `weather`, `news`, `papers`, `market`).
+- **Validation & Test Suite:** Added 100-scenario validation suite in `scripts/milestone_8_3_validation.py` (100/100 passed) and unit tests in `tests/test_intelligent_research.py` (237 total pytest tests passing).
+
+## [Phase 8, Milestone 8.2]: Web Search & Website Understanding
 - **Modular Web Search Engine:** Implemented `src/friday/network/search.py` supporting DuckDuckGo HTML search (default, zero credentials required, free, privacy-friendly) and Brave Search API (fallback), with duplicate URL removal, relevance ranking, and publication date detection.
 - **Website Understanding Engine:** Implemented `src/friday/network/website.py` using BeautifulSoup4 for clean static HTML extraction (title, meta description, H1-H6 headings, paragraphs, tables, lists) and automatic removal of ads, scripts, styles, iframes, and navbars.
 - **Local Intelligence Integration:** Integrated local Ollama `qwen2.5:3b` for in-context website summarization and grounded Q&A with mandatory source URL citations.

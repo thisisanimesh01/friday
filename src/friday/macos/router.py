@@ -302,7 +302,7 @@ ROUTING_PATTERNS = [
     ),
     # Thermal status
     (
-        re.compile(r"(?i)\b(?:thermal\s+status|temperature|is\s+mac\s+hot|throttling)\b"),
+        re.compile(r"(?i)\b(?:thermal\s+status|mac\s+temperature|cpu\s+temperature|is\s+mac\s+hot|throttling)\b"),
         "get_thermal",
         lambda m, text: {},
     ),
@@ -541,6 +541,37 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)\b(?:export\s+website|save\s+website)\s+(https?://[^\s]+)\b"),
         "export_website",
         lambda m, text: {"url": m.group(1).strip()},
+    ),
+    # ── Milestone 8.3: Intelligent Research & Real-Time Info Intents ─────────
+    (
+        re.compile(r"(?i)\b(?:research|deep\s+research|research\s+on|topic\s+research|research\s+karo)\s+([^\s].*)\b"),
+        "research_topic",
+        lambda m, text: {"topic": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:weather\s+in|weather\s+of|temperature\s+in|mausam\s+kaisa\s+hai\s+in)\s+([a-zA-Z\s]+)\b"),
+        "get_weather",
+        lambda m, text: {"city": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:latest\s+news\s+on|news\s+about|khabrein\s+kya\s+hain\s+about)\s+([^\s].*)\b"),
+        "get_news",
+        lambda m, text: {"topic": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:find\s+papers\s+on|find\s+research\s+papers\s+for|search\s+papers\s+for|papers\s+on)\s+([^\s].*)\b"),
+        "find_papers",
+        lambda m, text: {"query": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:exchange\s+rate\s+for|convert\s+currency|rate\s+of)\s+([a-zA-Z]{3})\s+(?:to|into)\s+([a-zA-Z]{3})\b"),
+        "get_exchange_rate",
+        lambda m, text: {"base": m.group(1).upper().strip(), "target": m.group(2).upper().strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:fact\s+check|verify\s+claim|sach\s+hai\s+kya)\s+([^\s].*)\b"),
+        "fact_check",
+        lambda m, text: {"claim": m.group(1).strip()},
     ),
 ]
 
