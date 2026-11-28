@@ -658,6 +658,55 @@ def route_macos_intent(
 
     cleaned = user_input.strip()
 
+    # Milestone 8.5: Plugin framework intents (high precedence before generic app launch/quit)
+    m_list_plugin = re.search(r"(?i)\b(?:list\s+plugins|show\s+(?:all\s+)?plugins|plugins\s+list|plugins\s+dikhao|kaun\s+se\s+plugins\s+hain)\b", cleaned)
+    if m_list_plugin:
+        return True, default_registry.execute(
+            name="list_plugins",
+            dry_run=dry_run,
+            confirmed=confirmed,
+        )
+
+    m_enable_plugin = re.search(r"(?i)\b(?:enable\s+plugin|turn\s+on\s+plugin|activate\s+plugin)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
+                      re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:enable\s+karo|chalu\s+karo|activate\s+karo)\b", cleaned)
+    if m_enable_plugin:
+        return True, default_registry.execute(
+            name="enable_plugin",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            plugin_id=m_enable_plugin.group(1).lower(),
+        )
+
+    m_disable_plugin = re.search(r"(?i)\b(?:disable\s+plugin|turn\s+off\s+plugin|deactivate\s+plugin)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
+                       re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:disable\s+karo|band\s+karo|deactivate\s+karo)\b", cleaned)
+    if m_disable_plugin:
+        return True, default_registry.execute(
+            name="disable_plugin",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            plugin_id=m_disable_plugin.group(1).lower(),
+        )
+
+    m_plugin_info = re.search(r"(?i)\b(?:plugin\s+info|describe\s+plugin|inspect\s+plugin)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
+                    re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:info|details|kya\s+hai)\b", cleaned)
+    if m_plugin_info:
+        return True, default_registry.execute(
+            name="plugin_info",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            plugin_id=m_plugin_info.group(1).lower(),
+        )
+
+    m_plugin_health = re.search(r"(?i)\b(?:plugin\s+health|check\s+plugin\s+health)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
+                      re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:health|status)\b", cleaned)
+    if m_plugin_health:
+        return True, default_registry.execute(
+            name="plugin_health",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            plugin_id=m_plugin_health.group(1).lower(),
+        )
+
     if re.search(r"(?i)\b(?:internet\s+band\s+karo|go\s+offline|enable\s+offline\s+mode)\b", cleaned):
         return True, default_registry.execute(
             name="set_network_mode",
