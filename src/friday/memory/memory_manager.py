@@ -14,7 +14,7 @@ import numpy as np
 from pathlib import Path
 from dotenv import load_dotenv
 
-from memory.local import (
+from friday.memory.local import (
     clear_all_memory,
     delete_memory_by_id,
     delete_memory_by_text,
@@ -26,16 +26,16 @@ from memory.local import (
     save_local,
     set_preference,
 )
-from memory.embedder import embed
-from memory.sync import is_online, sync
-from memory.supabase import save_cloud
-from memory.intelligence import (
+from friday.memory.embedder import embed
+from friday.memory.sync import is_online, sync
+from friday.memory.supabase import save_cloud
+from friday.memory.intelligence import (
     extract_preference_category,
     find_conflicting_memories,
     sanitize_memory_text,
     should_store_memory,
 )
-from logger import get_logger
+from friday.logger import get_logger
 
 load_dotenv()
 logger = get_logger("MemoryManager")
@@ -235,7 +235,7 @@ def store_memory(
     memory_store.append((new_id, user_clean, emb_arr))
 
     # Cloud sync prevention: strictly block cloud sync if in offline mode or private session
-    from runtime_mode import is_offline_mode
+    from friday.runtime_mode import is_offline_mode
     if is_online() and not is_offline_mode() and not is_private_session():
         try:
             save_cloud(user_clean, bot_text, emb_arr.tolist())

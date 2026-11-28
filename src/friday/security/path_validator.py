@@ -1,6 +1,6 @@
 import os
 
-from security.privacy_guard import (
+from friday.security.privacy_guard import (
     WORKSPACE_ROOT,
     is_path_permanently_protected,
     validate_workspace_path,

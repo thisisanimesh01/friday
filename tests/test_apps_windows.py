@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from macos.apps_windows import (
+from friday.macos.apps_windows import (
     get_active_application,
     hide_application,
     launch_application,
@@ -25,8 +25,8 @@ from macos.apps_windows import (
     switch_application,
     toggle_fullscreen_window,
 )
-from macos.media_capture import capture_camera_photo, capture_screenshot
-from macos.router import route_macos_intent
+from friday.macos.media_capture import capture_camera_photo, capture_screenshot
+from friday.macos.router import route_macos_intent
 
 
 def test_app_name_resolution():
@@ -114,7 +114,7 @@ def test_media_capture_workspace_isolation(tmp_path, monkeypatch):
     """Verify camera and screenshot output are strictly saved into workspace."""
     fake_workspace = tmp_path / "friday workspace"
     fake_workspace.mkdir()
-    monkeypatch.setattr("security.privacy_guard.WORKSPACE_ROOT", fake_workspace)
+    monkeypatch.setattr("friday.security.privacy_guard.WORKSPACE_ROOT", fake_workspace)
 
     # Test camera photo target
     with patch("subprocess.run") as mock_run:

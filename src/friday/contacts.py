@@ -1,6 +1,6 @@
 import json
 import os
-from logger import get_logger
+from friday.logger import get_logger
 
 logger = get_logger("Contacts")
 _DIR = os.path.dirname(os.path.abspath(__file__))

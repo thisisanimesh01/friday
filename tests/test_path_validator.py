@@ -1,7 +1,8 @@
 import os
 
 import pytest
-from security import path_validator
+
+from friday.security import path_validator
 
 
 def test_get_safe_path_strips_traversal(tmp_path, monkeypatch):

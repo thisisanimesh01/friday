@@ -39,18 +39,29 @@ User Terminal (friday / python3 main.py)
 
 ## Installation & Configuration
 
+### One-Step Automated Installation (Recommended)
+```bash
+# Clone the repository
+git clone https://github.com/thisisanimesh01/friday.git
+cd friday
+
+# Run the automated installer (sets up venv, installs dependencies, creates global launcher)
+chmod +x scripts/install.sh
+./scripts/install.sh
+```
+
+### Manual Installation
 ```bash
 # 1. Clone the repository
 git clone https://github.com/thisisanimesh01/friday.git
 cd friday
 
 # 2. Create & activate a virtual environment
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 
-# 3. Install dependencies (or editable package)
-pip install -r requirements.txt
-pip install -e .
+# 3. Install dependencies in editable mode
+pip install -e ".[dev]"
 
 # 4. Configure environment variables
 cp .env.example .env

@@ -7,22 +7,22 @@ import requests
 from friday import runtime_mode
 
 # Stub heavy optional dependencies (numpy, supabase) for lightweight CI
-if "memory.memory_manager" not in sys.modules:
+if "friday.memory.memory_manager" not in sys.modules:
     try:
-        from memory import memory_manager as _mm
+        from friday.memory import memory_manager as _mm
     except Exception:
-        _mm = ModuleType("memory.memory_manager")
+        _mm = ModuleType("friday.memory.memory_manager")
         _mm.store_memory = MagicMock()
         _mm.retrieve_memory = MagicMock(return_value=[])
-        sys.modules["memory.memory_manager"] = _mm
+        sys.modules["friday.memory.memory_manager"] = _mm
 
-if "memory.supabase" not in sys.modules:
-    _sb = ModuleType("memory.supabase")
+if "friday.memory.supabase" not in sys.modules:
+    _sb = ModuleType("friday.memory.supabase")
     _sb.save_cloud = MagicMock()
-    sys.modules["memory.supabase"] = _sb
+    sys.modules["friday.memory.supabase"] = _sb
 
-import commands  # noqa: E402
-from memory import sync  # noqa: E402
+from friday import commands  # noqa: E402
+from friday.memory import sync  # noqa: E402
 
 
 def test_validate_local_ollama_url():

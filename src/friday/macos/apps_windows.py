@@ -16,7 +16,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from logger import get_logger
+from friday.logger import get_logger
 
 logger = get_logger("MacOSAppWindow")
 

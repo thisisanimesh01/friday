@@ -84,3 +84,107 @@ def test_cli_launcher_invocation_subprocesses():
     )
     assert res_help.returncode == 0
     assert "usage: friday" in res_help.stdout
+
+
+def test_core_package_modules_import_cleanly():
+    """Verify all internal Friday modules import using proper package namespace."""
+    import friday
+    import friday.app
+    import friday.brain
+    import friday.browser.engine
+    import friday.browser.security
+    import friday.browser_manager
+    import friday.cli
+    import friday.commands
+    import friday.contacts
+    import friday.intent_parser
+    import friday.llm_router
+    import friday.logger
+    import friday.macos.applescript_automation
+    import friday.macos.apps_windows
+    import friday.macos.desktop_context
+    import friday.macos.document_intelligence
+    import friday.macos.media_capture
+    import friday.macos.ocr
+    import friday.macos.redaction
+    import friday.macos.registry
+    import friday.macos.router
+    import friday.macos.shortcuts_automation
+    import friday.macos.system_settings
+    import friday.macos.workflows
+    import friday.maps
+    import friday.memory.intelligence
+    import friday.memory.local
+    import friday.memory.memory_manager
+    import friday.memory.sync
+    import friday.network.credentials
+    import friday.network.gateway
+    import friday.network.realtime
+    import friday.network.research
+    import friday.network.search
+    import friday.network.website
+    import friday.news
+    import friday.personality
+    import friday.plugin_loader
+    import friday.reminder
+    import friday.runtime_mode
+    import friday.sandbox.file_manager
+    import friday.security.action_guard
+    import friday.security.path_validator
+    import friday.security.permission_manager
+    import friday.security.privacy_guard
+    import friday.time_date
+    import friday.weather
+
+    assert friday.__version__ is not None
+    assert callable(friday.cli.main)
+    assert callable(friday.app.run_friday)
+
+
+def test_cli_launcher_from_diverse_working_directories(tmp_path):
+    """Verify executing main.py works seamlessly from home, workspace, or arbitrary temp directories."""
+    repo_root = Path(__file__).resolve().parent.parent
+    main_py = repo_root / "main.py"
+
+    candidate_dirs = [
+        str(Path.home()),
+        str(repo_root),
+        str(tmp_path),
+    ]
+
+    for cwd in candidate_dirs:
+        # Check --version
+        proc_v = subprocess.run(
+            [sys.executable, str(main_py), "--version"],
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            check=False,
+        )
+        assert proc_v.returncode == 0, f"Failed --version from {cwd}: {proc_v.stderr}"
+        assert __version__ in proc_v.stdout
+
+        # Check -h
+        proc_h = subprocess.run(
+            [sys.executable, str(main_py), "-h"],
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            check=False,
+        )
+        assert proc_h.returncode == 0, f"Failed -h from {cwd}: {proc_h.stderr}"
+        assert "usage: friday" in proc_h.stdout
+
+        # Check interactive dry-run 'm' with empty stdin (instant exit)
+        proc_m = subprocess.run(
+            [sys.executable, str(main_py), "m"],
+            input="",
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            timeout=10,
+            check=False,
+        )
+        assert proc_m.returncode == 0, f"Failed 'm' activation from {cwd}: {proc_m.stderr}"
+        assert "FRIDAY" in proc_m.stdout or "admin:" in proc_m.stdout
+

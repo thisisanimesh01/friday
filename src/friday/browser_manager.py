@@ -1,6 +1,6 @@
 import subprocess
 import urllib.parse
-from logger import get_logger
+from friday.logger import get_logger
 import time
 import os
 import html

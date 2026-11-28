@@ -3,8 +3,8 @@ import json
 import requests
 from dotenv import load_dotenv
 from groq import Groq
-from logger import get_logger
-from runtime_mode import cloud_fallback_allowed, is_offline_mode
+from friday.logger import get_logger
+from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
 import re
 
 load_dotenv()
@@ -250,7 +250,7 @@ def route_command(user_input):
         return {"intent": "get_news", "args": {"query": user_input}}
 
     # Files / Folders fallbacks
-    from sandbox.file_manager import BASE_DIR
+    from friday.sandbox.file_manager import BASE_DIR
     m_create_file = re.search(r"(?:create|make)\s+(?:file\s+)?([\w\.\-]+)", lower)
     if m_create_file and ("file" in lower or "." in m_create_file.group(1)):
         return {"intent": "create_file", "args": {"filename": m_create_file.group(1)}}

@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from bs4 import BeautifulSoup
-from logger import get_logger
+from friday.logger import get_logger
 
 from friday.network.credentials import get_credential_provider
 from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway

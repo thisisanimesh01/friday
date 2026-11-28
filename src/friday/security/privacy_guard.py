@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from logger import get_logger
+from friday.logger import get_logger
 
 logger = get_logger("PrivacyGuard")
 

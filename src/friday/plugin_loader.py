@@ -7,7 +7,7 @@ PLUGIN_FOLDER = os.path.join(_DIR, "plugins")
 plugins = {}
 
 
-from logger import get_logger
+from friday.logger import get_logger
 
 logger = get_logger("PluginLoader")
 

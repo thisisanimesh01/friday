@@ -41,8 +41,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from logger import get_logger
-from security.privacy_guard import (
+from friday.logger import get_logger
+from friday.security.privacy_guard import (
     PrivacyViolationError,
     ensure_workspace_layout,
     get_workspace_path,

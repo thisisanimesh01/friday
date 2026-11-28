@@ -1,4 +1,4 @@
-from intent_parser import detect_intent, extract_filename
+from friday.intent_parser import detect_intent, extract_filename
 
 
 def test_extract_filename_matches_extension():

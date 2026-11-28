@@ -9,7 +9,7 @@ import os
 import subprocess
 import requests
 from dotenv import load_dotenv
-from logger import get_logger
+from friday.logger import get_logger
 
 load_dotenv()
 logger = get_logger("GitHubPlugin")
