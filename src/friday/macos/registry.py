@@ -1472,6 +1472,104 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # ── Milestone 8.3: Intelligent Web Research & Real-Time Info Actions ─────
+    def _research_topic_handler(topic: str, depth: str = "standard", dry_run: bool = False) -> dict[str, Any]:
+        from friday.network.research import ResearchDepth, get_research_engine
+        engine = get_research_engine()
+        d_enum = ResearchDepth.DEEP if depth.lower() == "deep" else (ResearchDepth.QUICK if depth.lower() == "quick" else ResearchDepth.STANDARD)
+        report = engine.conduct_research(topic=topic, depth=d_enum, dry_run=dry_run)
+        return report.to_dict()
+
+    def _get_weather_handler(city: str, dry_run: bool = False) -> dict[str, Any]:
+        from friday.network.realtime import get_realtime_engine
+        engine = get_realtime_engine()
+        w = engine.get_weather(city=city, dry_run=dry_run)
+        return w.to_dict()
+
+    def _get_news_handler(topic: str, limit: int = 5, dry_run: bool = False) -> dict[str, Any]:
+        from friday.network.realtime import get_realtime_engine
+        engine = get_realtime_engine()
+        news = engine.get_news(topic=topic, limit=int(limit), dry_run=dry_run)
+        return {"topic": topic, "articles": [n.to_dict() for n in news]}
+
+    def _find_papers_handler(query: str, limit: int = 5, dry_run: bool = False) -> dict[str, Any]:
+        from friday.network.realtime import get_realtime_engine
+        engine = get_realtime_engine()
+        papers = engine.find_papers(query=query, limit=int(limit), dry_run=dry_run)
+        return {"query": query, "papers": [p.to_dict() for p in papers]}
+
+    def _get_exchange_rate_handler(base: str = "USD", target: str = "INR", dry_run: bool = False) -> dict[str, Any]:
+        from friday.network.realtime import get_realtime_engine
+        engine = get_realtime_engine()
+        rate = engine.get_exchange_rate(base=base, target=target, dry_run=dry_run)
+        return rate.to_dict()
+
+    def _fact_check_handler(claim: str, dry_run: bool = False) -> dict[str, Any]:
+        from friday.network.research import ResearchDepth, get_research_engine
+        engine = get_research_engine()
+        report = engine.conduct_research(topic=f"Fact check: {claim}", depth=ResearchDepth.QUICK, dry_run=dry_run)
+        return {
+            "claim": claim,
+            "verdict": report.summary,
+            "evidence": [e.to_dict() for e in report.evidence],
+            "contradictions": report.contradictions,
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="research_topic",
+            description="Decompose, search, retrieve multi-source evidence and synthesize research report.",
+            risk=RiskTier.READ_ONLY,
+            handler=_research_topic_handler,
+            arg_schema={"topic": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="get_weather",
+            description="Retrieve real-time weather and forecast via Open-Meteo API.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_weather_handler,
+            arg_schema={"city": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="get_news",
+            description="Retrieve public real-time news headlines on a topic.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_news_handler,
+            arg_schema={"topic": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="find_papers",
+            description="Find academic research papers via Crossref or arXiv.",
+            risk=RiskTier.READ_ONLY,
+            handler=_find_papers_handler,
+            arg_schema={"query": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="get_exchange_rate",
+            description="Retrieve current fiat currency exchange rates via Frankfurter API.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_exchange_rate_handler,
+            arg_schema={"base": str, "target": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="fact_check",
+            description="Fact-check a claim against multi-source web evidence and report contradictions.",
+            risk=RiskTier.READ_ONLY,
+            handler=_fact_check_handler,
+            arg_schema={"claim": str},
+        )
+    )
+
     return reg
 
 

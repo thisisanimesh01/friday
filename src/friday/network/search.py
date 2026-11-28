@@ -101,12 +101,16 @@ class DuckDuckGoSearchProvider(SearchProvider):
         if not q_clean:
             return SearchResponse(query="", provider=self.name, results=[], total_results=0, latency_ms=0.0)
 
-        url = f"{self.ENDPOINT}?q={urllib.parse.quote_plus(q_clean)}"
+        url = self.ENDPOINT
         req = NetworkRequest(
             url=url,
             capability="web_search",
-            method="GET",
-            headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
+            method="POST",
+            body=f"q={urllib.parse.quote_plus(q_clean)}",
+            headers={
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
             dry_run=dry_run,
         )
 
@@ -121,7 +125,7 @@ class DuckDuckGoSearchProvider(SearchProvider):
                 dry_run=True,
             )
 
-        auth = gw.issue_authorization(self.DOMAIN, capability="web_search", method="GET")
+        auth = gw.issue_authorization(self.DOMAIN, capability="web_search", method="POST")
         resp = gw.execute(req, authorization=auth)
 
         results = self.parse_html_results(resp.untrusted_data.content, limit=limit)

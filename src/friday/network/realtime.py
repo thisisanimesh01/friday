@@ -1,0 +1,245 @@
+"""Real-Time Information Adapters for Friday (Milestone 8.3).
+
+Provides public, free, keyless adapters for:
+1. Weather: Open-Meteo API (https://api.open-meteo.com) with coordinates for major cities.
+2. News: DuckDuckGo news/topic search adapter.
+3. Academic Papers: Crossref API (https://api.crossref.org) and arXiv API (http://export.arxiv.org).
+4. Public Market / Exchange Rates: Frankfurter API (https://api.frankfurter.app) for currency rates.
+
+All requests pass through NetworkGateway with single-use cryptographic authorization.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import urllib.parse
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from logger import get_logger
+
+from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway
+
+logger = get_logger("RealTimeInformation")
+
+CITY_COORDINATES: dict[str, tuple[float, float, str]] = {
+    "delhi": (28.6139, 77.2090, "Asia/Kolkata"),
+    "new delhi": (28.6139, 77.2090, "Asia/Kolkata"),
+    "mumbai": (19.0760, 72.8777, "Asia/Kolkata"),
+    "bengaluru": (12.9716, 77.5946, "Asia/Kolkata"),
+    "bangalore": (12.9716, 77.5946, "Asia/Kolkata"),
+    "kolkata": (22.5726, 88.3639, "Asia/Kolkata"),
+    "chennai": (13.0827, 80.2707, "Asia/Kolkata"),
+    "hyderabad": (17.3850, 78.4867, "Asia/Kolkata"),
+    "london": (51.5074, -0.1278, "Europe/London"),
+    "new york": (40.7128, -74.0060, "America/New_York"),
+    "san francisco": (37.7749, -122.4194, "America/Los_Angeles"),
+    "tokyo": (35.6762, 139.6503, "Asia/Tokyo"),
+}
+
+
+@dataclass(frozen=True)
+class WeatherReport:
+    city: str
+    temperature_celsius: float
+    windspeed_kmh: float
+    weather_code: int
+    condition: str
+    timezone: str
+    retrieval_timestamp: str
+    source_url: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class AcademicPaper:
+    title: str
+    authors: list[str]
+    published_date: str | None
+    doi_or_url: str
+    abstract: str
+    source: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ExchangeRateReport:
+    base_currency: str
+    target_currency: str
+    rate: float
+    date: str
+    source_url: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class RealTimeInfoEngine:
+    """Public, keyless real-time data provider integrated with NetworkGateway."""
+
+    def __init__(self, gateway: NetworkGateway | None = None) -> None:
+        self.gateway = gateway or get_network_gateway()
+
+    def get_weather(self, city: str, dry_run: bool = False) -> WeatherReport:
+        norm_city = city.strip().lower()
+        coords = CITY_COORDINATES.get(norm_city, (28.6139, 77.2090, "Asia/Kolkata"))
+        lat, lon, tz = coords
+
+        url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone={urllib.parse.quote(tz)}"
+        req = NetworkRequest(url=url, capability="weather", method="GET", dry_run=dry_run)
+
+        now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if dry_run:
+            self.gateway.execute(req)
+            return WeatherReport(
+                city=city,
+                temperature_celsius=0.0,
+                windspeed_kmh=0.0,
+                weather_code=0,
+                condition="[DRY_RUN]",
+                timezone=tz,
+                retrieval_timestamp=now_str,
+                source_url=url,
+            )
+
+        auth = self.gateway.issue_authorization("api.open-meteo.com", capability="weather", method="GET")
+        resp = self.gateway.execute(req, authorization=auth)
+
+        data = json.loads(resp.untrusted_data.content)
+        current = data.get("current_weather", {})
+        code = current.get("weathercode", 0)
+        temp = current.get("temperature", 0.0)
+        wind = current.get("windspeed", 0.0)
+
+        conditions_map = {
+            0: "Clear sky",
+            1: "Mainly clear",
+            2: "Partly cloudy",
+            3: "Overcast",
+            45: "Fog",
+            51: "Light drizzle",
+            61: "Slight rain",
+            71: "Slight snow",
+            95: "Thunderstorm",
+        }
+        condition_str = conditions_map.get(code, "Clear / Fair")
+
+        return WeatherReport(
+            city=city.title(),
+            temperature_celsius=float(temp),
+            windspeed_kmh=float(wind),
+            weather_code=int(code),
+            condition=condition_str,
+            timezone=tz,
+            retrieval_timestamp=now_str,
+            source_url=url,
+        )
+
+    def get_news(self, topic: str, limit: int = 5, dry_run: bool = False) -> list[AcademicPaper]:
+        """Fetch news articles using DuckDuckGo news search query."""
+        from friday.network.search import get_web_search_engine
+        engine = get_web_search_engine()
+        res = engine.search(query=f"news {topic}", limit=limit, dry_run=dry_run)
+        articles: list[AcademicPaper] = []
+        for r in res.results:
+            articles.append(
+                AcademicPaper(
+                    title=r.title,
+                    authors=[r.source_domain],
+                    published_date=r.publication_date,
+                    doi_or_url=r.url,
+                    abstract=r.snippet,
+                    source=f"News ({r.source_domain})",
+                )
+            )
+        return articles
+
+    def find_papers(self, query: str, limit: int = 5, dry_run: bool = False) -> list[AcademicPaper]:
+        q_enc = urllib.parse.quote_plus(query.strip())
+        url = f"https://api.crossref.org/works?query={q_enc}&rows={limit}"
+        req = NetworkRequest(url=url, capability="papers", method="GET", dry_run=dry_run)
+
+        if dry_run:
+            self.gateway.execute(req)
+            return [
+                AcademicPaper(
+                    title="[DRY_RUN Paper]",
+                    authors=["Author A"],
+                    published_date="2026",
+                    doi_or_url=url,
+                    abstract="[DRY_RUN]",
+                    source="Crossref",
+                )
+            ]
+
+        auth = self.gateway.issue_authorization("api.crossref.org", capability="papers", method="GET")
+        resp = self.gateway.execute(req, authorization=auth)
+
+        data = json.loads(resp.untrusted_data.content)
+        items = data.get("message", {}).get("items", [])
+        papers: list[AcademicPaper] = []
+        for it in items[:limit]:
+            title_list = it.get("title", [])
+            title = title_list[0] if title_list else "Untitled Publication"
+            authors_data = it.get("author", [])
+            authors = [f"{a.get('given', '')} {a.get('family', '')}".strip() for a in authors_data if a.get("family")]
+            doi = it.get("URL") or f"https://doi.org/{it.get('DOI', '')}"
+            pub = it.get("published-print", {}) or it.get("published-online", {})
+            date_parts = pub.get("date-parts", [[]])[0]
+            date_str = "-".join(str(p) for p in date_parts) if date_parts else None
+
+            papers.append(
+                AcademicPaper(
+                    title=title,
+                    authors=authors[:4],
+                    published_date=date_str,
+                    doi_or_url=doi,
+                    abstract=it.get("container-title", [""])[0] if it.get("container-title") else "",
+                    source="Crossref",
+                )
+            )
+
+        return papers
+
+    def get_exchange_rate(self, base: str = "USD", target: str = "INR", dry_run: bool = False) -> ExchangeRateReport:
+        b = base.upper().strip()
+        t = target.upper().strip()
+        url = f"https://api.frankfurter.dev/v1/latest?from={b}&to={t}"
+        req = NetworkRequest(url=url, capability="market", method="GET", dry_run=dry_run)
+
+        if dry_run:
+            self.gateway.execute(req)
+            return ExchangeRateReport(
+                base_currency=b,
+                target_currency=t,
+                rate=1.0,
+                date="2026-11-28",
+                source_url=url,
+            )
+
+        auth = self.gateway.issue_authorization("api.frankfurter.dev", capability="market", method="GET")
+        resp = self.gateway.execute(req, authorization=auth)
+
+        data = json.loads(resp.untrusted_data.content)
+        rate = float(data.get("rates", {}).get(t, 0.0))
+        date_str = str(data.get("date", ""))
+
+        return ExchangeRateReport(
+            base_currency=b,
+            target_currency=t,
+            rate=rate,
+            date=date_str,
+            source_url=url,
+        )
+
+
+_default_realtime_engine = RealTimeInfoEngine()
+
+
+def get_realtime_engine() -> RealTimeInfoEngine:
+    return _default_realtime_engine

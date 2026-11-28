@@ -52,6 +52,11 @@ DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "python.org",
     "docs.python.org",
     "raw.githubusercontent.com",
+    "api.open-meteo.com",
+    "api.crossref.org",
+    "export.arxiv.org",
+    "api.frankfurter.app",
+    "api.frankfurter.dev",
 )
 DEFAULT_ALLOWED_CAPABILITIES: tuple[str, ...] = (
     "connectivity_check",
@@ -60,6 +65,11 @@ DEFAULT_ALLOWED_CAPABILITIES: tuple[str, ...] = (
     "web_search",
     "read_url",
     "summarize_url",
+    "research",
+    "weather",
+    "news",
+    "papers",
+    "market",
 )
 
 

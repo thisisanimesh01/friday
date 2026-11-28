@@ -633,6 +633,55 @@ def build_parser() -> argparse.ArgumentParser:
         default="txt",
         help="Export format for website extraction (txt, md, json).",
     )
+    # ── Milestone 8.3: Intelligent Web Research & Real-Time Info Flags ───────
+    parser.add_argument(
+        "--research",
+        type=str,
+        default=None,
+        metavar="TOPIC",
+        help="Conduct multi-source web research with evidence synthesis on a topic.",
+    )
+    parser.add_argument(
+        "--research-depth",
+        choices=["quick", "standard", "deep"],
+        default="standard",
+        help="Depth of intelligent web research (quick=3 sources, standard=5, deep=10).",
+    )
+    parser.add_argument(
+        "--weather",
+        type=str,
+        default=None,
+        metavar="CITY",
+        help="Retrieve live weather report via Open-Meteo API.",
+    )
+    parser.add_argument(
+        "--news",
+        type=str,
+        default=None,
+        metavar="TOPIC",
+        help="Retrieve live public news headlines on a topic.",
+    )
+    parser.add_argument(
+        "--find-papers",
+        type=str,
+        default=None,
+        metavar="QUERY",
+        help="Discover academic research papers via Crossref/arXiv.",
+    )
+    parser.add_argument(
+        "--exchange-rate",
+        nargs=2,
+        default=None,
+        metavar=("BASE", "TARGET"),
+        help="Get current fiat exchange rate (e.g. USD INR).",
+    )
+    parser.add_argument(
+        "--fact-check",
+        type=str,
+        default=None,
+        metavar="CLAIM",
+        help="Fact check a claim against multi-source evidence and check contradictions.",
+    )
     parser.add_argument(
         "--voice",
         type=str,
@@ -1378,6 +1427,80 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Exported website to: {res.data.get('export_path')}")
         else:
             print(f"Export website error: {res.error}")
+        return 0 if res.success else 1
+
+    # ── Milestone 8.3 CLI Command Handlers ───────────────────────────────────
+    if args.research:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("research_topic", topic=args.research, depth=args.research_depth, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"\n=== Research Report: {res.data.get('topic')} ===")
+            print(f"Depth: {res.data.get('depth')} | Sources: {len(res.data.get('sources_consulted', []))}")
+            print(f"\nSummary:\n{res.data.get('summary')}\n")
+            if res.data.get("contradictions"):
+                print("Contradictions Detected:")
+                for c in res.data["contradictions"]:
+                    print(f" - {c}")
+        else:
+            print(f"Research error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.weather:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("get_weather", city=args.weather, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nWeather for {res.data.get('city')}:")
+            print(f"  Condition:   {res.data.get('condition')}")
+            print(f"  Temperature: {res.data.get('temperature_celsius')}°C")
+            print(f"  Wind Speed:  {res.data.get('windspeed_kmh')} km/h")
+        else:
+            print(f"Weather error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.news:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("get_news", topic=args.news, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nNews on '{res.data.get('topic')}':")
+            for a in res.data.get("articles", []):
+                print(f" - {a.get('title')} ({a.get('doi_or_url')})")
+        else:
+            print(f"News error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.find_papers:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("find_papers", query=args.find_papers, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nPapers found for '{res.data.get('query')}':")
+            for p in res.data.get("papers", []):
+                print(f" - {p.get('title')} [{', '.join(p.get('authors', []))}] ({p.get('doi_or_url')})")
+        else:
+            print(f"Find papers error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.exchange_rate:
+        from friday.macos.registry import default_registry
+        base_cur, target_cur = args.exchange_rate
+        res = default_registry.execute("get_exchange_rate", base=base_cur, target=target_cur, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nExchange Rate: 1 {res.data.get('base_currency')} = {res.data.get('rate')} {res.data.get('target_currency')} ({res.data.get('date')})")
+        else:
+            print(f"Exchange rate error: {res.error}")
+        return 0 if res.success else 1
+
+    if args.fact_check:
+        from friday.macos.registry import default_registry
+        res = default_registry.execute("fact_check", claim=args.fact_check, dry_run=args.dry_run)
+        if res.success and isinstance(res.data, dict):
+            print(f"\nFact Check for: '{res.data.get('claim')}':")
+            print(f"Verdict:\n{res.data.get('verdict')}\n")
+            if res.data.get("contradictions"):
+                print("Divergent points detected:")
+                for c in res.data["contradictions"]:
+                    print(f" - {c}")
+        else:
+            print(f"Fact check error: {res.error}")
         return 0 if res.success else 1
         print("=======================================================\n")
         return 0
