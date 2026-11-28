@@ -18,7 +18,6 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from friday.logger import get_logger
-
 from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway
 
 logger = get_logger("RealTimeInformation")
@@ -183,7 +182,7 @@ class RealTimeInfoEngine:
         data = json.loads(resp.untrusted_data.content)
         items = data.get("message", {}).get("items", [])
         papers: list[AcademicPaper] = []
-        for it in items[:limit]:
+        for it in items:
             title_list = it.get("title", [])
             title = title_list[0] if title_list else "Untitled Publication"
             authors_data = it.get("author", [])
@@ -204,7 +203,20 @@ class RealTimeInfoEngine:
                 )
             )
 
-        return papers
+        # Exact-title ranking: prioritize papers whose title exactly matches or begins with query
+        q_norm = query.strip().lower()
+        def _rank_key(paper: AcademicPaper) -> tuple[int, int]:
+            t_norm = paper.title.strip().lower()
+            if t_norm == q_norm:
+                return (0, 0)
+            if t_norm.startswith(q_norm):
+                return (1, 0)
+            if q_norm in t_norm:
+                return (2, 0)
+            return (3, 0)
+
+        papers.sort(key=_rank_key)
+        return papers[:limit]
 
     def get_exchange_rate(self, base: str = "USD", target: str = "INR", dry_run: bool = False) -> ExchangeRateReport:
         b = base.upper().strip()

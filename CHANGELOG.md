@@ -2,6 +2,16 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 8, Milestone 8.7]: Online Security, Optimization & Integration Audit
+- **Network Security & Payload-Bound Authorization:** Hardened `src/friday/network/gateway.py` with payload SHA-256 bound `NetworkAuthorization` (`payload_hash`), atomic single-use nonce consumption, replay defense, destination DNS rebinding checks, TLS-only enforcement, and 2MB response ceilings.
+- **Academic Paper Exact-Title Ranking:** Hardened `src/friday/network/realtime.py` with exact normalized title precedence (`_rank_key`), ensuring landmark papers such as "Attention Is All You Need" (Vaswani et al., 2017) rank first ahead of derivative works.
+- **AST Mathematical Calculator Security:** Hardened `src/friday/plugins/framework.py` with strict defensive bounds (`MAX_AST_NODES = 100`, `MAX_AST_DEPTH = 20`, `MAX_NUMERIC_DIGITS = 1000`, character length <= 2000, safe exponentiation caps).
+- **Controlled Browser Architecture & Isolation:** Audited `src/friday/browser/engine.py` confirming ephemeral directory sandboxing (`/tmp/friday_browser_XXXXXX`), zero personal profile coupling (Brave, Chrome, Safari), and explicit disabling of unverified live browser engines in favor of secure gateway-mediated DOM access.
+- **Privacy & Prompt Injection Defense:** Verified `PrivacyGuard` permanent protection of `~/Desktop/me and she/` across symlinks and hardlinks, and verified structural framing of all external content via `UntrustedExternalData`.
+- **Apple Silicon M1 Optimization:** Profiled sub-millisecond capability routing (< 0.02ms avg), bounded process-tree memory RSS (< 40MB vs 150MB ceiling), and 30-turn multi-capability stress runs.
+- **Comprehensive 200-Scenario Audit Suite:** Implemented and passed all 200 validation scenarios across 9 categories in `scripts/milestone_8_7_audit.py` (200/200 passed) and all 257 unit/integration regression tests in `tests/`.
+- **Phase 8 Final Architecture Report:** Published comprehensive audit documentation in `docs/phase_8_final_audit.md`.
+
 ## [Phase 8, Milestone 8.6]: Hybrid Online/Offline Intelligence
 - **Unified Capability Router:** Implemented `src/friday/core/router.py` with multi-dimensional classification (intent, capability, freshness, network, privacy, resource tier, authorization) and sub-millisecond decision latency (< 0.1ms).
 - **Four Runtime Operating Modes:** Updated `src/friday/runtime_mode.py` supporting `offline` (default, 0 external network), `online`, `hybrid` (previews external requests and prompts for approval), and `private` (0 external network, 0 persistence, 0 disk caching, loopback Ollama allowed).

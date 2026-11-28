@@ -160,14 +160,14 @@ python3 -m compileall -q .
   - **Milestone 7.3:** Active Window Awareness & Desktop Context — **Completed**.
   - **Milestone 7.4:** Visual Document Understanding — **Completed**.
   - **Milestone 7.5:** Vision Privacy, Redaction & Real-World Validation — **Completed**.
-* **Phase 8 — Online Intelligence & Plugins:**
+* **Phase 8 — Online Intelligence & Plugins:** Completed.
   - **Milestone 8.1:** Network Foundation & Online Permission Gateway — **Completed**.
   - **Milestone 8.2:** Web Search & Website Understanding — **Completed**.
   - **Milestone 8.3:** Intelligent Web Research & Real-Time Information — **Completed**.
   - **Milestone 8.4:** Controlled Browser Automation — **Completed**.
   - **Milestone 8.5:** Plugin Framework & External API Integration — **Completed**.
   - **Milestone 8.6:** Hybrid Online/Offline Intelligence — **Completed**.
-  - **Milestone 8.7:** Online Security, Optimization & Integration Audit.
+  - **Milestone 8.7:** Online Security, Optimization & Integration Audit — **Completed**.
 * **Phase 9 — Personal Developer Assistant:** Project workspace awareness, code analysis & debugging, Git/GitHub assistance, safe terminal execution.
 * **Phase 10 — Proactive Intelligence:** Calendar & reminders, morning briefings, system monitoring, scheduled background service.
 * **Phase 11 — Terminal Experience & System Integration:** Advanced terminal presentation, live voice & system indicators, command shortcuts & history, terminal diagnostics, CLI configuration, optional launch-at-login.
