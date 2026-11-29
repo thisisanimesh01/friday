@@ -92,21 +92,18 @@ def run_friday():
     GREEN = "\033[32m" if use_color else ""
     RESET = "\033[0m" if use_color else ""
 
-    # Original startup appearance
+    # Exact original startup animation
     if sys.stdout.isatty():
-        start_msg = "Starting Friday..."
-        for i in range(len(start_msg) + 1):
-            print(start_msg[:i], end="\r", flush=True)
-            time.sleep(0.04)
-        print()
+        animation = "Starting Friday..."
+        for i in range(len(animation) + 1):
+            print(animation[:i], end="\r", flush=True)
+            time.sleep(0.1)
 
-        conn_str = "online" if check_connectivity() else "offline"
-        mode_str = get_mode()
-        print(f"friday is {conn_str}! [Mode: {mode_str}]", flush=True)
+        print()
+        print("friday is online!")
         print("Good day! What would you like to work on today?\n", flush=True)
     else:
-        conn_str = "online" if check_connectivity() else "offline"
-        print(f"friday is {conn_str}!\n", flush=True)
+        print("friday is online!\n", flush=True)
 
     voice_active = False
 

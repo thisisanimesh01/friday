@@ -906,6 +906,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Always silence diagnostic logs immediately before parsing and imports
+    from friday.logger import configure_logging
+    debug_flag = "--debug" in sys.argv if argv is None else "--debug" in argv
+    verbose_flag = ("-v" in sys.argv or "--verbose" in sys.argv) if argv is None else ("-v" in argv or "--verbose" in argv)
+    configure_logging(debug=debug_flag, verbose=verbose_flag)
+
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -913,7 +919,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["FRIDAY_DEBUG"] = "1"
     if getattr(args, "verbose", False):
         os.environ["FRIDAY_VERBOSE"] = "1"
-    from friday.logger import configure_logging
     configure_logging(debug=args.debug, verbose=getattr(args, "verbose", False))
 
     if args.provider:

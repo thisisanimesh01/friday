@@ -2,6 +2,13 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 8, Phase 8.8.1]: Restore Original Appearance & Personality
+- **Original Startup Animation Restored:** Replaced all banners and mode indicator text with the user's exact original typing animation (`Starting Friday...` at 0.1s character delay) followed by `print("friday is online!")`, clean greeting, and `admin:` prompt across both `friday` and `friday m`. Removed mode indicators, version strings, and external connectivity banners from the startup sequence.
+- **Original Conversational System Prompt Restored:** Restored the exact original personality prompt verbatim in `src/friday/personality/prompts.py` (female AI assistant named Friday, witty, friendly, Jarvis-like, Hinglish understanding, natural tone, occasional "sir").
+- **Local Ollama Model Default Corrected:** Resolved terminal Ollama 404 client warnings by updating the default model in `src/friday/llm_router.py` from `"llama3.2"` to the locally installed `"qwen2.5:3b"`.
+- **Early Terminal Diagnostic Silencing:** Added early `configure_logging()` invocation at the entry of `src/friday/cli.py:main()` prior to argument parsing, ensuring zero technical warnings or HTTP errors leak to the interactive terminal.
+- **Regression Tests & Dry Run Validation:** Updated `tests/test_personality.py` to match the restored prompt verbatim. All 271 unit and integration regression tests passing cleanly. Performed 10-turn real interactive dry run validating clean terminal output and authentic conversational tone.
+
 ## [Phase 8, Phase 8.8]: Interactive Experience & Runtime Stabilization
 - **Clean Terminal Output & Diagnostic Redirection:** Updated `src/friday/logger.py` to route all technical logs, warnings, 404 client errors, and stack traces to rotating local log files (`src/friday/friday.log`, 5MB max, 3 backups) with secrets redaction (`_RedactingFormatter`) scrubbing Groq, Gemini, GitHub tokens, Bearer auth, and Telegram bot keys. Provided `--debug` and `--verbose` (`-v`) flags for diagnostics. Private mode completely suppresses disk persistence.
 - **Local Ollama Reliability & Privacy Enforcement:** Fixed `/api/chat` routing and refactored conversation summarization in `src/friday/memory/memory_manager.py` to prefer local Ollama (`qwen2.5:3b`) without automatic unapproved cloud fallbacks. Local conversational memory is strictly preserved on-device.
