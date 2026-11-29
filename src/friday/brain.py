@@ -1,18 +1,21 @@
 import json
 import os
 from collections.abc import Generator
+
 import requests
 from dotenv import load_dotenv
+
 # Lazy import of Groq to avoid heavy dependencies during offline/CLI launch
 try:
     from groq import Groq
-except Exception as e:
+except Exception:
     Groq = None  # Will be handled later when required
 
 from friday.commands import execute_command
 from friday.intent_parser import detect_intent, extract_filename
-from friday.memory.local import get_all
+from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.intelligence import parse_memory_command, sanitize_memory_text
+from friday.memory.local import get_all
 from friday.memory.memory_manager import (
     forget_memory,
     get_user_preferences,
@@ -25,14 +28,13 @@ from friday.memory.memory_manager import (
 )
 from friday.personality import build_personality_system_prompt
 from friday.plugin_loader import handle_plugin, load_plugins
-from friday.macos.router import format_action_result, route_macos_intent
-
 
 load_plugins()
 load_dotenv()
 
 from friday.logger import get_logger
 from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
+
 logger = get_logger("Brain")
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()
@@ -47,7 +49,11 @@ GROQ_API_KEY = os.getenv("GROQ_API")
 GEMINI_API_KEY = os.getenv("GEMINI_API")
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API")
 
-client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+# Initialize Groq client lazily only if Groq class is available
+if Groq is not None and GROQ_API_KEY:
+    client = Groq(api_key=GROQ_API_KEY)
+else:
+    client = None
 
 def handle_input(user_input):
     context = update_context(user_input)

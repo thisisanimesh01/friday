@@ -15,20 +15,24 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 
-from friday.brain import ask_friday, ask_friday_stream
+from friday.audio.streaming_tts import StreamingTTSCoordinator
+from friday.brain import ask_friday_stream
 from friday.commands import execute_command, extract_filename
 from friday.core.router import CapabilityType, get_capability_router
-from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
-from friday.memory.memory_manager import get_current_summary, get_rich_context, retrieve_memory, store_memory, trigger_summarization
+from friday.memory.memory_manager import (
+    get_rich_context,
+    retrieve_memory,
+    store_memory,
+    trigger_summarization,
+)
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
 from friday.plugins.builtin import default_plugin_manager
 from friday.plugins.framework import SafeCalculator
-from friday.runtime_mode import check_connectivity, get_mode, is_offline_mode, set_mode
+from friday.runtime_mode import is_offline_mode, set_mode
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
-from friday.audio.streaming_tts import StreamingTTSCoordinator
 
 pending_action = None
 
@@ -156,6 +160,7 @@ def run_friday(voice_mode: bool = False):
             return input("admin: ").strip()
 
         import select
+
         import sounddevice as sd
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)

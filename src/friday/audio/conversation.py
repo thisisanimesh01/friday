@@ -11,18 +11,15 @@ Orchestrates:
 8. Controlled shutdown ('Stop listening') and session completion ('Goodbye Friday').
 """
 
-import enum
 import logging
-import os
 import threading
 import time
-from typing import Callable, Generator, Optional
+from typing import Callable, Optional
 
 from friday.audio.expression import select_expression_for_context
 from friday.audio.playback import PlaybackManager
 from friday.audio.recorder import AudioRecorder
 from friday.audio.session import ConversationState
-from friday.audio.speech_segmenter import SpeechSegmenter
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.audio.stt import WhisperEngine
 from friday.audio.tts import TTSEngine

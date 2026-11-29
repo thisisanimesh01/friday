@@ -1,11 +1,18 @@
-import os
 import json
+import os
+import re
+
 import requests
 from dotenv import load_dotenv
-from groq import Groq
+
 from friday.logger import get_logger
 from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
-import re
+
+# Lazy import Groq to avoid heavy dependencies in offline/CLI contexts
+try:
+    from groq import Groq
+except Exception:
+    Groq = None
 
 load_dotenv()
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()
@@ -17,7 +24,7 @@ GROQ_API_KEY = os.getenv("GROQ_API")
 GEMINI_API_KEY = os.getenv("GEMINI_API")
 logger = get_logger("LLMRouter")
 
-client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+client = Groq(api_key=GROQ_API_KEY) if (Groq is not None and GROQ_API_KEY) else None
 
 SYSTEM_PROMPT = """You are an intent classifier for a personal AI assistant called Friday.
 Given a user input, classify it into one of the available commands OR "chat" if it doesn't match any command.
@@ -250,7 +257,6 @@ def route_command(user_input):
         return {"intent": "get_news", "args": {"query": user_input}}
 
     # Files / Folders fallbacks
-    from friday.sandbox.file_manager import BASE_DIR
     m_create_file = re.search(r"(?:create|make)\s+(?:file\s+)?([\w\.\-]+)", lower)
     if m_create_file and ("file" in lower or "." in m_create_file.group(1)):
         return {"intent": "create_file", "args": {"filename": m_create_file.group(1)}}

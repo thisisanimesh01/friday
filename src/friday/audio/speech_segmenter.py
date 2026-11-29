@@ -6,7 +6,6 @@ bounds, code block avoidance, and proper final segment flushing.
 """
 
 import re
-from typing import Generator
 
 
 class SpeechSegmenter:

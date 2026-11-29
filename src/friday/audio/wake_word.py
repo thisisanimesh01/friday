@@ -5,11 +5,11 @@ openWakeWord, lightweight ONNX keyword spotting, and zero-cloud local fallbacks.
 Standby audio is processed in bounded in-memory frames and never written to disk.
 """
 
-from dataclasses import dataclass
 import enum
 import logging
 import os
 import time
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)

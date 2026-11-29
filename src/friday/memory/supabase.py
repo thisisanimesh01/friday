@@ -1,7 +1,8 @@
 import os
+
 try:
     from supabase import create_client
-except ImportError:
+except Exception:
     create_client = None
 from dotenv import load_dotenv
 

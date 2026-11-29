@@ -4,12 +4,12 @@ Serves as an explicitly declared emergency fallback when neural models are unava
 Zero cloud network calls, CoreAudio daemon-backed.
 """
 
-from dataclasses import dataclass
 import logging
 import os
 import shutil
 import subprocess
 import threading
+from dataclasses import dataclass
 from typing import Optional
 
 logger = logging.getLogger(__name__)

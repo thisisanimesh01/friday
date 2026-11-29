@@ -1,9 +1,9 @@
 # Minimal embedder with lazy optional SentenceTransformer import.
 # This module must not import heavy libraries at import time to keep CLI "m" activation lightweight.
 
+import hashlib
 import logging
 import re
-import hashlib
 from typing import List
 
 # Optional import of SentenceTransformer performed lazily inside embed() when needed.
