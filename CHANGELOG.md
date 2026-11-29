@@ -7,6 +7,7 @@ All notable changes to **Friday** are documented in this file.
 - **Original Conversational System Prompt Restored:** Restored the exact original personality prompt verbatim in `src/friday/personality/prompts.py` (female AI assistant named Friday, witty, friendly, Jarvis-like, Hinglish understanding, natural tone, occasional "sir").
 - **Local Ollama Model Default Corrected:** Resolved terminal Ollama 404 client warnings by updating the default model in `src/friday/llm_router.py` from `"llama3.2"` to the locally installed `"qwen2.5:3b"`.
 - **Early Terminal Diagnostic Silencing:** Added early `configure_logging()` invocation at the entry of `src/friday/cli.py:main()` prior to argument parsing, ensuring zero technical warnings or HTTP errors leak to the interactive terminal.
+- **Secret Scanning Alert #1 Remediation:** Resolved GitHub secret scanning alert #1 (detected synthetic Google API key shape in test fixtures) by replacing hardcoded credential test strings in `tests/test_phase_8_8_interactive.py` with dynamic synthetic generators assembled at test runtime. Audited repository to ensure zero actual credentials exist in source, documentation, or git history.
 - **Regression Tests & Dry Run Validation:** Updated `tests/test_personality.py` to match the restored prompt verbatim. All 271 unit and integration regression tests passing cleanly. Performed 10-turn real interactive dry run validating clean terminal output and authentic conversational tone.
 
 ## [Phase 8, Phase 8.8]: Interactive Experience & Runtime Stabilization
