@@ -6,7 +6,6 @@ Provides a safe, local, zero-cloud speech synthesis interface supporting:
 - Sanitization, parameter normalization, and text preprocessing.
 """
 
-from dataclasses import dataclass
 import logging
 import os
 import re
@@ -20,6 +19,20 @@ from friday.audio.engines.neural import NeuralTTSEngine
 from friday.audio.voice_manager import VoiceManager
 
 logger = logging.getLogger(__name__)
+
+# Module-level singletons to prevent repeated model loading across the session
+_SHARED_NEURAL_ENGINE: Optional[NeuralTTSEngine] = None
+_SHARED_VOICE_MANAGER: Optional[VoiceManager] = None
+_SINGLETON_LOCK = threading.Lock()
+
+
+def get_shared_neural_engine() -> NeuralTTSEngine:
+    global _SHARED_NEURAL_ENGINE
+    if _SHARED_NEURAL_ENGINE is None:
+        with _SINGLETON_LOCK:
+            if _SHARED_NEURAL_ENGINE is None:
+                _SHARED_NEURAL_ENGINE = NeuralTTSEngine()
+    return _SHARED_NEURAL_ENGINE
 
 
 def prepare_speech_text(text: str) -> str:
@@ -61,7 +74,7 @@ class TTSEngine:
         self.rate = int(rate if rate is not None else os.getenv("TTS_RATE", "165"))
 
         self.native_engine = NativeTTSEngine(voice="Samantha", rate=self.rate)
-        self.neural_engine = NeuralTTSEngine()
+        self.neural_engine = get_shared_neural_engine()
         self.voice_manager = VoiceManager(
             neural_engine=self.neural_engine,
             native_engine=self.native_engine,

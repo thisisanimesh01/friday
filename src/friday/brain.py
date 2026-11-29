@@ -3,7 +3,12 @@ import os
 from collections.abc import Generator
 import requests
 from dotenv import load_dotenv
-from groq import Groq
+# Lazy import of Groq to avoid heavy dependencies during offline/CLI launch
+try:
+    from groq import Groq
+except Exception as e:
+    Groq = None  # Will be handled later when required
+
 from friday.commands import execute_command
 from friday.intent_parser import detect_intent, extract_filename
 from friday.memory.local import get_all

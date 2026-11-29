@@ -4,12 +4,11 @@ Supports local transcription using whisper.cpp (CLI/dylib) or faster-whisper/whi
 processing 16kHz mono PCM16 audio without cloud transmission.
 """
 
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from typing import Optional
 
 from friday.audio.processing import pcm16_to_wav_bytes
@@ -37,19 +36,48 @@ class WhisperEngine:
         self.model_path = model_path or os.getenv("STT_MODEL_PATH")
         self.language = language or os.getenv("STT_LANGUAGE", "auto")
         self.binary_path = binary_path or os.getenv("STT_BINARY_PATH") or shutil.which("whisper-cli") or shutil.which("whisper")
+        self._faster_whisper_model = None
 
     def is_available(self) -> bool:
         """Return True if local speech recognition engine and model are available."""
         if self.binary_path and os.path.exists(self.binary_path):
             if self.model_path and os.path.exists(self.model_path):
                 return True
+        # Check for faster-whisper package
+        try:
+            import importlib.util
+            if importlib.util.find_spec("faster_whisper") is not None:
+                return True
+        except Exception:
+            pass
         # Check for Python whisper package as fallback
         try:
-            import whisper  # type: ignore[import-untyped]
-            return True
-        except ImportError:
+            import importlib.util
+            if importlib.util.find_spec("whisper") is not None:
+                return True
+        except Exception:
             pass
         return False
+
+    def _get_faster_whisper_model(self):
+        """Lazily load and reuse the faster-whisper model instance."""
+        if self._faster_whisper_model is None:
+            from faster_whisper import WhisperModel
+            # Try offline local load first
+            try:
+                self._faster_whisper_model = WhisperModel(
+                    self.model_name,
+                    device="cpu",
+                    compute_type="int8",
+                    local_files_only=True,
+                )
+            except Exception:
+                self._faster_whisper_model = WhisperModel(
+                    self.model_name,
+                    device="cpu",
+                    compute_type="int8",
+                )
+        return self._faster_whisper_model
 
     def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000) -> TranscriptionResult:
         """Transcribe raw 16kHz mono PCM16 bytes locally."""
@@ -62,7 +90,32 @@ class WhisperEngine:
         if self.binary_path and self.model_path and os.path.exists(self.model_path):
             return self._transcribe_subprocess(pcm_bytes, sample_rate, duration)
 
-        # 2. Try Python whisper package if installed
+        # 2. Try faster-whisper (high-performance CTranslate2 local engine)
+        try:
+            import numpy as np
+
+            model = self._get_faster_whisper_model()
+            # Convert PCM16 bytes to normalized float32 numpy array
+            audio_data = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+
+            kwargs = {}
+            if self.language and self.language != "auto":
+                kwargs["language"] = self.language
+
+            segments, info = model.transcribe(audio_data, **kwargs)
+            text = " ".join(seg.text for seg in segments).strip()
+            detected_lang = getattr(info, "language", self.language)
+            return TranscriptionResult(
+                text=text,
+                language=detected_lang,
+                duration_s=round(duration, 2),
+            )
+        except ImportError:
+            pass
+        except Exception:
+            pass
+
+        # 3. Try Python whisper package if installed
         try:
             import whisper
 

@@ -2344,8 +2344,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday
 
+    voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
-        run_friday()
+        run_friday(voice_mode=voice_mode)
     except KeyboardInterrupt:
         print("\nShutting down Friday. Goodbye!")
         return 0
