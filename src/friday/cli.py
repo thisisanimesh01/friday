@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Enable verbose debug logging.",
     )
     parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Enable verbose console output for diagnostics.",
+    )
+    parser.add_argument(
         "--provider",
         choices=["auto", "ollama", "groq", "gemini", "deepseek"],
         default=None,
@@ -905,10 +911,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.debug:
         os.environ["FRIDAY_DEBUG"] = "1"
+    if getattr(args, "verbose", False):
+        os.environ["FRIDAY_VERBOSE"] = "1"
+    from friday.logger import configure_logging
+    configure_logging(debug=args.debug, verbose=getattr(args, "verbose", False))
+
     if args.provider:
         os.environ["LLM_PROVIDER"] = args.provider
     if args.mode:
         os.environ["FRIDAY_MODE"] = args.mode
+    elif args.activation == "m" or (len(sys.argv) == 1 and argv is None):
+        # Default interactive dry-run / manual activation to automatic hybrid mode
+        if "FRIDAY_MODE" not in os.environ:
+            os.environ["FRIDAY_MODE"] = "hybrid"
     if args.personality:
         os.environ["FRIDAY_PERSONALITY"] = args.personality
     if args.no_color:

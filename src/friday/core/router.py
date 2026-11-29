@@ -385,10 +385,10 @@ class UnifiedCapabilityRouter:
         return None
 
     def _match_local_intents(self, text: str) -> Optional[Tuple[str, str, dict, bool]]:
-        # Battery / System metrics
+        # Battery / System metrics & RAM
         if any(w in text for w in ("battery", "battery status", "charge kitna hai")):
             return "system_metrics", "plugin:system_monitor:get_metrics", {}, False
-        if any(w in text for w in ("system status", "cpu usage", "ram usage", "memory usage")):
+        if any(w in text for w in ("system status", "cpu usage", "ram usage", "memory usage", "system ram", "check system ram", "check ram", "ram kitna hai")):
             return "system_metrics", "plugin:system_monitor:get_metrics", {}, False
 
         # Memory commands
@@ -398,7 +398,7 @@ class UnifiedCapabilityRouter:
             return "retrieve_memory", "memory:retrieve", {"query": text}, False
 
         # Plugin administration
-        if text in ("list plugins", "show all plugins", "plugins dikhao"):
+        if text in ("list plugins", "show all plugins", "plugins dikhao", "available plugins"):
             return "list_plugins", "registry:list_plugins", {}, False
 
         return None
@@ -411,16 +411,16 @@ class UnifiedCapabilityRouter:
         if any(p in text for p in ("work online", "switch to online", "internet chalu karo", "go online", "online mode")):
             return "online", "Switch Friday to online mode with authorized external access"
         # Hybrid mode
-        if any(p in text for p in ("switch to hybrid", "hybrid mode", "work in hybrid")):
+        if any(p in text for p in ("switch to hybrid", "hybrid mode", "work in hybrid", "return to automatic hybrid mode", "automatic hybrid mode", "switch to automatic hybrid")):
             return "hybrid", "Switch Friday to hybrid mode (preview and request authorization for external services)"
         # Private mode
-        if any(p in text for p in ("start a private session", "go private", "private mode", "incognito mode")):
+        if any(p in text for p in ("start a private session", "go private", "private mode", "incognito mode", "enter private mode")):
             return "private", "Switch Friday to private mode (0 external network, 0 persistence, 0 disk caching)"
         return None
 
     def _match_external_intents(self, lower: str, raw: str) -> Optional[Tuple[str, str, dict, FreshnessState, CapabilityType]]:
         # Weather
-        m_w = re.search(r"(?:weather in|weather of|temperature in|mausam kaisa hai in)\s+([a-zA-Z\s]+)", lower)
+        m_w = re.search(r"(?:current\s+weather\s+in|weather\s+in|weather\s+of|temperature\s+in|mausam\s+kaisa\s+hai\s+in)\s+([a-zA-Z\s]+)", lower)
         if m_w:
             city = m_w.group(1).strip()
             return "get_weather", "plugin:weather:current_weather", {"city": city}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_API

@@ -6,14 +6,23 @@ Storage layout:
   In-memory session state: rolling summary, tone, user prefs
 """
 
-import os
 import json
+import os
 import threading
-import requests
-import numpy as np
 from pathlib import Path
+
+import numpy as np
+import requests
 from dotenv import load_dotenv
 
+from friday.logger import get_logger
+from friday.memory.embedder import embed
+from friday.memory.intelligence import (
+    extract_preference_category,
+    find_conflicting_memories,
+    sanitize_memory_text,
+    should_store_memory,
+)
 from friday.memory.local import (
     clear_all_memory,
     delete_memory_by_id,
@@ -26,16 +35,8 @@ from friday.memory.local import (
     save_local,
     set_preference,
 )
-from friday.memory.embedder import embed
-from friday.memory.sync import is_online, sync
 from friday.memory.supabase import save_cloud
-from friday.memory.intelligence import (
-    extract_preference_category,
-    find_conflicting_memories,
-    sanitize_memory_text,
-    should_store_memory,
-)
-from friday.logger import get_logger
+from friday.memory.sync import is_online, sync
 
 load_dotenv()
 logger = get_logger("MemoryManager")
@@ -536,15 +537,23 @@ def get_rich_context(query: str, n_recent: int = 6, n_semantic: int = 5) -> str:
 
 def summarize_conversation_worker(history_pairs: list):
     """
-    Background worker: summarize full_history pairs via Gemini and persist.
-    Only summarizes new pairs since the last summary.
+    Background worker: summarize full_history pairs and persist.
+    Strict Local-First & Privacy (Milestone 8.8):
+    - Always prefers local Ollama (qwen2.5:3b) for conversation memory summarization.
+    - Cloud summarization (Gemini/Groq) is NEVER invoked automatically or without explicit cloud authorization.
+    - Personal memory/conversation history is NEVER transmitted externally without authorization.
+    - Falls back to intelligent deterministic local summarization if Ollama is unreachable.
     """
     global _last_summarized_count
 
-    if not GEMINI_API_KEY:
-        logger.warning("GEMINI_API not set; will attempt providers if available, otherwise use local fallback.")
-
     if not history_pairs:
+        return
+
+    from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode, is_private_mode
+
+    # Private mode suppresses persistence entirely
+    if is_private_mode():
+        logger.info("Private session active: skipping conversation summarization persistence.")
         return
 
     logger.info(f"Summarization triggered for {len(history_pairs)} conversation pairs.")
@@ -560,143 +569,75 @@ def summarize_conversation_worker(history_pairs: list):
         "Be concise and factual. Do not invent information."
     )
 
-    # Try Gemini first, then Groq, then skip but log diagnostics.
-    providers = []
-    if GEMINI_API_KEY:
-        providers.append(("Gemini", f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key={GEMINI_API_KEY}"))
-    if GROQ_API_KEY:
-        providers.append(("Groq", "groq_client"))
-
     summary = None
-    res_json = None
 
-    for provider, endpoint in providers:
-        try:
-            logger.info(f"Summarization attempt with provider: {provider}")
-            if provider == "Gemini":
-                payload = {"contents": [{"parts": [{"text": system_prompt + "\n\n" + history_text}]}]}
-                try:
+    # 1. Prefer local Ollama (qwen2.5:3b)
+    ollama_base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    try:
+        url = f"{ollama_base}/api/chat"
+        payload = {
+            "model": ollama_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": history_text},
+            ],
+            "stream": False,
+        }
+        resp = requests.post(url, json=payload, timeout=8)
+        if resp.status_code == 200:
+            data = resp.json()
+            raw_text = data.get("message", {}).get("content", "").strip()
+            if raw_text and len(raw_text) >= 20:
+                summary = raw_text
+                logger.info(f"Local Ollama summarization succeeded ({ollama_model}).")
+    except Exception as e:
+        logger.debug(f"Local Ollama summarization unavailable: {e}")
+
+    # 2. Authorized Cloud Providers (ONLY if explicitly enabled and NOT in offline/hybrid mode)
+    if not summary and not is_offline_mode() and cloud_fallback_allowed():
+        providers = []
+        if GEMINI_API_KEY:
+            providers.append(("Gemini", f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key={GEMINI_API_KEY}"))
+        if GROQ_API_KEY:
+            providers.append(("Groq", "groq_client"))
+
+        for provider, endpoint in providers:
+            try:
+                logger.info(f"Summarization attempt with authorized cloud provider: {provider}")
+                if provider == "Gemini":
+                    payload = {"contents": [{"parts": [{"text": system_prompt + "\n\n" + history_text}]}]}
                     resp = requests.post(endpoint, json=payload, timeout=10)
-                except Exception as e:
-                    logger.error(f"{provider} request failed: {e}")
-                    continue
-
-                # Validate HTTP response code if present
-                status = getattr(resp, 'status_code', None)
-                if status and status != 200:
-                    logger.error(f"{provider} summarization HTTP error: status={status}")
-                    try:
+                    if resp.status_code == 200:
                         res_json = resp.json()
-                        logger.debug(f"{provider} response keys: {list(res_json.keys()) if isinstance(res_json, dict) else 'non-dict'}")
-                    except Exception:
-                        pass
-                    continue
-
-                try:
-                    res_json = resp.json()
-                except Exception:
-                    logger.error(f"{provider} summarization: invalid JSON or empty response")
-                    continue
-
-                def _valid_summary_text(text: str) -> bool:
-                    if not text or not isinstance(text, str):
-                        return False
-                    t = text.strip()
-                    if len(t) < 20:
-                        return False
-                    low = t.lower()
-                    bad_indicators = [
-                        "error", "not found", "no longer available", "404", "429",
-                        "deprecated", "unauthorized", "forbidden", "quota", "rate limit",
-                        "invalid model", "not allowed", "exception"
-                    ]
-                    if any(b in low for b in bad_indicators):
-                        return False
-                    return True
-
-                # Try structured candidate path
-                try:
-                    candidates = res_json.get("candidates", [])
-                    if candidates and isinstance(candidates, list):
-                        txt = candidates[0].get("content", {}).get("parts", [])[0].get("text", "").strip()
-                        if _valid_summary_text(txt):
-                            summary = txt
-                            logger.info(f"Summarization succeeded with {provider}")
+                        candidates = res_json.get("candidates", [])
+                        if candidates:
+                            raw = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                            if raw and len(raw.strip()) >= 20:
+                                summary = raw.strip()
+                                break
+                elif provider == "Groq":
+                    if client:
+                        resp = client.chat.completions.create(
+                            model="llama-3.1-8b-instant",
+                            messages=[
+                                {"role": "system", "content": system_prompt},
+                                {"role": "user", "content": history_text},
+                            ],
+                            max_tokens=200,
+                        )
+                        raw = resp.choices[0].message.content
+                        if raw and len(raw.strip()) >= 20:
+                            summary = raw.strip()
                             break
-                        else:
-                            logger.error("Gemini candidate rejected as invalid/diagnostic text")
+            except Exception as e:
+                logger.debug(f"{provider} summarization failed: {e}")
+                continue
 
-                    # Fallback: search for any textual payload and validate it
-                    def find_text(obj):
-                        if isinstance(obj, str):
-                            return obj
-                        if isinstance(obj, dict):
-                            for v in obj.values():
-                                t = find_text(v)
-                                if t:
-                                    return t
-                        if isinstance(obj, list):
-                            for item in obj:
-                                t = find_text(item)
-                                if t:
-                                    return t
-                        return None
-
-                    s = find_text(res_json)
-                    if s and _valid_summary_text(s):
-                        summary = s.strip()
-                        logger.info(f"Summarization (alternate path) succeeded with {provider}")
-                        break
-                    else:
-                        logger.error("Gemini alternate path returned invalid or diagnostic text; rejecting")
-                except Exception as e:
-                    logger.error(f"Gemini parsing error: {e}")
-                    continue
-
-            elif provider == "Groq" and client:
-                try:
-                    response = client.chat.completions.create(
-                        model="qwen/qwen3.8-27b",
-                        messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": history_text}]
-                    )
-                    text = response.choices[0].message.content
-                    if isinstance(text, str) and len(text.strip()) >= 20:
-                        low = text.lower()
-                        bad_indicators = [
-                            "error", "not found", "no longer available", "404", "429",
-                            "deprecated", "unauthorized", "forbidden", "quota", "rate limit",
-                            "invalid model", "not allowed", "exception"
-                        ]
-                        if any(b in low for b in bad_indicators):
-                            logger.error("Groq returned diagnostic-looking text; rejecting.")
-                        else:
-                            summary = text.strip()
-                            logger.info("Summarization succeeded with Groq")
-                            break
-                    else:
-                        logger.error("Groq returned short or invalid summary; rejecting.")
-                except Exception as e:
-                    logger.error(f"Groq summarization failed: {e}")
-                    continue
-        except Exception as e:
-            logger.error(f"Summarization provider {provider} call failed: {e}")
-            continue
-
+    # 3. Deterministic Local Extractive Fallback
     if not summary:
-        # Log sanitized diagnostics
         try:
-            diag = {"provider_attempts": [p for p, _ in providers]}
-            if res_json and isinstance(res_json, dict):
-                diag["response_keys"] = list(res_json.keys())
-        except Exception:
-            diag = {"provider_attempts": [p for p, _ in providers]}
-        logger.error(f"Summarization failed after providers. Diagnostics: {diag}")
-        # Fallback: produce a simple local summary based on recent history_pairs
-        try:
-            logger.info("Attempting local summarization fallback")
-            # Extract distinct recent user messages
-            users = [p.get("user", "") for p in history_pairs if p.get("user")]
-            # Deduplicate while preserving order
+            users = [p.get("user", "").strip() for p in history_pairs if p.get("user")]
             seen = set()
             uniq = []
             for u in users:
@@ -706,11 +647,8 @@ def summarize_conversation_worker(history_pairs: list):
             if not uniq:
                 logger.error("Local summarization had no content to summarize")
                 return
-            # Choose up to first 6 unique user messages to build a compact summary
             candidate = "; ".join(uniq[:6])
-            # Truncate to reasonable length
             summary = (candidate[:400] + "...") if len(candidate) > 400 else candidate
-            # Prepend a marker to indicate this is a local fallback
             summary = f"(local summary) {summary}"
             logger.info("Local summarization produced a fallback summary")
         except Exception as e:

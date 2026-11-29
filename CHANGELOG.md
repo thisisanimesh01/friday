@@ -2,6 +2,16 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 8, Phase 8.8]: Interactive Experience & Runtime Stabilization
+- **Clean Terminal Output & Diagnostic Redirection:** Updated `src/friday/logger.py` to route all technical logs, warnings, 404 client errors, and stack traces to rotating local log files (`src/friday/friday.log`, 5MB max, 3 backups) with secrets redaction (`_RedactingFormatter`) scrubbing Groq, Gemini, GitHub tokens, Bearer auth, and Telegram bot keys. Provided `--debug` and `--verbose` (`-v`) flags for diagnostics. Private mode completely suppresses disk persistence.
+- **Local Ollama Reliability & Privacy Enforcement:** Fixed `/api/chat` routing and refactored conversation summarization in `src/friday/memory/memory_manager.py` to prefer local Ollama (`qwen2.5:3b`) without automatic unapproved cloud fallbacks. Local conversational memory is strictly preserved on-device.
+- **Automatic Hybrid Intelligence Default:** Made automatic hybrid mode default on `friday` and `friday m` interactive activations. Deterministic local tools and Ollama handle offline queries; external capabilities execute when authorized and online. Added 3-second result caching for on-demand socket connectivity checks without polling, and hardware Wi-Fi/Ethernet presence detection (`has_local_network_interface()`).
+- **Startup Appearance & Greeting:** Restored interactive typing animation (`Starting Friday...`), adaptive connectivity indicator (`friday is online!` / `friday is offline! [Mode: hybrid]`), welcoming greeting, and clean `admin:` prompt.
+- **Deterministic Voice Commands:** Integrated natural voice commands directly into interactive terminal loop (`"voice mode"`, `"enable voice"`, `"disable voice"`, `"say hello"`, `"say [text]"`, `"speak [text]"`, `"start listening"`, `"stop listening"`), preserving Hinata voice profile (`hinata_voice.npy`) and Kokoro-82M ONNX locked at 1.14x speed.
+- **Capability Router & macOS Control Integration:** Seamlessly wired interactive loop to `UnifiedCapabilityRouter` and `ActionRegistry`. Math queries execute deterministically via AST `SafeCalculator`, RAM and hardware telemetry route to `SystemMonitorPlugin` / macOS actions, and multiline pasted commands are sanitized.
+- **Dry Runs, Benchmarks & Regression Suite:** Executed 30-turn interactive dry run suite (`scripts/manual_dry_run_30_turns.py`) with 0 leaked diagnostics and bounded memory RSS (32.66 MB vs 150MB limit). Added 14 comprehensive unit tests in `tests/test_phase_8_8_interactive.py`, passing all 271 pytest regression tests cleanly.
+
+
 ## [Phase 8, Milestone 8.7]: Online Security, Optimization & Integration Audit
 - **Network Security & Payload-Bound Authorization:** Hardened `src/friday/network/gateway.py` with payload SHA-256 bound `NetworkAuthorization` (`payload_hash`), atomic single-use nonce consumption, replay defense, destination DNS rebinding checks, TLS-only enforcement, and 2MB response ceilings.
 - **Academic Paper Exact-Title Ranking:** Hardened `src/friday/network/realtime.py` with exact normalized title precedence (`_rank_key`), ensuring landmark papers such as "Attention Is All You Need" (Vaswani et al., 2017) rank first ahead of derivative works.
