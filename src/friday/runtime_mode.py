@@ -1,12 +1,18 @@
-"""Runtime operating mode and cloud-fallback policy for Friday (Milestone 8.1)."""
+"""Runtime operating mode, automatic hybrid intelligence, and cloud-fallback policy for Friday (Milestone 8.8)."""
 
 from __future__ import annotations
 
 import os
+import socket
 from urllib.parse import urlparse
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 VALID_MODES = ("offline", "online", "hybrid", "private")
+
+# Last on-demand connectivity cache to prevent repetitive socket checks within a brief window (e.g. 5s)
+_last_conn_check: float = 0.0
+_last_conn_result: bool = False
+_last_wifi_result: bool = False
 
 
 def validate_local_ollama_url(url: str) -> bool:
@@ -22,7 +28,8 @@ def validate_local_ollama_url(url: str) -> bool:
 def get_mode() -> str:
     """Return the active operating mode.
 
-    Defaults to 'offline' unless explicitly set to 'online', 'hybrid', or 'private'.
+    Defaults to 'offline' if environment variable FRIDAY_MODE is not set.
+    Interactive dry-runs/launchers default to 'hybrid' via explicit CLI / app initialization.
     """
     mode = os.getenv("FRIDAY_MODE", "offline").strip().lower()
     if mode in VALID_MODES:
@@ -64,7 +71,6 @@ def is_private_mode() -> bool:
 def external_network_allowed() -> bool:
     """Return True only when operating in explicit online mode or authorized hybrid mode."""
     return is_online_mode() or is_hybrid_mode()
-    return is_online_mode()
 
 
 def cloud_fallback_allowed() -> bool:
@@ -74,14 +80,52 @@ def cloud_fallback_allowed() -> bool:
     return os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
 
 
-def check_connectivity(host: str = "1.1.1.1", port: int = 443, timeout: float = 1.5) -> bool:
-    """Check internet connectivity; never probes external hosts in offline or private mode."""
+def has_local_network_interface() -> bool:
+    """Return True if a non-loopback network interface (Wi-Fi/Ethernet) has an active IPv4 address.
+
+    Distinguishes local Wi-Fi connection from actual upstream internet reachability.
+    """
+    try:
+        import psutil
+
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        for iface, if_addrs in addrs.items():
+            if iface in ("lo0", "loopback"):
+                continue
+            stat = stats.get(iface)
+            if stat and stat.isup:
+                for a in if_addrs:
+                    if a.family == socket.AF_INET and not a.address.startswith("127."):
+                        return True
+    except Exception:
+        pass
+    return False
+
+
+def check_connectivity(host: str = "1.1.1.1", port: int = 443, timeout: float = 1.0) -> bool:
+    """On-demand internet reachability check.
+
+    - Returns False immediately in offline or private mode without socket probe.
+    - Caches result for up to 3 seconds to avoid redundant socket handshakes within a single conversational turn.
+    """
+    global _last_conn_check, _last_conn_result
+
     if not external_network_allowed():
         return False
-    import socket
+
+    import time
+
+    now = time.monotonic()
+    if (now - _last_conn_check) < 3.0:
+        return _last_conn_result
 
     try:
         with socket.create_connection((host, port), timeout=timeout):
-            return True
+            _last_conn_result = True
     except OSError:
-        return False
+        _last_conn_result = False
+
+    _last_conn_check = now
+    return _last_conn_result
+

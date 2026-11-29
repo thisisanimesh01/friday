@@ -317,7 +317,7 @@ ROUTING_PATTERNS = [
     ),
     # System Monitoring: CPU, RAM, Hardware metrics
     (
-        re.compile(r"(?i)\b(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+metrics|hardware\s+metrics)\b"),
+        re.compile(r"(?i)\b(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+metrics|hardware\s+metrics|system\s+ram|check\s+system\s+ram|check\s+ram|ram\s+kitna\s+hai)\b"),
         "get_hardware_metrics",
         lambda m, text: {},
     ),
@@ -485,7 +485,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {},
     ),
     (
-        re.compile(r"(?i)\b(?:how\s+are\s+my\s+windows\s+arranged|window\s+layout|desktop\s+context|what\s+am\s+i\s+working\s+on|screen\s+par\s+kya\s+khula\s+hai)\b"),
+        re.compile(r"(?i)\b(?:how\s+are\s+my\s+windows\s+arranged|window\s+layout|desktop\s+context|what\s+am\s+i\s+working\s+on|screen\s+par\s+kya\s+khula\s+hai|screen\s+awareness|current\s+screen\s+awareness|check\s+screen|screen\s+context)\b"),
         "get_desktop_context",
         lambda m, text: {},
     ),
@@ -570,7 +570,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {"topic": m.group(1).strip()},
     ),
     (
-        re.compile(r"(?i)\b(?:weather\s+in|weather\s+of|temperature\s+in|mausam\s+kaisa\s+hai\s+in)\s+([a-zA-Z\s]+)\b"),
+        re.compile(r"(?i)\b(?:current\s+weather\s+in|weather\s+in|weather\s+of|temperature\s+in|mausam\s+kaisa\s+hai\s+in)\s+([a-zA-Z\s]+)\b"),
         "get_weather",
         lambda m, text: {"city": m.group(1).strip()},
     ),
@@ -722,14 +722,14 @@ def route_macos_intent(
             confirmed=confirmed,
             mode="online",
         )
-    if re.search(r"(?i)\b(?:switch\s+to\s+hybrid|work\s+in\s+hybrid|hybrid\s+mode)\b", cleaned):
+    if re.search(r"(?i)\b(?:switch\s+to\s+hybrid|work\s+in\s+hybrid|hybrid\s+mode|return\s+to\s+automatic\s+hybrid\s+mode|automatic\s+hybrid\s+mode|switch\s+to\s+automatic\s+hybrid)\b", cleaned):
         return True, default_registry.execute(
             name="set_network_mode",
             dry_run=dry_run,
             confirmed=confirmed,
             mode="hybrid",
         )
-    if re.search(r"(?i)\b(?:start\s+a\s+private\s+session|go\s+private|private\s+mode|incognito\s+mode)\b", cleaned):
+    if re.search(r"(?i)\b(?:start\s+a\s+private\s+session|go\s+private|private\s+mode|incognito\s+mode|enter\s+private\s+mode)\b", cleaned):
         return True, default_registry.execute(
             name="set_network_mode",
             dry_run=dry_run,

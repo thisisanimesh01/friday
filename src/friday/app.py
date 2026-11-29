@@ -1,8 +1,9 @@
 import os
-import warnings
-import time
+import re
 import sys
 import threading
+import time
+import warnings
 
 warnings.filterwarnings("ignore")
 
@@ -16,9 +17,15 @@ os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 
 from friday.brain import ask_friday, ask_friday_stream
 from friday.commands import execute_command, extract_filename
+from friday.core.router import CapabilityType, get_capability_router
+from friday.macos.registry import default_registry
+from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.memory_manager import get_current_summary, get_rich_context, retrieve_memory, store_memory, trigger_summarization
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
+from friday.plugins.builtin import default_plugin_manager
+from friday.plugins.framework import SafeCalculator
+from friday.runtime_mode import check_connectivity, get_mode, is_offline_mode, set_mode
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
 
@@ -85,21 +92,34 @@ def run_friday():
     GREEN = "\033[32m" if use_color else ""
     RESET = "\033[0m" if use_color else ""
 
-    if p_cfg.startup_greeting and sys.stdout.isatty():
-        banner = f"{CYAN}FRIDAY v2.1.0{RESET} — {GREEN}Terminal AI Assistant{RESET} [Local-First | Voice & Terminal]"
-        print(banner, flush=True)
+    # Original startup appearance
+    if sys.stdout.isatty():
+        start_msg = "Starting Friday..."
+        for i in range(len(start_msg) + 1):
+            print(start_msg[:i], end="\r", flush=True)
+            time.sleep(0.04)
+        print()
+
+        conn_str = "online" if check_connectivity() else "offline"
+        mode_str = get_mode()
+        print(f"friday is {conn_str}! [Mode: {mode_str}]", flush=True)
         print("Good day! What would you like to work on today?\n", flush=True)
     else:
-        print("friday is online!\n", flush=True)
+        conn_str = "online" if check_connectivity() else "offline"
+        print(f"friday is {conn_str}!\n", flush=True)
 
-    def display_response(text: str):
-        # Standardized response formatting:
-        # - one blank line before the response
-        # - sanitized text preventing escape sequence injection
-        # - one blank line after the response so the next prompt appears on its own line
+    voice_active = False
+
+    def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
         prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
         print(f"\n{prefix} {clean_text}\n", flush=True)
+        if (voice_active or speak) and clean_text:
+            try:
+                from friday.audio.tts import TTSEngine
+                TTSEngine().speak(clean_text)
+            except Exception:
+                pass
 
     while True:
         try:
@@ -112,10 +132,53 @@ def run_friday():
         if not user_input:
             continue
 
+        # Multiline pasted command sanitization
+        if "\n" in user_input or "\r" in user_input:
+            user_input = " ".join(line.strip() for line in user_input.splitlines() if line.strip())
+
         exit_commands = ["bye", "goodbye", "exit", "quit"]
         if user_input.lower().strip() in exit_commands:
             display_response("Alright, see you later 👋")
             break
+
+        # ── Deterministic Voice Mode Commands ──────────────────────────────
+        lower_input = user_input.lower().strip()
+
+        if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
+            voice_active = True
+            display_response("Voice mode activated. Responses will now be spoken.")
+            continue
+
+        if lower_input in ("disable voice", "voice off", "turn off voice"):
+            voice_active = False
+            display_response("Voice mode deactivated.")
+            continue
+
+        if lower_input == "say hello":
+            display_response("Hello! I am Friday.", speak=True)
+            continue
+
+        m_say = re.match(r"^(?:say|speak)\s+(.+)$", user_input, re.IGNORECASE)
+        if m_say:
+            phrase_to_say = m_say.group(1).strip()
+            display_response(phrase_to_say, speak=True)
+            continue
+
+        if lower_input in ("start listening", "enable listening", "listen"):
+            try:
+                from friday.audio.stt import WhisperEngine
+                stt = WhisperEngine()
+                if stt.is_available():
+                    display_response("Listening active. You can speak now.")
+                else:
+                    display_response("Speech recognition engine is not configured or unavailable.")
+            except Exception:
+                display_response("Speech recognition engine is not configured.")
+            continue
+
+        if lower_input in ("stop listening", "disable listening"):
+            display_response("Listening paused.")
+            continue
 
         if is_last_message_query(user_input):
             rows = retrieve_memory(user_input)
@@ -128,45 +191,32 @@ def run_friday():
 
         if pending_action:
             if confirm_action(user_input):
-
                 if pending_action["type"] == "delete_file":
                     result = delete_file(pending_action["file"], confirm=True)
-
                 elif pending_action["type"] == "delete_folder":
                     result = delete_folder(pending_action["file"], confirm=True)
-
                 elif pending_action["type"] == "empty_trash":
                     result = empty_trash()
-
                 else:
                     result = "Unknown pending action"
-
             else:
                 result = "Action cancelled."
 
             pending_action = None
             display_response(result)
-
             threading.Thread(target=store_memory, args=(user_input, result)).start()
             continue
-
-        # Deterministic priority: media and open-site commands should be handled
-        # before plugins and before the generic sensitive filter to avoid false positives.
-        import re
 
         # Media play explicit intents
         m_youtube = re.match(r"(?is)^play\s+(.+?)\s+on\s+youtube\s*$", user_input)
         m_spotify = re.match(r"(?is)^play\s+(.+?)\s+on\s+spotify\s*$", user_input)
 
-        # Explicit URL: https://... or www.... — must go through execute_command unchanged
-        # Do NOT intercept here; route_command handles URL-first detection.
         is_explicit_url = (
             user_input.strip().startswith("http://") or
             user_input.strip().startswith("https://") or
             user_input.strip().startswith("www.")
         )
 
-        # Open site explicit intents (keyword-based, NOT for explicit URLs)
         m_open_site = None
         if not is_explicit_url:
             m_open_site = re.match(
@@ -177,31 +227,87 @@ def run_friday():
             )
 
         if m_youtube or m_spotify or m_open_site or is_explicit_url:
-            # Directly handle deterministic commands to avoid plugin overrides
             result = execute_command(user_input)
             if result:
                 display_response(result)
                 threading.Thread(target=store_memory, args=(user_input, result), daemon=True).start()
             else:
-                display_response(f"I couldn't complete that command.")
+                display_response("I couldn't complete that command.")
             continue
 
         if is_sensitive(user_input):
             display_response("Sorry Sir, I won’t process sensitive or private information.")
             continue
 
+        # ── Capability Router & macOS System Control ────────────────────────
+        router = get_capability_router()
+        decision = router.route(user_input)
+
+        # 1. Deterministic Local Math Calculation
+        if decision.intent == "calculate":
+            expr = decision.plan[0].args.get("expression", "") if decision.plan else ""
+            if expr:
+                try:
+                    ans = SafeCalculator.evaluate(expr)
+                    calc_resp = f"{expr} = {ans}"
+                    display_response(calc_resp)
+                    threading.Thread(target=store_memory, args=(user_input, calc_resp), daemon=True).start()
+                    continue
+                except Exception as e:
+                    display_response(f"Calculation error: {e}")
+                    continue
+
+        # 2. Operating Mode Transitions
+        if decision.intent == "set_mode":
+            mode_arg = decision.plan[0].args.get("mode", "hybrid") if decision.plan else "hybrid"
+            set_mode(mode_arg)
+            mode_resp = f"Friday operating mode switched to {mode_arg.upper()}."
+            display_response(mode_resp)
+            threading.Thread(target=store_memory, args=(user_input, mode_resp), daemon=True).start()
+            continue
+
+        # 3. macOS Native Action Execution
+        matched_mac, mac_result = route_macos_intent(user_input)
+        if matched_mac and mac_result is not None:
+            if isinstance(mac_result.data, dict) and mac_result.data.get("status") == "confirmation_required":
+                pending_action = {
+                    "type": mac_result.data.get("action_type", "macos_action"),
+                    "target": mac_result.data.get("target"),
+                }
+                display_response(mac_result.data.get("message", "Confirmation required."))
+                continue
+            mac_formatted = format_action_result(mac_result)
+            display_response(mac_formatted)
+            threading.Thread(target=store_memory, args=(user_input, mac_formatted), daemon=True).start()
+            continue
+
+        # 4. Plugins Execution (First-Party & Dynamic)
         plugin_response = handle_plugin(user_input)
         if plugin_response:
             display_response(plugin_response)
             threading.Thread(target=store_memory, args=(user_input, plugin_response)).start()
             continue
 
+        # 5. External Capabilities via Capability Router
+        if decision.primary_capability == CapabilityType.EXTERNAL_API and decision.intent == "get_weather":
+            city = decision.plan[0].args.get("city", "London") if decision.plan else "London"
+            if is_offline_mode():
+                display_response(f"Weather lookup is blocked in {decision.mode} mode.")
+            else:
+                res = default_plugin_manager.execute_action("weather", "current_weather", city=city)
+                if res.success and res.data:
+                    weather_summary = res.data.get("summary", f"{city}: Weather data retrieved.")
+                    display_response(weather_summary)
+                    threading.Thread(target=store_memory, args=(user_input, weather_summary), daemon=True).start()
+                    continue
+                else:
+                    display_response(f"Weather lookup failed: {res.error or 'Service unavailable'}")
+                    continue
+
+        # 6. Legacy Commands (Files, Reminders, Apps)
         result = execute_command(user_input)
-
         if result:
-
             if isinstance(result, dict) and result.get("status") == "confirmation_required":
-
                 if "action_type" in result:
                     pending_action = {
                         "type": result["action_type"],
@@ -209,71 +315,63 @@ def run_friday():
                     }
                 else:
                     command_lower = user_input.lower()
-
                     if "empty trash" in command_lower:
-                        pending_action = {
-                            "type": "empty_trash"
-                        }
-
+                        pending_action = {"type": "empty_trash"}
                     elif "delete" in command_lower or "remove" in command_lower:
                         filename = extract_filename(user_input)
                         path = os.path.join(os.path.expanduser("~/Desktop/friday_workspace"), filename)
-
                         if os.path.isdir(path):
-                            pending_action = {
-                                "type": "delete_folder",
-                                "file": filename
-                            }
+                            pending_action = {"type": "delete_folder", "file": filename}
                         else:
-                            pending_action = {
-                                "type": "delete_file",
-                                "file": filename
-                            }
-
+                            pending_action = {"type": "delete_file", "file": filename}
                     else:
                         pending_action = None
 
                 display_response(result['message'])
-
                 threading.Thread(target=store_memory, args=(user_input, result)).start()
                 continue
 
             display_response(result)
-
             threading.Thread(target=store_memory, args=(user_input, result)).start()
+            continue
 
-        else:
-            # Build rich context: rolling summary + recent pairs + semantic memory
-            context = get_rich_context(user_input)
-            enhanced_input = (context + "\n\n" if context else "") + f"User: {user_input}\nFriday:"
+        # 7. Conversational Streaming AI via Local Ollama / Brain
+        context = get_rich_context(user_input)
+        enhanced_input = (context + "\n\n" if context else "") + f"User: {user_input}\nFriday:"
 
-            trigger_summarization()
-            response_chunks = []
-            try:
-                prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
-                print(f"\n{prefix}", end="", flush=True)
-                for chunk in ask_friday_stream(enhanced_input):
-                    clean_chunk = sanitize_terminal_text(chunk)
-                    print(clean_chunk, end="", flush=True)
-                    response_chunks.append(clean_chunk)
-                print("\n")  # newline after completion
-                response = "".join(response_chunks).strip()
-            except KeyboardInterrupt:
-                print("\n[Response interrupted by user]")
-                response = "".join(response_chunks).strip()
-            except Exception:
-                past = retrieve_memory(user_input)
-                if past:
-                    response = "I'm having trouble reaching the AI right now. From what I remember:\n\n"
-                    for p in past[:3]:
-                        user_text, bot_text = extract_user_bot(p)
-                        response += f"- You said: \"{user_text}\" → I replied: \"{bot_text}\"\n"
-                else:
-                    response = "I'm offline and don't have enough memory yet."
-                display_response(response)
+        trigger_summarization()
+        response_chunks = []
+        try:
+            prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
+            print(f"\n{prefix}", end="", flush=True)
+            for chunk in ask_friday_stream(enhanced_input):
+                clean_chunk = sanitize_terminal_text(chunk)
+                print(clean_chunk, end="", flush=True)
+                response_chunks.append(clean_chunk)
+            print("\n")
+            response = "".join(response_chunks).strip()
+        except KeyboardInterrupt:
+            print("\n[Response interrupted by user]")
+            response = "".join(response_chunks).strip()
+        except Exception:
+            past = retrieve_memory(user_input)
+            if past:
+                response = "I'm having trouble reaching the AI right now. From what I remember:\n\n"
+                for p in past[:3]:
+                    user_text, bot_text = extract_user_bot(p)
+                    response += f"- You said: \"{user_text}\" → I replied: \"{bot_text}\"\n"
+            else:
+                response = "I'm offline and don't have enough memory yet."
+            display_response(response)
 
-            if response:
-                threading.Thread(target=store_memory, args=(user_input, response), daemon=True).start()
+        if response:
+            threading.Thread(target=store_memory, args=(user_input, response), daemon=True).start()
+            if voice_active:
+                try:
+                    from friday.audio.tts import TTSEngine
+                    TTSEngine().speak(response)
+                except Exception:
+                    pass
 
 if __name__ == "__main__":
     run_friday()
