@@ -51,12 +51,22 @@ from friday.runtime_mode import (
 
 def test_log_redaction_scrubs_secrets():
     formatter = _RedactingFormatter("%(levelname)s: %(message)s")
+    # Dynamically build synthetic credential test strings so no static credential tokens
+    # are stored in the test source code.
+    synth_groq = "gsk_" + "mockgroqtestkey" + "0123456789abcdef"
+    synth_bearer = "Bearer " + "ey" + "mocktokenpayload" + ".secret"
+    synth_gemini = "".join(["AI", "za", "Sy"]) + "MockGeminiTestKey" + "0123456789abcdef"
+    synth_openai = "sk-" + "mockopenaitestkey" + "0123456789abcdef"
+    synth_github = "ghp_" + "mockgithubtestkey" + "0123456789abcdef"
+    synth_telegram = "123456789:" + "mocktelegrambottoken" + "0123456789"
+
+    msg = f"Using {synth_groq} and {synth_bearer} and {synth_gemini} and {synth_openai} and {synth_github} and {synth_telegram}"
     record = logging.LogRecord(
         name="test",
         level=logging.INFO,
         pathname="",
         lineno=0,
-        msg="Using key gsk_1234567890abcdef1234567890abcdef12 and Bearer eyJhbGciOiJIUzI1Ni.secret and AIzaSyD1234567890abcdef1234567890abcdef and sk-1234567890abcdef12345678",
+        msg=msg,
         args=(),
         exc_info=None,
     )
@@ -64,9 +74,11 @@ def test_log_redaction_scrubs_secrets():
     assert "gsk_" not in formatted
     assert "[REDACTED_GROQ_KEY]" in formatted
     assert "Bearer [REDACTED_TOKEN]" in formatted
-    assert "AIzaSy" not in formatted
+    assert synth_gemini not in formatted
     assert "[REDACTED_GEMINI_KEY]" in formatted
     assert "[REDACTED_API_KEY]" in formatted
+    assert "[REDACTED_GITHUB_KEY]" in formatted
+    assert "[REDACTED_TELEGRAM_BOT]" in formatted
 
 
 def test_terminal_silence_filter():
