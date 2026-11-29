@@ -77,28 +77,22 @@ def test_personality_config_env_overrides(monkeypatch):
 
 
 def test_build_personality_system_prompt_compact():
-    """Verify prompt length and essential behavioral instructions."""
+    """Verify original system prompt restoration (Phase 8.8.1)."""
     prompt = build_personality_system_prompt()
-    # Ensure compact token footprint (<150 words/tokens)
-    word_count = len(prompt.split())
-    assert word_count < 140
-    # Must enforce identity
-    assert "You are Friday" in prompt
-    assert "Never claim to be JARVIS, Hinata, ChatGPT, Qwen, or human" in prompt
-    assert "honest about uncertainty" in prompt
-    assert "Never claim an action succeeded unless" in prompt
-    assert "Respect privacy and security confirmations" in prompt
+    # Must enforce exact original prompt wording
+    assert "you are a female AI assistant named Friday" in prompt
+    assert "You are Friday, a highly intelligent personal AI assistant like Jarvis" in prompt
+    assert "friendly, calm, slightly witty, emotionally aware, and supportive" in prompt
+    assert "Talk in Hinglish sometimes" in prompt
+    assert "Call the user 'boss' or 'sir' occasionally" in prompt
 
 
 def test_build_personality_system_prompt_language_variants():
-    """Verify prompt adapts to language configuration."""
+    """Verify system prompt preserves original text regardless of config."""
     hi_cfg = PersonalityConfig(language="hi")
     hi_prompt = build_personality_system_prompt(config=hi_cfg)
-    assert "Hindi" in hi_prompt
-
-    hinglish_cfg = PersonalityConfig(language="hinglish")
-    hinglish_prompt = build_personality_system_prompt(config=hinglish_cfg)
-    assert "Hinglish" in hinglish_prompt
+    assert "you are a female AI assistant named Friday" in hi_prompt
+    assert "Hinglish" in hi_prompt
 
 
 def test_build_style_prompt_fragment():
