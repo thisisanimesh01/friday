@@ -5,10 +5,9 @@ with pluggable webrtcvad / silero-vad backend support when installed.
 Processes 16kHz mono PCM16 audio in bounded in-memory frames.
 """
 
-from dataclasses import dataclass
 import os
-import struct
 import time
+from dataclasses import dataclass
 from typing import Optional
 
 from friday.audio.processing import calculate_rms_and_peak

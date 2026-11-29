@@ -15,17 +15,22 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 
-from friday.brain import ask_friday, ask_friday_stream
+from friday.audio.streaming_tts import StreamingTTSCoordinator
+from friday.brain import ask_friday_stream
 from friday.commands import execute_command, extract_filename
 from friday.core.router import CapabilityType, get_capability_router
-from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
-from friday.memory.memory_manager import get_current_summary, get_rich_context, retrieve_memory, store_memory, trigger_summarization
+from friday.memory.memory_manager import (
+    get_rich_context,
+    retrieve_memory,
+    store_memory,
+    trigger_summarization,
+)
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
 from friday.plugins.builtin import default_plugin_manager
 from friday.plugins.framework import SafeCalculator
-from friday.runtime_mode import check_connectivity, get_mode, is_offline_mode, set_mode
+from friday.runtime_mode import is_offline_mode, set_mode
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
 
@@ -81,7 +86,7 @@ def get_last_user_message(rows):
             return last[0]
     return None
 
-def run_friday():
+def run_friday(voice_mode: bool = False):
     global pending_action
     load_plugins()
 
@@ -105,7 +110,37 @@ def run_friday():
     else:
         print("friday is online!\n", flush=True)
 
-    voice_active = False
+    voice_active = voice_mode
+    mic_active = voice_mode
+
+    # Hardware microphone & STT initialization if voice mode requested
+    mic_stream = None
+    mic_detector = None
+    stt_engine = None
+
+    if voice_mode:
+        try:
+            from friday.audio.devices import get_default_microphone
+            from friday.audio.stt import WhisperEngine
+            from friday.audio.vad import SpeechEndpointDetector
+
+            mic = get_default_microphone()
+            stt = WhisperEngine()
+            if mic and stt.is_available():
+                stt_engine = stt
+                mic_detector = SpeechEndpointDetector(
+                    speech_end_silence_ms=500,
+                    min_speech_duration_ms=250,
+                )
+                print(f"[Microphone active: {mic.name}. Speak naturally, or type below]\n", flush=True)
+            else:
+                if not mic:
+                    print("[Microphone unavailable. Check System Settings → Privacy → Microphone]\n", flush=True)
+                elif not stt.is_available():
+                    print("[Speech recognition model unavailable. Using text input]\n", flush=True)
+                mic_active = False
+        except Exception:
+            mic_active = False
 
     def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
@@ -118,10 +153,62 @@ def run_friday():
             except Exception:
                 pass
 
+    def get_input() -> str:
+        """Capture input from microphone if active, with seamless keyboard fallback."""
+        if not mic_active or mic_detector is None or stt_engine is None:
+            sys.stdout.flush()
+            return input("admin: ").strip()
+
+        import select
+
+        import sounddevice as sd
+
+        print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+        audio_buffer = bytearray()
+        mic_detector.reset()
+
+        def audio_callback(indata, frames, time_info, status):
+            audio_buffer.extend(indata.tobytes())
+
+        try:
+            with sd.InputStream(samplerate=16000, channels=1, dtype="int16", callback=audio_callback):
+                while True:
+                    # Non-blocking check for keyboard input on stdin
+                    if select.select([sys.stdin], [], [], 0.05)[0]:
+                        line = sys.stdin.readline()
+                        if line:
+                            return line.strip()
+                        raise EOFError
+
+                    # Process audio chunks for voice speech endpoint
+                    if len(audio_buffer) >= 640:  # ~20ms chunk at 16kHz
+                        chunk = bytes(audio_buffer[:640])
+                        del audio_buffer[:640]
+                        in_progress, completed = mic_detector.process_chunk(chunk)
+                        if completed:
+                            print("[processing speech...]", end="\r", flush=True)
+                            raw_audio = bytes(audio_buffer)
+                            audio_buffer.clear()
+                            res = stt_engine.transcribe_pcm16(raw_audio)
+                            transcribed = res.text.strip()
+                            # Clear prompt line and print transcribed speech
+                            print(" " * 40, end="\r", flush=True)
+                            if transcribed:
+                                print(f"{CYAN}admin (voice):{RESET} {transcribed}")
+                                return transcribed
+                            else:
+                                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                                mic_detector.reset()
+        except (KeyboardInterrupt, EOFError):
+            raise
+        except Exception:
+            # Fallback to stdin if microphone error occurs
+            sys.stdout.flush()
+            return input().strip()
+
     while True:
         try:
-            sys.stdout.flush()
-            user_input = input("admin: ").strip()
+            user_input = get_input()
         except (EOFError, KeyboardInterrupt):
             display_response("Alright, see you later 👋")
             break
@@ -341,10 +428,19 @@ def run_friday():
         try:
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
-            for chunk in ask_friday_stream(enhanced_input):
-                clean_chunk = sanitize_terminal_text(chunk)
-                print(clean_chunk, end="", flush=True)
-                response_chunks.append(clean_chunk)
+
+            stream_gen = ask_friday_stream(enhanced_input)
+            if voice_active:
+                coordinator = StreamingTTSCoordinator()
+                for chunk in coordinator.stream_and_speak(stream_gen):
+                    clean_chunk = sanitize_terminal_text(chunk)
+                    print(clean_chunk, end="", flush=True)
+                    response_chunks.append(clean_chunk)
+            else:
+                for chunk in stream_gen:
+                    clean_chunk = sanitize_terminal_text(chunk)
+                    print(clean_chunk, end="", flush=True)
+                    response_chunks.append(clean_chunk)
             print("\n")
             response = "".join(response_chunks).strip()
         except KeyboardInterrupt:
@@ -363,12 +459,6 @@ def run_friday():
 
         if response:
             threading.Thread(target=store_memory, args=(user_input, response), daemon=True).start()
-            if voice_active:
-                try:
-                    from friday.audio.tts import TTSEngine
-                    TTSEngine().speak(response)
-                except Exception:
-                    pass
 
 if __name__ == "__main__":
     run_friday()

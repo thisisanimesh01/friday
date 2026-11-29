@@ -7,17 +7,14 @@ Coordinates:
 - Audio synthesis with custom voice vector conditioning and emotional tuning.
 """
 
-from dataclasses import dataclass
 import logging
 import os
-from pathlib import Path
-from typing import Optional, Union
-
-import numpy as np
+from dataclasses import dataclass
+from typing import Optional
 
 from friday.audio.engines.native import NativeTTSEngine, Voice
-from friday.audio.engines.neural import NeuralTTSEngine, NeuralVoiceInfo
-from friday.audio.voice_profile import VoiceProfile, VoiceRegistry
+from friday.audio.engines.neural import NeuralTTSEngine
+from friday.audio.voice_profile import VoiceRegistry
 
 logger = logging.getLogger(__name__)
 

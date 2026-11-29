@@ -31,8 +31,9 @@ def test_transcribe_pcm16_mocked_subprocess(monkeypatch):
     assert result.duration_s == 1.0
 
 
-def test_transcribe_pcm16_unconfigured_fallback():
+def test_transcribe_pcm16_unconfigured_fallback(monkeypatch):
     engine = WhisperEngine(binary_path=None, model_path=None)
+    monkeypatch.setattr(engine, "_get_faster_whisper_model", lambda: (_ for _ in ()).throw(ImportError("No module")))
     pcm_data = struct.pack("<1600h", *([0] * 1600))
     result = engine.transcribe_pcm16(pcm_data, sample_rate=16000)
     assert "not configured" in result.text.lower()

@@ -1,10 +1,9 @@
 """In-memory bounded audio recorder."""
 
 import threading
-import time
-from typing import Callable, Optional
+from typing import Optional
 
-from friday.audio.config import AudioConfig, DEFAULT_AUDIO_CONFIG
+from friday.audio.config import DEFAULT_AUDIO_CONFIG, AudioConfig
 from friday.audio.processing import calculate_rms_and_peak, pcm16_to_wav_bytes
 
 

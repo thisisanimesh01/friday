@@ -9,10 +9,8 @@ Coordinates:
 - Explicit session termination ('Goodbye Friday') and microphone shutdown ('Stop listening').
 """
 
-from dataclasses import dataclass
 import enum
 import logging
-import os
 import threading
 import time
 from typing import Callable, Optional
@@ -20,7 +18,7 @@ from typing import Callable, Optional
 from friday.audio.recorder import AudioRecorder
 from friday.audio.stt import WhisperEngine
 from friday.audio.vad import SpeechEndpointDetector, VoiceActivityDetector
-from friday.audio.wake_word import ListenerState, WakeWordEngine, WakeWordEvent
+from friday.audio.wake_word import WakeWordEngine
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
+import os
 import sqlite3
 import threading
-import os
 
 db_lock = threading.Lock()      # ensure thread safety when accessing the database
 

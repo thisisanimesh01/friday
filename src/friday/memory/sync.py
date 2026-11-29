@@ -1,4 +1,5 @@
 import requests
+
 from friday.logger import get_logger
 from friday.memory.local import get_unsynced, mark_synced
 from friday.memory.supabase import save_cloud
