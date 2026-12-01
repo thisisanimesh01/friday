@@ -966,6 +966,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Parse and preview a natural-language reminder schedule (EN/HI/Hinglish).",
     )
+    parser.add_argument(
+        "--run-routine",
+        type=str,
+        default=None,
+        help="Execute a built-in safe multi-step routine template (e.g., morning_briefing).",
+    )
 
     return parser
 
@@ -2508,6 +2514,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  When: {parsed.run_at_iso} ({parsed.timezone_name})")
             print(f"  Recurrence: {parsed.recurrence.value}")
         return 0
+
+    if getattr(args, "run_routine", None):
+        from friday.proactive.routines import RoutineManager
+        from friday.time_date import get_date, get_time
+
+        rm = RoutineManager()
+        try:
+            r = rm.create_from_template(args.run_routine)
+            app = rm.approve_routine(r.routine_id)
+            res = rm.execute_routine(
+                r.routine_id,
+                {"get_time": get_time, "get_date": get_date},
+                app,
+            )
+            print(f"Routine '{r.name}': {res.status} ({res.duration_ms}ms)")
+            for sr in res.step_results:
+                print(f"  - [{sr.status}] {sr.step_id}: {sr.output}")
+            return 0 if res.status == "completed" else 1
+        except ValueError as exc:
+            print(f"Routine error: {exc}")
+            return 1
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday

@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10.4]: Personalized Routines & Automated Workflows
+- **Personalized Routines (`src/friday/proactive/routines.py`):** Added `RoutineManager`, `RoutineDefinition`, `RoutineStep`, `RoutineApproval` (single-use, hash-bound, thread-safe), and 7 built-in templates (`morning_briefing`, `developer_routine`, `study_routine`, `focus_routine`, `night_routine`, `daily_progress_review`, `system_health_check`).
+- **Multi-Step Execution & Security:** Supports dependency ordering (`depends_on`), conditional steps (`condition_key`), bounded retries, pause/resume/emergency stop, and private-session blocking.
+- **ActionRegistry & CLI Integration:** Added `list_routines` action and `--run-routine` CLI flag.
+- **Validation:** Added 43 tests (including 40 parameterized scenarios) in `tests/test_routines.py` (925 total passing tests).
+
 ## [Phase 10.3]: Contextual Awareness & Intelligent Suggestions
 - **Local IANA Timezone Detection (`src/friday/proactive/reminders.py`):** Added `detect_local_timezone()` (reads `TZ` or `/etc/localtime` symlink, e.g., `Asia/Kolkata`) and defaulted `parse_schedule_text` / `propose_reminder` to the local timezone instead of UTC.
 - **Contextual Awareness Engine (`src/friday/proactive/context_engine.py`):** Added `ContextEngine` (disabled by default, advisory-only `Suggestion` objects) for overdue tasks, schedule conflicts, authorized project continuation, and conversation continuation, with cooldowns, quiet hours, dismissal/feedback, and private-session / disabled-memory enforcement.

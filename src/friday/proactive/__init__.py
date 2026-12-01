@@ -21,9 +21,19 @@ from friday.proactive.reminders import (
     detect_local_timezone,
     parse_schedule_text,
 )
+from friday.proactive.routines import (
+    BUILTIN_ROUTINE_TEMPLATES,
+    RoutineApproval,
+    RoutineDefinition,
+    RoutineExecutionResult,
+    RoutineManager,
+    RoutineStep,
+    RoutineStepResult,
+)
 from friday.proactive.store import ProactiveTaskStore
 
 __all__ = [
+    "BUILTIN_ROUTINE_TEMPLATES",
     "ContextEngine",
     "ProactiveApprovalError",
     "ProactiveManager",
@@ -33,6 +43,12 @@ __all__ = [
     "Recurrence",
     "ReminderProposal",
     "ReminderService",
+    "RoutineApproval",
+    "RoutineDefinition",
+    "RoutineExecutionResult",
+    "RoutineManager",
+    "RoutineStep",
+    "RoutineStepResult",
     "ScheduleParseResult",
     "Suggestion",
     "TaskApproval",
