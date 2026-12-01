@@ -442,7 +442,7 @@ def run_friday(voice_mode: bool = False):
 
         # 7. Conversational Streaming AI via Local Ollama / Brain
         context = get_rich_context(user_input)
-        enhanced_input = (context + "\n\n" if context else "") + f"User: {user_input}\nFriday:"
+        enhanced_input = (f"Context:\n{context}\n\n" if context else "") + user_input
 
         trigger_summarization()
         response_chunks = []
