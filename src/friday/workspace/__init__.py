@@ -6,6 +6,15 @@ from friday.workspace.analyzer import (
     ProjectAnalysis,
     analyze_project_structure,
 )
+from friday.workspace.code_analyzer import (
+    CodebaseAnalysis,
+    DiagnosticFinding,
+    FileCodeAnalysis,
+    ImportInfo,
+    SymbolInfo,
+    analyze_codebase,
+    search_codebase,
+)
 from friday.workspace.intelligence import (
     ProjectSummary,
     WorkspaceIntelligence,
@@ -29,17 +38,23 @@ from friday.workspace.security import (
 )
 
 __all__ = [
+    "CodebaseAnalysis",
     "DependencyInfo",
+    "DiagnosticFinding",
+    "FileCodeAnalysis",
     "FileEntry",
     "GitMetadata",
+    "ImportInfo",
     "ProjectAnalysis",
     "ProjectIndex",
     "ProjectSummary",
+    "SymbolInfo",
     "WorkspaceAuthError",
     "WorkspaceAuthorization",
     "WorkspaceAuthorizer",
     "WorkspaceIntelligence",
     "WorkspaceSecurityError",
+    "analyze_codebase",
     "analyze_project_structure",
     "get_workspace_intelligence",
     "is_excluded_dir",
@@ -48,4 +63,5 @@ __all__ = [
     "refresh_index",
     "sanitize_untrusted_content",
     "scan_project",
+    "search_codebase",
 ]

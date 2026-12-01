@@ -919,6 +919,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Save the generated project architecture report into FRIDAY's authorized reports workspace.",
     )
+    parser.add_argument(
+        "--analyze-code",
+        type=str,
+        default=None,
+        help="Run AST & static code analysis on a developer project directory (read-only).",
+    )
+    parser.add_argument(
+        "--search-code",
+        type=str,
+        default=None,
+        help="Search symbols and diagnostics in the project passed to --analyze-code.",
+    )
 
     return parser
 
@@ -2375,6 +2387,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if getattr(args, "save_project_report", False):
                     report_path = intel.save_report(summary)
                     print(f"\nReport saved to: {report_path}")
+            return 0
+        except (WorkspaceAuthError, WorkspaceSecurityError) as exc:
+            print(f"Workspace access denied: {exc}")
+            return 1
+
+    if getattr(args, "analyze_code", None):
+        from friday.workspace.intelligence import get_workspace_intelligence
+        from friday.workspace.security import WorkspaceAuthError, WorkspaceSecurityError
+
+        intel = get_workspace_intelligence()
+        try:
+            intel.authorize_project(args.analyze_code)
+            if getattr(args, "search_code", None):
+                hits = intel.search_code(args.analyze_code, args.search_code)
+                print("\n".join(hits) if hits else "No matching symbols or diagnostics found.")
+            else:
+                ca = intel.analyze_code(args.analyze_code)
+                print(intel.format_code_summary(ca))
             return 0
         except (WorkspaceAuthError, WorkspaceSecurityError) as exc:
             print(f"Workspace access denied: {exc}")

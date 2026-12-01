@@ -2,6 +2,13 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.2]: Intelligent Code Analysis & Understanding
+- **AST & Static Code Analyzer (`src/friday/workspace/code_analyzer.py`):** Added Python AST analysis (functions, async functions, classes, methods, signatures, parameters, return annotations, docstrings, McCabe cyclomatic complexity, unused imports, bare `except:`, mutable defaults, tuple `assert`, syntax error handling) and safe static analysis for JS/TS/React and C/C++.
+- **Cross-File References, Call Graph & Duplicate Detection:** Added project-wide `symbol_index`, `cross_references`, `call_graph`, and 5-line normalized duplicate block detection with file:line citations.
+- **Natural-Language Code Search & TOCTOU Hardening:** Added `search_codebase` and `O_NOFOLLOW` + `fstat` revalidation before reading source files.
+- **ActionRegistry & CLI Integration:** Added `analyze_code` and `search_code` actions and `--analyze-code` / `--search-code` CLI flags.
+- **Validation:** Added 47 tests (including 40 parameterized scenarios) in `tests/test_code_analysis.py` (373 total passing tests).
+
 ## [Phase 9.1]: Developer Workspace & Project Understanding
 - **Modular Developer Workspace Package (`src/friday/workspace/`):** Added `security.py`, `scanner.py`, `analyzer.py`, and `intelligence.py` for read-only developer project understanding.
 - **Scoped Read-Only Authorization & Privacy:** Implemented explicit project authorization (`WorkspaceAuthorizer`), fail-closed access control, `PrivacyGuard` integration, symlink/hardlink/traversal blocking, and exclusion of `.env`, keys, binaries, `node_modules`, `venv`, and `.git` internals.
