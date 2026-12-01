@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Maintenance]: Functional Reliability & Bug Fixes
+- **System Monitor (`src/friday/plugins/system_monitor.py`):** Fixed word-boundary matching (`\b(?:system status|cpu|ram|disk)\b`) so `"programming"` no longer triggers `ram`, and fixed RAM GB calculation (`(ram.total - ram.available) / 1024**3` with `:.1f` formatting) to match `ram.percent`.
+- **Intent Routing (`src/friday/llm_router.py`):** Added early `parse_memory_command` guard so memory statements (`remember that ...`) never route to reminders or folder creation.
+- **Startup Animation (`src/friday/app.py`):** Preserved both `Starting Friday...` and `friday is online!` lines visibly after animation completes.
+- **Validation:** Added 304 tests (including 300 parameterized scenarios) in `tests/test_functional_reliability.py`.
+
 ## [Phase 10.6]: Proactive Intelligence Security & Integration Audit
 - **AppleScript Injection Hardening (`src/friday/proactive/background_service.py`):** Escaped quotes, backslashes, and newlines in `NotificationService.send()` before passing strings to `osascript`.
 - **End-to-End & 200-Scenario Audit (`tests/test_phase_10_6_audit.py`):** Verified complete 14-step proactive workflow across Phases 10.1–10.5, AppleScript escaping, and 200 security/privacy/integration scenarios (1,170 total passing tests).
