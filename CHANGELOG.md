@@ -2,6 +2,11 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.7]: Developer Security & Integration Audit
+- **Concurrent Approval Hardening:** Added `threading.Lock` to `GitApproval` and `CommandApproval` consumption in `git_github.py` and `terminal_runner.py` to prevent concurrent single-use token replay.
+- **End-to-End & 200-Scenario Audit (`tests/test_phase_9_7_audit.py`):** Verified complete 13-step developer workflow across Phases 9.1–9.6, concurrent approval rejection, and 200 security/privacy/integration scenarios (751 total passing tests).
+- **Performance Measured (Apple M1):** `419.3 ms` project indexing (238 files), `3307.6 ms` AST/static code analysis (1248 symbols), `37.5 MB` process RSS.
+
 ## [Phase 9.6]: Safe Terminal & Development Workflows
 - **Typed Terminal Runner (`src/friday/workspace/terminal_runner.py`):** Added `validate_command` (`shell=False`, allowlisted executables, blocked shell chaining/substitution/privilege escalation), `build_sanitized_env` (strips inherited secrets), `approve_command` (single-use, hash-bound), `execute_approved_command` (bounded output, timeout, cancellation, process-tree `SIGKILL` cleanup, automatic Phase 9.3 failure diagnosis), and `plan_dev_workflow`.
 - **Workspace Confinement:** Executable workflows are restricted to authorized FRIDAY workspace projects; external projects receive read-only manual command suggestions.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -115,6 +116,7 @@ class GitApproval:
     approved: bool = True
     used: bool = False
     approved_at: float = field(default_factory=time.time)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
 
 def approve_git_operation(
@@ -148,17 +150,18 @@ def _consume_approval(
 ) -> None:
     if approval is None or not approval.approved:
         raise GitApprovalError(f"Missing or unapproved GitApproval for '{operation}'.")
-    if approval.used:
-        raise GitApprovalError(f"GitApproval {approval.approval_id} has already been used.")
-    expected_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    if (
-        approval.repo_path != repo_path.resolve()
-        or approval.branch != branch
-        or approval.operation != operation
-        or approval.content_hash != expected_hash
-    ):
-        raise GitApprovalError(f"Stale or mismatched GitApproval for '{operation}'.")
-    approval.used = True
+    with approval._lock:
+        if approval.used:
+            raise GitApprovalError(f"GitApproval {approval.approval_id} has already been used.")
+        expected_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if (
+            approval.repo_path != repo_path.resolve()
+            or approval.branch != branch
+            or approval.operation != operation
+            or approval.content_hash != expected_hash
+        ):
+            raise GitApprovalError(f"Stale or mismatched GitApproval for '{operation}'.")
+        approval.used = True
 
 
 def inspect_git_status(repo_path: str | Path) -> GitStatusSummary:

@@ -129,6 +129,7 @@ class CommandApproval:
     approved: bool = True
     used: bool = False
     approved_at: float = field(default_factory=time.time)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
 
 @dataclass
@@ -198,17 +199,18 @@ def execute_approved_command(
 
     if approval is None or not approval.approved:
         raise CommandApprovalError("Missing or unapproved CommandApproval.")
-    if approval.used:
-        raise CommandApprovalError(f"CommandApproval {approval.approval_id} has already been used.")
-    if (
-        approval.executable != resolved_exe
-        or approval.args != tuple(clean_args)
-        or approval.cwd != resolved_cwd
-        or approval.env_hash != env_hash
-        or approval.operation != operation
-    ):
-        raise CommandApprovalError("Stale or mismatched CommandApproval.")
-    approval.used = True
+    with approval._lock:
+        if approval.used:
+            raise CommandApprovalError(f"CommandApproval {approval.approval_id} has already been used.")
+        if (
+            approval.executable != resolved_exe
+            or approval.args != tuple(clean_args)
+            or approval.cwd != resolved_cwd
+            or approval.env_hash != env_hash
+            or approval.operation != operation
+        ):
+            raise CommandApprovalError("Stale or mismatched CommandApproval.")
+        approval.used = True
 
     t0 = time.perf_counter()
     timed_out = False
