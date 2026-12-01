@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10.3]: Contextual Awareness & Intelligent Suggestions
+- **Local IANA Timezone Detection (`src/friday/proactive/reminders.py`):** Added `detect_local_timezone()` (reads `TZ` or `/etc/localtime` symlink, e.g., `Asia/Kolkata`) and defaulted `parse_schedule_text` / `propose_reminder` to the local timezone instead of UTC.
+- **Contextual Awareness Engine (`src/friday/proactive/context_engine.py`):** Added `ContextEngine` (disabled by default, advisory-only `Suggestion` objects) for overdue tasks, schedule conflicts, authorized project continuation, and conversation continuation, with cooldowns, quiet hours, dismissal/feedback, and private-session / disabled-memory enforcement.
+- **ActionRegistry Integration:** Added `context_suggestions_status` action.
+- **Validation:** Added 44 tests (including 40 parameterized scenarios) in `tests/test_contextual_suggestions.py` (882 total passing tests).
+
 ## [Phase 10.2]: Reminders, Scheduling & Task Management
 - **Reminders & Scheduling (`src/friday/proactive/reminders.py`):** Added deterministic English, Hindi, and Hinglish date/time parsing (`parse_schedule_text`), ambiguous-date clarification, `DAILY`/`WEEKLY`/`MONTHLY` recurrence, `ReminderService` (propose, confirm, snooze, complete, today/tomorrow/upcoming/overdue summaries, duplicate-free delivery).
 - **Workspace DB Confinement Audit:** Confined `FRIDAY_PROACTIVE_DB` to `get_workspace_path("proactive")` in production (`store.py`) and blocked private-session reminder persistence.

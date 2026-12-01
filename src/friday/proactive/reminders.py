@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import calendar
 import enum
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from friday.memory.memory_manager import is_private_session
@@ -88,14 +90,37 @@ def _extract_time_of_day(lower: str) -> tuple[int, int] | None:
     return None
 
 
+def detect_local_timezone() -> str:
+    """Detect the system's local IANA timezone (e.g., 'Asia/Kolkata'), falling back to 'UTC'."""
+    env_tz = os.getenv("TZ")
+    if env_tz:
+        try:
+            ZoneInfo(env_tz)
+            return env_tz
+        except Exception:
+            pass
+    localtime = Path("/etc/localtime")
+    if localtime.is_symlink():
+        try:
+            target = str(localtime.resolve())
+            if "zoneinfo/" in target:
+                candidate = target.split("zoneinfo/", 1)[1]
+                ZoneInfo(candidate)
+                return candidate
+        except Exception:
+            pass
+    return "UTC"
+
+
 def parse_schedule_text(
     text: str,
     *,
     now: datetime | None = None,
-    timezone_name: str = "UTC",
+    timezone_name: str | None = None,
 ) -> ScheduleParseResult:
     """Deterministically parse EN/HI/Hinglish reminder text; flag ambiguous schedules."""
-    tz = ZoneInfo(timezone_name)
+    tz_name = timezone_name or detect_local_timezone()
+    tz = ZoneInfo(tz_name)
     ref = (now or datetime.now(timezone.utc)).astimezone(tz)
     cleaned = text.strip()
     lower = cleaned.lower()
@@ -107,7 +132,7 @@ def parse_schedule_text(
         return ScheduleParseResult(
             message=cleaned,
             run_at_iso=dt.isoformat(),
-            timezone_name=timezone_name,
+            timezone_name=tz_name,
             recurrence=recurrence,
         )
 
@@ -125,7 +150,7 @@ def parse_schedule_text(
         return ScheduleParseResult(
             message=cleaned,
             run_at_iso=(ref + delta).isoformat(),
-            timezone_name=timezone_name,
+            timezone_name=tz_name,
             recurrence=recurrence,
         )
 
@@ -142,7 +167,7 @@ def parse_schedule_text(
         return ScheduleParseResult(
             message=cleaned,
             run_at_iso=(ref + delta).isoformat(),
-            timezone_name=timezone_name,
+            timezone_name=tz_name,
             recurrence=recurrence,
         )
 
@@ -153,7 +178,7 @@ def parse_schedule_text(
             return ScheduleParseResult(
                 message=cleaned,
                 run_at_iso=None,
-                timezone_name=timezone_name,
+                timezone_name=tz_name,
                 recurrence=recurrence,
                 ambiguous=True,
                 clarification_prompt="What time tomorrow would you like this reminder?",
@@ -162,7 +187,7 @@ def parse_schedule_text(
         return ScheduleParseResult(
             message=cleaned,
             run_at_iso=target.isoformat(),
-            timezone_name=timezone_name,
+            timezone_name=tz_name,
             recurrence=recurrence,
         )
 
@@ -171,7 +196,7 @@ def parse_schedule_text(
         return ScheduleParseResult(
             message=cleaned,
             run_at_iso=target.isoformat(),
-            timezone_name=timezone_name,
+            timezone_name=tz_name,
             recurrence=recurrence,
         )
 
@@ -182,7 +207,7 @@ def parse_schedule_text(
         return ScheduleParseResult(
             message=cleaned,
             run_at_iso=target.isoformat(),
-            timezone_name=timezone_name,
+            timezone_name=tz_name,
             recurrence=recurrence,
         )
 
@@ -223,7 +248,7 @@ class ReminderService:
         self,
         text: str,
         *,
-        timezone_name: str = "UTC",
+        timezone_name: str | None = None,
         priority: TaskPriority = TaskPriority.NORMAL,
         category: str = "general",
     ) -> ReminderProposal | ScheduleParseResult:
