@@ -104,7 +104,7 @@ class WhisperEngine:
             # Convert PCM16 bytes to normalized float32 numpy array
             audio_data = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
 
-            kwargs = {}
+            kwargs = {"initial_prompt": "Friday"}
             if self.language and self.language != "auto":
                 kwargs["language"] = self.language
 
