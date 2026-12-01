@@ -410,6 +410,17 @@ def run_friday(voice_mode: bool = False):
                     continue
 
         # 6. Legacy Commands (Files, Reminders, Apps)
+        _lower_in = user_input.lower().strip()
+        _sys_terms = ("battery", "cpu", "ram", "disk", "location", "weather", "time", "date", "day", "ip")
+        if (
+            any(_lower_in.startswith(p) for p in ("what is my ", "what's my ", "do you remember ", "what did i say about "))
+            and not any(t in _lower_in for t in _sys_terms)
+        ):
+            from friday.brain import handle_input as _brain_handle
+            _mem_ans = _brain_handle(user_input)
+            display_response(_mem_ans)
+            continue
+
         result = execute_command(user_input)
         if result:
             if isinstance(result, dict) and result.get("status") == "confirmation_required":

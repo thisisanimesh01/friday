@@ -393,7 +393,7 @@ def get_hardware_metrics() -> dict[str, Any]:
 
         vm = psutil.virtual_memory()
         total_gb = round(vm.total / (1024**3), 2)
-        used_gb = round(vm.used / (1024**3), 2)
+        used_gb = round((vm.total - vm.available) / (1024**3), 2)
         active_gb = round(getattr(vm, "active", 0) / (1024**3), 2)
         wired_gb = round(getattr(vm, "wired", 0) / (1024**3), 2)
         avail_gb = round(vm.available / (1024**3), 2)
