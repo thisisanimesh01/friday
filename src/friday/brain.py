@@ -73,6 +73,15 @@ def handle_input(user_input):
 
     cleaned = user_input.lower().strip()
 
+    # Fast direct factual memory recall (< 5ms) for explicit personal memory queries
+    if any(cleaned.startswith(p) for p in ("what is my ", "what's my ", "do you remember ", "what did i say about ")):
+        if cleaned not in ("what is my name", "who am i", "do you know my name"):
+            hits = retrieve_memory(user_input)
+            if hits:
+                fact = str(hits[0][1]).strip()
+                if fact:
+                    return f"From what I remember, {fact}."
+
     if cleaned in ["what is my name", "who am i", "do you know my name"]:
         prefs = get_user_preferences()
         if "name" in prefs:
