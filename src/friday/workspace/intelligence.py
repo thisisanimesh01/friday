@@ -8,6 +8,11 @@ from pathlib import Path
 
 from friday.security.privacy_guard import get_workspace_path
 from friday.workspace.analyzer import ProjectAnalysis, analyze_project_structure
+from friday.workspace.code_analyzer import (
+    CodebaseAnalysis,
+    analyze_codebase,
+    search_codebase,
+)
 from friday.workspace.scanner import (
     DEFAULT_MAX_DEPTH,
     DEFAULT_MAX_FILE_SIZE_BYTES,
@@ -86,6 +91,7 @@ class WorkspaceIntelligence:
         self.authorizer = WorkspaceAuthorizer()
         self._indexes: dict[Path, ProjectIndex] = {}
         self._analyses: dict[Path, ProjectAnalysis] = {}
+        self._code_analyses: dict[Path, CodebaseAnalysis] = {}
 
     def authorize_project(self, project_path: str | Path) -> WorkspaceAuthorization:
         """Explicitly authorize a project directory for scoped read-only access."""
@@ -96,6 +102,7 @@ class WorkspaceIntelligence:
         resolved = Path(project_path).expanduser().resolve()
         self._indexes.pop(resolved, None)
         self._analyses.pop(resolved, None)
+        self._code_analyses.pop(resolved, None)
         return self.authorizer.revoke(resolved)
 
     def analyze_project(
@@ -189,6 +196,45 @@ class WorkspaceIntelligence:
                 pass
 
         return summary.markdown_report
+
+    def analyze_code(
+        self,
+        project_path: str | Path,
+        *,
+        refresh: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> CodebaseAnalysis:
+        """Perform bounded incremental AST & static code analysis on an authorized project."""
+        summary = self.analyze_project(project_path, refresh=refresh, cancel_event=cancel_event)
+        root = summary.analysis.project_root
+        index = self._indexes[root]
+        prev_code = None if refresh else self._code_analyses.get(root)
+        code_analysis = analyze_codebase(index, previous=prev_code, cancel_event=cancel_event)
+        self._code_analyses[root] = code_analysis
+        return code_analysis
+
+    def search_code(self, project_path: str | Path, query: str, limit: int = 10) -> list[str]:
+        """Search symbols and diagnostics in an authorized project with file & line citations."""
+        code_analysis = self.analyze_code(project_path)
+        return search_codebase(code_analysis, query, limit=limit)
+
+    def format_code_summary(self, code_analysis: CodebaseAnalysis) -> str:
+        """Format deterministic code analysis findings clearly."""
+        total_symbols = sum(len(f.symbols) for f in code_analysis.files.values())
+        lines = [
+            f"# Code Analysis Summary: {code_analysis.project_root.name}",
+            "",
+            "## Deterministic Findings",
+            f"- **Analyzed Source Files**: {len(code_analysis.files)}",
+            f"- **Extracted Symbols**: {total_symbols}",
+            f"- **Diagnostics**: {len(code_analysis.diagnostics)}",
+        ]
+        if code_analysis.diagnostics:
+            lines.append("")
+            lines.append("### Top Diagnostics")
+            for d in code_analysis.diagnostics[:15]:
+                lines.append(f"- [{d.severity.upper()}] `{d.rel_path}:{d.line}` ({d.kind}): {d.message}")
+        return "\n".join(lines)
 
     def save_report(self, summary: ProjectSummary, filename: str | None = None) -> Path:
         """Save a project architecture report strictly inside the authorized FRIDAY reports workspace."""

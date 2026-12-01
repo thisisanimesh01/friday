@@ -1994,6 +1994,49 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _analyze_code_handler(path: str) -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        ca = intel.analyze_code(path)
+        return {
+            "success": True,
+            "message": intel.format_code_summary(ca),
+            "analyzed_files": len(ca.files),
+            "symbols": sum(len(f.symbols) for f in ca.files.values()),
+            "diagnostics": len(ca.diagnostics),
+        }
+
+    def _search_code_handler(path: str, query: str) -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        hits = intel.search_code(path, query)
+        return {
+            "success": True,
+            "message": "\n".join(hits) if hits else "No matching symbols or diagnostics found.",
+            "hits": hits,
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="analyze_code",
+            description="Run static & AST code analysis on an authorized developer workspace.",
+            risk=RiskTier.READ_ONLY,
+            handler=_analyze_code_handler,
+            arg_schema={"path": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="search_code",
+            description="Search symbols and diagnostics in an authorized developer workspace.",
+            risk=RiskTier.READ_ONLY,
+            handler=_search_code_handler,
+            arg_schema={"path": str, "query": str},
+        )
+    )
+
     return reg
 
 
