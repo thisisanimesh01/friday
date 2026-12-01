@@ -172,16 +172,19 @@ def run_friday(voice_mode: bool = False):
             return input("admin: ").strip()
 
         import select
+        import threading
 
         import sounddevice as sd
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         audio_buffer = bytearray()
         speech_buffer = bytearray()
+        audio_lock = threading.Lock()
         mic_detector.reset()
 
         def audio_callback(indata, frames, time_info, status):
-            audio_buffer.extend(indata.tobytes())
+            with audio_lock:
+                audio_buffer.extend(indata.tobytes())
 
         try:
             with sd.InputStream(samplerate=16000, channels=1, dtype="int16", callback=audio_callback):
@@ -194,17 +197,22 @@ def run_friday(voice_mode: bool = False):
                         raise EOFError
 
                     # Process audio chunks for voice speech endpoint
-                    if len(audio_buffer) >= 640:  # ~20ms chunk at 16kHz
-                        chunk = bytes(audio_buffer[:640])
-                        del audio_buffer[:640]
+                    chunk = None
+                    with audio_lock:
+                        if len(audio_buffer) >= 640:  # ~20ms chunk at 16kHz
+                            chunk = bytes(audio_buffer[:640])
+                            del audio_buffer[:640]
+                    if chunk is not None:
                         in_progress, completed = mic_detector.process_chunk(chunk)
                         if in_progress or completed:
                             speech_buffer.extend(chunk)
-                        if completed:
+                        # Cap max utterance at 15s (480,000 bytes at 16kHz mono PCM16) to prevent infinite hang
+                        if completed or len(speech_buffer) >= 480000:
                             print("[processing speech...]", end="\r", flush=True)
                             raw_audio = bytes(speech_buffer)
                             speech_buffer.clear()
-                            audio_buffer.clear()
+                            with audio_lock:
+                                audio_buffer.clear()
                             res = stt_engine.transcribe_pcm16(raw_audio)
                             # Clear prompt line
                             print("\r\033[2K", end="", flush=True)
