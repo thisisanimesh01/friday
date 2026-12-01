@@ -2082,6 +2082,33 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _git_status_workspace_handler(path: str) -> dict[str, Any]:
+        from friday.workspace.git_github import inspect_git_status, suggest_commit_message
+
+        st = inspect_git_status(path)
+        suggestion = suggest_commit_message(path)
+        return {
+            "success": True,
+            "branch": st.branch,
+            "is_clean": st.is_clean,
+            "staged": st.staged,
+            "unstaged": st.unstaged,
+            "untracked": st.untracked,
+            "conflicts": st.conflicts,
+            "suggested_commit": suggestion,
+            "message": f"Branch '{st.branch}' ({'clean' if st.is_clean else 'dirty'}). Suggested commit: {suggestion}",
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="git_status_workspace",
+            description="Inspect Git status, branch, conflicts, and suggested commit message (read-only).",
+            risk=RiskTier.READ_ONLY,
+            handler=_git_status_workspace_handler,
+            arg_schema={"path": str},
+        )
+    )
+
     return reg
 
 
