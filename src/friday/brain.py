@@ -36,6 +36,7 @@ from friday.logger import get_logger
 from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
 
 logger = get_logger("Brain")
+_ollama_session = requests.Session()
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
@@ -237,7 +238,7 @@ def ask_friday_stream(prompt: str) -> Generator[str, None, None]:
             },
             "keep_alive": OLLAMA_KEEP_ALIVE,
         }
-        res = requests.post(url, json=data, timeout=OLLAMA_TIMEOUT, stream=True)
+        res = _ollama_session.post(url, json=data, timeout=OLLAMA_TIMEOUT, stream=True)
         res.raise_for_status()
         for line in res.iter_lines():
             if not line:
@@ -284,7 +285,7 @@ def ask_friday(prompt):
             "messages": messages,
             "stream": False
         }
-        res = requests.post(url, json=data, timeout=OLLAMA_TIMEOUT)
+        res = _ollama_session.post(url, json=data, timeout=OLLAMA_TIMEOUT)
         res.raise_for_status()
         payload = res.json()
         content = payload["message"]["content"]
