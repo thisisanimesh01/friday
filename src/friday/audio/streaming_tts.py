@@ -145,7 +145,10 @@ class StreamingTTSCoordinator:
                 except queue.Full:
                     pass
         finally:
-            # Signal worker termination and wait for playback to finish
-            self._queue.put(None)
+            # Signal worker termination and wait for playback to finish (bounded)
+            try:
+                self._queue.put(None, timeout=2.0)
+            except queue.Full:
+                pass
             if self._worker_thread and self._worker_thread.is_alive():
-                self._worker_thread.join()
+                self._worker_thread.join(timeout=15.0)
