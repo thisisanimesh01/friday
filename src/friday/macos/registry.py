@@ -2153,6 +2153,34 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _parse_reminder_handler(text: str, timezone_name: str = "UTC") -> dict[str, Any]:
+        from friday.proactive.reminders import parse_schedule_text
+
+        parsed = parse_schedule_text(text, timezone_name=timezone_name)
+        return {
+            "success": True,
+            "ambiguous": parsed.ambiguous,
+            "run_at_iso": parsed.run_at_iso,
+            "timezone": parsed.timezone_name,
+            "recurrence": parsed.recurrence.value,
+            "clarification_prompt": parsed.clarification_prompt,
+            "message": (
+                parsed.clarification_prompt
+                if parsed.ambiguous
+                else f"Scheduled for {parsed.run_at_iso} ({parsed.timezone_name}, recurrence={parsed.recurrence.value})"
+            ),
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="parse_reminder",
+            description="Parse natural-language EN/HI/Hinglish reminder schedule (read-only preview).",
+            risk=RiskTier.READ_ONLY,
+            handler=_parse_reminder_handler,
+            arg_schema={"text": str},
+        )
+    )
+
     return reg
 
 

@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 
 from friday.proactive.models import (
+    ProactiveSecurityError,
     ProactiveTask,
     TaskExecutionRecord,
     TaskPriority,
@@ -16,7 +17,7 @@ from friday.proactive.models import (
     TriggerSpec,
     TriggerType,
 )
-from friday.security.privacy_guard import get_workspace_path
+from friday.security.privacy_guard import get_workspace_path, is_path_permanently_protected
 
 
 class ProactiveTaskStore:
@@ -25,11 +26,19 @@ class ProactiveTaskStore:
     def __init__(self, db_path: Path | None = None) -> None:
         if db_path is None:
             env_db = os.getenv("FRIDAY_PROACTIVE_DB")
-            if env_db:
+            if env_db and os.getenv("FRIDAY_TEST_MODE") == "1":
                 db_path = Path(env_db)
+            elif env_db:
+                ws_dir = get_workspace_path("proactive").resolve()
+                cand = Path(env_db).expanduser().resolve()
+                if not cand.is_relative_to(ws_dir):
+                    raise ProactiveSecurityError("FRIDAY_PROACTIVE_DB must reside inside FRIDAY workspace.")
+                db_path = cand
             else:
                 ws_dir = get_workspace_path("proactive")
                 db_path = ws_dir / "proactive_tasks.db"
+        if is_path_permanently_protected(db_path):
+            raise ProactiveSecurityError("Proactive DB cannot reside in a permanently protected folder.")
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
