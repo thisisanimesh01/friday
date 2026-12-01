@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Maintenance]: Speech Recognition, Response Latency & Startup Animation (PR #138)
+- **STT Error Propagation (`src/friday/audio/stt.py`):** Added `error: Optional[str] = None` to `TranscriptionResult` and returned `text=""` with `error` set when no local STT engine is configured, preventing diagnostic strings from being treated as user speech.
+- **Voice Speech Buffering & Startup Animation (`src/friday/app.py`):** Accumulated active speech chunks into `speech_buffer` so `transcribe_pcm16` receives the full utterance, handled `res.error` cleanly, and cleared `Starting Friday...` with `\r\033[2K` before printing `friday is online!`.
+- **Benchmarks (`qwen2.5:3b`, 20 samples):** TTFT median `0.169s` (p95 `0.23s`, max `0.243s`), total median `2.881s` (p95 `21.711s`, max `21.774s`), `11.25 MB` RSS.
+- **Validation:** 1,476 passing tests in `pytest -q`, including `tests/test_stt_and_startup_fixes.py`.
+
 ## [Maintenance]: Functional Reliability & Bug Fixes
 - **System Monitor (`src/friday/plugins/system_monitor.py`):** Fixed word-boundary matching (`\b(?:system status|cpu|ram|disk)\b`) so `"programming"` no longer triggers `ram`, and fixed RAM GB calculation (`(ram.total - ram.available) / 1024**3` with `:.1f` formatting) to match `ram.percent`.
 - **Intent Routing (`src/friday/llm_router.py`):** Added early `parse_memory_command` guard so memory statements (`remember that ...`) never route to reminders or folder creation.
