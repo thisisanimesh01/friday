@@ -2,6 +2,13 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.4]: Controlled Code Generation & Editing
+- **Controlled Code Editor (`src/friday/workspace/code_editor.py`):** Added `create_edit_proposal`, `approve_proposal`, `apply_approved_edits`, `rollback_transaction`, `save_external_patch_proposal`, `validate_generated_syntax`, and `generate_code_proposal`.
+- **Hash-Bound Approval & Conflict Detection:** Approvals are bound to exact target path, original SHA-256, and proposed SHA-256; external modifications trigger `EditConflictError` before any write.
+- **Workspace Confinement & Transactional Rollback:** Direct writes are strictly confined to FRIDAY's authorized workspace with versioned backups in `backups/`; external projects receive `.patch` proposals in `patches/`.
+- **ActionRegistry & CLI Integration:** Added `propose_code_edit` action and `--generate-code` CLI flag.
+- **Validation:** Added 44 tests (including 40 parameterized scenarios) in `tests/test_code_editor.py` (462 total passing tests).
+
 ## [Phase 9.3]: Debugging & Error Resolution
 - **Read-Only Error & Traceback Analyzer (`src/friday/workspace/debugger.py`):** Added Python traceback, Pytest failure, JS/TS/Node.js, C/C++ compiler/linker, and dependency/import error diagnosis.
 - **Cross-File Correlation & Ranked Causes:** Correlates stack frames with Phase 9.2 `CodebaseAnalysis` and ranks causes as `confirmed`, `probable`, or `unverified` with suggested fixes and non-executed verification commands.

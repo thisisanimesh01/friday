@@ -2060,6 +2060,28 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _propose_code_edit_handler(target_path: str, proposed_content: str, language: str = "Python") -> dict[str, Any]:
+        from friday.workspace.code_editor import create_edit_proposal
+
+        prop = create_edit_proposal(target_path, proposed_content, language=language)
+        return {
+            "success": True,
+            "proposal_id": prop.proposal_id,
+            "syntax_valid": prop.syntax_valid,
+            "syntax_error": prop.syntax_error,
+            "message": prop.unified_diff or "No diff (new or identical file).",
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="propose_code_edit",
+            description="Generate a previewable unified-diff edit proposal without modifying files.",
+            risk=RiskTier.READ_ONLY,
+            handler=_propose_code_edit_handler,
+            arg_schema={"target_path": str, "proposed_content": str},
+        )
+    )
+
     return reg
 
 
