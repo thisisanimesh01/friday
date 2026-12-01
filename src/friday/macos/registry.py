@@ -2109,6 +2109,26 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _plan_dev_workflow_handler(workflow_name: str, path: str = ".") -> dict[str, Any]:
+        from friday.workspace.terminal_runner import plan_dev_workflow
+
+        plan = plan_dev_workflow(workflow_name, path)
+        return {
+            "success": True,
+            **plan,
+            "message": f"Workflow '{workflow_name}' ({plan['mode']}): " + " -> ".join(plan["steps"]),
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="plan_dev_workflow",
+            description="Plan a safe development workflow (read-only suggestion for external projects).",
+            risk=RiskTier.READ_ONLY,
+            handler=_plan_dev_workflow_handler,
+            arg_schema={"workflow_name": str},
+        )
+    )
+
     return reg
 
 

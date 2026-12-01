@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.6]: Safe Terminal & Development Workflows
+- **Typed Terminal Runner (`src/friday/workspace/terminal_runner.py`):** Added `validate_command` (`shell=False`, allowlisted executables, blocked shell chaining/substitution/privilege escalation), `build_sanitized_env` (strips inherited secrets), `approve_command` (single-use, hash-bound), `execute_approved_command` (bounded output, timeout, cancellation, process-tree `SIGKILL` cleanup, automatic Phase 9.3 failure diagnosis), and `plan_dev_workflow`.
+- **Workspace Confinement:** Executable workflows are restricted to authorized FRIDAY workspace projects; external projects receive read-only manual command suggestions.
+- **ActionRegistry & CLI Integration:** Added `plan_dev_workflow` action and `--plan-workflow` CLI flag.
+- **Validation:** Added 43 tests (including 40 parameterized scenarios) in `tests/test_terminal_workflows.py` (549 total passing tests).
+
 ## [Phase 9.5]: Git & GitHub Development Integration
 - **Controlled Git & GitHub Integration (`src/friday/workspace/git_github.py`):** Added read-only Git status, bounded commit history, sanitized diff inspection, commit message suggestions, GitHub repository inspection (explicitly network-gated), PR description generation, and GitHub Actions CI failure diagnosis.
 - **Single-Use Approvals & Secret Scanning:** Added `GitApproval` (bound to repo, branch, operation, content hash), `scan_for_secrets`, and permanent blocks on force-push, hard reset, rebase, auto-merge, and direct main pushes.
