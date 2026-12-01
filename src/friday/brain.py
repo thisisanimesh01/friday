@@ -84,7 +84,13 @@ def handle_input(user_input):
         if hits:
             fact = str(hits[0][1]).strip()
             if fact:
-                return f"From what I remember, {fact}."
+                import re
+                fact = re.sub(r"\bmy\b", "your", fact, flags=re.IGNORECASE)
+                fact = re.sub(r"\bi\b", "you", fact, flags=re.IGNORECASE)
+                fact = fact[0].upper() + fact[1:] if len(fact) > 1 else fact.upper()
+                if not fact.endswith((".", "!", "?")):
+                    fact += "."
+                return fact
 
     if cleaned in ["what is my name", "who am i", "do you know my name"]:
         prefs = get_user_preferences()
@@ -247,6 +253,7 @@ def ask_friday_stream(prompt: str) -> Generator[str, None, None]:
             "stream": True,
             "options": {
                 "num_ctx": OLLAMA_NUM_CTX,
+                "num_predict": int(os.getenv("OLLAMA_NUM_PREDICT", "128")),
             },
             "keep_alive": OLLAMA_KEEP_ALIVE,
         }
