@@ -937,6 +937,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Analyze an error log or traceback string in read-only mode.",
     )
+    parser.add_argument(
+        "--generate-code",
+        type=str,
+        default=None,
+        help="Generate and syntax-validate a code proposal without executing or writing files.",
+    )
 
     return parser
 
@@ -2423,6 +2429,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = intel.debug_error(args.debug_log)
         print(report.markdown_report)
         return 0
+
+    if getattr(args, "generate_code", None):
+        from friday.workspace.code_editor import generate_code_proposal, validate_generated_syntax
+
+        code = generate_code_proposal(args.generate_code, language="Python", use_llm=False)
+        ok, err = validate_generated_syntax(code, language="Python")
+        print(code)
+        print(f"\n[Syntax Valid: {ok}]" + (f" ({err})" if err else ""))
+        return 0 if ok else 1
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday
