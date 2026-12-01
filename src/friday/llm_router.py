@@ -79,6 +79,13 @@ def route_command(user_input):
     # First: explicit pattern checks (highest priority) to avoid LLM misclassification
     lower = user_input.lower()
 
+    # Memory commands must never be routed to reminders or file creation
+    from friday.memory.intelligence import parse_memory_command
+
+    mem_cmd, _ = parse_memory_command(user_input)
+    if mem_cmd:
+        return {"intent": "chat", "args": {}}
+
     # ── URL DETECTION: MUST BE FIRST ─────────────────────────────────────────
     # An explicit URL like https://mail.google.com/ must NEVER be matched by the
     # known_sites keyword loop (which would incorrectly reduce it to "google").

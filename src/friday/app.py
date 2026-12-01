@@ -104,8 +104,8 @@ def run_friday(voice_mode: bool = False):
             print(animation[:i], end="\r", flush=True)
             time.sleep(0.1)
 
-        print()
-        print("friday is online!")
+        print(animation, flush=True)
+        print("friday is online!", flush=True)
         print("Good day! What would you like to work on today?\n", flush=True)
     else:
         print("friday is online!\n", flush=True)
