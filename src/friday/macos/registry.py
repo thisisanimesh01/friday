@@ -2129,6 +2129,30 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _proactive_status_handler() -> dict[str, Any]:
+        from friday.proactive.manager import ProactiveManager
+
+        mgr = ProactiveManager()
+        pending = mgr.store.list_tasks()
+        return {
+            "success": True,
+            "enabled": mgr.enabled,
+            "paused": mgr.paused,
+            "emergency_stopped": mgr.emergency_stopped,
+            "total_tasks": len(pending),
+            "message": f"Proactive Intelligence: enabled={mgr.enabled}, paused={mgr.paused}, tasks={len(pending)}",
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="proactive_status",
+            description="Inspect Proactive Intelligence status and stored task count (read-only).",
+            risk=RiskTier.READ_ONLY,
+            handler=_proactive_status_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 
