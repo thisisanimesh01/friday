@@ -2,6 +2,11 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10.6]: Proactive Intelligence Security & Integration Audit
+- **AppleScript Injection Hardening (`src/friday/proactive/background_service.py`):** Escaped quotes, backslashes, and newlines in `NotificationService.send()` before passing strings to `osascript`.
+- **End-to-End & 200-Scenario Audit (`tests/test_phase_10_6_audit.py`):** Verified complete 14-step proactive workflow across Phases 10.1–10.5, AppleScript escaping, and 200 security/privacy/integration scenarios (1,170 total passing tests).
+- **Performance Measured (Apple M1):** `3.09 ms` Phase 10 E2E latency (schedule + context + routine), `95.3 MB` RSS.
+
 ## [Phase 10.5]: Background Intelligence & Notifications
 - **Background Scheduler & Notifications (`src/friday/proactive/background_service.py`):** Added `BackgroundSchedulerService` (disabled by default), `SingleInstanceLock` (`fcntl.flock`), `NotificationService` (quiet hours, cooldowns, duplicate suppression, sensitive content masking by default), and `build_launch_agent_plist` / `save_launch_agent_template` (user-level LaunchAgent template confined to FRIDAY workspace).
 - **ActionRegistry & CLI Integration:** Added `background_service_status` action and `--bg-status` / `--bg-plist` CLI flags.
