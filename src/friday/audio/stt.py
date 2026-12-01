@@ -20,6 +20,7 @@ class TranscriptionResult:
     language: str
     duration_s: float
     confidence: float = 1.0
+    error: Optional[str] = None
 
 
 class WhisperEngine:
@@ -63,17 +64,22 @@ class WhisperEngine:
         """Lazily load and reuse the faster-whisper model instance."""
         if self._faster_whisper_model is None:
             from faster_whisper import WhisperModel
+            model_ref = (
+                self.model_path
+                if (self.model_path and os.path.isdir(self.model_path))
+                else self.model_name
+            )
             # Try offline local load first
             try:
                 self._faster_whisper_model = WhisperModel(
-                    self.model_name,
+                    model_ref,
                     device="cpu",
                     compute_type="int8",
                     local_files_only=True,
                 )
             except Exception:
                 self._faster_whisper_model = WhisperModel(
-                    self.model_name,
+                    model_ref,
                     device="cpu",
                     compute_type="int8",
                 )
@@ -143,10 +149,11 @@ class WhisperEngine:
 
         # Engine not configured/available
         return TranscriptionResult(
-            text="[Local STT engine not configured. Install whisper or configure STT_MODEL_PATH.]",
+            text="",
             language=self.language,
             duration_s=round(duration, 2),
             confidence=0.0,
+            error="Local STT engine not configured. Install faster-whisper/whisper or configure STT_MODEL_PATH.",
         )
 
     def _transcribe_subprocess(self, pcm_bytes: bytes, sample_rate: int, duration: float) -> TranscriptionResult:
