@@ -949,6 +949,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Inspect Git repository status, branch, and suggested commit message (read-only).",
     )
+    parser.add_argument(
+        "--plan-workflow",
+        type=str,
+        default=None,
+        help="Plan a safe development workflow (python_setup, project_health, regression_tests, lint_syntax, build_verify, pre_commit_readiness).",
+    )
 
     return parser
 
@@ -2456,6 +2462,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         except GitSecurityError as exc:
             print(f"Git access denied: {exc}")
+            return 1
+
+    if getattr(args, "plan_workflow", None):
+        from friday.workspace.terminal_runner import plan_dev_workflow
+
+        try:
+            plan = plan_dev_workflow(args.plan_workflow, args.analyze_project or ".")
+            print(f"Workflow: {plan['workflow']} ({plan['mode']})")
+            for idx, step in enumerate(plan["steps"], start=1):
+                print(f"  {idx}. {step}")
+            return 0
+        except ValueError as exc:
+            print(f"Invalid workflow: {exc}")
             return 1
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
