@@ -2202,6 +2202,26 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _list_routines_handler() -> dict[str, Any]:
+        from friday.proactive.routines import BUILTIN_ROUTINE_TEMPLATES
+
+        names = sorted(BUILTIN_ROUTINE_TEMPLATES.keys())
+        return {
+            "success": True,
+            "templates": names,
+            "message": "Built-in routine templates: " + ", ".join(names),
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="list_routines",
+            description="List built-in personalized routine templates (read-only).",
+            risk=RiskTier.READ_ONLY,
+            handler=_list_routines_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 
