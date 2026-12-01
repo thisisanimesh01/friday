@@ -104,7 +104,7 @@ def run_friday(voice_mode: bool = False):
             print(animation[:i], end="\r", flush=True)
             time.sleep(0.1)
 
-        print(animation, flush=True)
+        print("\r\033[2K", end="", flush=True)
         print("friday is online!", flush=True)
         print("Good day! What would you like to work on today?\n", flush=True)
     else:
@@ -165,6 +165,7 @@ def run_friday(voice_mode: bool = False):
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         audio_buffer = bytearray()
+        speech_buffer = bytearray()
         mic_detector.reset()
 
         def audio_callback(indata, frames, time_info, status):
@@ -185,14 +186,22 @@ def run_friday(voice_mode: bool = False):
                         chunk = bytes(audio_buffer[:640])
                         del audio_buffer[:640]
                         in_progress, completed = mic_detector.process_chunk(chunk)
+                        if in_progress or completed:
+                            speech_buffer.extend(chunk)
                         if completed:
                             print("[processing speech...]", end="\r", flush=True)
-                            raw_audio = bytes(audio_buffer)
+                            raw_audio = bytes(speech_buffer)
+                            speech_buffer.clear()
                             audio_buffer.clear()
                             res = stt_engine.transcribe_pcm16(raw_audio)
+                            # Clear prompt line
+                            print("\r\033[2K", end="", flush=True)
+                            if res.error:
+                                print(f"[{res.error}]", flush=True)
+                                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                                mic_detector.reset()
+                                continue
                             transcribed = res.text.strip()
-                            # Clear prompt line and print transcribed speech
-                            print(" " * 40, end="\r", flush=True)
                             if transcribed:
                                 print(f"{CYAN}admin (voice):{RESET} {transcribed}")
                                 return transcribed

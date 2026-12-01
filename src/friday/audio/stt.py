@@ -20,6 +20,7 @@ class TranscriptionResult:
     language: str
     duration_s: float
     confidence: float = 1.0
+    error: Optional[str] = None
 
 
 class WhisperEngine:
@@ -143,10 +144,11 @@ class WhisperEngine:
 
         # Engine not configured/available
         return TranscriptionResult(
-            text="[Local STT engine not configured. Install whisper or configure STT_MODEL_PATH.]",
+            text="",
             language=self.language,
             duration_s=round(duration, 2),
             confidence=0.0,
+            error="Local STT engine not configured. Install faster-whisper/whisper or configure STT_MODEL_PATH.",
         )
 
     def _transcribe_subprocess(self, pcm_bytes: bytes, sample_rate: int, duration: float) -> TranscriptionResult:
