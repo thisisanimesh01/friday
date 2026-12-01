@@ -64,17 +64,22 @@ class WhisperEngine:
         """Lazily load and reuse the faster-whisper model instance."""
         if self._faster_whisper_model is None:
             from faster_whisper import WhisperModel
+            model_ref = (
+                self.model_path
+                if (self.model_path and os.path.isdir(self.model_path))
+                else self.model_name
+            )
             # Try offline local load first
             try:
                 self._faster_whisper_model = WhisperModel(
-                    self.model_name,
+                    model_ref,
                     device="cpu",
                     compute_type="int8",
                     local_files_only=True,
                 )
             except Exception:
                 self._faster_whisper_model = WhisperModel(
-                    self.model_name,
+                    model_ref,
                     device="cpu",
                     compute_type="int8",
                 )
