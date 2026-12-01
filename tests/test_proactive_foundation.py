@@ -76,6 +76,7 @@ def test_cli_proactive_status(tmp_path: Path):
     import os
 
     env = os.environ.copy()
+    env["FRIDAY_TEST_MODE"] = "1"
     env["FRIDAY_PROACTIVE_DB"] = str(tmp_path / "cli_p.db")
     proc = subprocess.run(
         [sys.executable, _MAIN_PY, "--proactive-status"],

@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10.2]: Reminders, Scheduling & Task Management
+- **Reminders & Scheduling (`src/friday/proactive/reminders.py`):** Added deterministic English, Hindi, and Hinglish date/time parsing (`parse_schedule_text`), ambiguous-date clarification, `DAILY`/`WEEKLY`/`MONTHLY` recurrence, `ReminderService` (propose, confirm, snooze, complete, today/tomorrow/upcoming/overdue summaries, duplicate-free delivery).
+- **Workspace DB Confinement Audit:** Confined `FRIDAY_PROACTIVE_DB` to `get_workspace_path("proactive")` in production (`store.py`) and blocked private-session reminder persistence.
+- **ActionRegistry & CLI Integration:** Added `parse_reminder` action and `--parse-reminder` CLI flag.
+- **Validation:** Added 44 tests (including 40 parameterized scenarios) in `tests/test_reminders_scheduling.py`.
+
 ## [Phase 10.1]: Proactive Intelligence Foundation
 - **Proactive Intelligence Package (`src/friday/proactive/`):** Added `models.py`, `store.py` (SQLite persistence inside FRIDAY workspace), and `manager.py` (`ProactiveManager`).
 - **Security & Lifecycle:** Disabled by default (`enabled=False`), requires single-use hash-bound `TaskApproval`, supports global pause/resume/emergency stop, bounded queue (`max_queue_size=200`), timezone-aware scheduling, restart recovery (`MISSED`/`EXPIRED`), and execution history.

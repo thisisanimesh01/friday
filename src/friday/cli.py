@@ -960,6 +960,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show Proactive Intelligence status and stored task count (disabled by default).",
     )
+    parser.add_argument(
+        "--parse-reminder",
+        type=str,
+        default=None,
+        help="Parse and preview a natural-language reminder schedule (EN/HI/Hinglish).",
+    )
 
     return parser
 
@@ -2489,6 +2495,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         tasks = mgr.store.list_tasks()
         print(f"Proactive Intelligence: enabled={mgr.enabled} | paused={mgr.paused} | emergency_stopped={mgr.emergency_stopped}")
         print(f"Stored Tasks: {len(tasks)}")
+        return 0
+
+    if getattr(args, "parse_reminder", None):
+        from friday.proactive.reminders import parse_schedule_text
+
+        parsed = parse_schedule_text(args.parse_reminder)
+        if parsed.ambiguous:
+            print(f"Clarification needed: {parsed.clarification_prompt}")
+        else:
+            print(f"Reminder Preview: '{parsed.message}'")
+            print(f"  When: {parsed.run_at_iso} ({parsed.timezone_name})")
+            print(f"  Recurrence: {parsed.recurrence.value}")
         return 0
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
