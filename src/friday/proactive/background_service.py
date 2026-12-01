@@ -79,7 +79,9 @@ class NotificationService:
         delivered_native = False
         if native and sys.platform == "darwin":
             try:
-                script = f'display notification "{safe_body}" with title "{safe_title}"'
+                esc_body = safe_body.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+                esc_title = safe_title.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+                script = f'display notification "{esc_body}" with title "{esc_title}"'
                 res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3)
                 delivered_native = res.returncode == 0
             except Exception:
