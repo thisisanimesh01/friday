@@ -779,6 +779,23 @@ def route_macos_intent(
             )
             return True, result
 
+    if re.search(r"\b(list|show)\s+(authorized\s+)?workspaces?\b", cleaned):
+        return True, default_registry.execute(name="list_workspaces", dry_run=dry_run, confirmed=confirmed)
+
+    m_auth_ws = re.match(r"^(?:authorize|allow)\s+(?:workspace|project)\s+(.+)$", cleaned, re.IGNORECASE)
+    if m_auth_ws:
+        ws_path = m_auth_ws.group(1).strip().strip("\"'")
+        return True, default_registry.execute(
+            name="authorize_workspace", dry_run=dry_run, confirmed=confirmed, path=ws_path
+        )
+
+    m_analyze_ws = re.match(r"^(?:analyze|inspect|summarize)\s+(?:workspace|project)\s+(.+)$", cleaned, re.IGNORECASE)
+    if m_analyze_ws:
+        ws_path = m_analyze_ws.group(1).strip().strip("\"'")
+        return True, default_registry.execute(
+            name="analyze_workspace", dry_run=dry_run, confirmed=confirmed, path=ws_path
+        )
+
     return False, None
 
 

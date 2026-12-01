@@ -2,6 +2,14 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.1]: Developer Workspace & Project Understanding
+- **Modular Developer Workspace Package (`src/friday/workspace/`):** Added `security.py`, `scanner.py`, `analyzer.py`, and `intelligence.py` for read-only developer project understanding.
+- **Scoped Read-Only Authorization & Privacy:** Implemented explicit project authorization (`WorkspaceAuthorizer`), fail-closed access control, `PrivacyGuard` integration, symlink/hardlink/traversal blocking, and exclusion of `.env`, keys, binaries, `node_modules`, `venv`, and `.git` internals.
+- **Bounded Incremental Indexing:** Added bounded scanning (`max_files=2000`, `max_depth=8`, `max_file_size_bytes=512KB`), cancellation support, and incremental index refresh for Apple M1 (8 GB RAM).
+- **Deterministic Project Analysis:** Added language/framework detection (Python/Django/FastAPI/Flask/Pytest, JS/TS/React/Next.js/Vite/Tailwind, HTML/CSS, C/C++/CMake/Make), dependency manifest parsing (`requirements.txt`, `pyproject.toml`, `package.json`), entrypoint identification, README excerpting, and read-only Git metadata.
+- **ActionRegistry, Router & CLI Integration:** Registered `authorize_workspace`, `analyze_workspace`, `query_workspace`, and `list_workspaces`, and added `--analyze-project`, `--ask-project`, and `--save-project-report` CLI flags.
+- **Validation:** Added 53 tests (including 40 parameterized validation scenarios) in `tests/test_developer_workspace.py`.
+
 ## [Phase 8, Phase 8.8.1]: Restore Original Appearance & Personality
 - **Original Startup Animation Restored:** Replaced all banners and mode indicator text with the user's exact original typing animation (`Starting Friday...` at 0.1s character delay) followed by `print("friday is online!")`, clean greeting, and `admin:` prompt across both `friday` and `friday m`. Removed mode indicators, version strings, and external connectivity banners from the startup sequence.
 - **Original Conversational System Prompt Restored:** Restored the exact original personality prompt verbatim in `src/friday/personality/prompts.py` (female AI assistant named Friday, witty, friendly, Jarvis-like, Hinglish understanding, natural tone, occasional "sir").

@@ -1906,6 +1906,94 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _authorize_workspace_handler(path: str) -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        grant = intel.authorize_project(path)
+        return {
+            "success": True,
+            "message": f"Authorized read-only workspace access for '{grant.project_root}'.",
+            "project_root": str(grant.project_root),
+            "read_only": grant.read_only,
+        }
+
+    def _analyze_workspace_handler(path: str, save_report: bool = False) -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        summary = intel.analyze_project(path)
+        report_path = None
+        if save_report:
+            report_path = str(intel.save_report(summary))
+        return {
+            "success": True,
+            "message": summary.markdown_report,
+            "project_name": summary.analysis.project_name,
+            "total_files": summary.analysis.total_files,
+            "frameworks": summary.analysis.frameworks,
+            "report_path": report_path,
+        }
+
+    def _query_workspace_handler(path: str, question: str) -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        answer = intel.query_project(path, question)
+        return {
+            "success": True,
+            "message": answer,
+        }
+
+    def _list_workspaces_handler() -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        grants = intel.authorizer.list_authorized()
+        roots = [str(g.project_root) for g in grants]
+        return {
+            "success": True,
+            "message": "Authorized workspaces: " + (", ".join(roots) if roots else "none"),
+            "workspaces": roots,
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="authorize_workspace",
+            description="Explicitly authorize scoped read-only access to a developer project directory.",
+            risk=RiskTier.LOW,
+            handler=_authorize_workspace_handler,
+            arg_schema={"path": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="analyze_workspace",
+            description="Analyze an authorized developer workspace (languages, frameworks, dependencies, entrypoints).",
+            risk=RiskTier.READ_ONLY,
+            handler=_analyze_workspace_handler,
+            arg_schema={"path": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="query_workspace",
+            description="Answer a natural-language developer question about an authorized workspace.",
+            risk=RiskTier.READ_ONLY,
+            handler=_query_workspace_handler,
+            arg_schema={"path": str, "question": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="list_workspaces",
+            description="List currently authorized read-only developer workspaces.",
+            risk=RiskTier.READ_ONLY,
+            handler=_list_workspaces_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 

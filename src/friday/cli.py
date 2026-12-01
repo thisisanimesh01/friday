@@ -902,6 +902,24 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Suppress startup banner and non-essential status messages.",
     )
+    parser.add_argument(
+        "--analyze-project",
+        type=str,
+        default=None,
+        help="Analyze a developer project directory with explicit scoped read-only authorization.",
+    )
+    parser.add_argument(
+        "--ask-project",
+        type=str,
+        default=None,
+        help="Ask a natural-language developer question about the project passed to --analyze-project.",
+    )
+    parser.add_argument(
+        "--save-project-report",
+        action="store_true",
+        help="Save the generated project architecture report into FRIDAY's authorized reports workspace.",
+    )
+
     return parser
 
 
@@ -2340,6 +2358,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Say 'Hey Friday' to start, follow-up naturally, or say 'Stop' to interrupt.")
         print("Say 'Stop listening' to shut down microphone, or press Ctrl+C.")
         return 0
+
+    if getattr(args, "analyze_project", None):
+        from friday.workspace.intelligence import get_workspace_intelligence
+        from friday.workspace.security import WorkspaceAuthError, WorkspaceSecurityError
+
+        intel = get_workspace_intelligence()
+        try:
+            intel.authorize_project(args.analyze_project)
+            if getattr(args, "ask_project", None):
+                answer = intel.query_project(args.analyze_project, args.ask_project)
+                print(answer)
+            else:
+                summary = intel.analyze_project(args.analyze_project)
+                print(summary.markdown_report)
+                if getattr(args, "save_project_report", False):
+                    report_path = intel.save_report(summary)
+                    print(f"\nReport saved to: {report_path}")
+            return 0
+        except (WorkspaceAuthError, WorkspaceSecurityError) as exc:
+            print(f"Workspace access denied: {exc}")
+            return 1
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday
