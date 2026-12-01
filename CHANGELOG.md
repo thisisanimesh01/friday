@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.5]: Git & GitHub Development Integration
+- **Controlled Git & GitHub Integration (`src/friday/workspace/git_github.py`):** Added read-only Git status, bounded commit history, sanitized diff inspection, commit message suggestions, GitHub repository inspection (explicitly network-gated), PR description generation, and GitHub Actions CI failure diagnosis.
+- **Single-Use Approvals & Secret Scanning:** Added `GitApproval` (bound to repo, branch, operation, content hash), `scan_for_secrets`, and permanent blocks on force-push, hard reset, rebase, auto-merge, and direct main pushes.
+- **ActionRegistry & CLI Integration:** Added `git_status_workspace` action and `--git-status` CLI flag.
+- **Validation:** Added 44 tests (including 40 parameterized scenarios) in `tests/test_git_github.py` (506 total passing tests).
+
 ## [Phase 9.4]: Controlled Code Generation & Editing
 - **Controlled Code Editor (`src/friday/workspace/code_editor.py`):** Added `create_edit_proposal`, `approve_proposal`, `apply_approved_edits`, `rollback_transaction`, `save_external_patch_proposal`, `validate_generated_syntax`, and `generate_code_proposal`.
 - **Hash-Bound Approval & Conflict Detection:** Approvals are bound to exact target path, original SHA-256, and proposed SHA-256; external modifications trigger `EditConflictError` before any write.

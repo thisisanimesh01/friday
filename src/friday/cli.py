@@ -943,6 +943,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Generate and syntax-validate a code proposal without executing or writing files.",
     )
+    parser.add_argument(
+        "--git-status",
+        type=str,
+        default=None,
+        help="Inspect Git repository status, branch, and suggested commit message (read-only).",
+    )
 
     return parser
 
@@ -2438,6 +2444,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(code)
         print(f"\n[Syntax Valid: {ok}]" + (f" ({err})" if err else ""))
         return 0 if ok else 1
+
+    if getattr(args, "git_status", None):
+        from friday.workspace.git_github import GitSecurityError, inspect_git_status, suggest_commit_message
+
+        try:
+            st = inspect_git_status(args.git_status)
+            print(f"Branch: {st.branch} | Clean: {st.is_clean}")
+            print(f"Staged: {len(st.staged)} | Unstaged: {len(st.unstaged)} | Untracked: {len(st.untracked)} | Conflicts: {len(st.conflicts)}")
+            print(f"Suggested Commit: {suggest_commit_message(args.git_status)}")
+            return 0
+        except GitSecurityError as exc:
+            print(f"Git access denied: {exc}")
+            return 1
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday
