@@ -14,6 +14,7 @@ os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
+os.environ.setdefault("CT2_VERBOSE", "0")
 
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import ask_friday_stream
@@ -117,6 +118,14 @@ def run_friday(voice_mode: bool = False):
     mic_stream = None
     mic_detector = None
     stt_engine = None
+    tts_engine = None
+
+    if voice_mode:
+        try:
+            from friday.audio.tts import TTSEngine
+            tts_engine = TTSEngine()
+        except Exception:
+            tts_engine = None
 
     if voice_mode:
         try:
@@ -148,8 +157,11 @@ def run_friday(voice_mode: bool = False):
         print(f"\n{prefix} {clean_text}\n", flush=True)
         if (voice_active or speak) and clean_text:
             try:
-                from friday.audio.tts import TTSEngine
-                TTSEngine().speak(clean_text)
+                if tts_engine is not None:
+                    tts_engine.speak(clean_text)
+                else:
+                    from friday.audio.tts import TTSEngine
+                    TTSEngine().speak(clean_text)
             except Exception:
                 pass
 
@@ -440,7 +452,7 @@ def run_friday(voice_mode: bool = False):
 
             stream_gen = ask_friday_stream(enhanced_input)
             if voice_active:
-                coordinator = StreamingTTSCoordinator()
+                coordinator = StreamingTTSCoordinator(tts_engine=tts_engine)
                 for chunk in coordinator.stream_and_speak(stream_gen):
                     clean_chunk = sanitize_terminal_text(chunk)
                     print(clean_chunk, end="", flush=True)

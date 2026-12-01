@@ -24,3 +24,29 @@ def test_startup_animation_clears_line_before_online_message():
         src = f.read()
     assert 'print("\\r\\033[2K", end="", flush=True)' in src
     assert 'print("friday is online!", flush=True)' in src
+
+
+def test_direct_memory_recall_does_not_intercept_system_queries(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from friday import brain
+    from friday.memory.memory_manager import store_memory
+
+    store_memory("my test project is called Alpha", "I will remember that my test project is called Alpha.")
+    store_memory("my battery was at 50%", "Noted.")
+
+    # Personal memory query should return directly without calling ask_friday
+    called = []
+    monkeypatch.setattr(brain, "ask_friday", lambda p: called.append(p) or "LLM")
+    res = brain.handle_input("what is my test project called?")
+    assert "Alpha" in res
+    assert called == []
+
+    # System queries must NOT be intercepted by direct memory recall
+    for q in [
+        "what is my battery percentage?",
+        "what is my cpu usage?",
+        "what is my disk usage?",
+        "what is my current location?",
+    ]:
+        res = brain.handle_input(q)
+        assert "my battery was at 50%" not in res
