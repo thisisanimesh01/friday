@@ -2037,6 +2037,29 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _debug_error_handler(error_log: str, path: str | None = None) -> dict[str, Any]:
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        report = intel.debug_error(error_log, project_path=path)
+        return {
+            "success": True,
+            "message": report.markdown_report,
+            "category": report.error_category,
+            "exception_type": report.exception_type,
+            "causes": len(report.causes),
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="debug_error",
+            description="Analyze a terminal, CI, or compiler error log in read-only mode.",
+            risk=RiskTier.READ_ONLY,
+            handler=_debug_error_handler,
+            arg_schema={"error_log": str},
+        )
+    )
+
     return reg
 
 

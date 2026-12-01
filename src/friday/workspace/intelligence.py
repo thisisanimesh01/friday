@@ -13,6 +13,7 @@ from friday.workspace.code_analyzer import (
     analyze_codebase,
     search_codebase,
 )
+from friday.workspace.debugger import DebugReport, analyze_error_log
 from friday.workspace.scanner import (
     DEFAULT_MAX_DEPTH,
     DEFAULT_MAX_FILE_SIZE_BYTES,
@@ -235,6 +236,30 @@ class WorkspaceIntelligence:
             for d in code_analysis.diagnostics[:15]:
                 lines.append(f"- [{d.severity.upper()}] `{d.rel_path}:{d.line}` ({d.kind}): {d.message}")
         return "\n".join(lines)
+
+    def debug_error(
+        self,
+        error_log: str,
+        *,
+        project_path: str | Path | None = None,
+    ) -> DebugReport:
+        """Analyze an error log in read-only mode, optionally correlating with an authorized project."""
+        code_analysis: CodebaseAnalysis | None = None
+        if project_path is not None:
+            code_analysis = self.analyze_code(project_path)
+        return analyze_error_log(error_log, code_analysis=code_analysis)
+
+    def save_debug_report(self, report: DebugReport, filename: str = "debug_report.md") -> Path:
+        """Save a debugging report strictly inside the authorized FRIDAY reports workspace."""
+        reports_dir = get_workspace_path("reports")
+        safe_name = Path(filename).name
+        if not safe_name.endswith(".md"):
+            safe_name += ".md"
+        target = (reports_dir / safe_name).resolve()
+        if not target.is_relative_to(reports_dir.resolve()):
+            raise PermissionError("Report path escapes authorized FRIDAY reports directory.")
+        target.write_text(report.markdown_report, encoding="utf-8")
+        return target
 
     def save_report(self, summary: ProjectSummary, filename: str | None = None) -> Path:
         """Save a project architecture report strictly inside the authorized FRIDAY reports workspace."""
