@@ -1,5 +1,6 @@
 """Proactive intelligence foundation package (Phase 10.1)."""
 
+from friday.proactive.context_engine import ContextEngine, Suggestion
 from friday.proactive.manager import ProactiveManager
 from friday.proactive.models import (
     ProactiveApprovalError,
@@ -17,11 +18,13 @@ from friday.proactive.reminders import (
     ReminderProposal,
     ReminderService,
     ScheduleParseResult,
+    detect_local_timezone,
     parse_schedule_text,
 )
 from friday.proactive.store import ProactiveTaskStore
 
 __all__ = [
+    "ContextEngine",
     "ProactiveApprovalError",
     "ProactiveManager",
     "ProactiveSecurityError",
@@ -31,11 +34,13 @@ __all__ = [
     "ReminderProposal",
     "ReminderService",
     "ScheduleParseResult",
+    "Suggestion",
     "TaskApproval",
     "TaskExecutionRecord",
     "TaskPriority",
     "TaskStatus",
     "TriggerSpec",
     "TriggerType",
+    "detect_local_timezone",
     "parse_schedule_text",
 ]

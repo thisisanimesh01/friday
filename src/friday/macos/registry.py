@@ -2181,6 +2181,27 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _context_suggestions_status_handler() -> dict[str, Any]:
+        from friday.proactive.context_engine import ContextEngine
+
+        eng = ContextEngine()
+        return {
+            "success": True,
+            "enabled": eng.enabled,
+            "advisory_only": True,
+            "message": f"Contextual Suggestions: enabled={eng.enabled}, advisory_only=True",
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="context_suggestions_status",
+            description="Check Contextual Awareness & Suggestions status (disabled by default, advisory-only).",
+            risk=RiskTier.READ_ONLY,
+            handler=_context_suggestions_status_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 
