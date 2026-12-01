@@ -157,11 +157,13 @@ def run_friday(voice_mode: bool = False):
         print(f"\n{prefix} {clean_text}\n", flush=True)
         if (voice_active or speak) and clean_text:
             try:
-                if tts_engine is not None:
-                    tts_engine.speak(clean_text)
-                else:
+                engine = tts_engine
+                if engine is None:
                     from friday.audio.tts import TTSEngine
-                    TTSEngine().speak(clean_text)
+                    engine = TTSEngine()
+                t = threading.Thread(target=engine.speak, args=(clean_text,), daemon=True)
+                t.start()
+                t.join(timeout=15.0)
             except Exception:
                 pass
 
