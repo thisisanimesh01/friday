@@ -955,6 +955,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Plan a safe development workflow (python_setup, project_health, regression_tests, lint_syntax, build_verify, pre_commit_readiness).",
     )
+    parser.add_argument(
+        "--proactive-status",
+        action="store_true",
+        help="Show Proactive Intelligence status and stored task count (disabled by default).",
+    )
 
     return parser
 
@@ -2476,6 +2481,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as exc:
             print(f"Invalid workflow: {exc}")
             return 1
+
+    if getattr(args, "proactive_status", False):
+        from friday.proactive.manager import ProactiveManager
+
+        mgr = ProactiveManager()
+        tasks = mgr.store.list_tasks()
+        print(f"Proactive Intelligence: enabled={mgr.enabled} | paused={mgr.paused} | emergency_stopped={mgr.emergency_stopped}")
+        print(f"Stored Tasks: {len(tasks)}")
+        return 0
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday

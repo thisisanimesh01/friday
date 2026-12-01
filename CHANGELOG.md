@@ -2,6 +2,12 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10.1]: Proactive Intelligence Foundation
+- **Proactive Intelligence Package (`src/friday/proactive/`):** Added `models.py`, `store.py` (SQLite persistence inside FRIDAY workspace), and `manager.py` (`ProactiveManager`).
+- **Security & Lifecycle:** Disabled by default (`enabled=False`), requires single-use hash-bound `TaskApproval`, supports global pause/resume/emergency stop, bounded queue (`max_queue_size=200`), timezone-aware scheduling, restart recovery (`MISSED`/`EXPIRED`), and execution history.
+- **ActionRegistry & CLI Integration:** Added `proactive_status` action and `--proactive-status` CLI flag.
+- **Validation:** Added 43 tests (including 40 parameterized scenarios) in `tests/test_proactive_foundation.py`.
+
 ## [Phase 9.7]: Developer Security & Integration Audit
 - **Concurrent Approval Hardening:** Added `threading.Lock` to `GitApproval` and `CommandApproval` consumption in `git_github.py` and `terminal_runner.py` to prevent concurrent single-use token replay.
 - **End-to-End & 200-Scenario Audit (`tests/test_phase_9_7_audit.py`):** Verified complete 13-step developer workflow across Phases 9.1–9.6, concurrent approval rejection, and 200 security/privacy/integration scenarios (751 total passing tests).
