@@ -972,6 +972,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Execute a built-in safe multi-step routine template (e.g., morning_briefing).",
     )
+    parser.add_argument(
+        "--bg-status",
+        action="store_true",
+        help="Show Background Scheduler Service status (disabled by default).",
+    )
+    parser.add_argument(
+        "--bg-plist",
+        action="store_true",
+        help="Print the user-level macOS LaunchAgent plist template without installing it.",
+    )
 
     return parser
 
@@ -2535,6 +2545,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as exc:
             print(f"Routine error: {exc}")
             return 1
+
+    if getattr(args, "bg_status", False):
+        print("Background Scheduler Service: enabled=False | user-level=True | LaunchAgent=not_installed")
+        return 0
+
+    if getattr(args, "bg_plist", False):
+        from friday.proactive.background_service import build_launch_agent_plist
+
+        print(build_launch_agent_plist().decode("utf-8"))
+        return 0
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday
