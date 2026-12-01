@@ -931,6 +931,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Search symbols and diagnostics in the project passed to --analyze-code.",
     )
+    parser.add_argument(
+        "--debug-log",
+        type=str,
+        default=None,
+        help="Analyze an error log or traceback string in read-only mode.",
+    )
 
     return parser
 
@@ -2409,6 +2415,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (WorkspaceAuthError, WorkspaceSecurityError) as exc:
             print(f"Workspace access denied: {exc}")
             return 1
+
+    if getattr(args, "debug_log", None):
+        from friday.workspace.intelligence import get_workspace_intelligence
+
+        intel = get_workspace_intelligence()
+        report = intel.debug_error(args.debug_log)
+        print(report.markdown_report)
+        return 0
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday

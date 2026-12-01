@@ -2,6 +2,13 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 9.3]: Debugging & Error Resolution
+- **Read-Only Error & Traceback Analyzer (`src/friday/workspace/debugger.py`):** Added Python traceback, Pytest failure, JS/TS/Node.js, C/C++ compiler/linker, and dependency/import error diagnosis.
+- **Cross-File Correlation & Ranked Causes:** Correlates stack frames with Phase 9.2 `CodebaseAnalysis` and ranks causes as `confirmed`, `probable`, or `unverified` with suggested fixes and non-executed verification commands.
+- **Credential Redaction & Privacy:** Redacts API keys, tokens, Bearer headers, and `PrivacyGuard` strings from untrusted error logs; saves debug reports exclusively inside FRIDAY's `reports/` workspace.
+- **ActionRegistry & CLI Integration:** Added `debug_error` action and `--debug-log` CLI flag.
+- **Validation:** Added 45 tests (including 40 parameterized scenarios) in `tests/test_debugger.py` (418 total passing tests).
+
 ## [Phase 9.2]: Intelligent Code Analysis & Understanding
 - **AST & Static Code Analyzer (`src/friday/workspace/code_analyzer.py`):** Added Python AST analysis (functions, async functions, classes, methods, signatures, parameters, return annotations, docstrings, McCabe cyclomatic complexity, unused imports, bare `except:`, mutable defaults, tuple `assert`, syntax error handling) and safe static analysis for JS/TS/React and C/C++.
 - **Cross-File References, Call Graph & Duplicate Detection:** Added project-wide `symbol_index`, `cross_references`, `call_graph`, and 5-line normalized duplicate block detection with file:line citations.
