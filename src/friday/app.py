@@ -455,7 +455,7 @@ def run_friday(voice_mode: bool = False):
         context = get_rich_context(user_input)
         enhanced_input = (f"Context:\n{context}\n\n" if context else "") + user_input
 
-        trigger_summarization()
+        threading.Thread(target=trigger_summarization, daemon=True).start()
         response_chunks = []
         try:
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "

@@ -253,6 +253,7 @@ def ask_friday_stream(prompt: str) -> Generator[str, None, None]:
             "stream": True,
             "options": {
                 "num_ctx": OLLAMA_NUM_CTX,
+                "num_predict": int(os.getenv("OLLAMA_NUM_PREDICT", "128")),
             },
             "keep_alive": OLLAMA_KEEP_ALIVE,
         }
