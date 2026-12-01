@@ -2222,6 +2222,23 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _background_service_status_handler() -> dict[str, Any]:
+        return {
+            "success": True,
+            "enabled": False,
+            "message": "Background Scheduler Service: disabled by default (user-level LaunchAgent).",
+        }
+
+    reg.register(
+        ActionDefinition(
+            name="background_service_status",
+            description="Check Background Scheduler Service status (disabled by default, user-level).",
+            risk=RiskTier.READ_ONLY,
+            handler=_background_service_status_handler,
+            arg_schema={},
+        )
+    )
+
     return reg
 
 

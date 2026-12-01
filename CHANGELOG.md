@@ -2,6 +2,11 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10.5]: Background Intelligence & Notifications
+- **Background Scheduler & Notifications (`src/friday/proactive/background_service.py`):** Added `BackgroundSchedulerService` (disabled by default), `SingleInstanceLock` (`fcntl.flock`), `NotificationService` (quiet hours, cooldowns, duplicate suppression, sensitive content masking by default), and `build_launch_agent_plist` / `save_launch_agent_template` (user-level LaunchAgent template confined to FRIDAY workspace).
+- **ActionRegistry & CLI Integration:** Added `background_service_status` action and `--bg-status` / `--bg-plist` CLI flags.
+- **Validation:** Added 43 tests (including 40 parameterized scenarios) in `tests/test_background_service.py` (968 total passing tests).
+
 ## [Phase 10.4]: Personalized Routines & Automated Workflows
 - **Personalized Routines (`src/friday/proactive/routines.py`):** Added `RoutineManager`, `RoutineDefinition`, `RoutineStep`, `RoutineApproval` (single-use, hash-bound, thread-safe), and 7 built-in templates (`morning_briefing`, `developer_routine`, `study_routine`, `focus_routine`, `night_routine`, `daily_progress_review`, `system_health_check`).
 - **Multi-Step Execution & Security:** Supports dependency ordering (`depends_on`), conditional steps (`condition_key`), bounded retries, pause/resume/emergency stop, and private-session blocking.
