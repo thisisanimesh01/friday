@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
+import secrets
+import stat
 import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from friday.security.privacy_guard import get_workspace_path
+from friday.security.privacy_guard import get_workspace_path, is_path_permanently_protected
 from friday.workspace.analyzer import ProjectAnalysis, analyze_project_structure
 from friday.workspace.code_analyzer import (
     CodebaseAnalysis,
@@ -25,6 +29,7 @@ from friday.workspace.scanner import (
 from friday.workspace.security import (
     WorkspaceAuthorization,
     WorkspaceAuthorizer,
+    WorkspaceSecurityError,
     sanitize_untrusted_content,
 )
 
@@ -100,7 +105,12 @@ class WorkspaceIntelligence:
 
     def revoke_project(self, project_path: str | Path) -> bool:
         """Revoke authorization and clear cached index for project_path."""
-        resolved = Path(project_path).expanduser().resolve()
+        if is_path_permanently_protected(project_path):
+            return False
+        try:
+            resolved = Path(project_path).expanduser().resolve()
+        except (OSError, RuntimeError, ValueError):
+            return False
         self._indexes.pop(resolved, None)
         self._analyses.pop(resolved, None)
         self._code_analyses.pop(resolved, None)
@@ -251,27 +261,46 @@ class WorkspaceIntelligence:
 
     def save_debug_report(self, report: DebugReport, filename: str = "debug_report.md") -> Path:
         """Save a debugging report strictly inside the authorized FRIDAY reports workspace."""
-        reports_dir = get_workspace_path("reports")
-        safe_name = Path(filename).name
-        if not safe_name.endswith(".md"):
-            safe_name += ".md"
-        target = (reports_dir / safe_name).resolve()
-        if not target.is_relative_to(reports_dir.resolve()):
-            raise PermissionError("Report path escapes authorized FRIDAY reports directory.")
-        target.write_text(report.markdown_report, encoding="utf-8")
-        return target
+        return _save_markdown_report(filename, report.markdown_report)
 
     def save_report(self, summary: ProjectSummary, filename: str | None = None) -> Path:
         """Save a project architecture report strictly inside the authorized FRIDAY reports workspace."""
-        reports_dir = get_workspace_path("reports")
-        safe_name = Path(filename or f"{summary.analysis.project_name}_architecture.md").name
-        if not safe_name.endswith(".md"):
-            safe_name += ".md"
-        target = (reports_dir / safe_name).resolve()
-        if not target.is_relative_to(reports_dir.resolve()):
-            raise PermissionError("Report path escapes authorized FRIDAY reports directory.")
-        target.write_text(summary.markdown_report, encoding="utf-8")
-        return target
+        return _save_markdown_report(
+            filename or f"{summary.analysis.project_name}_architecture.md", summary.markdown_report,
+        )
+
+
+def _save_markdown_report(filename: str, report: str) -> Path:
+    reports_dir = get_workspace_path("reports")
+    safe_name = Path(filename).name
+    if not safe_name.endswith(".md"):
+        safe_name += ".md"
+    target = reports_dir / safe_name
+    if is_path_permanently_protected(target):
+        raise WorkspaceSecurityError("Report target is protected or cannot be safely resolved.")
+
+    # Publish a new inode rather than opening an existing path for writing.
+    # Relative descriptor operations keep the write and rename in the same directory.
+    dir_fd = os.open(reports_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    temp_name = f".report-{secrets.token_hex(16)}.tmp"
+    try:
+        with suppress(FileNotFoundError):
+            existing = os.stat(safe_name, dir_fd=dir_fd, follow_symlinks=False)
+            if not stat.S_ISREG(existing.st_mode) or existing.st_nlink != 1:
+                raise WorkspaceSecurityError("Report target must be a regular file with exactly one link.")
+        file_fd = os.open(
+            temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd,
+        )
+        try:
+            with os.fdopen(file_fd, "w", encoding="utf-8") as output:
+                output.write(report)
+            os.replace(temp_name, safe_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        finally:
+            with suppress(FileNotFoundError):
+                os.unlink(temp_name, dir_fd=dir_fd)
+    finally:
+        os.close(dir_fd)
+    return target
 
 
 _DEFAULT_INSTANCE: WorkspaceIntelligence | None = None
