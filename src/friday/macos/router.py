@@ -884,6 +884,8 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"Screenshot error: {data['error']}"
         if data.get("status") == "dry_run":
             return f"{data.get('message', '[DRY-RUN] Preview completed.')}"
+        if data.get("simulated"):
+            return f"Synthetic screenshot fixture saved to {data.get('file_path')}. No screen was captured."
         return f"Screenshot captured successfully ({data.get('mode')}, {data.get('file_size_bytes', 0)} bytes): {data.get('file_path')} (Saved in friday workspace/screenshots/)."
 
     if act == "check_screen_recording_permission" and isinstance(data, dict):

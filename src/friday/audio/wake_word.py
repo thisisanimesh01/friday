@@ -70,7 +70,7 @@ class WakeWordEngine:
                     self._backend = Model()
                 self.engine_type = "openwakeword"
                 return
-            except ImportError:
+            except (ImportError, RuntimeError, ValueError, OSError):
                 pass
 
         # 2. sherpa-onnx backend if available
@@ -87,6 +87,10 @@ class WakeWordEngine:
 
         # 3. Lightweight fallback engine
         self.engine_type = "builtin"
+
+    def supports_live_detection(self) -> bool:
+        """Report a real backend separately from the synthetic detector."""
+        return self.engine_type == "openwakeword" and self._backend is not None
 
     def is_available(self) -> bool:
         """Return True if local detection is configured and ready."""

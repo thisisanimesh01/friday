@@ -79,3 +79,33 @@ def test_router_document_intelligence_intents():
     m2, res2 = route_macos_intent("inspect document data.csv", dry_run=True)
     assert m2 is True
     assert res2.action_name == "inspect_document"
+
+
+def test_docx_native_text_and_table_extraction(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    monkeypatch.setattr("friday.security.privacy_guard.WORKSPACE_ROOT", tmp_path)
+    fixture = tmp_path / "report.docx"
+    with ZipFile(fixture, "w") as archive:
+        archive.writestr("word/document.xml", """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body><w:p><w:r><w:t>Quarterly report</w:t></w:r></w:p>
+              <w:tbl><w:tr>
+                <w:tc><w:p><w:r><w:t>April</w:t></w:r></w:p></w:tc>
+                <w:tc><w:p><w:r><w:t>42</w:t></w:r></w:p></w:tc>
+              </w:tr></w:tbl></w:body>
+            </w:document>
+        """)
+    result = process_document(fixture)
+    assert result.status == "success"
+    assert "Quarterly report" in result.full_text
+    assert result.pages[0].tables == [["April", "42"]]
+
+
+def test_corrupt_docx_reports_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr("friday.security.privacy_guard.WORKSPACE_ROOT", tmp_path)
+    fixture = tmp_path / "broken.docx"
+    fixture.write_text("invalid zip")
+    result = process_document(fixture)
+    assert result.status == "failed"
+    assert result.page_count == 0

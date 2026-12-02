@@ -44,7 +44,7 @@ def test_interactive_native_confirmation_consumes_request_once(monkeypatch, caps
     monkeypatch.setattr("builtins.input", lambda _: next(turns))
     app.run_friday()
     assert "Confirmation required" in capsys.readouterr().out
-    sleep.assert_called_once_with()
+    sleep.assert_called_once_with(confirmed=True)
 
 
 def test_explicit_project_fact_survives_immediate_exit_and_forget(tmp_path):

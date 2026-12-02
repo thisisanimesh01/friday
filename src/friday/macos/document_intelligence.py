@@ -31,6 +31,8 @@ import shutil
 import subprocess
 import time
 import uuid
+import zipfile
+from xml.etree import ElementTree
 from dataclasses import asdict, dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -285,6 +287,43 @@ def calculate_numeric_totals(text: str) -> dict[str, Any]:
     }
 
 
+def _read_docx(path: Path) -> tuple[str, list[list[str]]]:
+    """Read bounded WordprocessingML without extracting archive members to disk."""
+    limit = 4 * 1024 * 1024
+    with zipfile.ZipFile(path) as archive:
+        member = archive.getinfo("word/document.xml")
+        if member.file_size > limit:
+            raise ValueError("DOCX text exceeds the analysis size limit.")
+        with archive.open(member) as stream:
+            xml = stream.read(limit + 1).decode("utf-8-sig")
+    if len(xml) > limit or re.search(r"<!\s*(?:DOCTYPE|ENTITY)", xml, re.IGNORECASE):
+        raise ValueError("DOCX markup is not supported for safe analysis.")
+    root = ElementTree.fromstring(xml)
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    body = root.find(f"{ns}body")
+    if body is None:
+        raise ValueError("DOCX document body is missing.")
+
+    def paragraph_text(paragraph):
+        return "".join(node.text or "" for node in paragraph.iter(f"{ns}t"))
+
+    lines = []
+    tables = []
+    for block in body:
+        if block.tag == f"{ns}p":
+            lines.append(paragraph_text(block))
+        elif block.tag == f"{ns}tbl":
+            for row in block.findall(f"{ns}tr"):
+                cells = [
+                    "\n".join(paragraph_text(p) for p in cell.findall(f"{ns}p"))
+                    for cell in row.findall(f"{ns}tc")
+                ]
+                if cells:
+                    tables.append(cells)
+                    lines.append(" | ".join(cells))
+    return "\n".join(lines), tables
+
+
 def process_document(
     file_path: str | Path,
     dry_run: bool = False,
@@ -360,6 +399,19 @@ def process_document(
                 tables=csv_rows,
             )
         )
+
+    elif ext == ".docx":
+        try:
+            content, rows = _read_docx(valid_path)
+        except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, ElementTree.ParseError):
+            return DocumentAnalysisResult(
+                status="failed", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="", error="Could not read the DOCX document.",
+                latency_seconds=time.perf_counter() - start_time,
+            )
+        pages.append(DocumentPage(
+            page_number=1, text=content, source_type="native_text", confidence=1.0, tables=rows,
+        ))
 
     # 3. Images (PNG, JPEG)
     elif ext in {".png", ".jpg", ".jpeg"}:

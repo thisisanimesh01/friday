@@ -7,6 +7,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -248,15 +249,16 @@ def generate_code_proposal(prompt: str, *, language: str = "Python", use_llm: bo
     """Generate code deterministically or via local Ollama (treating context as untrusted)."""
     clean_prompt = sanitize_untrusted_content(prompt, max_chars=1000)
     if use_llm:
-        try:
-            from friday.brain import ask_friday
+        from friday.brain import PROVIDER_UNAVAILABLE, ask_friday
 
-            return ask_friday(
-                f"Generate clean {language} code for the following request. "
-                f"Return only valid code.\n\nRequest: {clean_prompt}"
-            )
-        except Exception:
-            pass
+        proposal = ask_friday(
+            f"Generate clean {language} code for the following request. "
+            f"Return only valid code.\n\nRequest: {clean_prompt}"
+        ).strip()
+        if not proposal or proposal == PROVIDER_UNAVAILABLE:
+            raise RuntimeError("Local code generation is unavailable.")
+        fenced = re.fullmatch(r"```[a-zA-Z0-9_+-]*\s*\n(.*)\n```", proposal, re.DOTALL)
+        return fenced[1] if fenced else proposal
 
     if language.lower() == "python":
         return (

@@ -57,6 +57,7 @@ class ActionDefinition:
     timeout_s: float = 5.0
     requires_confirmation: bool = False
     requires_network: bool = False
+    forward_confirmation: bool = False
 
     def validate_args(self, kwargs: dict[str, Any]) -> tuple[bool, str | None]:
         for arg_name, expected_type in self.arg_schema.items():
@@ -162,7 +163,8 @@ class ActionRegistry:
         # 4. Timed execution with timeout guard
         t0 = time.time()
         try:
-            res = act.handler(**kwargs)
+            handler_args = {**kwargs, "confirmed": confirmed} if act.forward_confirmation else kwargs
+            res = act.handler(**handler_args)
             duration = time.time() - t0
             record_audit_log(name, act.risk.value, kwargs, success=True, duration_s=duration)
             return ActionResult(
@@ -884,6 +886,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="set_wifi_power",
+            forward_confirmation=True,
             description="Turn macOS Wi-Fi on or off (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_wifi_power_handler,
@@ -894,6 +897,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="set_bluetooth_power",
+            forward_confirmation=True,
             description="Turn macOS Bluetooth on or off (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_bluetooth_power_handler,
@@ -904,6 +908,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="lock_screen",
+            forward_confirmation=True,
             description="Lock macOS display screen (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_lock_screen_handler,
@@ -913,6 +918,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="system_sleep",
+            forward_confirmation=True,
             description="Put macOS to sleep (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_system_sleep_handler,
@@ -922,6 +928,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="system_restart",
+            forward_confirmation=True,
             description="Restart macOS safely protecting unsaved work (Requires fresh confirmation).",
             risk=RiskTier.CRITICAL,
             handler=_system_restart_handler,
@@ -931,6 +938,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="system_shutdown",
+            forward_confirmation=True,
             description="Shut down macOS safely protecting unsaved work (Requires fresh confirmation).",
             risk=RiskTier.CRITICAL,
             handler=_system_shutdown_handler,

@@ -7,8 +7,11 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 
-def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path):
+
+@pytest.mark.parametrize("activation", ["m", "--wake-word", "--hands-free", "--continuous"])
+def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation):
     root = Path(__file__).resolve().parents[1]
     env = {
         **os.environ,
@@ -16,6 +19,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path):
         "PYTHONPATH": str(root / "src"),
         "FRIDAY_MODE": "offline",
         "FRIDAY_MEMORY_ENABLED": "false",
+        "FRIDAY_SYNTHETIC_ACTIVATION": activation,
     }
     with subprocess.Popen(
         [sys.executable, __file__, str(root / "main.py")],
@@ -45,6 +49,8 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path):
         output = (observed + remainder).decode()
         assert child.returncode == 0, output
         assert output.count("admin (voice): Explain a rainbow.") == 1, output
+        if activation != "m":
+            assert output.index("Wake word detected") < output.index("TRANSCRIBED"), output
         assert output.index("CAPTURE 1 CLOSED") < output.index("TRANSCRIBED") < output.index("PLAYED Rainbows")
         assert output.index("PLAYED Rainbows") < output.index("CAPTURE 2 OPEN")
 
@@ -55,7 +61,7 @@ def _run_synthetic_launcher(main_path):
     from types import ModuleType, SimpleNamespace
 
     from friday import brain
-    from friday.audio import devices, stt, tts, vad
+    from friday.audio import devices, stt, tts, vad, wake_word
 
     sounddevice = ModuleType("sounddevice")
     captures = 0
@@ -120,7 +126,19 @@ def _run_synthetic_launcher(main_path):
     brain.ask_friday_stream = lambda *_args, **_kwargs: iter(
         ("Rainbows form when sunlight bends through raindrops. ", "The droplets separate the colors.")
     )
-    sys.argv = [main_path, "m", "--mode", "offline", "--no-memory"]
+    class SyntheticWakeDetector:
+        def __init__(self, **_):
+            pass
+
+        def supports_live_detection(self):
+            return True
+
+        def process_frame(self, pcm):
+            assert len(pcm) == 2560
+            return object()
+
+    wake_word.WakeWordEngine = SyntheticWakeDetector
+    sys.argv = [main_path, os.environ["FRIDAY_SYNTHETIC_ACTIVATION"], "--mode", "offline", "--no-memory"]
     runpy.run_path(main_path, run_name="__main__")
 
 

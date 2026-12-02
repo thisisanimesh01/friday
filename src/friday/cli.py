@@ -2375,60 +2375,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.voice_input:
-        from friday.audio.stt import WhisperEngine
+        from friday.app import run_friday
 
-        engine = WhisperEngine(language=args.language)
-        if not engine.is_available():
-            print("Speech recognition engine is not configured.")
-            print("Install whisper or set STT_MODEL_PATH and STT_BINARY_PATH.")
-            return 1
-        print("Voice input mode active. Speak your command into the microphone...")
+        run_friday(voice_mode=True, language=args.language)
         return 0
 
     if args.test_wake_word:
         from friday.audio.wake_word import WakeWordEngine
 
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
-        status = "Available" if engine.is_available() else "Unavailable (no wake word engine or model found)"
+        status = "Available" if engine.supports_live_detection() else "Unavailable (no live wake-word backend)"
         print(f"Wake-Word Engine: {status} (Backend: {engine.engine_type})")
         print(f"Phrase: '{engine.phrase}' | Sensitivity: {engine.sensitivity}")
         return 0
 
-    if args.wake_word:
-        from friday.audio.wake_word import WakeWordEngine, WakeWordListener
+    if args.wake_word or args.hands_free or args.continuous:
+        from friday.app import run_friday
+        from friday.audio.wake_word import WakeWordEngine
 
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
-        if not engine.is_available():
-            print("Wake-word engine is not configured or unavailable.")
-            print("Install openwakeword or configure WAKE_WORD_MODEL_PATH.")
+        if not engine.supports_live_detection():
+            print("Wake-word listening requires an installed local openWakeWord backend and model.")
             return 1
-        listener = WakeWordListener(engine=engine)
-        listener.start()
-        print(f"Wake-word listener active. Say '{engine.phrase}' to activate Friday.")
-        print("Press Ctrl+C to stop listening.")
+        if not 1 <= args.session_timeout <= 600:
+            print("Session timeout must be between 1 and 600 seconds.")
+            return 1
+        run_friday(
+            voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
+            language=args.language,
+        )
         return 0
 
-    if args.hands_free:
-        from friday.audio.conversation import HandsFreeController
-
-        controller = HandsFreeController(session_timeout=args.session_timeout)
-        controller.start()
-        print(f"Hands-free conversation active (Session timeout: {args.session_timeout}s).")
-        print("Say 'Hey Friday' to start, follow-up naturally, or speak 'Stop' to barge-in.")
-        print("Say 'Stop listening' to shut down microphone, or press Ctrl+C.")
-        return 0
-
-    if args.continuous:
-        from friday.audio.session import ContinuousListener
-
-        listener = ContinuousListener(session_timeout=args.session_timeout)
-        listener.start()
-        print(f"Continuous conversation mode active (Session timeout: {args.session_timeout}s).")
-        print("Say 'Hey Friday' to start, follow-up naturally, or say 'Stop' to interrupt.")
-        print("Say 'Stop listening' to shut down microphone, or press Ctrl+C.")
-        return 0
-
-    if getattr(args, "analyze_project", None):
+    if getattr(args, "analyze_project", None) and not getattr(args, "plan_workflow", None):
         from friday.workspace.intelligence import get_workspace_intelligence
         from friday.workspace.security import WorkspaceAuthError, WorkspaceSecurityError
 
@@ -2478,7 +2456,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if getattr(args, "generate_code", None):
         from friday.workspace.code_editor import generate_code_proposal, validate_generated_syntax
 
-        code = generate_code_proposal(args.generate_code, language="Python", use_llm=False)
+        try:
+            code = generate_code_proposal(args.generate_code, language="Python", use_llm=True)
+        except RuntimeError as exc:
+            print(str(exc))
+            return 1
         ok, err = validate_generated_syntax(code, language="Python")
         print(code)
         print(f"\n[Syntax Valid: {ok}]" + (f" ({err})" if err else ""))
@@ -2512,9 +2494,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if getattr(args, "proactive_status", False):
         from friday.proactive.manager import ProactiveManager
+        from friday.proactive.models import ProactiveSecurityError
 
-        mgr = ProactiveManager()
-        tasks = mgr.store.list_tasks()
+        try:
+            mgr = ProactiveManager()
+            tasks = mgr.store.list_tasks()
+        except ProactiveSecurityError as exc:
+            print(f"Proactive storage unavailable: {exc}")
+            return 1
         print(f"Proactive Intelligence: enabled={mgr.enabled} | paused={mgr.paused} | emergency_stopped={mgr.emergency_stopped}")
         print(f"Stored Tasks: {len(tasks)}")
         return 0

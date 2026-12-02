@@ -21,17 +21,17 @@ import socket
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, unquote_plus, urldefrag, urlparse
 
 import requests
 
 from friday.logger import get_logger
 from friday.macos.redaction import SensitiveDataRedactor
 from friday.runtime_mode import external_network_allowed, external_network_available, get_mode, is_private_mode
-from friday.security.privacy_guard import is_path_permanently_protected
+from friday.security.privacy_guard import references_protected_location
 
 logger = get_logger("NetworkGateway")
 
@@ -236,11 +236,32 @@ class NetworkGateway:
         self.allow_private_ips_for_tests = allow_private_ips_for_tests
 
         self._lock = threading.Lock()
-        self._authorizations: dict[str, NetworkAuthorization] = {}
+        self._authorizations: dict[str, tuple[NetworkAuthorization, str | None]] = {}
         self._cancelled_requests: set[str] = set()
         self._rate_windows: dict[str, deque[float]] = {}
         self._audit_log: deque[dict[str, Any]] = deque(maxlen=200)
         self._redactor = SensitiveDataRedactor()
+
+    @staticmethod
+    def _request_scope(request: NetworkRequest) -> str:
+        """Bind the effective wire target and the data associated with it."""
+        prepared = requests.Request(request.method, request.url, params=request.params).prepare()
+        scope = repr((
+            urldefrag(prepared.url or "").url,
+            request.method.upper(),
+            request.capability,
+            request.body,
+            sorted((key.lower(), value) for key, value in request.headers.items()),
+        ))
+        return hashlib.sha256(scope.encode("utf-8")).hexdigest()
+
+    def authorize_request(self, request: NetworkRequest, *, ttl_seconds: float = 30.0) -> NetworkAuthorization:
+        """Mint a single-use grant for an already approved outbound request."""
+        scope = self._request_scope(request)
+        return self.issue_authorization(
+            urlparse(request.url).hostname or "", capability=request.capability,
+            method=request.method, payload=request.body, ttl_seconds=ttl_seconds, request_scope=scope,
+        )
 
     def allow_domain(self, domain: str) -> None:
         """Dynamically add an authorized domain (e.g. for user-requested read_url)."""
@@ -255,6 +276,8 @@ class NetworkGateway:
         payload: str | bytes | None = None,
         ttl_seconds: float = 30.0,
         single_use: bool = True,
+        *,
+        request_scope: str | None = None,
     ) -> NetworkAuthorization:
         """Issue a cryptographic authorization token bound to domain, capability, method, and optional payload."""
         if domain != "*" and domain.lower() not in self.allowed_domains:
@@ -283,14 +306,19 @@ class NetworkGateway:
             single_use=single_use,
         )
         with self._lock:
-            self._authorizations[auth.nonce] = auth
+            now = time.time()
+            self._authorizations = {
+                nonce: entry for nonce, entry in self._authorizations.items()
+                if now - entry[0].issued_at <= entry[0].ttl_seconds
+            }
+            self._authorizations[auth.nonce] = (auth, request_scope)
         return auth
 
     def revoke_authorization(self, nonce: str) -> bool:
         with self._lock:
-            auth = self._authorizations.get(nonce)
-            if auth:
-                auth.revoke()
+            entry = self._authorizations.pop(nonce, None)
+            if entry:
+                entry[0].revoke()
                 return True
         return False
 
@@ -384,23 +412,19 @@ class NetworkGateway:
 
     def _validate_outbound_payload(self, request: NetworkRequest) -> None:
         """Enforce PrivacyGuard and redaction checks on outbound URLs, headers, and bodies."""
-        if is_path_permanently_protected(request.url):
-            raise NetworkError(
-                NetworkErrorCode.PRIVACY_VIOLATION,
-                "Outbound URL references permanently protected personal directory.",
-            )
+        try:
+            url = urlparse(request.url)
+            query = [value for _, value in parse_qsl(url.query, keep_blank_values=True)]
+        except ValueError as exc:
+            raise NetworkError(NetworkErrorCode.INVALID_URL, "Invalid outbound URL.") from exc
+        values = [unquote_plus(url.path), *query, *(str(v) for v in request.params.values())]
         if request.body:
-            if is_path_permanently_protected(request.body):
-                raise NetworkError(
-                    NetworkErrorCode.PRIVACY_VIOLATION,
-                    "Outbound body references permanently protected personal directory.",
-                )
-            redacted = self._redactor.redact_text(request.body)
-            if redacted.total_entities_redacted > 0:
-                raise NetworkError(
-                    NetworkErrorCode.PRIVACY_VIOLATION,
-                    f"Outbound body contains {redacted.total_entities_redacted} sensitive credential(s)/PII.",
-                )
+            values.append(unquote_plus(request.body))
+        for value in values:
+            if references_protected_location(value):
+                raise NetworkError(NetworkErrorCode.PRIVACY_VIOLATION, "Outbound data refers to a protected location.")
+            if self._redactor.redact_text(value).total_entities_redacted:
+                raise NetworkError(NetworkErrorCode.PRIVACY_VIOLATION, "Outbound data contains sensitive information.")
 
     def preview_request(self, request: NetworkRequest) -> dict[str, Any]:
         """Dry-run preview without generating any external network traffic."""
@@ -454,24 +478,26 @@ class NetworkGateway:
                 f"Capability '{request.capability}' is not permitted.",
             )
 
-        host, _port, _ips = self.validate_destination(request.url)
+        request = replace(request, params=dict(request.params), headers=dict(request.headers))
         self._validate_outbound_payload(request)
-
         if authorization is None:
-            raise NetworkError(
-                NetworkErrorCode.UNAUTHORIZED,
-                "Explicit NetworkAuthorization token is required.",
-            )
-        valid, reason = authorization.is_valid(
-            domain=host,
-            capability=request.capability,
-            method=request.method,
-            payload=request.body,
-        )
-        if not valid:
-            raise NetworkError(NetworkErrorCode.UNAUTHORIZED, reason)
+            raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "An exact request grant is required.")
+        try:
+            scope = self._request_scope(request)
+            host = urlparse(request.url).hostname or ""
+        except (ValueError, requests.RequestException) as exc:
+            raise NetworkError(NetworkErrorCode.INVALID_URL, "Invalid outbound request.") from exc
+        with self._lock:
+            entry = self._authorizations.get(authorization.nonce)
+            if entry is None or entry[0] is not authorization or entry[1] != scope:
+                raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "Grant does not match this request.")
+            valid, reason = authorization.is_valid(host, request.capability, request.method, request.body)
+            if not valid:
+                raise NetworkError(NetworkErrorCode.UNAUTHORIZED, reason)
+            authorization.consume()
+            del self._authorizations[authorization.nonce]
 
-        authorization.consume()
+        host, _port, _ips = self.validate_destination(request.url)
         self._check_rate_limit(host)
 
         session = requests.Session()

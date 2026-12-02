@@ -113,7 +113,7 @@ class WebsiteUnderstandingEngine:
                 dry_run=True,
             )
 
-        auth = self.gateway.issue_authorization(domain, capability="read_url", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         return self.parse_html(url, resp.untrusted_data.content, latency_ms=resp.latency_ms)

@@ -109,7 +109,7 @@ class RealTimeInfoEngine:
                 source_url=url,
             )
 
-        auth = self.gateway.issue_authorization("api.open-meteo.com", capability="weather", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)
@@ -181,7 +181,7 @@ class RealTimeInfoEngine:
                 )
             ]
 
-        auth = self.gateway.issue_authorization("api.crossref.org", capability="papers", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)
@@ -239,7 +239,7 @@ class RealTimeInfoEngine:
                 source_url=url,
             )
 
-        auth = self.gateway.issue_authorization("api.frankfurter.dev", capability="market", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)

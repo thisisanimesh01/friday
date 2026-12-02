@@ -36,3 +36,21 @@ def test_browser_launch_does_not_report_success_on_subprocess_failure(monkeypatc
     monkeypatch.setattr(browser_manager, "_find_and_activate_tab_by_domain", Mock(return_value=(False, "")))
     monkeypatch.setattr(browser_manager.subprocess, "run", Mock(return_value=Mock(returncode=1)))
     assert not browser_manager.open_url("https://example.com", "brave")
+
+
+def test_candidate_hybrid_media_confirmation_is_single_use(monkeypatch, capsys):
+    from friday import app, runtime_mode
+
+    monkeypatch.setenv("FRIDAY_MODE", "hybrid")
+    monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(runtime_mode, "stop_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(runtime_mode, "external_network_available", Mock(return_value=True))
+    play = Mock(return_value=True)
+    monkeypatch.setattr(commands, "search_and_play_spotify", play)
+    inputs = iter(("Play Bairan on Spotify", "no", "Play Bairan on Spotify", "yes", "exit"))
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+    app.run_friday()
+    play.assert_called_once_with("Bairan")
+    output = capsys.readouterr().out
+    assert output.count("Confirm this external request") == 2
+    assert output.count("Playing Bairan on Spotify.") == 1

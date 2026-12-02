@@ -89,7 +89,8 @@ def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> st
                      for question, answer in selected)
 
 
-def run_friday(voice_mode: bool = False):
+def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto"):
+    """Run an interactive session using the optional configured wake detector."""
     from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor
 
     memory_queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=32)
@@ -118,7 +119,7 @@ def run_friday(voice_mode: bool = False):
 
     start_connectivity_monitor()
     try:
-        _run_session(voice_mode, persist_turn)
+        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language)
     finally:
         stop_connectivity_monitor()
         if memory_worker is not None:
@@ -126,10 +127,11 @@ def run_friday(voice_mode: bool = False):
             memory_worker.join()
 
 
-def _run_session(voice_mode: bool, persist_turn):
+def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language):
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
     last_input = None
+    wake_deadline = 0.0
     load_plugins()
 
     p_cfg = get_personality_config()
@@ -179,7 +181,7 @@ def _run_session(voice_mode: bool, persist_turn):
             if mic is None:
                 return False
             if stt_engine is None:
-                stt = WhisperEngine()
+                stt = WhisperEngine(language=language)
                 if not stt.is_available():
                     return False
                 stt_engine = stt
@@ -213,7 +215,7 @@ def _run_session(voice_mode: bool, persist_turn):
 
     def get_input() -> str:
         """Capture input from microphone if active, with seamless keyboard fallback."""
-        nonlocal mic_active
+        nonlocal mic_active, wake_deadline
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
@@ -226,6 +228,7 @@ def _run_session(voice_mode: bool, persist_turn):
         audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=50)
         overflowed = threading.Event()
         speech_buffer = bytearray()
+        wake_buffer = bytearray()
 
         def audio_callback(indata, frames, time_info, status):
             try:
@@ -260,6 +263,15 @@ def _run_session(voice_mode: bool, persist_turn):
                             chunk = audio_frames.get(timeout=0.02)
                         except queue.Empty:
                             continue
+                        if wake_engine is not None and time.monotonic() >= wake_deadline and not speech_buffer:
+                            wake_buffer.extend(chunk)
+                            if len(wake_buffer) >= 2560:
+                                event = wake_engine.process_frame(bytes(wake_buffer))
+                                wake_buffer.clear()
+                                if event is not None:
+                                    wake_deadline = time.monotonic() + session_timeout
+                                    print("\n[Wake word detected. Listening.]", flush=True)
+                            continue
                         in_progress, completed = mic_detector.process_chunk(chunk)
                         if in_progress or completed:
                             speech_buffer.extend(chunk)
@@ -273,6 +285,8 @@ def _run_session(voice_mode: bool, persist_turn):
                     print("\r\033[2K", end="", flush=True)
                 if not res.error and res.text.strip():
                     transcribed = res.text.strip()
+                    if wake_engine is not None:
+                        wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
                     return transcribed
                 print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
@@ -351,6 +365,13 @@ def _run_session(voice_mode: bool, persist_turn):
 
         if pending_action:
             action, pending_action = pending_action, None
+            if action["type"] == "legacy_network":
+                if confirm_action(user_input) and time.monotonic() <= action["expires"]:
+                    response = execute_command(action["command"], deterministic_only=True, confirmed=True)
+                    display_response(response or "I couldn't complete that request.")
+                else:
+                    display_response("Action cancelled or confirmation expired.")
+                continue
             if action["type"] == "memory_clear":
                 if confirm_action(user_input) and time.monotonic() <= action["expires"]:
                     _, message = forget_memory("forget_all", confirmed=True)
@@ -384,33 +405,6 @@ def _run_session(voice_mode: bool, persist_turn):
 
             pending_action = None
             display_response(result)
-            continue
-
-        # Media play explicit intents
-        m_youtube = re.match(r"(?is)^play\s+(.+?)\s+on\s+youtube\s*$", user_input)
-        m_spotify = re.match(r"(?is)^play\s+(.+?)\s+on\s+spotify\s*$", user_input)
-
-        is_explicit_url = (
-            user_input.strip().startswith("http://") or
-            user_input.strip().startswith("https://") or
-            user_input.strip().startswith("www.")
-        )
-
-        m_open_site = None
-        if not is_explicit_url:
-            m_open_site = re.match(
-                r"(?is)^(open|go to|visit)\s+"
-                r"(youtube|spotify|github|coursera|wikipedia|google|leetcode|linkedin"
-                r"|instagram|gmail|mail|outlook|whatsapp|chess|portfolio)\b",
-                user_input
-            )
-
-        if m_youtube or m_spotify or m_open_site or is_explicit_url:
-            result = execute_command(user_input, deterministic_only=True)
-            if result:
-                display_response(result)
-            else:
-                display_response("I couldn't complete that command.")
             continue
 
         private_mode_request = lower_input.rstrip(".?!") in {
@@ -507,7 +501,11 @@ def _run_session(voice_mode: bool, persist_turn):
         result = execute_command(user_input, deterministic_only=True)
         if result:
             if isinstance(result, dict) and result.get("status") == "confirmation_required":
-                if "action_type" in result:
+                if result.get("action_type") == "legacy_network":
+                    pending_action = {
+                        "type": "legacy_network", "command": user_input, "expires": time.monotonic() + 30,
+                    }
+                elif "action_type" in result:
                     pending_action = {
                         "type": result["action_type"],
                         "file": result.get("target")

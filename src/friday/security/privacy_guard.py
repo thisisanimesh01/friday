@@ -76,7 +76,7 @@ class PrivacyViolationError(PermissionError):
     """Raised when a requested path violates FRIDAY's privacy boundary."""
 
 
-def _protected_name(path: str | Path) -> bool:
+def references_protected_location(path: str | Path) -> bool:
     text = unicodedata.normalize("NFC", unquote(str(path))).casefold().replace("\\", "/")
     if any(term in text for term in ("me and she", "me_and_she", "photos library", "login.keychain")):
         return True
@@ -92,7 +92,7 @@ def _protected_name(path: str | Path) -> bool:
 
 def _resolve_guarded(path: str | Path) -> Path:
     """Resolve each link only after checking its target name for protection."""
-    if _protected_name(path):
+    if references_protected_location(path):
         raise PrivacyViolationError("Access permanently denied to a protected path.")
     requested = Path(path).expanduser().absolute()
     current = Path(requested.anchor)
@@ -104,7 +104,7 @@ def _resolve_guarded(path: str | Path) -> Path:
             current = current.parent
             continue
         entry = current / part
-        if _protected_name(entry):
+        if references_protected_location(entry):
             raise PrivacyViolationError("Access permanently denied to a protected path.")
         try:
             info = entry.lstat()
@@ -113,7 +113,7 @@ def _resolve_guarded(path: str | Path) -> Path:
             continue
         if stat.S_ISLNK(info.st_mode):
             target = Path(os.readlink(entry))
-            if _protected_name(target):
+            if references_protected_location(target):
                 raise PrivacyViolationError("A symbolic link points to a protected path.")
             links += 1
             if links > 40:
@@ -172,7 +172,7 @@ def get_workspace_path(subfolder: str | None = None) -> Path:
 
 def validate_workspace_path(subpath: str | Path, subfolder: str | None = None) -> Path:
     """Return a confined workspace path, rejecting protected targets before access."""
-    if _protected_name(subpath):
+    if references_protected_location(subpath):
         raise PrivacyViolationError("Access permanently denied to a protected path.")
     root = ensure_workspace_layout()
     base = root if subfolder is None else _confined_path(root, root / subfolder)

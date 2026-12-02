@@ -128,11 +128,11 @@ def open_in_preferred_browser(url: str) -> bool:
             return False
 
 
-def execute_command(command, *, deterministic_only=False):
+def execute_command(command, *, deterministic_only=False, confirmed=False):
     if is_dangerous(command):
         return "Blocked: Dangerous command detected."
 
-    from friday.runtime_mode import is_offline_mode
+    from friday.runtime_mode import external_network_available, is_hybrid_mode
 
     command_lower = command.lower()
     routed = route_command(command, deterministic_only=True)
@@ -140,11 +140,19 @@ def execute_command(command, *, deterministic_only=False):
         routed = route_command(command)
     intent = routed.get("intent", "chat")
     args = routed.get("args", {})
-    if is_offline_mode() and intent in {
+    if intent in {
         "get_weather", "get_news", "get_location", "get_distance", "play_youtube",
         "play_spotify", "open_website", "send_telegram",
     }:
-        return "This feature requires internet access, which is disabled in offline mode."
+        if not external_network_available():
+            return "This feature requires internet access and is unavailable in offline mode or the current network state."
+        if is_hybrid_mode() and not confirmed:
+            return {
+                "status": "confirmation_required",
+                "action_type": "legacy_network",
+                "target": command,
+                "message": "Confirm this external request by typing yes.",
+            }
 
     if intent == "create_folder":
         folder_name = args.get("folder_name")
