@@ -1118,6 +1118,25 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Q: {data.get('question')}\nA: {data.get('answer')}"
 
     # ── Milestone 8.6 Hybrid Intelligence Formatters ─────────────────────────
+    if act == "get_weather" and isinstance(data, dict):
+        return (
+            f"{data.get('city')}: {data.get('temperature_celsius')}°C, "
+            f"{data.get('condition')}, wind {data.get('windspeed_kmh')} km/h."
+        )
+
+    if act == "get_exchange_rate" and isinstance(data, dict):
+        return (
+            f"1 {data.get('base_currency')} = {data.get('rate')} "
+            f"{data.get('target_currency')} ({data.get('date')})."
+        )
+
+    if act in {"web_search", "get_news", "find_papers"} and isinstance(data, dict):
+        entries = data.get("results") or data.get("articles") or data.get("papers") or []
+        return "\n".join(
+            f"- {entry.get('title', 'Untitled')}: {entry.get('url') or entry.get('doi_or_url') or ''}"
+            for entry in entries
+        ) or "No results were returned."
+
     if act == "set_network_mode" and isinstance(data, dict):
         mode = data.get("mode", "").upper()
         net = "Allowed" if data.get("external_network_allowed") else "Blocked"

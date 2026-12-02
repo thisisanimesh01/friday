@@ -155,3 +155,28 @@ def test_set_mode_resets_stale_state_and_auto_is_hybrid(monkeypatch):
     assert runtime_mode.get_connectivity_status() == "unknown"
     monkeypatch.setenv("FRIDAY_MODE", "auto")
     assert runtime_mode.get_mode() == "hybrid"
+
+
+def test_hybrid_registry_requires_confirmation_before_external_handler(monkeypatch):
+    from unittest.mock import Mock
+
+    from friday.macos.registry import ActionDefinition, ActionRegistry, RiskTier
+
+    handler = Mock(return_value={"city": "Chandigarh"})
+    registry = ActionRegistry()
+    registry.register(ActionDefinition(
+        "fixture_weather", "Weather fixture", RiskTier.READ_ONLY, handler,
+        arg_schema={"city": str}, requires_network=True,
+    ))
+    monkeypatch.setenv("FRIDAY_MODE", "hybrid")
+    denied = registry.execute("fixture_weather", city="Chandigarh")
+    assert denied.requires_confirmation
+    assert denied.confirmation_args == {"city": "Chandigarh"}
+    handler.assert_not_called()
+    accepted = registry.execute("fixture_weather", confirmed=True, **denied.confirmation_args)
+    assert accepted.success
+    handler.assert_called_once_with(city="Chandigarh")
+
+    monkeypatch.setenv("FRIDAY_MODE", "private")
+    assert not registry.execute("fixture_weather", confirmed=True, city="Chandigarh").success
+    handler.assert_called_once()

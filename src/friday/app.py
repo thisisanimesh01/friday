@@ -21,7 +21,7 @@ from friday.adaptive_policy import record_feedback
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
-from friday.core.router import CapabilityType, get_capability_router
+from friday.core.router import get_capability_router
 from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.intelligence import parse_memory_command
@@ -33,9 +33,8 @@ from friday.memory.memory_manager import (
 )
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
-from friday.plugins.builtin import default_plugin_manager
 from friday.plugins.framework import SafeCalculator
-from friday.runtime_mode import is_offline_mode, set_mode
+from friday.runtime_mode import set_mode
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
 
@@ -414,7 +413,10 @@ def _run_session(voice_mode: bool, persist_turn):
                 display_response("I couldn't complete that command.")
             continue
 
-        if is_sensitive(user_input):
+        private_mode_request = lower_input.rstrip(".?!") in {
+            "go private", "start a private session", "enter private mode", "private mode", "incognito mode",
+        }
+        if is_sensitive(user_input) and not private_mode_request:
             display_response("Sorry Sir, I won’t process sensitive or private information.")
             continue
 
@@ -489,22 +491,6 @@ def _run_session(voice_mode: bool, persist_turn):
         if plugin_response:
             display_response(plugin_response)
             continue
-
-        # 5. External Capabilities via Capability Router
-        if decision.primary_capability == CapabilityType.EXTERNAL_API and decision.intent == "get_weather":
-            city = decision.plan[0].args.get("city", "London") if decision.plan else "London"
-            if is_offline_mode():
-                display_response(f"Weather lookup is blocked in {decision.mode} mode.")
-                continue
-            else:
-                res = default_plugin_manager.execute_action("weather", "current_weather", city=city)
-                if res.success and res.data:
-                    weather_summary = res.data.get("summary", f"{city}: Weather data retrieved.")
-                    display_response(weather_summary)
-                    continue
-                else:
-                    display_response(f"Weather lookup failed: {res.error or 'Service unavailable'}")
-                    continue
 
         # 6. Legacy Commands (Files, Reminders, Apps)
         _lower_in = user_input.lower().strip()
