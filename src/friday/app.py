@@ -454,7 +454,16 @@ def run_friday(voice_mode: bool = False):
             continue
 
         # 7. Conversational Streaming AI via Local Ollama / Brain
-        context = get_rich_context(user_input)
+        _ctx_box = [""]
+        def _fetch_ctx():
+            try:
+                _ctx_box[0] = get_rich_context(user_input) or ""
+            except Exception:
+                _ctx_box[0] = ""
+        _ctx_t = threading.Thread(target=_fetch_ctx, daemon=True)
+        _ctx_t.start()
+        _ctx_t.join(timeout=1.5)
+        context = _ctx_box[0]
         enhanced_input = (f"Context:\n{context}\n\n" if context else "") + user_input
 
         threading.Thread(target=trigger_summarization, daemon=True).start()
