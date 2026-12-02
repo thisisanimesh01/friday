@@ -55,6 +55,13 @@ if Groq is not None and GROQ_API_KEY:
 else:
     client = None
 
+def _clean_conversational_reply(text: str) -> str:
+    """Strip hallucinated role markers from model output without altering valid content."""
+    import re
+    cleaned = re.split(r"\n(?:User|Assistant|Friday|admin)\s*:", text, maxsplit=1)[0]
+    return cleaned.strip()
+
+
 def handle_input(user_input):
     context = update_context(user_input)
 
@@ -72,6 +79,18 @@ def handle_input(user_input):
         return resp
 
     cleaned = user_input.lower().strip()
+
+    # Fast deterministic math evaluation (< 2ms) without LLM overhead
+    import re
+    _math_m = re.fullmatch(r"(?:what\s+is\s+)?([\d\s\+\-\*\/\(\)\.]+)\??", cleaned)
+    if _math_m and any(op in _math_m.group(1) for op in ("+", "-", "*", "/")):
+        try:
+            from friday.plugins.framework import SafeCalculator
+            _val = SafeCalculator().evaluate(_math_m.group(1).strip())
+            if _val is not None:
+                return str(_val)
+        except Exception:
+            pass
 
     # Fast direct factual memory recall (< 5ms) for explicit personal memory queries
     _system_terms = ("battery", "cpu", "ram", "disk", "location", "weather", "time", "date", "day", "ip")
@@ -253,7 +272,10 @@ def ask_friday_stream(prompt: str) -> Generator[str, None, None]:
             "stream": True,
             "options": {
                 "num_ctx": OLLAMA_NUM_CTX,
-                "num_predict": int(os.getenv("OLLAMA_NUM_PREDICT", "128")),
+                "num_predict": int(
+                    os.getenv("OLLAMA_NUM_PREDICT")
+                    or (512 if any(k in prompt.lower() for k in ("detail", "story", "explain", "code", "python", "write", "list")) else 160)
+                ),
             },
             "keep_alive": OLLAMA_KEEP_ALIVE,
         }

@@ -111,6 +111,13 @@ def run_friday(voice_mode: bool = False):
     else:
         print("friday is online!\n", flush=True)
 
+    # Start non-blocking background connectivity monitor
+    try:
+        from friday.runtime_mode import start_connectivity_monitor
+        start_connectivity_monitor()
+    except Exception:
+        pass
+
     voice_active = voice_mode
     mic_active = voice_mode
 
@@ -137,8 +144,9 @@ def run_friday(voice_mode: bool = False):
             stt = WhisperEngine()
             if mic and stt.is_available():
                 stt_engine = stt
+                threading.Thread(target=stt_engine._get_faster_whisper_model, daemon=True).start()
                 mic_detector = SpeechEndpointDetector(
-                    speech_end_silence_ms=5000,
+                    speech_end_silence_ms=1200,
                     min_speech_duration_ms=250,
                 )
                 print(f"[Microphone active: {mic.name}. Speak naturally, or type below]\n", flush=True)

@@ -50,3 +50,39 @@ def test_direct_memory_recall_does_not_intercept_system_queries(monkeypatch, tmp
     ]:
         res = brain.handle_input(q)
         assert "my battery was at 50%" not in res
+
+
+def test_check_internet_available_respects_offline_mode(monkeypatch):
+    from friday.runtime_mode import check_internet_available
+
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    assert check_internet_available(ttl_seconds=0.0) is False
+
+
+def test_media_control_routing():
+    from friday.llm_router import route_command
+
+    assert route_command("Pause music")["intent"] == "media_pause"
+    assert route_command("Resume music")["intent"] == "media_resume"
+    assert route_command("Stop music")["intent"] == "media_stop"
+    assert route_command("What song is playing?")["intent"] == "media_current"
+
+
+def test_clean_conversational_reply_strips_role_markers():
+    from friday.brain import _clean_conversational_reply
+
+    raw = "Python is great.\nUser: Tell me more\nFriday: Sure!"
+    assert _clean_conversational_reply(raw) == "Python is great."
+
+
+def test_adaptive_policy_preference_learning(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from friday.adaptive_policy import get_policy_hints, record_feedback
+
+    assert record_feedback("Keep your responses short") is not None
+    assert record_feedback("Don't call me boss every time") is not None
+    hints = get_policy_hints()
+    assert "brief" in hints.lower()
+    assert "boss" in hints.lower()
+    assert record_feedback("reset preferences") is not None
+    assert get_policy_hints() == ""

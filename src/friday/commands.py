@@ -274,6 +274,18 @@ def execute_command(command):
                             return f"Playing {query} on YouTube."
             except Exception:
                 pass
+            # Direct yt-dlp video resolution fallback
+            try:
+                import yt_dlp
+                with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True}) as ydl:
+                    info = ydl.extract_info(f"ytsearch1:{query}", download=False)
+                    entries = (info or {}).get("entries") or []
+                    if entries and entries[0].get("id"):
+                        vid_url = f"https://www.youtube.com/watch?v={entries[0]['id']}&autoplay=1"
+                        open_in_preferred_browser(vid_url)
+                        return f"Playing {query} on YouTube."
+            except Exception:
+                pass
             # Fallback: open search results page in Brave
             search_query = urllib.parse.quote(query)
             url = f"https://www.youtube.com/results?search_query={search_query}"
@@ -285,6 +297,24 @@ def execute_command(command):
 
     elif intent == "get_time":
         return get_time()
+
+    elif intent in ("media_pause", "media_resume", "media_stop", "media_current"):
+        import subprocess
+        if intent == "media_pause":
+            subprocess.run(["osascript", "-e", 'tell application "Spotify" to if it is running then pause'], capture_output=True, timeout=3)
+            return "Music paused."
+        if intent == "media_resume":
+            subprocess.run(["osascript", "-e", 'tell application "Spotify" to if it is running then play'], capture_output=True, timeout=3)
+            return "Music resumed."
+        if intent == "media_stop":
+            subprocess.run(["osascript", "-e", 'tell application "Spotify" to if it is running then pause'], capture_output=True, timeout=3)
+            return "Music stopped."
+        res = subprocess.run(
+            ["osascript", "-e", 'tell application "Spotify" to if it is running and player state is playing then return (name of current track) & " by " & (artist of current track)'],
+            capture_output=True, text=True, timeout=3,
+        )
+        track = (res.stdout or "").strip()
+        return f"Currently playing: {track}" if track else "No music is currently playing on Spotify."
 
     elif intent == "get_date":
         return get_date()

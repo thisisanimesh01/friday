@@ -80,6 +80,51 @@ def cloud_fallback_allowed() -> bool:
     return os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
 
 
+_net_cache = {"ts": 0.0, "ok": False}
+
+
+def check_internet_available(ttl_seconds: float = 15.0, timeout: float = 1.5) -> bool:
+    """Lightweight cached internet reachability check (non-blocking for local queries)."""
+    import socket
+    import time
+
+    if is_offline_mode():
+        return False
+    now = time.monotonic()
+    if now - _net_cache["ts"] < ttl_seconds:
+        return bool(_net_cache["ok"])
+    try:
+        with socket.create_connection(("1.1.1.1", 53), timeout=timeout):
+            _net_cache["ok"] = True
+    except OSError:
+        _net_cache["ok"] = False
+    _net_cache["ts"] = now
+    return bool(_net_cache["ok"])
+
+
+_monitor_started = False
+
+
+def start_connectivity_monitor(interval_seconds: float = 15.0) -> None:
+    """Start a background daemon thread that refreshes internet reachability."""
+    global _monitor_started
+    if _monitor_started:
+        return
+    _monitor_started = True
+    import threading
+    import time
+
+    def _loop():
+        while True:
+            try:
+                check_internet_available(ttl_seconds=0.0)
+            except Exception:
+                pass
+            time.sleep(interval_seconds)
+
+    threading.Thread(target=_loop, daemon=True).start()
+
+
 def has_local_network_interface() -> bool:
     """Return True if a non-loopback network interface (Wi-Fi/Ethernet) has an active IPv4 address.
 
