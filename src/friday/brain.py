@@ -55,6 +55,13 @@ if Groq is not None and GROQ_API_KEY:
 else:
     client = None
 
+def _clean_conversational_reply(text: str) -> str:
+    """Strip hallucinated role markers from model output without altering valid content."""
+    import re
+    cleaned = re.split(r"\n(?:User|Assistant|Friday|admin)\s*:", text, maxsplit=1)[0]
+    return cleaned.strip()
+
+
 def handle_input(user_input):
     context = update_context(user_input)
 

@@ -66,3 +66,10 @@ def test_media_control_routing():
     assert route_command("Resume music")["intent"] == "media_resume"
     assert route_command("Stop music")["intent"] == "media_stop"
     assert route_command("What song is playing?")["intent"] == "media_current"
+
+
+def test_clean_conversational_reply_strips_role_markers():
+    from friday.brain import _clean_conversational_reply
+
+    raw = "Python is great.\nUser: Tell me more\nFriday: Sure!"
+    assert _clean_conversational_reply(raw) == "Python is great."
