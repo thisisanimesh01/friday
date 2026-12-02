@@ -38,6 +38,8 @@ class WhisperEngine:
         self.language = language or os.getenv("STT_LANGUAGE", "auto")
         self.binary_path = binary_path or os.getenv("STT_BINARY_PATH") or shutil.which("whisper-cli") or shutil.which("whisper")
         self._faster_whisper_model = None
+        import threading
+        self._model_lock = threading.Lock()
 
     def is_available(self) -> bool:
         """Return True if local speech recognition engine and model are available."""
@@ -61,28 +63,31 @@ class WhisperEngine:
         return False
 
     def _get_faster_whisper_model(self):
-        """Lazily load and reuse the faster-whisper model instance."""
-        if self._faster_whisper_model is None:
-            from faster_whisper import WhisperModel
-            model_ref = (
-                self.model_path
-                if (self.model_path and os.path.isdir(self.model_path))
-                else self.model_name
-            )
-            # Try offline local load first
-            try:
-                self._faster_whisper_model = WhisperModel(
-                    model_ref,
-                    device="cpu",
-                    compute_type="int8",
-                    local_files_only=True,
+        """Lazily load and reuse the faster-whisper model instance (thread-safe)."""
+        if self._faster_whisper_model is not None:
+            return self._faster_whisper_model
+        with self._model_lock:
+            if self._faster_whisper_model is None:
+                from faster_whisper import WhisperModel
+                model_ref = (
+                    self.model_path
+                    if (self.model_path and os.path.isdir(self.model_path))
+                    else self.model_name
                 )
-            except Exception:
-                self._faster_whisper_model = WhisperModel(
-                    model_ref,
-                    device="cpu",
-                    compute_type="int8",
-                )
+                # Try offline local load first
+                try:
+                    self._faster_whisper_model = WhisperModel(
+                        model_ref,
+                        device="cpu",
+                        compute_type="int8",
+                        local_files_only=True,
+                    )
+                except Exception:
+                    self._faster_whisper_model = WhisperModel(
+                        model_ref,
+                        device="cpu",
+                        compute_type="int8",
+                    )
         return self._faster_whisper_model
 
     def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000) -> TranscriptionResult:
