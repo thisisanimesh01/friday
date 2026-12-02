@@ -57,3 +57,12 @@ def test_check_internet_available_respects_offline_mode(monkeypatch):
 
     monkeypatch.setenv("FRIDAY_OFFLINE", "1")
     assert check_internet_available(ttl_seconds=0.0) is False
+
+
+def test_media_control_routing():
+    from friday.llm_router import route_command
+
+    assert route_command("Pause music")["intent"] == "media_pause"
+    assert route_command("Resume music")["intent"] == "media_resume"
+    assert route_command("Stop music")["intent"] == "media_stop"
+    assert route_command("What song is playing?")["intent"] == "media_current"

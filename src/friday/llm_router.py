@@ -86,6 +86,17 @@ def route_command(user_input):
     if mem_cmd:
         return {"intent": "chat", "args": {}}
 
+    # Media playback controls
+    cleaned_lower = lower.strip().rstrip(".!?")
+    if cleaned_lower in ("pause music", "pause song", "pause the music", "pause playback"):
+        return {"intent": "media_pause", "args": {}}
+    if cleaned_lower in ("resume music", "resume song", "resume playback", "unpause music"):
+        return {"intent": "media_resume", "args": {}}
+    if cleaned_lower in ("stop music", "stop song", "stop playback"):
+        return {"intent": "media_stop", "args": {}}
+    if cleaned_lower in ("what song is playing", "what's playing", "current song", "what song is this"):
+        return {"intent": "media_current", "args": {}}
+
     # ── URL DETECTION: MUST BE FIRST ─────────────────────────────────────────
     # An explicit URL like https://mail.google.com/ must NEVER be matched by the
     # known_sites keyword loop (which would incorrectly reduce it to "google").

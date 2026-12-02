@@ -286,6 +286,24 @@ def execute_command(command):
     elif intent == "get_time":
         return get_time()
 
+    elif intent in ("media_pause", "media_resume", "media_stop", "media_current"):
+        import subprocess
+        if intent == "media_pause":
+            subprocess.run(["osascript", "-e", 'tell application "Spotify" to if it is running then pause'], capture_output=True, timeout=3)
+            return "Music paused."
+        if intent == "media_resume":
+            subprocess.run(["osascript", "-e", 'tell application "Spotify" to if it is running then play'], capture_output=True, timeout=3)
+            return "Music resumed."
+        if intent == "media_stop":
+            subprocess.run(["osascript", "-e", 'tell application "Spotify" to if it is running then pause'], capture_output=True, timeout=3)
+            return "Music stopped."
+        res = subprocess.run(
+            ["osascript", "-e", 'tell application "Spotify" to if it is running and player state is playing then return (name of current track) & " by " & (artist of current track)'],
+            capture_output=True, text=True, timeout=3,
+        )
+        track = (res.stdout or "").strip()
+        return f"Currently playing: {track}" if track else "No music is currently playing on Spotify."
+
     elif intent == "get_date":
         return get_date()
 
