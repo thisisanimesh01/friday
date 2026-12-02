@@ -55,7 +55,7 @@ def test_direct_memory_recall_does_not_intercept_system_queries(monkeypatch, tmp
 def test_check_internet_available_respects_offline_mode(monkeypatch):
     from friday.runtime_mode import check_internet_available
 
-    monkeypatch.setenv("FRIDAY_OFFLINE", "1")
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
     assert check_internet_available(ttl_seconds=0.0) is False
 
 
