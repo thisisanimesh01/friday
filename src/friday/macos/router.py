@@ -13,7 +13,7 @@ from friday.macos.registry import ActionResult, default_registry
 ROUTING_PATTERNS = [
     # Battery checks
     (
-        re.compile(r"(?i)\b(?:battery|power|charging)\b"),
+        re.compile(r"(?i)^(?:(?:check|show|get|what is)\s+(?:(?:the|my|current)\s+)*battery(?:\s+(?:level|status|percentage|life))?|battery(?:\s+(?:level|status|percentage|life))?|is\s+(?:my\s+)?(?:mac|battery)\s+charging)[?!.]*$"),
         "get_battery",
         lambda m, text: {},
     ),
@@ -367,7 +367,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {},
     ),
     (
-        re.compile(r"(?i)\b(?:sleep\s+system|put\s+to\s+sleep|sleep\s+mac|so\s+jao)\b"),
+        re.compile(r"(?i)^(?:friday[, ]+)?(?:sleep(?:\s+(?:system|mac))?|put\s+(?:(?:my|the)\s+mac\s+)?to\s+sleep|so\s+jao)[?!.]*$"),
         "system_sleep",
         lambda m, text: {},
     ),

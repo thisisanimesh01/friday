@@ -1,4 +1,5 @@
 import os
+from contextlib import closing
 import sqlite3
 import threading
 
@@ -9,8 +10,8 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(_PROJECT_ROOT, "memory.db")
 
 def init_db():
-    try:
-        conn = sqlite3.connect(DB, check_same_thread=False)
+    with db_lock, closing(sqlite3.connect(DB, check_same_thread=False)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         c = conn.cursor()
 
         c.execute("""
@@ -40,11 +41,12 @@ def init_db():
         """)
 
         conn.commit()
-        conn.close()
 
-    except sqlite3.DatabaseError:
-        os.remove(DB)
+
+def _connect():
+    if not os.path.isfile(DB):
         init_db()
+    return sqlite3.connect(DB, check_same_thread=False)
 
 
 def save_local(user, bot, embedding):
@@ -55,7 +57,7 @@ def save_local(user, bot, embedding):
         save_local.lock = threading.Lock()
 
     with save_local.lock:
-        conn = sqlite3.connect(DB, check_same_thread=False)
+        conn = _connect()
         c = conn.cursor()
 
         if isinstance(bot, dict):
@@ -73,7 +75,7 @@ def save_local(user, bot, embedding):
 
 def set_preference(category: str, value: str):
     """Upsert a user preference category and value."""
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     c.execute(
         """
@@ -91,7 +93,7 @@ def set_preference(category: str, value: str):
 
 def get_all_preferences() -> dict[str, str]:
     """Return dictionary of category -> value user preferences."""
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     c.execute("SELECT category, value FROM user_preferences")
     rows = c.fetchall()
@@ -101,7 +103,7 @@ def get_all_preferences() -> dict[str, str]:
 
 def delete_preference(category: str) -> bool:
     """Delete a user preference category."""
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     c.execute("DELETE FROM user_preferences WHERE category = ?", (category,))
     deleted = c.rowcount > 0
@@ -112,7 +114,7 @@ def delete_preference(category: str) -> bool:
 
 def delete_memory_by_id(memory_id: int) -> bool:
     """Delete a memory record by its integer primary key ID."""
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     c.execute("DELETE FROM conversations WHERE id = ?", (memory_id,))
     deleted = c.rowcount > 0
@@ -123,7 +125,7 @@ def delete_memory_by_id(memory_id: int) -> bool:
 
 def delete_memory_by_text(query: str) -> int:
     """Delete memories matching a specific substring in user or bot text."""
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     pattern = f"%{query}%"
     c.execute("DELETE FROM conversations WHERE user LIKE ? OR bot LIKE ?", (pattern, pattern))
@@ -137,7 +139,7 @@ def prune_memories_older_than(days: int) -> int:
     """Delete conversation memories created older than N days."""
     if days <= 0:
         return 0
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     # SQLite datetime modifier: '-N days'
     modifier = f"-{int(days)} days"
@@ -153,7 +155,7 @@ def prune_memories_older_than(days: int) -> int:
 
 def clear_all_memory() -> int:
     """Clear all records from local memory database and preferences table."""
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     c.execute("DELETE FROM conversations")
     deleted_count = c.rowcount
@@ -165,7 +167,7 @@ def clear_all_memory() -> int:
 def get_all():
     import json
 
-    conn = sqlite3.connect(DB, check_same_thread=False)
+    conn = _connect()
     c = conn.cursor()
     c.execute("SELECT * FROM conversations")
     rows = c.fetchall()
@@ -183,7 +185,7 @@ def get_all():
     return parsed_rows
 
 def get_unsynced():
-    conn = sqlite3.connect(DB)
+    conn = _connect()
     c = conn.cursor()
     c.execute("SELECT * FROM conversations WHERE synced = 0")
     rows = c.fetchall()
@@ -191,7 +193,7 @@ def get_unsynced():
     return rows
 
 def mark_synced(row_id):
-    conn = sqlite3.connect(DB)
+    conn = _connect()
     c = conn.cursor()
     c.execute("UPDATE conversations SET synced = 1 WHERE id = ?", (row_id,))
     conn.commit()

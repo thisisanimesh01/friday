@@ -1010,6 +1010,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Default interactive dry-run / manual activation to automatic hybrid mode
         if "FRIDAY_MODE" not in os.environ:
             os.environ["FRIDAY_MODE"] = "hybrid"
+    if args.private:
+        os.environ["FRIDAY_MODE"] = "private"
+    if args.no_memory:
+        os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
     if args.personality:
         os.environ["FRIDAY_PERSONALITY"] = args.personality
     if args.no_color:
@@ -1299,40 +1303,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(format_action_result(res))
         return 0
 
-    if args.capture_region:
+    if args.capture_region or args.take_screenshot:
+        from friday.macos.media_capture import issue_single_use_capture_authorization
         from friday.macos.registry import default_registry
         from friday.macos.router import format_action_result
 
-        coords = [int(p.strip()) for p in args.capture_region.split(",") if p.strip()]
-        if len(coords) != 4:
-            print("Error: --capture-region requires 4 integers: x,y,width,height")
+        region = None
+        mode = args.take_screenshot
+        display = args.display_index
+        if args.capture_region:
+            try:
+                coords = tuple(int(part.strip()) for part in args.capture_region.split(","))
+            except ValueError:
+                coords = ()
+            if len(coords) != 4:
+                print("Error: --capture-region requires 4 integers: x,y,width,height")
+                return 1
+            mode, region, display = "region", coords, 1
+
+        if not args.dry_run and not args.simulated_capture and not args.yes:
+            print("Confirmation required. Re-run this capture with --yes to authorize it once.")
             return 1
-
+        grant = None
+        if args.yes and not args.dry_run and not args.simulated_capture:
+            grant = issue_single_use_capture_authorization(mode, geometry=region, display_index=display)
         res = default_registry.execute(
             name="capture_screen",
             dry_run=args.dry_run,
-            confirmed=args.yes,
-            mode="region",
-            region=tuple(coords),
+            mode=mode,
+            display_index=display,
+            region=region,
+            auth_token=grant.nonce if grant else None,
             simulated=args.simulated_capture,
         )
         print(format_action_result(res))
-        return 0 if res.success or res.requires_confirmation else 1
-
-    if args.take_screenshot:
-        from friday.macos.registry import default_registry
-        from friday.macos.router import format_action_result
-
-        res = default_registry.execute(
-            name="capture_screen",
-            dry_run=args.dry_run,
-            confirmed=args.yes,
-            mode=args.take_screenshot,
-            display_index=args.display_index,
-            simulated=args.simulated_capture,
-        )
-        print(format_action_result(res))
-        return 0 if res.success or res.requires_confirmation else 1
+        return 0 if res.success and not (isinstance(res.data, dict) and res.data.get("error")) else 1
 
     # Milestone 7.2 Local OCR CLI Handlers
     if args.inspect_ocr_languages:

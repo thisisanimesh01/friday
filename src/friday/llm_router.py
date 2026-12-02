@@ -6,7 +6,7 @@ import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
-from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
+from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode, post_to_local_ollama
 
 # Lazy import Groq to avoid heavy dependencies in offline/CLI contexts
 try:
@@ -159,7 +159,7 @@ def route_command(user_input):
             "format": "json",
             "stream": False
         }
-        res = requests.post(url, json=payload, timeout=OLLAMA_TIMEOUT)
+        res = post_to_local_ollama(url, json=payload, timeout=OLLAMA_TIMEOUT)
         res.raise_for_status()
         data = res.json()
         text = data["message"]["content"]

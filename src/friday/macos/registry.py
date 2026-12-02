@@ -44,6 +44,7 @@ class ActionResult:
     dry_run: bool = False
     requires_confirmation: bool = False
     confirmation_prompt: str | None = None
+    confirmation_args: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -121,6 +122,7 @@ class ActionRegistry:
                 success=False,
                 requires_confirmation=True,
                 confirmation_prompt=prompt,
+                confirmation_args=dict(kwargs),
                 action_name=name,
                 risk=act.risk.value,
             )

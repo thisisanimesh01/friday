@@ -20,10 +20,33 @@ def validate_local_ollama_url(url: str) -> bool:
     try:
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
-        return parsed.scheme in ("http", "https") and host in _LOCAL_HOSTS
+        return (
+            parsed.scheme in ("http", "https")
+            and host in _LOCAL_HOSTS
+            and parsed.username is None
+            and parsed.password is None
+        )
     except ValueError:
         return False
 
+
+
+def post_to_local_ollama(url: str, **kwargs):
+    """Send a model request only to an unproxied local endpoint."""
+    import requests
+
+    if not validate_local_ollama_url(url):
+        raise PermissionError("Ollama endpoint must target local loopback.")
+    response = requests.post(
+        url,
+        allow_redirects=False,
+        proxies={"http": "", "https": "", "all": "", "no_proxy": "*"},
+        **kwargs,
+    )
+    if response.is_redirect is True:
+        response.close()
+        raise requests.HTTPError("Ollama redirect refused.")
+    return response
 
 def get_mode() -> str:
     """Return the active operating mode.
@@ -31,6 +54,8 @@ def get_mode() -> str:
     Defaults to 'offline' if environment variable FRIDAY_MODE is not set.
     Interactive dry-runs/launchers default to 'hybrid' via explicit CLI / app initialization.
     """
+    if os.getenv("FRIDAY_PRIVATE_SESSION") == "1":
+        return "private"
     mode = os.getenv("FRIDAY_MODE", "offline").strip().lower()
     if mode in VALID_MODES:
         return mode

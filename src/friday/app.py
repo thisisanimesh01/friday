@@ -17,12 +17,14 @@ os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 os.environ.setdefault("CT2_VERBOSE", "0")
 
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-from friday.brain import ask_friday_stream
+from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
 from friday.core.router import CapabilityType, get_capability_router
+from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.memory_manager import (
     get_rich_context,
+    handle_explicit_memory,
     retrieve_memory,
     store_memory,
     trigger_summarization,
@@ -34,8 +36,6 @@ from friday.plugins.framework import SafeCalculator
 from friday.runtime_mode import is_offline_mode, set_mode
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
-
-pending_action = None
 
 def is_sensitive(text: str) -> bool:
     text = text.lower()
@@ -88,7 +88,7 @@ def get_last_user_message(rows):
     return None
 
 def run_friday(voice_mode: bool = False):
-    global pending_action
+    pending_action = None
     load_plugins()
 
     p_cfg = get_personality_config()
@@ -305,6 +305,17 @@ def run_friday(voice_mode: bool = False):
             continue
 
         if pending_action:
+            action, pending_action = pending_action, None
+            if action["type"] == "macos_action":
+                if confirm_action(user_input) and time.monotonic() <= action["expires"]:
+                    result = default_registry.execute(
+                        name=action["name"], confirmed=True, **action["args"],
+                    )
+                    display_response(format_action_result(result))
+                else:
+                    display_response("Action cancelled or confirmation expired.")
+                continue
+            pending_action = action
             if confirm_action(user_input):
                 if pending_action["type"] == "delete_file":
                     result = delete_file(pending_action["file"], confirm=True)
@@ -354,6 +365,20 @@ def run_friday(voice_mode: bool = False):
             display_response("Sorry Sir, I won’t process sensitive or private information.")
             continue
 
+        conversational_turn = lower_input.rstrip(".?!")
+        if conversational_turn in {"hey", "hi", "hello", "good morning", "good afternoon", "good evening"}:
+            greeting = conversational_turn.capitalize() if conversational_turn.startswith("good ") else "Hey"
+            display_response(f"{greeting}! How can I help?")
+            continue
+        if conversational_turn in {"who are you", "are you my personal assistant"}:
+            display_response("I'm Friday, your personal AI assistant.")
+            continue
+
+        explicit_memory_response = handle_explicit_memory(user_input)
+        if explicit_memory_response:
+            display_response(explicit_memory_response)
+            continue
+
         # ── Capability Router & macOS System Control ────────────────────────
         router = get_capability_router()
         decision = router.route(user_input)
@@ -384,12 +409,14 @@ def run_friday(voice_mode: bool = False):
         # 3. macOS Native Action Execution
         matched_mac, mac_result = route_macos_intent(user_input)
         if matched_mac and mac_result is not None:
-            if isinstance(mac_result.data, dict) and mac_result.data.get("status") == "confirmation_required":
+            if mac_result.requires_confirmation:
                 pending_action = {
-                    "type": mac_result.data.get("action_type", "macos_action"),
-                    "target": mac_result.data.get("target"),
+                    "type": "macos_action",
+                    "name": mac_result.action_name,
+                    "args": mac_result.confirmation_args,
+                    "expires": time.monotonic() + 30,
                 }
-                display_response(mac_result.data.get("message", "Confirmation required."))
+                display_response(format_action_result(mac_result))
                 continue
             mac_formatted = format_action_result(mac_result)
             display_response(mac_formatted)
@@ -472,7 +499,6 @@ def run_friday(voice_mode: bool = False):
         _ctx_t.start()
         _ctx_t.join(timeout=1.5)
         context = _ctx_box[0]
-        enhanced_input = (f"Context:\n{context}\n\n" if context else "") + user_input
 
         threading.Thread(target=trigger_summarization, daemon=True).start()
         response_chunks = []
@@ -480,7 +506,7 @@ def run_friday(voice_mode: bool = False):
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
 
-            stream_gen = ask_friday_stream(enhanced_input)
+            stream_gen = ask_friday_stream(user_input, local_context=context)
             if voice_active:
                 coordinator = StreamingTTSCoordinator(tts_engine=tts_engine)
                 for chunk in coordinator.stream_and_speak(stream_gen):
@@ -498,17 +524,10 @@ def run_friday(voice_mode: bool = False):
             print("\n[Response interrupted by user]")
             response = "".join(response_chunks).strip()
         except Exception:
-            past = retrieve_memory(user_input)
-            if past:
-                response = "I'm having trouble reaching the AI right now. From what I remember:\n\n"
-                for p in past[:3]:
-                    user_text, bot_text = extract_user_bot(p)
-                    response += f"- You said: \"{user_text}\" → I replied: \"{bot_text}\"\n"
-            else:
-                response = "I'm offline and don't have enough memory yet."
+            response = PROVIDER_UNAVAILABLE
             display_response(response)
 
-        if response:
+        if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
             threading.Thread(target=store_memory, args=(user_input, response), daemon=True).start()
 
 if __name__ == "__main__":

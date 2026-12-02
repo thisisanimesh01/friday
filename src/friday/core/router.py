@@ -372,6 +372,13 @@ class UnifiedCapabilityRouter:
         return PrivacySensitivity.PUBLIC
 
     def _match_math(self, text: str) -> Optional[str]:
+        text = text.rstrip(" ?")
+        spoken_power = re.fullmatch(
+            r"(?:what is |calculate |compute )?(-?\d+(?:\.\d+)?)\s+to the power of\s+(-?\d+)",
+            text,
+        )
+        if spoken_power:
+            return f"({spoken_power[1]}) ** {spoken_power[2]}"
         # Direct calculator invocation
         m = re.search(r"(?:calculate|what is|compute|evaluate)\s+([0-9\.\s\+\-\*\/\(\)\^\%]+)$", text)
         if m:
