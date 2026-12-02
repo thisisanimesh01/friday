@@ -108,48 +108,44 @@ class SpeechEndpointDetector:
         self.max_recording_s = max_recording_s
 
         self.speech_started: bool = False
-        self._speech_start_time: float = 0.0
-        self._last_speech_time: float = 0.0
+        self._elapsed_s = 0.0
+        self._speech_s = 0.0
+        self._silence_s = 0.0
 
     def reset(self) -> None:
         """Reset speech tracking state."""
         self.speech_started = False
-        self._speech_start_time = 0.0
-        self._last_speech_time = 0.0
+        self._elapsed_s = 0.0
+        self._speech_s = 0.0
+        self._silence_s = 0.0
 
     def process_chunk(self, chunk: bytes, sample_rate: int = 16000) -> tuple[bool, bool]:
         """Process an incoming audio chunk.
 
         Returns (speech_in_progress, speech_completed).
         """
-        now = time.time()
+        if not chunk or sample_rate <= 0:
+            return self.speech_started, False
+        frame_s = len(chunk) // 2 / sample_rate
         decision = self.vad.is_speech(chunk, sample_rate=sample_rate)
-
         if decision.is_speech:
-            if not self.speech_started:
-                self.speech_started = True
-                self._speech_start_time = now
-            self._last_speech_time = now
-            return True, False
+            self.speech_started = True
+            self._speech_s += frame_s
+            self._silence_s = 0.0
+        elif self.speech_started:
+            self._silence_s += frame_s
 
-        # If speech was ongoing, check if silence exceeds threshold
-        if self.speech_started:
-            silence_duration_ms = (now - self._last_speech_time) * 1000
-            total_duration_s = now - self._speech_start_time
+        if not self.speech_started:
+            return False, False
 
-            # Check if max recording duration reached
-            if total_duration_s >= self.max_recording_s:
-                return False, True
-
-            # Check if silence duration exceeds end-of-speech silence window
-            if silence_duration_ms >= self.speech_end_silence_ms:
-                speech_duration_ms = (self._last_speech_time - self._speech_start_time) * 1000
-                if speech_duration_ms >= self.min_speech_duration_ms:
-                    return False, True
-                # Rejected as momentary glitch/cough
-                self.reset()
-                return False, False
-
-            return True, False
-
-        return False, False
+        self._elapsed_s += frame_s
+        silence_limit_s = self.speech_end_silence_ms / 1000
+        # Short utterances tolerate less trailing silence than longer speech.
+        # Keep the configured silence bound for longer utterances.
+        if self._speech_s >= self.min_speech_duration_ms / 1000 and silence_limit_s >= 0.6:
+            silence_limit_s = min(silence_limit_s, max(0.55, silence_limit_s * 0.55 + self._speech_s * 0.18))
+        if self._elapsed_s >= self.max_recording_s or self._silence_s >= silence_limit_s:
+            completed = self._speech_s >= self.min_speech_duration_ms / 1000
+            self.reset()
+            return False, completed
+        return True, False

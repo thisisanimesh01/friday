@@ -27,7 +27,7 @@ class PlaybackManager:
     def is_playing(self) -> bool:
         return self._is_playing
 
-    def speak(self, text: str, listener: Optional[object] = None) -> bool:
+    def speak(self, text: str, listener: Optional[object] = None, *, rate: int | None = None) -> bool:
         """Speak response text while gating the microphone listener if provided."""
         if not text:
             return False
@@ -44,7 +44,7 @@ class PlaybackManager:
 
         success = False
         try:
-            success = self.tts.speak(text)
+            success = self.tts.speak(text) if rate is None else self.tts.speak(text, rate=rate)
         finally:
             with self._lock:
                 self._is_playing = False

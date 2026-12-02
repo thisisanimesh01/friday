@@ -14,6 +14,8 @@ import subprocess
 import threading
 from typing import Optional
 
+import numpy as np
+
 from friday.audio.engines.native import NativeTTSEngine, Voice
 from friday.audio.engines.neural import NeuralTTSEngine
 from friday.audio.voice_manager import VoiceManager
@@ -71,13 +73,17 @@ class TTSEngine:
         self.engine_type = engine_type or os.getenv("TTS_ENGINE", "neural")
         # Default voice is now hinata
         self.voice = voice or os.getenv("TTS_VOICE", "hinata")
-        self.rate = int(rate if rate is not None else os.getenv("TTS_RATE", "165"))
+        configured_rate = os.getenv("TTS_RATE")
+        self.rate = int(rate if rate is not None else (configured_rate or "165"))
+        self._neural_rate = self.rate if rate is not None or configured_rate else None
 
         self.native_engine = NativeTTSEngine(voice="Samantha", rate=self.rate)
         self.neural_engine = get_shared_neural_engine()
         self.voice_manager = VoiceManager(
             neural_engine=self.neural_engine,
             native_engine=self.native_engine,
+            allow_native_fallback=False,
+
         )
 
         self._say_bin = shutil.which("say")
@@ -86,9 +92,9 @@ class TTSEngine:
 
     def is_available(self) -> bool:
         """Return True if local speech synthesis backend is available."""
-        if self.engine_type == "neural":
-            return self.neural_engine.is_available() or self.native_engine.is_available()
-        return self.native_engine.is_available()
+        if self.engine_type == "native" or self.voice.lower() in ("samantha", "lekha"):
+            return self.native_engine.is_available()
+        return self.neural_engine.is_available()
 
     def list_voices(self) -> list[Voice]:
         """List available local voices across neural and native engines."""
@@ -109,10 +115,6 @@ class TTSEngine:
         if not cleaned:
             return False
 
-        if not self.is_available():
-            logger.error("TTS engine is unavailable.")
-            return False
-
         target_voice = voice or self.voice
         target_rate = rate or self.rate
 
@@ -120,8 +122,29 @@ class TTSEngine:
         if target_voice.lower() in ("samantha", "lekha") or self.engine_type == "native":
             return self.native_engine.speak(cleaned, voice=target_voice, rate=target_rate)
 
-        # Primary neural voice synthesis with automatic fallback
-        return self.voice_manager.speak(cleaned, voice=target_voice, rate=target_rate)
+        # Keep the selected neural voice if the backend is unavailable.
+        return self.voice_manager.speak(cleaned, voice=target_voice, rate=rate or self._neural_rate)
+
+    def supports_stream_audio(self) -> bool:
+        """Whether this engine can overlap neural synthesis with playback."""
+        return (
+            self.engine_type == "neural"
+            and self.voice.lower() == "hinata"
+            and self.voice_manager.is_neural_ready
+            and self.voice_manager.preferred_engine != "native"
+        )
+
+    def synthesize_segment(self, text: str) -> np.ndarray | None:
+        """Synthesize an approved-voice segment without operating the speakers."""
+        clean_text = prepare_speech_text(text)
+        if not clean_text:
+            return None
+        speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
+        return self.neural_engine.synthesize(clean_text, speed=speed)
+
+    def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
+        """Play a prepared segment without changing the selected voice."""
+        return self.neural_engine.play_samples(samples, cancelled=cancelled)
 
     def stop(self) -> None:
         """Immediately cancel active speech synthesis and playback."""

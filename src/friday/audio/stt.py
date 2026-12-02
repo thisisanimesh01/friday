@@ -56,7 +56,7 @@ class WhisperEngine:
         # Check for Python whisper package as fallback
         try:
             import importlib.util
-            if importlib.util.find_spec("whisper") is not None:
+            if self.model_path and os.path.isfile(self.model_path) and importlib.util.find_spec("whisper") is not None:
                 return True
         except Exception:
             pass
@@ -74,20 +74,12 @@ class WhisperEngine:
                     if (self.model_path and os.path.isdir(self.model_path))
                     else self.model_name
                 )
-                # Try offline local load first
-                try:
-                    self._faster_whisper_model = WhisperModel(
-                        model_ref,
-                        device="cpu",
-                        compute_type="int8",
-                        local_files_only=True,
-                    )
-                except Exception:
-                    self._faster_whisper_model = WhisperModel(
-                        model_ref,
-                        device="cpu",
-                        compute_type="int8",
-                    )
+                self._faster_whisper_model = WhisperModel(
+                    model_ref,
+                    device="cpu",
+                    compute_type="int8",
+                    local_files_only=True,
+                )
         return self._faster_whisper_model
 
     def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000) -> TranscriptionResult:
@@ -128,6 +120,8 @@ class WhisperEngine:
 
         # 3. Try Python whisper package if installed
         try:
+            if not self.model_path or not os.path.isfile(self.model_path):
+                raise ImportError("No local Whisper checkpoint configured")
             import whisper
 
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
@@ -136,7 +130,7 @@ class WhisperEngine:
                 tmp.write(wav_data)
 
             try:
-                model = whisper.load_model(self.model_name)
+                model = whisper.load_model(self.model_path)
                 kwargs = {}
                 if self.language and self.language != "auto":
                     kwargs["language"] = self.language
@@ -149,7 +143,7 @@ class WhisperEngine:
             finally:
                 if os.path.exists(tmp_path):
                     os.unlink(tmp_path)
-        except ImportError:
+        except (ImportError, RuntimeError, ValueError, OSError):
             pass
 
         # Engine not configured/available
