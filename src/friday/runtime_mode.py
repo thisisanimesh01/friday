@@ -80,6 +80,28 @@ def cloud_fallback_allowed() -> bool:
     return os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
 
 
+_net_cache = {"ts": 0.0, "ok": False}
+
+
+def check_internet_available(ttl_seconds: float = 15.0, timeout: float = 1.5) -> bool:
+    """Lightweight cached internet reachability check (non-blocking for local queries)."""
+    import socket
+    import time
+
+    if is_offline_mode():
+        return False
+    now = time.monotonic()
+    if now - _net_cache["ts"] < ttl_seconds:
+        return bool(_net_cache["ok"])
+    try:
+        with socket.create_connection(("1.1.1.1", 53), timeout=timeout):
+            _net_cache["ok"] = True
+    except OSError:
+        _net_cache["ok"] = False
+    _net_cache["ts"] = now
+    return bool(_net_cache["ok"])
+
+
 def has_local_network_interface() -> bool:
     """Return True if a non-loopback network interface (Wi-Fi/Ethernet) has an active IPv4 address.
 
