@@ -50,3 +50,10 @@ def test_direct_memory_recall_does_not_intercept_system_queries(monkeypatch, tmp
     ]:
         res = brain.handle_input(q)
         assert "my battery was at 50%" not in res
+
+
+def test_check_internet_available_respects_offline_mode(monkeypatch):
+    from friday.runtime_mode import check_internet_available
+
+    monkeypatch.setenv("FRIDAY_OFFLINE", "1")
+    assert check_internet_available(ttl_seconds=0.0) is False
