@@ -177,3 +177,32 @@ def test_gateway_rejects_sensitive_outbound_request_fields(request_fields):
     with pytest.raises(NetworkError) as error:
         NetworkGateway()._validate_outbound_payload(NetworkRequest(**fields))
     assert error.value.code == NetworkErrorCode.PRIVACY_VIOLATION
+
+
+@pytest.mark.parametrize("operation", [
+    ("--web-search", "synthetic search"),
+    ("--read-url", "https://example.com/fixture"),
+    ("--summarize-url", "https://example.com/fixture"),
+    ("--ask-url", "https://example.com/fixture", "synthetic question"),
+    ("--export-website", "https://example.com/fixture"),
+    ("--weather", "Chandigarh"),
+    ("--news", "synthetic news"),
+    ("--research", "synthetic research"),
+    ("--fact-check", "synthetic claim"),
+    ("--find-papers", "synthetic paper search"),
+    ("--exchange-rate", "USD", "INR"),
+])
+def test_actual_cli_network_preview_does_not_require_live_network(operation, tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    main = Path(__file__).resolve().parents[1] / "main.py"
+    result = subprocess.run(
+        [sys.executable, str(main), "--mode", "offline", "--no-memory", "--dry-run", *operation],
+        cwd=tmp_path, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[DRY-RUN]" in result.stdout
+    assert "error: None" not in result.stdout

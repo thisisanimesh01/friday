@@ -1615,7 +1615,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             query=args.web_search,
             limit=args.search_limit,
             provider=args.search_provider,
+            dry_run=args.dry_run,
         )
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             results = res.data.get("results", [])
             print(f"\nWeb Search Results for '{args.web_search}' ({len(results)} found):")
@@ -1630,7 +1634,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.read_url:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("read_url", confirmed=True, url=args.read_url)
+        res = default_registry.execute("read_url", confirmed=True, url=args.read_url, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\n--- Webpage: {res.data.get('title')} ---")
             print(f"Domain: {res.data.get('domain')}")
@@ -1642,7 +1649,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.summarize_url:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("summarize_url", confirmed=True, url=args.summarize_url)
+        res = default_registry.execute("summarize_url", confirmed=True, url=args.summarize_url, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nWebsite Summary ({res.data.get('title')}):")
             print(res.data.get("summary", ""))
@@ -1653,7 +1663,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.ask_url:
         from friday.macos.registry import default_registry
         url, question = args.ask_url
-        res = default_registry.execute("ask_url", confirmed=True, url=url, question=question)
+        res = default_registry.execute("ask_url", confirmed=True, url=url, question=question, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nAnswer for: {res.data.get('question')}")
             print(res.data.get("answer", ""))
@@ -1663,7 +1676,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.export_website:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("export_website", confirmed=True, url=args.export_website, format_type=args.website_export_format)
+        res = default_registry.execute("export_website", confirmed=True, url=args.export_website, format_type=args.website_export_format, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"Exported website to: {res.data.get('export_path')}")
         else:
@@ -1674,6 +1690,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.research:
         from friday.macos.registry import default_registry
         res = default_registry.execute("research_topic", confirmed=True, topic=args.research, depth=args.research_depth, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\n=== Research Report: {res.data.get('topic')} ===")
             print(f"Depth: {res.data.get('depth')} | Sources: {len(res.data.get('sources_consulted', []))}")
@@ -1689,6 +1708,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.weather:
         from friday.macos.registry import default_registry
         res = default_registry.execute("get_weather", confirmed=True, city=args.weather, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nWeather for {res.data.get('city')}:")
             print(f"  Condition:   {res.data.get('condition')}")
@@ -1701,6 +1723,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.news:
         from friday.macos.registry import default_registry
         res = default_registry.execute("get_news", confirmed=True, topic=args.news, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nNews on '{res.data.get('topic')}':")
             for a in res.data.get("articles", []):
@@ -1712,6 +1737,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.find_papers:
         from friday.macos.registry import default_registry
         res = default_registry.execute("find_papers", confirmed=True, query=args.find_papers, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nPapers found for '{res.data.get('query')}':")
             for p in res.data.get("papers", []):
@@ -1724,6 +1752,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.macos.registry import default_registry
         base_cur, target_cur = args.exchange_rate
         res = default_registry.execute("get_exchange_rate", confirmed=True, base=base_cur, target=target_cur, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nExchange Rate: 1 {res.data.get('base_currency')} = {res.data.get('rate')} {res.data.get('target_currency')} ({res.data.get('date')})")
         else:
@@ -1733,6 +1764,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.fact_check:
         from friday.macos.registry import default_registry
         res = default_registry.execute("fact_check", confirmed=True, claim=args.fact_check, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nFact Check for: '{res.data.get('claim')}':")
             print(f"Verdict:\n{res.data.get('verdict')}\n")
