@@ -6,8 +6,10 @@ import json
 import os
 import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 
+from friday.memory.memory_manager import is_memory_enabled
 from friday.proactive.models import (
     ProactiveSecurityError,
     ProactiveTask,
@@ -17,26 +19,33 @@ from friday.proactive.models import (
     TriggerSpec,
     TriggerType,
 )
-from friday.security.privacy_guard import get_workspace_path, is_path_permanently_protected
+from friday.security.privacy_guard import (
+    PrivacyViolationError,
+    get_workspace_path,
+    is_path_permanently_protected,
+    validate_workspace_path,
+)
 
 
 class ProactiveTaskStore:
     """Thread-safe SQLite store confined to the FRIDAY workspace."""
 
     def __init__(self, db_path: Path | None = None) -> None:
+        self._check_persistence()
+        self._workspace_db = db_path is None and os.getenv("FRIDAY_TEST_MODE") != "1"
         if db_path is None:
             env_db = os.getenv("FRIDAY_PROACTIVE_DB")
-            if env_db and os.getenv("FRIDAY_TEST_MODE") == "1":
+            if env_db and not self._workspace_db:
                 db_path = Path(env_db)
-            elif env_db:
-                ws_dir = get_workspace_path("proactive").resolve()
-                cand = Path(env_db).expanduser().resolve()
-                if not cand.is_relative_to(ws_dir):
-                    raise ProactiveSecurityError("FRIDAY_PROACTIVE_DB must reside inside FRIDAY workspace.")
-                db_path = cand
             else:
                 ws_dir = get_workspace_path("proactive")
-                db_path = ws_dir / "proactive_tasks.db"
+                candidate = Path(env_db).expanduser() if env_db else ws_dir / "proactive_tasks.db"
+                try:
+                    db_path = validate_workspace_path(candidate)
+                except PrivacyViolationError as error:
+                    raise ProactiveSecurityError("Proactive DB must reside inside the Friday workspace.") from error
+                if not db_path.is_relative_to(ws_dir):
+                    raise ProactiveSecurityError("Proactive DB must reside inside the proactive directory.")
         if is_path_permanently_protected(db_path):
             raise ProactiveSecurityError("Proactive DB cannot reside in a permanently protected folder.")
         self.db_path = Path(db_path)
@@ -44,11 +53,27 @@ class ProactiveTaskStore:
         self._lock = threading.Lock()
         self._init_db()
 
+    @staticmethod
+    def _check_persistence() -> None:
+        if not is_memory_enabled():
+            raise ProactiveSecurityError("Proactive storage is unavailable while memory is disabled or private.")
+
     def _connect(self) -> sqlite3.Connection:
+        self._check_persistence()
+        if is_path_permanently_protected(self.db_path):
+            raise ProactiveSecurityError("Proactive DB cannot access a permanently protected location.")
+        if self._workspace_db:
+            try:
+                candidate = validate_workspace_path(self.db_path)
+            except PrivacyViolationError as error:
+                raise ProactiveSecurityError("Proactive DB escaped the Friday workspace.") from error
+            if not candidate.is_relative_to(get_workspace_path("proactive")):
+                raise ProactiveSecurityError("Proactive DB escaped the proactive directory.")
+            return sqlite3.connect(str(candidate))
         return sqlite3.connect(str(self.db_path))
 
     def _init_db(self) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS proactive_tasks (
@@ -85,7 +110,7 @@ class ProactiveTaskStore:
             )
 
     def save_task(self, task: ProactiveTask) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO proactive_tasks (
@@ -115,6 +140,19 @@ class ProactiveTaskStore:
                 ),
             )
 
+    def claim_task(self, task: ProactiveTask, *, started_at_iso: str) -> bool:
+        """Atomically claim this pending definition before executing side effects."""
+        with self._lock, closing(self._connect()) as conn, conn:
+            result = conn.execute(
+                """
+                UPDATE proactive_tasks SET status = ?, updated_at_iso = ?
+                WHERE task_id = ? AND status = ? AND definition_hash = ?
+                """,
+                (TaskStatus.RUNNING.value, started_at_iso, task.task_id,
+                 TaskStatus.PENDING.value, task.definition_hash),
+            )
+            return result.rowcount == 1
+
     def _row_to_task(self, row: tuple) -> ProactiveTask:
         return ProactiveTask(
             task_id=row[0],
@@ -138,12 +176,12 @@ class ProactiveTaskStore:
         )
 
     def get_task(self, task_id: str) -> ProactiveTask | None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             row = conn.execute("SELECT * FROM proactive_tasks WHERE task_id = ?", (task_id,)).fetchone()
             return self._row_to_task(row) if row else None
 
     def list_tasks(self, status: TaskStatus | None = None) -> list[ProactiveTask]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             if status is not None:
                 rows = conn.execute(
                     "SELECT * FROM proactive_tasks WHERE status = ? ORDER BY priority ASC, created_at_iso ASC",
@@ -156,7 +194,7 @@ class ProactiveTaskStore:
             return [self._row_to_task(r) for r in rows]
 
     def record_execution(self, rec: TaskExecutionRecord) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT INTO task_history (record_id, task_id, status, started_at_iso, finished_at_iso, message)
@@ -166,7 +204,7 @@ class ProactiveTaskStore:
             )
 
     def get_history(self, task_id: str | None = None, limit: int = 50) -> list[TaskExecutionRecord]:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             if task_id is not None:
                 rows = conn.execute(
                     "SELECT * FROM task_history WHERE task_id = ? ORDER BY started_at_iso DESC LIMIT ?",

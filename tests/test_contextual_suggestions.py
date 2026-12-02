@@ -63,7 +63,7 @@ def test_context_engine_disabled_by_default_and_advisory_only(tmp_path: Path):
 def test_quiet_hours_cooldown_dismissal_and_private_session(tmp_path: Path):
     now = [datetime(2026, 12, 2, 23, 0, tzinfo=timezone.utc)]
     mgr = ProactiveManager(db_path=tmp_path / "c.db", clock=lambda: now[0])
-    eng = ContextEngine(cooldown_seconds=300.0)
+    eng = ContextEngine(cooldown_seconds=300.0, timezone_name="UTC")
     eng.enable()
     eng.set_quiet_hours(22, 7)
 
@@ -113,7 +113,7 @@ def test_40_contextual_suggestion_scenarios(tmp_path: Path, monkeypatch, scenari
     """40 validation scenarios for Phase 10.3 Contextual Awareness & Timezones."""
     now = [datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)]
     mgr = ProactiveManager(db_path=tmp_path / f"c_{scenario_id}.db", clock=lambda: now[0])
-    eng = ContextEngine(cooldown_seconds=60.0)
+    eng = ContextEngine(cooldown_seconds=60.0, timezone_name="UTC")
     eng.enable()
 
     if scenario_id == 1:
@@ -164,3 +164,20 @@ def test_40_contextual_suggestion_scenarios(tmp_path: Path, monkeypatch, scenari
         )
         sugs = eng.evaluate_context(mgr, reminder_service=ReminderService(mgr))
         assert len(sugs) >= 1 and sugs[0].advisory_only is True
+
+
+def test_quiet_hours_are_local_and_suggestion_detail_uses_sanitized_names(tmp_path):
+    now = [datetime(2026, 12, 2, 17, 0, tzinfo=timezone.utc)]
+    manager = ProactiveManager(db_path=tmp_path / "synthetic.db", clock=lambda: now[0])
+    engine = ContextEngine(timezone_name="Asia/Kolkata")
+    engine.enable()
+    engine.set_quiet_hours(22, 7)
+    manager.schedule_task(
+        "Synthetic task\x00", "noop",
+        trigger=TriggerSpec(TriggerType.TIME, run_at_iso=(now[0] - timedelta(minutes=10)).isoformat()),
+    )
+    assert engine.evaluate_context(manager) == []
+    now[0] += timedelta(hours=9)
+    suggestions = engine.evaluate_context(manager)
+    assert len(suggestions) == 1
+    assert "\x00" not in suggestions[0].detail
