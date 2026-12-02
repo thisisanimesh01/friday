@@ -138,7 +138,7 @@ def run_friday(voice_mode: bool = False):
             if mic and stt.is_available():
                 stt_engine = stt
                 mic_detector = SpeechEndpointDetector(
-                    speech_end_silence_ms=5000,
+                    speech_end_silence_ms=1200,
                     min_speech_duration_ms=250,
                 )
                 print(f"[Microphone active: {mic.name}. Speak naturally, or type below]\n", flush=True)
