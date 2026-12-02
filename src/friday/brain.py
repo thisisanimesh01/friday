@@ -73,6 +73,18 @@ def handle_input(user_input):
 
     cleaned = user_input.lower().strip()
 
+    # Fast deterministic math evaluation (< 2ms) without LLM overhead
+    import re
+    _math_m = re.fullmatch(r"(?:what\s+is\s+)?([\d\s\+\-\*\/\(\)\.]+)\??", cleaned)
+    if _math_m and any(op in _math_m.group(1) for op in ("+", "-", "*", "/")):
+        try:
+            from friday.plugins.framework import SafeCalculator
+            _val = SafeCalculator().evaluate(_math_m.group(1).strip())
+            if _val is not None:
+                return str(_val)
+        except Exception:
+            pass
+
     # Fast direct factual memory recall (< 5ms) for explicit personal memory queries
     _system_terms = ("battery", "cpu", "ram", "disk", "location", "weather", "time", "date", "day", "ip")
     if (
