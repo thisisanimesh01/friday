@@ -25,6 +25,8 @@ logger = get_logger("RealTimeInformation")
 CITY_COORDINATES: dict[str, tuple[float, float, str]] = {
     "delhi": (28.6139, 77.2090, "Asia/Kolkata"),
     "new delhi": (28.6139, 77.2090, "Asia/Kolkata"),
+    "chandigarh": (30.7333, 76.7794, "Asia/Kolkata"),
+    "panchkula": (30.6942, 76.8606, "Asia/Kolkata"),
     "mumbai": (19.0760, 72.8777, "Asia/Kolkata"),
     "bengaluru": (12.9716, 77.5946, "Asia/Kolkata"),
     "bangalore": (12.9716, 77.5946, "Asia/Kolkata"),
