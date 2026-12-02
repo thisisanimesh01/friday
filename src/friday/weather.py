@@ -1,7 +1,7 @@
-import requests
 import os
-import re
 from dotenv import load_dotenv
+
+from friday.runtime_mode import legacy_external_get
 
 load_dotenv()
 
@@ -37,7 +37,7 @@ def get_weather(query="weather"):
             "units": "metric"
         }
 
-        response = requests.get(BASE_URL, params=params, timeout=5)
+        response = legacy_external_get(BASE_URL, params=params, timeout=5)
         data = response.json()
 
         # If API returned an error

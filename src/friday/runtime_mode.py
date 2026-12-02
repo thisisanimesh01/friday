@@ -98,6 +98,15 @@ def external_network_allowed() -> bool:
     return is_online_mode() or is_hybrid_mode()
 
 
+
+def legacy_external_get(url: str, *, timeout: float, **kwargs):
+    """Enforce the runtime mode at the transport boundary of legacy HTTP readers."""
+    import requests
+
+    if not external_network_allowed():
+        raise requests.RequestException("External networking is disabled in this session.")
+    return requests.get(url, timeout=timeout, allow_redirects=False, **kwargs)
+
 def cloud_fallback_allowed() -> bool:
     """Return True only if online mode is active AND cloud fallback is explicitly enabled."""
     if not is_online_mode():

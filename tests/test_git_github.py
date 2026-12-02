@@ -76,6 +76,7 @@ def test_controlled_branch_and_commit_inside_workspace(tmp_path: Path, monkeypat
 
 
 def test_mocked_github_api_and_ci_diagnosis(monkeypatch):
+    monkeypatch.setenv("FRIDAY_MODE", "online")
     with pytest.raises(GitSecurityError):
         inspect_github_repo("thisisanimesh01/friday", network_authorized=False)
 

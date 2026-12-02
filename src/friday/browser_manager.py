@@ -1,11 +1,28 @@
 import subprocess
 import urllib.parse
 from friday.logger import get_logger
+from friday.runtime_mode import external_network_allowed
 import time
 import os
 import html
 
 logger = get_logger("BrowserManager")
+
+
+def legacy_navigation_allowed(url: str) -> bool:
+    if not external_network_allowed():
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        return (
+            parsed.scheme in {"http", "https"}
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and not any(ord(ch) < 32 or ch in {'"', "\\"} for ch in url)
+        )
+    except ValueError:
+        return False
 
 
 def _run_osascript(script: str) -> str:
@@ -17,7 +34,7 @@ def _run_osascript(script: str) -> str:
         return ""
 
 
-def _open_new_tab(app_name: str, url: str):
+def _open_new_tab(app_name: str, url: str) -> bool:
     """Open url in a single tab of app_name.
 
     Reuses an empty/newtab if open in front window, or makes a new tab,
@@ -45,11 +62,11 @@ def _open_new_tab(app_name: str, url: str):
     try:
         res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, check=False)
         if res.returncode == 0:
-            return
+            return True
     except Exception:
         pass
     # Fallback: open via system launch services if AppleScript failed
-    subprocess.run(["open", "-a", app_name, url], check=False)
+    return subprocess.run(["open", "-a", app_name, url], check=False, timeout=5).returncode == 0
 
 
 def is_app_installed(app_name: str) -> bool:
@@ -168,6 +185,8 @@ def open_or_reuse_tab(url: str, browser_pref: str, match_substring: str = None, 
     match_substring: substring to look for in existing tabs (e.g., 'youtube.com')
     js: optional JavaScript to execute in the activated tab
     """
+    if not legacy_navigation_allowed(url):
+        return False
     app_name = "Google Chrome" if browser_pref == "chrome" else "Brave Browser"
 
     # Verify app installed
@@ -211,7 +230,8 @@ def open_or_reuse_tab(url: str, browser_pref: str, match_substring: str = None, 
                 return True
 
         # Not found: open tab
-        _open_new_tab(app_name, url)
+        if not _open_new_tab(app_name, url):
+            return False
         time.sleep(0.3)
         if js:
             exec_script = f'tell application "{app_name}" to delay 0.3\n tell front window to tell active tab to execute javascript "{js}"'
@@ -220,8 +240,7 @@ def open_or_reuse_tab(url: str, browser_pref: str, match_substring: str = None, 
     except Exception as e:
         logger.error(f"Browser open_or_reuse_tab failed: {e}")
         try:
-            subprocess.run(["open", "-a", app_name, url], check=False)
-            return True
+            return subprocess.run(["open", "-a", app_name, url], check=False, timeout=5).returncode == 0
         except Exception as e2:
             logger.error(f"Fallback open failed: {e2}")
             return False

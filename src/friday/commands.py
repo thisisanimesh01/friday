@@ -16,7 +16,7 @@ from friday.sandbox.file_manager import create_file, read_file, delete_file, lis
 from friday.sandbox.file_manager import create_folder , delete_folder
 from friday.security.action_guard import is_dangerous
 from friday.security.permission_manager import require_confirmation, get_browser_for_url
-from friday.browser_manager import open_or_reuse_tab
+from friday.browser_manager import legacy_navigation_allowed, open_or_reuse_tab
 from friday.browser_manager import search_and_play_youtube, search_and_play_spotify, open_url
 
 logger = get_logger("Browser")
@@ -88,6 +88,8 @@ def open_website(command, is_url=False):
 
 def open_in_preferred_browser(url: str) -> bool:
     """Open `url` in the preferred browser, reusing an existing tab if the exact hostname matches."""
+    if not legacy_navigation_allowed(url):
+        return False
     browser_pref = get_browser_for_url(url)
     try:
         host = urllib.parse.urlparse(url).hostname or url
@@ -121,8 +123,7 @@ def open_in_preferred_browser(url: str) -> bool:
     except Exception as e:
         logger.error(f"Browser action failed: {e}")
         try:
-            webbrowser.open(url)
-            return True
+            return webbrowser.open(url)
         except Exception:
             return False
 
