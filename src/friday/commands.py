@@ -274,6 +274,18 @@ def execute_command(command):
                             return f"Playing {query} on YouTube."
             except Exception:
                 pass
+            # Direct yt-dlp video resolution fallback
+            try:
+                import yt_dlp
+                with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True}) as ydl:
+                    info = ydl.extract_info(f"ytsearch1:{query}", download=False)
+                    entries = (info or {}).get("entries") or []
+                    if entries and entries[0].get("id"):
+                        vid_url = f"https://www.youtube.com/watch?v={entries[0]['id']}&autoplay=1"
+                        open_in_preferred_browser(vid_url)
+                        return f"Playing {query} on YouTube."
+            except Exception:
+                pass
             # Fallback: open search results page in Brave
             search_query = urllib.parse.quote(query)
             url = f"https://www.youtube.com/results?search_query={search_query}"
