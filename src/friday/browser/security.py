@@ -22,7 +22,7 @@ from typing import Any
 from friday.logger import get_logger
 
 from friday.network.gateway import NetworkError, NetworkErrorCode, NetworkGateway, get_network_gateway
-from friday.runtime_mode import external_network_allowed, is_offline_mode, is_private_mode
+from friday.runtime_mode import external_network_available, is_offline_mode, is_private_mode
 from friday.security.privacy_guard import is_path_permanently_protected
 
 logger = get_logger("BrowserSecurity")
@@ -73,7 +73,7 @@ class BrowserSecurityEnforcer:
             return False, f"Unsupported URL scheme '{scheme}'. Only HTTPS/HTTP are permitted."
 
         # Operating mode checks
-        if not external_network_allowed():
+        if not external_network_available():
             return False, "External browser navigation is prohibited in offline or private mode."
 
         hostname = (parsed.hostname or "").lower()

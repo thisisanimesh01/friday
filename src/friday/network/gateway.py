@@ -30,7 +30,7 @@ import requests
 
 from friday.logger import get_logger
 from friday.macos.redaction import SensitiveDataRedactor
-from friday.runtime_mode import external_network_allowed, get_mode, is_private_mode
+from friday.runtime_mode import external_network_allowed, external_network_available, get_mode, is_private_mode
 from friday.security.privacy_guard import is_path_permanently_protected
 
 logger = get_logger("NetworkGateway")
@@ -442,7 +442,7 @@ class NetworkGateway:
                 dry_run=True,
             )
 
-        if not external_network_allowed():
+        if not external_network_available():
             raise NetworkError(
                 NetworkErrorCode.OFFLINE_MODE,
                 f"External network access is prohibited in '{get_mode()}' mode.",

@@ -11,6 +11,7 @@ Provides a secure, declarative, capability-based plugin lifecycle:
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import time
 from dataclasses import dataclass, field
@@ -223,6 +224,17 @@ class SafeCalculator:
                     raise ValueError("Numeric constant exceeds maximum digit bound.")
                 return node.value
             raise ValueError(f"Unsupported constant type: {type(node.value)}")
+        elif isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.keywords or len(node.args) != 1:
+                raise ValueError("Unsupported mathematical function.")
+            value = cls._eval_node(node.args[0], depth=depth + 1)
+            if node.func.id == "sqrt":
+                return math.sqrt(value)
+            if node.func.id == "isprime" and type(value) is int and 0 <= value <= 10**12:
+                if value < 2 or value % 2 == 0:
+                    return value == 2
+                return all(value % divisor for divisor in range(3, math.isqrt(value) + 1, 2))
+            raise ValueError("Unsupported mathematical function or argument.")
         elif isinstance(node, ast.BinOp):
             left = cls._eval_node(node.left, depth=depth + 1)
             right = cls._eval_node(node.right, depth=depth + 1)

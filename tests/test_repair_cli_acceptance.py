@@ -39,7 +39,7 @@ def test_interactive_native_confirmation_consumes_request_once(monkeypatch, caps
     monkeypatch.setattr(default_registry._actions["system_sleep"], "handler", sleep)
     monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
     monkeypatch.setattr(app, "store_memory", lambda *_: None)
-    monkeypatch.setattr(app, "execute_command", lambda *_: "No legacy action.")
+    monkeypatch.setattr(app, "execute_command", lambda *_, **__: "No legacy action.")
     turns = iter(("sleep", "no", "sleep", "yes", "yes", "exit"))
     monkeypatch.setattr("builtins.input", lambda _: next(turns))
     app.run_friday()
@@ -77,3 +77,154 @@ def test_explicit_project_fact_survives_immediate_exit_and_forget(tmp_path):
     assert "Your test project is called Beta." in second
     assert "I don't know what your test project is called." in second
     assert "I don't know what your test project is called." in run("What is my test project called?")
+
+
+def test_interactive_questions_skip_action_classifier(monkeypatch, capsys):
+    from unittest.mock import Mock
+
+    from friday import app, llm_router, runtime_mode
+
+    classify = Mock(side_effect=RuntimeError("unexpected model classification"))
+    monkeypatch.setattr(llm_router, "post_to_local_ollama", classify)
+    monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(app, "store_memory", lambda *_: None)
+    generate = Mock(return_value=iter(["RAM is working memory."]))
+    monkeypatch.setattr(app, "ask_friday_stream", generate)
+    turns = iter(("Explain RAM usage", "exit"))
+    monkeypatch.setattr("builtins.input", lambda _: next(turns))
+    app.run_friday()
+    classify.assert_not_called()
+    assert generate.call_args.args[0] == "Explain RAM usage"
+    assert "RAM is working memory." in capsys.readouterr().out
+
+
+def test_candidate_cli_handles_spoken_arithmetic_without_provider(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    commands = (
+        "125 multiplied by 8",
+        "What is 2 to the power of 10?",
+        "Square root of 144",
+        "15 percent of 2000",
+        "Is 97 prime?",
+        "Is 96 prime?",
+        "8 divided by 0",
+        "exit",
+    )
+    result = subprocess.run(
+        [sys.executable, str(root / "main.py"), "--mode", "offline", "--no-memory"],
+        input="\n".join((*commands, "")),
+        capture_output=True, text=True, timeout=10,
+        env={**os.environ, "HOME": str(tmp_path), "OLLAMA_BASE_URL": "http://127.0.0.1:1"},
+    )
+    assert result.returncode == 0, result.stderr
+    for text in ("125 * 8 = 1000", "(2) ** 10 = 1024", "sqrt(144) = 12",
+                 "15 * 2000 / 100 = 300", "97 is prime", "96 is not prime", "Division by zero"):
+        assert text in result.stdout
+    assert "language model is unavailable" not in result.stdout
+
+
+def test_local_generation_receives_original_personality_and_scoped_preferences(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import MagicMock, Mock
+
+    from friday import adaptive_policy, brain
+    from friday.personality import build_personality_system_prompt
+
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    monkeypatch.setenv("FRIDAY_MEMORY_ENABLED", "true")
+    monkeypatch.setattr(adaptive_policy, "_policy_path", lambda: tmp_path / "adaptive.json")
+    monkeypatch.setattr(brain, "LLM_PROVIDER", "ollama")
+    assert adaptive_policy.record_feedback("Keep your responses short.")
+    response = MagicMock()
+    response.iter_lines.return_value = [b'{"message":{"content":"A short reply."},"done":true}']
+    send = Mock(return_value=response)
+    monkeypatch.setattr(brain, "post_to_local_ollama", send)
+    assert "".join(brain.ask_friday_stream("Explain RAM", local_context="Earlier question: storage")) == "A short reply."
+    actual = send.call_args.kwargs["json"]["messages"]
+    assert actual[0] == {"role": "system", "content": build_personality_system_prompt()}
+    assert "Learned defaults" in actual[1]["content"]
+    assert json.loads(actual[-1]["content"])["current_request"] == "Explain RAM"
+    assert "Earlier question" not in actual[0]["content"]
+
+
+def test_topic_change_drops_previous_dialogue_and_followup_keeps_it():
+    from friday.app import _conversation_context
+
+    history = [("Explain Python list comprehensions", "They build a list from an iterable.")]
+    assert _conversation_context("How is monsoon rainfall measured?", history) == ""
+    assert "list comprehensions" in _conversation_context("Tell me more.", history)
+    assert "list comprehensions" in _conversation_context("Explain nested Python comprehensions", history)
+
+
+def test_streaming_discards_role_markers_even_when_split_between_chunks():
+    from friday.brain import _clean_model_stream
+
+    def chunks():
+        yield "Fri"
+        yield "day: Hello"
+        yield " there.\nUs"
+        yield "er: invented input\nAssistant: invented response"
+
+    assert "".join(_clean_model_stream(chunks())) == "Hello there.\n"
+
+
+def test_multiple_explicit_facts_survive_independent_updates_and_forget(tmp_path):
+    import shutil
+
+    root = Path(__file__).resolve().parents[1]
+    shutil.copy(root / "main.py", tmp_path / "main.py")
+    shutil.copytree(root / "src", tmp_path / "src", ignore=shutil.ignore_patterns("*.db", "__pycache__"))
+    home = tmp_path / "home"
+    home.mkdir()
+
+    def run(*turns):
+        result = subprocess.run(
+            [sys.executable, str(tmp_path / "main.py"), "--mode", "offline"],
+            input="\n".join((*turns, "exit", "")), cwd=tmp_path,
+            text=True, capture_output=True, timeout=10,
+            env={**os.environ, "HOME": str(home), "OLLAMA_BASE_URL": "http://127.0.0.1:1"},
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    run("Remember that my favorite color is teal.", "Remember that my editor is Vim.",
+        "Remember that my favorite color is now purple.")
+    result = run("What is my favorite color?", "What is my editor?",
+                 "Forget my favorite color.", "What is my favorite color?")
+    assert "Your favorite color is purple." in result
+    assert "Your editor is Vim." in result
+    assert "I don't know your favorite color." in result
+    assert "Your editor is Vim." in run("Forget all memories.", "no", "What is my editor?")
+    assert "I don't know your editor." in run("Forget all memories.", "yes", "What is my editor?")
+
+
+
+def test_language_instruction_is_not_repeated_as_literal_speech(monkeypatch, capsys):
+    from unittest.mock import Mock
+
+    from friday import app, runtime_mode
+
+    monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(app, "store_memory", lambda *_: None)
+    generate = Mock(return_value=iter(["बर्फ पानी पर तैरती है।"]))
+    monkeypatch.setattr(app, "ask_friday_stream", generate)
+    turns = iter(("Speak in Hindi: why does ice float?", "exit"))
+    monkeypatch.setattr("builtins.input", lambda _: next(turns))
+    app.run_friday()
+    assert generate.call_args.args[0] == "Speak in Hindi: why does ice float?"
+    assert "बर्फ पानी पर तैरती है।" in capsys.readouterr().out
+
+
+def test_candidate_cli_one_hundred_turn_soak(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    cases = [(f"{number} multiplied by 8", f"{number} * 8 = {number * 8}") for number in range(1, 101)]
+    result = subprocess.run(
+        [sys.executable, str(root / "main.py"), "--mode", "offline", "--no-memory"],
+        input="\n".join([*(question for question, _ in cases), "exit", ""]),
+        capture_output=True, text=True, timeout=20,
+        env={**os.environ, "HOME": str(tmp_path), "OLLAMA_BASE_URL": "http://127.0.0.1:1"},
+    )
+    assert result.returncode == 0, result.stderr
+    lines = [line.split("friday: ", 1)[1] for line in result.stdout.splitlines() if "friday: " in line]
+    assert lines[:100] == [expected for _, expected in cases]
+    assert len(lines) == 101 and lines[-1].startswith("Alright, see you later")

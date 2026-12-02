@@ -1,4 +1,5 @@
 import os
+import queue
 import re
 import sys
 import threading
@@ -16,18 +17,19 @@ os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 os.environ.setdefault("CT2_VERBOSE", "0")
 
+from friday.adaptive_policy import record_feedback
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
 from friday.core.router import CapabilityType, get_capability_router
 from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
+from friday.memory.intelligence import parse_memory_command
 from friday.memory.memory_manager import (
-    get_rich_context,
+    forget_memory,
+    is_memory_enabled,
     handle_explicit_memory,
-    retrieve_memory,
     store_memory,
-    trigger_summarization,
 )
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
@@ -68,27 +70,67 @@ def is_last_message_query(query: str) -> bool:
     ]
     return any(t in query for t in triggers)
 
-def extract_user_bot(p):
-    if isinstance(p, (list, tuple)):
-        if len(p) >= 3:
-            return p[1], p[2]
-        elif len(p) == 2:
-            return p[0], p[1]
-    return "", ""
+def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
+    """Send only relevant successful dialogue from the current session."""
+    query = user_input.casefold().strip().rstrip("?.!")
+    if not history:
+        return ""
+    if re.match(r"^(?:why$|continue$|tell me more\b|give (?:me )?another example\b|"
+                r"(?:how|why|what) (?:does|is|did) (?:that|it)\b|(?:make|explain) (?:that|it)\b)", query):
+        selected = history[-2:]
+    else:
+        stop = {"about", "could", "explain", "please", "should", "their", "there", "these",
+                "thing", "those", "using", "would", "which"}
+        tokens = set(re.findall(r"[^\W\d_]{4,}", query)) - stop
+        selected = [
+            (question, answer) for question, answer in history
+            if len(tokens & set(re.findall(r"[^\W\d_]{4,}", question.casefold()))) >= 2
+        ][-2:]
+    return "\n".join(f"Earlier question: {question[:500]}\nEarlier reply: {answer[:1000]}"
+                     for question, answer in selected)
 
-def get_last_user_message(rows):
-    if not rows:
-        return None
-    last = rows[-1]
-    if isinstance(last, (list, tuple)):
-        if len(last) >= 3:
-            return last[1]
-        elif len(last) >= 1:
-            return last[0]
-    return None
 
 def run_friday(voice_mode: bool = False):
+    from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor
+
+    memory_queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=32)
+    memory_worker: threading.Thread | None = None
+
+    def drain_memory() -> None:
+        while (turn := memory_queue.get()) is not None:
+            try:
+                if is_memory_enabled():
+                    store_memory(*turn)
+            except Exception:
+                # Implicit history is best-effort; explicit writes bypass this queue.
+                pass
+
+    def persist_turn(question: str, answer: str) -> None:
+        nonlocal memory_worker
+        if not is_memory_enabled():
+            return
+        if memory_worker is None:
+            memory_worker = threading.Thread(target=drain_memory, name="FridayMemoryWriter")
+            memory_worker.start()
+        try:
+            memory_queue.put_nowait((question, answer))
+        except queue.Full:
+            pass
+
+    start_connectivity_monitor()
+    try:
+        _run_session(voice_mode, persist_turn)
+    finally:
+        stop_connectivity_monitor()
+        if memory_worker is not None:
+            memory_queue.put(None)
+            memory_worker.join()
+
+
+def _run_session(voice_mode: bool, persist_turn):
     pending_action = None
+    conversation_history: list[tuple[str, str]] = []
+    last_input = None
     load_plugins()
 
     p_cfg = get_personality_config()
@@ -111,18 +153,11 @@ def run_friday(voice_mode: bool = False):
     else:
         print("friday is online!\n", flush=True)
 
-    # Start non-blocking background connectivity monitor
-    try:
-        from friday.runtime_mode import start_connectivity_monitor
-        start_connectivity_monitor()
-    except Exception:
-        pass
-
     voice_active = voice_mode
     mic_active = voice_mode
 
     # Hardware microphone & STT initialization if voice mode requested
-    mic_stream = None
+    mic = None
     mic_detector = None
     stt_engine = None
     tts_engine = None
@@ -134,30 +169,31 @@ def run_friday(voice_mode: bool = False):
         except Exception:
             tts_engine = None
 
-    if voice_mode:
+    def initialize_microphone() -> bool:
+        nonlocal mic, stt_engine, mic_detector
         try:
             from friday.audio.devices import get_default_microphone
             from friday.audio.stt import WhisperEngine
             from friday.audio.vad import SpeechEndpointDetector
 
             mic = get_default_microphone()
-            stt = WhisperEngine()
-            if mic and stt.is_available():
+            if mic is None:
+                return False
+            if stt_engine is None:
+                stt = WhisperEngine()
+                if not stt.is_available():
+                    return False
                 stt_engine = stt
                 threading.Thread(target=stt_engine._get_faster_whisper_model, daemon=True).start()
-                mic_detector = SpeechEndpointDetector(
-                    speech_end_silence_ms=1200,
-                    min_speech_duration_ms=250,
-                )
-                print(f"[Microphone active: {mic.name}. Speak naturally, or type below]\n", flush=True)
-            else:
-                if not mic:
-                    print("[Microphone unavailable. Check System Settings → Privacy → Microphone]\n", flush=True)
-                elif not stt.is_available():
-                    print("[Speech recognition model unavailable. Using text input]\n", flush=True)
-                mic_active = False
+            mic_detector = SpeechEndpointDetector(
+                speech_end_silence_ms=1200, min_speech_duration_ms=250,
+            )
+            return True
         except Exception:
-            mic_active = False
+            return False
+
+    if voice_mode:
+        mic_active = initialize_microphone()
 
     def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
@@ -169,14 +205,16 @@ def run_friday(voice_mode: bool = False):
                 if engine is None:
                     from friday.audio.tts import TTSEngine
                     engine = TTSEngine()
-                t = threading.Thread(target=engine.speak, args=(clean_text,), daemon=True)
-                t.start()
-                t.join(timeout=15.0)
+                try:
+                    engine.speak(clean_text)
+                except KeyboardInterrupt:
+                    engine.stop()
             except Exception:
                 pass
 
     def get_input() -> str:
         """Capture input from microphone if active, with seamless keyboard fallback."""
+        nonlocal mic_active
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
@@ -186,56 +224,64 @@ def run_friday(voice_mode: bool = False):
         import sounddevice as sd
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
-        audio_buffer = bytearray()
+        audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=50)
+        overflowed = threading.Event()
         speech_buffer = bytearray()
-        mic_detector.reset()
 
         def audio_callback(indata, frames, time_info, status):
-            audio_buffer.extend(indata.tobytes())
+            try:
+                audio_frames.put_nowait(indata.tobytes())
+            except queue.Full:
+                overflowed.set()
 
         try:
-            with sd.InputStream(samplerate=16000, channels=1, dtype="int16", callback=audio_callback):
-                while True:
-                    # Non-blocking check for keyboard input on stdin
-                    if select.select([sys.stdin], [], [], 0.05)[0]:
-                        line = sys.stdin.readline()
-                        if line:
-                            return line.strip()
-                        raise EOFError
-
-                    # Process audio chunks for voice speech endpoint
-                    if len(audio_buffer) >= 640:  # ~20ms chunk at 16kHz
-                        chunk = bytes(audio_buffer[:640])
-                        del audio_buffer[:640]
+            while True:
+                mic_detector.reset()
+                speech_buffer.clear()
+                while not audio_frames.empty():
+                    audio_frames.get_nowait()
+                overflowed.clear()
+                with sd.InputStream(
+                    samplerate=16000, blocksize=320, channels=1, dtype="int16",
+                    device=mic.index, callback=audio_callback,
+                ):
+                    while True:
+                        if select.select([sys.stdin], [], [], 0)[0]:
+                            line = sys.stdin.readline()
+                            if line:
+                                return line.strip()
+                            raise EOFError
+                        if overflowed.is_set():
+                            while not audio_frames.empty():
+                                audio_frames.get_nowait()
+                            speech_buffer.clear()
+                            mic_detector.reset()
+                            overflowed.clear()
+                        try:
+                            chunk = audio_frames.get(timeout=0.02)
+                        except queue.Empty:
+                            continue
                         in_progress, completed = mic_detector.process_chunk(chunk)
                         if in_progress or completed:
                             speech_buffer.extend(chunk)
-                        if completed:
-                            print("[processing speech...]", end="\r", flush=True)
-                            raw_audio = bytes(speech_buffer)
+                        else:
                             speech_buffer.clear()
-                            audio_buffer.clear()
-                            res = stt_engine.transcribe_pcm16(raw_audio)
-                            # Clear prompt line
-                            print("\r\033[2K", end="", flush=True)
-                            if res.error:
-                                print(f"[{res.error}]", flush=True)
-                                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
-                                mic_detector.reset()
-                                continue
-                            transcribed = res.text.strip()
-                            if transcribed:
-                                print(f"{CYAN}admin (voice):{RESET} {transcribed}")
-                                return transcribed
-                            else:
-                                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
-                                mic_detector.reset()
+                        if completed:
+                            break
+                # Close the device during transcription and while speaking.
+                res = stt_engine.transcribe_pcm16(bytes(speech_buffer))
+                if sys.stdout.isatty():
+                    print("\r\033[2K", end="", flush=True)
+                if not res.error and res.text.strip():
+                    transcribed = res.text.strip()
+                    print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
+                    return transcribed
+                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         except (KeyboardInterrupt, EOFError):
             raise
         except Exception:
-            # Fallback to stdin if microphone error occurs
-            sys.stdout.flush()
-            return input().strip()
+            mic_active = False
+            return input("admin: ").strip()
 
     while True:
         try:
@@ -269,43 +315,52 @@ def run_friday(voice_mode: bool = False):
             display_response("Voice mode deactivated.")
             continue
 
+        if pending_action is None:
+            feedback = record_feedback(user_input)
+            if feedback is not None:
+                display_response(feedback)
+                continue
+
         if lower_input == "say hello":
             display_response("Hello! I am Friday.", speak=True)
             continue
 
-        m_say = re.match(r"^(?:say|speak)\s+(.+)$", user_input, re.IGNORECASE)
+        m_say = re.match(r"^(?:say|speak)\s+(?!in\s+(?:english|hindi|hinglish)\b)(.+)$", user_input, re.IGNORECASE)
         if m_say:
             phrase_to_say = m_say.group(1).strip()
             display_response(phrase_to_say, speak=True)
             continue
 
         if lower_input in ("start listening", "enable listening", "listen"):
-            try:
-                from friday.audio.stt import WhisperEngine
-                stt = WhisperEngine()
-                if stt.is_available():
-                    display_response("Listening active. You can speak now.")
-                else:
-                    display_response("Speech recognition engine is not configured or unavailable.")
-            except Exception:
-                display_response("Speech recognition engine is not configured.")
+            mic_active = initialize_microphone()
+            display_response(
+                "Listening active. You can speak now." if mic_active else
+                "Microphone or local speech recognition unavailable. You can type here."
+            )
             continue
 
         if lower_input in ("stop listening", "disable listening"):
+            mic_active = False
             display_response("Listening paused.")
             continue
 
         if is_last_message_query(user_input):
-            rows = retrieve_memory(user_input)
-            last_user_msg = get_last_user_message(rows)
-            if last_user_msg:
-                display_response(f"You said {last_user_msg}")
-            else:
-                display_response("You haven't said anything yet.")
+            display_response(f"You said {last_input}" if last_input else "You haven't said anything yet.")
             continue
+        if not is_sensitive(user_input):
+            last_input = user_input
 
         if pending_action:
             action, pending_action = pending_action, None
+            if action["type"] == "memory_clear":
+                if confirm_action(user_input) and time.monotonic() <= action["expires"]:
+                    _, message = forget_memory("forget_all", confirmed=True)
+                    conversation_history.clear()
+                    last_input = None
+                    display_response(message)
+                else:
+                    display_response("Action cancelled or confirmation expired.")
+                continue
             if action["type"] == "macos_action":
                 if confirm_action(user_input) and time.monotonic() <= action["expires"]:
                     result = default_registry.execute(
@@ -330,7 +385,6 @@ def run_friday(voice_mode: bool = False):
 
             pending_action = None
             display_response(result)
-            threading.Thread(target=store_memory, args=(user_input, result)).start()
             continue
 
         # Media play explicit intents
@@ -353,10 +407,9 @@ def run_friday(voice_mode: bool = False):
             )
 
         if m_youtube or m_spotify or m_open_site or is_explicit_url:
-            result = execute_command(user_input)
+            result = execute_command(user_input, deterministic_only=True)
             if result:
                 display_response(result)
-                threading.Thread(target=store_memory, args=(user_input, result), daemon=True).start()
             else:
                 display_response("I couldn't complete that command.")
             continue
@@ -374,6 +427,11 @@ def run_friday(voice_mode: bool = False):
             display_response("I'm Friday, your personal AI assistant.")
             continue
 
+        if is_memory_enabled() and parse_memory_command(user_input)[0] == "forget_all":
+            pending_action = {"type": "memory_clear", "expires": time.monotonic() + 30}
+            display_response("Confirm forgetting all memories and preferences by typing yes.")
+            continue
+
         explicit_memory_response = handle_explicit_memory(user_input)
         if explicit_memory_response:
             display_response(explicit_memory_response)
@@ -389,9 +447,12 @@ def run_friday(voice_mode: bool = False):
             if expr:
                 try:
                     ans = SafeCalculator.evaluate(expr)
-                    calc_resp = f"{expr} = {ans}"
+                    if expr.startswith("isprime("):
+                        calc_resp = f"{expr[8:-1]} is {'prime' if ans else 'not prime'}."
+                    else:
+                        rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
+                        calc_resp = f"{expr} = {rendered}"
                     display_response(calc_resp)
-                    threading.Thread(target=store_memory, args=(user_input, calc_resp), daemon=True).start()
                     continue
                 except Exception as e:
                     display_response(f"Calculation error: {e}")
@@ -401,9 +462,10 @@ def run_friday(voice_mode: bool = False):
         if decision.intent == "set_mode":
             mode_arg = decision.plan[0].args.get("mode", "hybrid") if decision.plan else "hybrid"
             set_mode(mode_arg)
+            conversation_history.clear()
+            last_input = None
             mode_resp = f"Friday operating mode switched to {mode_arg.upper()}."
             display_response(mode_resp)
-            threading.Thread(target=store_memory, args=(user_input, mode_resp), daemon=True).start()
             continue
 
         # 3. macOS Native Action Execution
@@ -420,14 +482,12 @@ def run_friday(voice_mode: bool = False):
                 continue
             mac_formatted = format_action_result(mac_result)
             display_response(mac_formatted)
-            threading.Thread(target=store_memory, args=(user_input, mac_formatted), daemon=True).start()
             continue
 
         # 4. Plugins Execution (First-Party & Dynamic)
         plugin_response = handle_plugin(user_input)
         if plugin_response:
             display_response(plugin_response)
-            threading.Thread(target=store_memory, args=(user_input, plugin_response)).start()
             continue
 
         # 5. External Capabilities via Capability Router
@@ -435,12 +495,12 @@ def run_friday(voice_mode: bool = False):
             city = decision.plan[0].args.get("city", "London") if decision.plan else "London"
             if is_offline_mode():
                 display_response(f"Weather lookup is blocked in {decision.mode} mode.")
+                continue
             else:
                 res = default_plugin_manager.execute_action("weather", "current_weather", city=city)
                 if res.success and res.data:
                     weather_summary = res.data.get("summary", f"{city}: Weather data retrieved.")
                     display_response(weather_summary)
-                    threading.Thread(target=store_memory, args=(user_input, weather_summary), daemon=True).start()
                     continue
                 else:
                     display_response(f"Weather lookup failed: {res.error or 'Service unavailable'}")
@@ -458,7 +518,7 @@ def run_friday(voice_mode: bool = False):
             display_response(_mem_ans)
             continue
 
-        result = execute_command(user_input)
+        result = execute_command(user_input, deterministic_only=True)
         if result:
             if isinstance(result, dict) and result.get("status") == "confirmation_required":
                 if "action_type" in result:
@@ -481,26 +541,13 @@ def run_friday(voice_mode: bool = False):
                         pending_action = None
 
                 display_response(result['message'])
-                threading.Thread(target=store_memory, args=(user_input, result)).start()
                 continue
 
             display_response(result)
-            threading.Thread(target=store_memory, args=(user_input, result)).start()
             continue
 
         # 7. Conversational Streaming AI via Local Ollama / Brain
-        _ctx_box = [""]
-        def _fetch_ctx():
-            try:
-                _ctx_box[0] = get_rich_context(user_input) or ""
-            except Exception:
-                _ctx_box[0] = ""
-        _ctx_t = threading.Thread(target=_fetch_ctx, daemon=True)
-        _ctx_t.start()
-        _ctx_t.join(timeout=1.5)
-        context = _ctx_box[0]
-
-        threading.Thread(target=trigger_summarization, daemon=True).start()
+        context = _conversation_context(user_input, conversation_history)
         response_chunks = []
         try:
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
@@ -528,7 +575,9 @@ def run_friday(voice_mode: bool = False):
             display_response(response)
 
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
-            threading.Thread(target=store_memory, args=(user_input, response), daemon=True).start()
+            conversation_history.append((user_input, response))
+            del conversation_history[:-6]
+            persist_turn(user_input, response)
 
 if __name__ == "__main__":
     run_friday()

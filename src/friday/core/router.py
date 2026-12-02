@@ -373,12 +373,20 @@ class UnifiedCapabilityRouter:
 
     def _match_math(self, text: str) -> Optional[str]:
         text = text.rstrip(" ?")
-        spoken_power = re.fullmatch(
-            r"(?:what is |calculate |compute )?(-?\d+(?:\.\d+)?)\s+to the power of\s+(-?\d+)",
-            text,
-        )
-        if spoken_power:
-            return f"({spoken_power[1]}) ** {spoken_power[2]}"
+        number = r"-?\d+(?:\.\d+)?"
+        for pattern, replacement in (
+            (rf"({number})\s+to the power of\s+(-?\d+)", r"(\1) ** \2"),
+            (rf"({number})\s+multiplied by\s+({number})", r"\1 * \2"),
+            (rf"({number})\s+divided by\s+({number})", r"\1 / \2"),
+            (rf"square root of\s+({number})", r"sqrt(\1)"),
+            (rf"({number})\s+percent of\s+({number})", r"\1 * \2 / 100"),
+            (r"(?:is (\d+) prime|(\d+) is prime)", None),
+        ):
+            match = re.fullmatch(r"(?:what is |calculate |compute )?" + pattern, text)
+            if match:
+                if replacement is None:
+                    return f"isprime({match[1] or match[2]})"
+                return match.expand(replacement)
         # Direct calculator invocation
         m = re.search(r"(?:calculate|what is|compute|evaluate)\s+([0-9\.\s\+\-\*\/\(\)\^\%]+)$", text)
         if m:

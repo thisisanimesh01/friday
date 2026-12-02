@@ -265,6 +265,13 @@ def _legacy_project_names(label: str):
         if match and match["label"].casefold() == label.casefold():
             yield row_id, match["value"].strip()
 
+_PERSONAL_FACT = re.compile(r"my (?P<key>[\w -]{1,70}?) (?:is now|is) (?P<value>.+)", re.IGNORECASE)
+_VOLATILE_FACT = re.compile(
+    r"\b(?:battery|cpu|ram|memory|disk|storage|weather|temperature|location|time|date|ip|"
+    r"password|passcode|secret|token|credential|pin|key)\b", re.IGNORECASE,
+)
+
+
 def handle_explicit_memory(text: str) -> str | None:
     """Resolve explicit fact requests without injecting conversation history."""
     cleaned = text.strip().rstrip(".?!")
@@ -278,7 +285,12 @@ def handle_explicit_memory(text: str) -> str | None:
     forget_project = re.fullmatch(
         r"forget my (?P<label>(?:[\w-]+ )*project) name", cleaned, flags=re.IGNORECASE,
     )
-    if not (command or recall_project):
+    other_fact = _PERSONAL_FACT.fullmatch(target or "") if command == "remember" else None
+    recall_fact = re.fullmatch(r"(?:what is|what's) my ([\w -]{1,70})", cleaned, re.IGNORECASE)
+    if recall_fact and _VOLATILE_FACT.search(recall_fact[1]):
+        recall_fact = None
+    forget_fact = re.fullmatch(r"forget my ([\w -]{1,70})", cleaned, re.IGNORECASE)
+    if not (command or recall_project or recall_fact):
         return None
     if not is_memory_enabled():
         return "Persistent memory is disabled for this session."
@@ -306,6 +318,24 @@ def handle_explicit_memory(text: str) -> str | None:
             delete_memory_by_id(row_id)
         reload_memory_store()
         return f"I've forgotten your {label} name."
+    if other_fact:
+        label = " ".join(other_fact["key"].casefold().split())
+        value = other_fact["value"].strip()
+        if _VOLATILE_FACT.search(label) or len(value) > 200 or not should_store_memory(target, "Recorded.")[0]:
+            return "I couldn't store that as a personal fact."
+        set_preference(f"fact:personal:{label}", value)
+        return f"I'll remember that your {label} is {value}."
+    if recall_fact:
+        label = " ".join(recall_fact[1].casefold().split())
+        prefs = get_user_preferences()
+        value = prefs.get(f"fact:personal:{label}") or prefs.get(label.replace(" ", "_"))
+        if value:
+            return f"Your {label} is {value}."
+        return f"I don't know your {label}."
+    if forget_fact:
+        label = " ".join(forget_fact[1].casefold().split())
+        if delete_preference(f"fact:personal:{label}"):
+            return f"I've forgotten your {label}."
     if command == "remember" and target:
         response = f"I'll remember that {target}."
         if store_memory(target, response, deduplicate=False) is not None:

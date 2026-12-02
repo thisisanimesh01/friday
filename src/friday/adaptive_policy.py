@@ -1,82 +1,158 @@
-"""Lightweight local reward-based response preference policy (no LLM weight training)."""
+"""Apply bounded local preference rewards to future conversational turns."""
+
+from __future__ import annotations
 
 import json
+import math
 import os
+import re
+import sys
+import tempfile
+import threading
 from pathlib import Path
-from typing import Optional
 
-_DEFAULT_WEIGHTS = {
-    "concise": 0.0,
-    "less_honorifics": 0.0,
-    "hinglish": 0.0,
-    "no_followup": 0.0,
+from friday.runtime_mode import is_private_mode
+from friday.security.privacy_guard import validate_workspace_path
+
+_HINTS = {
+    "concise": "Keep the reply brief, while still answering the question.",
+    "detailed": "Give a detailed explanation with relevant examples.",
+    "english": "Respond in natural English.",
+    "hindi": "Respond in natural Hindi.",
+    "hinglish": "Respond in natural Hinglish.",
+    "simple_language": "Use simple language and explain necessary technical terms.",
+    "conversational": "Use a warm, conversational tone.",
+    "less_honorifics": "Do not call the user 'boss' or 'sir'.",
+    "no_followup": "Avoid unnecessary follow-up questions.",
 }
+_DEFAULT_WEIGHTS = dict.fromkeys(_HINTS, 0.0)
+_LOCK = threading.RLock()
+_RESET_PHRASES = {"reset preferences", "reset adaptive", "reset response preferences"}
+_SHOW_PHRASES = {"show response preferences", "show adaptive preferences"}
+_POSITIVE_PHRASES = {"that's better", "that is better"}
+_FEEDBACK = {
+    "concise": r"keep your (?:responses|answers) short|be concise|that answer was too long",
+    "detailed": r"give me more detailed explanations|explain in more detail|that answer was too short",
+    "simple_language": r"use simple language|use simpler language|explain things simply",
+    "conversational": r"be more conversational|use a conversational tone",
+    "less_honorifics": r"(?:don't call me|stop calling me) (?:boss|sir)(?: every time)?",
+    "no_followup": r"don't ask unnecessary follow[- ]up(?: questions)?|no follow[- ]up(?: questions)?",
+}
+_LANGUAGE_FEEDBACK = re.compile(r"(?:speak|answer|respond|talk(?: to me)?) in (english|hindi|hinglish)")
+_OVERRIDES = (
+    ({"concise", "detailed"}, r"\b(?:briefly|concise|detailed|in detail|one sentence|short answer)\b"),
+    ({"english", "hindi", "hinglish"}, r"\b(?:english|hindi|hinglish)\b|(?:अंग्रेज़ी|हिंदी|हिन्दी)"),
+    ({"simple_language"}, r"\b(?:technical|simple language|plain language|advanced terminology)\b"),
+    ({"conversational"}, r"\b(?:formal|professional tone|casual|conversational)\b"),
+    ({"less_honorifics"}, r"\bcall me (?:boss|sir)\b"),
+    ({"no_followup"}, r"\b(?:ask me|follow[- ]up questions)\b"),
+)
+
+
+def _learning_allowed() -> bool:
+    if is_private_mode() or os.getenv("FRIDAY_MEMORY_ENABLED", "true").lower() not in {"1", "true", "yes"}:
+        return False
+    # The app already loads the memory manager. A standalone policy check need
+    # not import it, because that module initializes SQLite on first import.
+    manager = sys.modules.get("friday.memory.memory_manager")
+    return manager is None or manager.is_memory_enabled()
 
 
 def _policy_path() -> Path:
-    return Path(os.path.expanduser("~")) / ".friday" / "adaptive_policy.json"
+    return validate_workspace_path("adaptive_policy.json")
+
+
+def _bounded_weight(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    if isinstance(value, float) and not math.isfinite(value):
+        return 0.0
+    return round(float(max(0, min(1, value))), 2)
 
 
 def load_weights() -> dict[str, float]:
-    path = _policy_path()
-    if path.is_file():
+    """Return a bounded snapshot without reading persistent state in protected modes."""
+    if not _learning_allowed():
+        return dict(_DEFAULT_WEIGHTS)
+    try:
+        data = json.loads(_policy_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return dict(_DEFAULT_WEIGHTS)
+    if not isinstance(data, dict):
+        return dict(_DEFAULT_WEIGHTS)
+    return {key: _bounded_weight(data.get(key)) for key in _DEFAULT_WEIGHTS}
+
+
+def save_weights(weights: dict[str, float]) -> bool:
+    """Persist numeric preferences atomically and report whether storage accepted them."""
+    with _LOCK:
+        if not _learning_allowed():
+            return False
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return {k: float(max(0.0, min(1.0, data.get(k, 0.0)))) for k in _DEFAULT_WEIGHTS}
-        except Exception:
-            pass
-    return dict(_DEFAULT_WEIGHTS)
+            path = _policy_path()
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=path.parent, prefix=".adaptive-", delete=False
+            ) as temporary:
+                staged_path = Path(temporary.name)
+                try:
+                    json.dump({key: _bounded_weight(weights.get(key)) for key in _DEFAULT_WEIGHTS}, temporary)
+                    temporary.close()
+                    os.replace(staged_path, path)
+                finally:
+                    staged_path.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            return False
+    return True
 
 
-def save_weights(weights: dict[str, float]) -> None:
-    if os.getenv("FRIDAY_PRIVATE_SESSION", "0") == "1":
-        return
-    path = _policy_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    bounded = {k: round(float(max(0.0, min(1.0, weights.get(k, 0.0)))), 2) for k in _DEFAULT_WEIGHTS}
-    path.write_text(json.dumps(bounded, indent=2), encoding="utf-8")
+def record_feedback(user_input: str) -> str | None:
+    """Interpret whole-turn feedback only. Never save the user's literal input."""
+    command = " ".join(user_input.casefold().replace("’", "'").split()).rstrip(".!?")
+    preference = next((key for key, pattern in _FEEDBACK.items() if re.fullmatch(pattern, command)), None)
+    if match := _LANGUAGE_FEEDBACK.fullmatch(command):
+        preference = match[1]
+    is_reset = command in _RESET_PHRASES
+    is_positive = command in _POSITIVE_PHRASES
+    is_show = command in _SHOW_PHRASES
+    if not (preference or is_reset or is_positive or is_show):
+        return None
+    if not _learning_allowed():
+        return "Saved response preferences are disabled in this session."
+
+    with _LOCK:
+        weights = load_weights()
+        if is_show:
+            active = [hint for key, hint in _HINTS.items() if weights[key] >= 0.5]
+            return " ".join(active) if active else "No response preferences are saved."
+        if is_reset:
+            weights = dict(_DEFAULT_WEIGHTS)
+        elif is_positive:
+            active = {key: min(1.0, value + 0.1) for key, value in weights.items() if value >= 0.5}
+            if not active:
+                return None
+            weights.update(active)
+        else:
+            for group in ({"concise", "detailed"}, {"english", "hindi", "hinglish"}):
+                if preference in group:
+                    for alternative in group - {preference}:
+                        weights[alternative] = 0.0
+            weights[preference] = min(1.0, weights[preference] + 0.5)
+        if not save_weights(weights):
+            return "I couldn't save the response preferences."
+    if is_reset:
+        return "I've reset my response preferences."
+    return "I'll keep that preference in mind."
 
 
-def record_feedback(user_input: str) -> Optional[str]:
-    """Update bounded preference weights from explicit user feedback."""
-    lower = user_input.lower().strip()
+def get_policy_hints(user_input: str = "") -> str:
+    """Return active hints, suppressing dimensions addressed in the current request."""
     weights = load_weights()
-
-    if "reset preferences" in lower or "reset adaptive" in lower:
-        save_weights(dict(_DEFAULT_WEIGHTS))
-        return "Got it, I've reset my response preferences."
-
-    updated = False
-    if any(p in lower for p in ("keep your responses short", "keep your answers short", "be concise")):
-        weights["concise"] = min(1.0, weights["concise"] + 0.5)
-        updated = True
-    if any(p in lower for p in ("don't call me boss", "stop calling me boss", "don't call me sir")):
-        weights["less_honorifics"] = min(1.0, weights["less_honorifics"] + 0.5)
-        updated = True
-    if any(p in lower for p in ("speak in hinglish", "talk to me in hinglish", "talk in hinglish")):
-        weights["hinglish"] = min(1.0, weights["hinglish"] + 0.5)
-        updated = True
-    if "don't ask unnecessary follow-up" in lower or "no follow-up" in lower:
-        weights["no_followup"] = min(1.0, weights["no_followup"] + 0.5)
-        updated = True
-
-    if updated:
-        save_weights(weights)
-        return "Got it, I'll adjust how I respond."
-    return None
-
-
-def get_policy_hints() -> str:
-    """Return active behavioral hints from learned preference weights."""
-    weights = load_weights()
-    hints = []
-    if weights["concise"] >= 0.5:
-        hints.append("Keep your reply brief (1-2 sentences).")
-    if weights["less_honorifics"] >= 0.5:
-        hints.append("Do not call the user 'boss' or 'sir'.")
-    if weights["hinglish"] >= 0.5:
-        hints.append("Respond in natural Hinglish.")
-    if weights["no_followup"] >= 0.5:
-        hints.append("Do not ask unnecessary follow-up questions.")
-    return " ".join(hints)
+    overridden = {
+        key
+        for keys, pattern in _OVERRIDES
+        if re.search(pattern, user_input, re.IGNORECASE)
+        for key in keys
+    }
+    return " ".join(
+        hint for key, hint in _HINTS.items() if weights[key] >= 0.5 and key not in overridden
+    )

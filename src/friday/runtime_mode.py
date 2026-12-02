@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import os
 import socket
+import threading
+import time
 from urllib.parse import urlparse
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 VALID_MODES = ("offline", "online", "hybrid", "private")
 
-# Last on-demand connectivity cache to prevent repetitive socket checks within a brief window (e.g. 5s)
-_last_conn_check: float = 0.0
-_last_conn_result: bool = False
-_last_wifi_result: bool = False
+_PROBE_ENDPOINT = ("1.1.1.1", 443)
+_PROBE_TIMEOUT = 1.0
+_STATUS_TTL = 15.0
+_connectivity_lock = threading.Lock()
+_sample: tuple[str, float, bool] | None = None
+_sample_generation = 0
+_monitor_thread: threading.Thread | None = None
+_monitor_stop: threading.Event | None = None
 
 
 def validate_local_ollama_url(url: str) -> bool:
@@ -57,6 +63,8 @@ def get_mode() -> str:
     if os.getenv("FRIDAY_PRIVATE_SESSION") == "1":
         return "private"
     mode = os.getenv("FRIDAY_MODE", "offline").strip().lower()
+    if mode == "auto":
+        return "hybrid"
     if mode in VALID_MODES:
         return mode
     return "offline"
@@ -66,10 +74,14 @@ def set_mode(mode: str) -> str:
     """Explicitly set the runtime operating mode."""
     normalized = mode.strip().lower()
     if normalized == "auto":
-        normalized = "offline"
+        normalized = "hybrid"
     if normalized not in VALID_MODES:
         raise ValueError(f"Unsupported mode '{mode}'. Must be one of: {', '.join(VALID_MODES)}")
-    os.environ["FRIDAY_MODE"] = normalized
+    global _sample, _sample_generation
+    with _connectivity_lock:
+        os.environ["FRIDAY_MODE"] = normalized
+        _sample = None
+        _sample_generation += 1
     return normalized
 
 
@@ -103,8 +115,8 @@ def legacy_external_get(url: str, *, timeout: float, **kwargs):
     """Enforce the runtime mode at the transport boundary of legacy HTTP readers."""
     import requests
 
-    if not external_network_allowed():
-        raise requests.RequestException("External networking is disabled in this session.")
+    if not external_network_available():
+        raise requests.RequestException("External networking is disabled or unavailable in this session.")
     return requests.get(url, timeout=timeout, allow_redirects=False, **kwargs)
 
 def cloud_fallback_allowed() -> bool:
@@ -114,49 +126,111 @@ def cloud_fallback_allowed() -> bool:
     return os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
 
 
-_net_cache = {"ts": 0.0, "ok": False}
+def _cached_connectivity(mode: str, ttl_seconds: float) -> bool | None:
+    with _connectivity_lock:
+        sample = _sample
+    if sample and sample[0] == mode and time.monotonic() - sample[1] < ttl_seconds:
+        return sample[2]
+    return None
 
 
-def check_internet_available(ttl_seconds: float = 15.0, timeout: float = 1.5) -> bool:
-    """Lightweight cached internet reachability check (non-blocking for local queries)."""
-    import socket
-    import time
+def get_connectivity_status() -> str:
+    """Return recent observed reachability without opening a socket."""
+    mode = get_mode()
+    if mode in ("offline", "private"):
+        return "blocked"
+    observed = _cached_connectivity(mode, _STATUS_TTL)
+    if observed is None:
+        return "unknown"
+    return "connected" if observed else "unavailable"
 
-    if is_offline_mode():
+
+def external_network_available() -> bool:
+    """Check session policy and the latest hybrid observation without I/O.
+
+    An unknown or stale observation permits a bounded, separately authorized
+    service request. One failed probe does not change the configured mode.
+    """
+    mode = get_mode()
+    if mode == "hybrid":
+        return _cached_connectivity(mode, _STATUS_TTL) is not False
+    return mode == "online"
+
+
+def _probe_connectivity(
+    endpoint: tuple[str, int],
+    timeout: float,
+    stop: threading.Event | None = None,
+) -> bool:
+    global _sample
+    with _connectivity_lock:
+        mode = get_mode()
+        generation = _sample_generation
+    if mode in ("offline", "private") or (stop is not None and stop.is_set()):
         return False
-    now = time.monotonic()
-    if now - _net_cache["ts"] < ttl_seconds:
-        return bool(_net_cache["ok"])
+    started = time.monotonic()
     try:
-        with socket.create_connection(("1.1.1.1", 53), timeout=timeout):
-            _net_cache["ok"] = True
+        with socket.create_connection(endpoint, timeout=timeout):
+            reachable = True
     except OSError:
-        _net_cache["ok"] = False
-    _net_cache["ts"] = now
-    return bool(_net_cache["ok"])
+        reachable = False
+    with _connectivity_lock:
+        if mode != get_mode() or generation != _sample_generation:
+            return False
+        if endpoint == _PROBE_ENDPOINT and (stop is None or not stop.is_set()):
+            if _sample is None or started >= _sample[1]:
+                _sample = (mode, started, reachable)
+    return reachable
 
 
-_monitor_started = False
+def check_internet_available(ttl_seconds: float = _STATUS_TTL, timeout: float = _PROBE_TIMEOUT) -> bool:
+    """Check reachability for explicit diagnostics, reusing a recent sample."""
+    mode = get_mode()
+    if mode in ("offline", "private"):
+        return False
+    observed = _cached_connectivity(mode, ttl_seconds)
+    if observed is not None:
+        return observed
+    return _probe_connectivity(_PROBE_ENDPOINT, timeout)
 
 
-def start_connectivity_monitor(interval_seconds: float = 15.0) -> None:
-    """Start a background daemon thread that refreshes internet reachability."""
-    global _monitor_started
-    if _monitor_started:
-        return
-    _monitor_started = True
-    import threading
-    import time
+def start_connectivity_monitor(interval_seconds: float = 5.0) -> None:
+    """Start at most one background connectivity monitor for this session."""
+    global _monitor_thread, _monitor_stop
+    if interval_seconds <= 0:
+        raise ValueError("Connectivity monitor interval must be positive.")
+    with _connectivity_lock:
+        if _monitor_thread is not None and _monitor_thread.is_alive():
+            return
+        stop = threading.Event()
 
-    def _loop():
-        while True:
-            try:
-                check_internet_available(ttl_seconds=0.0)
-            except Exception:
-                pass
-            time.sleep(interval_seconds)
+        def run():
+            while not stop.is_set():
+                if external_network_allowed():
+                    _probe_connectivity(_PROBE_ENDPOINT, _PROBE_TIMEOUT, stop)
+                    stop.wait(interval_seconds)
+                else:
+                    stop.wait(min(interval_seconds, 0.25))
 
-    threading.Thread(target=_loop, daemon=True).start()
+        _monitor_stop = stop
+        _monitor_thread = threading.Thread(target=run, name="friday-connectivity", daemon=True)
+        _monitor_thread.start()
+
+
+def stop_connectivity_monitor() -> None:
+    """Wake the monitor, retire its cached result and join its bounded probe."""
+    global _monitor_thread, _monitor_stop, _sample, _sample_generation
+    with _connectivity_lock:
+        thread, stop = _monitor_thread, _monitor_stop
+        if stop is not None:
+            stop.set()
+        _sample = None
+        _sample_generation += 1
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=_PROBE_TIMEOUT + 0.5)
+    with _connectivity_lock:
+        if _monitor_thread is thread and (thread is None or not thread.is_alive()):
+            _monitor_thread = _monitor_stop = None
 
 
 def has_local_network_interface() -> bool:
@@ -182,29 +256,9 @@ def has_local_network_interface() -> bool:
     return False
 
 
-def check_connectivity(host: str = "1.1.1.1", port: int = 443, timeout: float = 1.0) -> bool:
-    """On-demand internet reachability check.
-
-    - Returns False immediately in offline or private mode without socket probe.
-    - Caches result for up to 3 seconds to avoid redundant socket handshakes within a single conversational turn.
-    """
-    global _last_conn_check, _last_conn_result
-
-    if not external_network_allowed():
-        return False
-
-    import time
-
-    now = time.monotonic()
-    if (now - _last_conn_check) < 3.0:
-        return _last_conn_result
-
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            _last_conn_result = True
-    except OSError:
-        _last_conn_result = False
-
-    _last_conn_check = now
-    return _last_conn_result
-
+def check_connectivity(host: str = "1.1.1.1", port: int = 443, timeout: float = _PROBE_TIMEOUT) -> bool:
+    """Check the default or a custom endpoint for an explicit diagnostic."""
+    endpoint = (host, port)
+    if endpoint == _PROBE_ENDPOINT:
+        return check_internet_available(ttl_seconds=3.0, timeout=timeout)
+    return _probe_connectivity(endpoint, timeout)

@@ -317,7 +317,7 @@ ROUTING_PATTERNS = [
     ),
     # System Monitoring: CPU, RAM, Hardware metrics
     (
-        re.compile(r"(?i)\b(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+metrics|hardware\s+metrics|system\s+ram|check\s+system\s+ram|check\s+ram|ram\s+kitna\s+hai)\b"),
+        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+metrics|hardware\s+metrics|system\s+ram|ram|ram\s+kitna\s+hai)[?!.]*$"),
         "get_hardware_metrics",
         lambda m, text: {},
     ),

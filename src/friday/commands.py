@@ -128,21 +128,23 @@ def open_in_preferred_browser(url: str) -> bool:
             return False
 
 
-def execute_command(command):
+def execute_command(command, *, deterministic_only=False):
     if is_dangerous(command):
         return "Blocked: Dangerous command detected."
 
     from friday.runtime_mode import is_offline_mode
 
     command_lower = command.lower()
-    if is_offline_mode() and any(
-        kw in command_lower
-        for kw in ("weather", "news", "headline", "location", "distance", "youtube", "spotify", "http://", "https://", "www.", "open ")
-    ):
-        return "This feature requires internet access, which is disabled in offline mode."
-    routed = route_command(command)
+    routed = route_command(command, deterministic_only=True)
+    if not deterministic_only and routed.get("intent") == "chat":
+        routed = route_command(command)
     intent = routed.get("intent", "chat")
     args = routed.get("args", {})
+    if is_offline_mode() and intent in {
+        "get_weather", "get_news", "get_location", "get_distance", "play_youtube",
+        "play_spotify", "open_website", "send_telegram",
+    }:
+        return "This feature requires internet access, which is disabled in offline mode."
 
     if intent == "create_folder":
         folder_name = args.get("folder_name")
@@ -247,57 +249,42 @@ def execute_command(command):
             return "Couldn't launch VS Code."
 
     elif intent == "play_youtube":
-        query = args.get("query")
-        # If query is not provided by router, try to extract from command
-        if not query:
-            m = re.search(r"(?is)play\s+(.+?)\s+on\s+youtube", command)
-            if m:
-                query = m.group(1).strip()
+        from friday.browser_manager import play_youtube_watch
+        from friday.runtime_mode import external_network_available
 
-        if query:
-            # Prefer resolving via yt_dlp to a watch URL (more reliable than DOM clicks)
+        if not external_network_available():
+            return "YouTube playback is unavailable in the current network state."
+        query = args.get("query", "").strip()
+        if not query:
+            return "Which song would you like to play on YouTube?"
+        title_terms = set(re.findall(r"\w+", query.casefold()))
+        try:
+            with yt_dlp.YoutubeDL({
+                "quiet": True, "extract_flat": True, "socket_timeout": 5, "retries": 0,
+            }) as ydl:
+                results = ydl.extract_info(f"ytsearch5:{query}", download=False)
+        except Exception:
+            return "I couldn't resolve a matching YouTube video."
+
+        for video in (results or {}).get("entries") or []:
+            if not video:
+                continue
+            video_id = video.get("id", "")
+            title = video.get("title", "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                continue
+            if not title_terms or not title_terms.issubset(set(re.findall(r"\w+", title.casefold()))):
+                continue
             try:
-                ydl_opts = {"quiet": True, "extract_flat": True}
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    info = ydl.extract_info(f"ytsearch:{query}", download=False)
-                    if "entries" in info and len(info["entries"]) > 0:
-                        video = info["entries"][0]
-                        url = f"https://www.youtube.com/watch?v={video['id']}"
-                        try:
-                            from friday.browser_manager import play_youtube_watch
-                            ok, status = play_youtube_watch(url, browser_pref="brave")
-                            if ok:
-                                return f"Playing {query} on YouTube."
-                            else:
-                                if status == "playback_blocked_or_not_started":
-                                    return "YouTube opened the video, but playback was blocked by the browser."
-                                # else fallthrough to open search results
-                        except Exception:
-                            # If helper not available or failed, fall back to opening URL
-                            open_in_preferred_browser(url)
-                            return f"Playing {query} on YouTube."
+                playing, status = play_youtube_watch(f"https://www.youtube.com/watch?v={video_id}")
             except Exception:
-                pass
-            # Direct yt-dlp video resolution fallback
-            try:
-                import yt_dlp
-                with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True}) as ydl:
-                    info = ydl.extract_info(f"ytsearch1:{query}", download=False)
-                    entries = (info or {}).get("entries") or []
-                    if entries and entries[0].get("id"):
-                        vid_url = f"https://www.youtube.com/watch?v={entries[0]['id']}&autoplay=1"
-                        open_in_preferred_browser(vid_url)
-                        return f"Playing {query} on YouTube."
-            except Exception:
-                pass
-            # Fallback: open search results page in Brave
-            search_query = urllib.parse.quote(query)
-            url = f"https://www.youtube.com/results?search_query={search_query}"
-            open_in_preferred_browser(url)
-            return "Opening YouTube search results."
-        else:
-            open_in_preferred_browser("https://youtube.com")
-            return "Opening YouTube..."
+                return f"I couldn't verify YouTube playback for {title}."
+            if playing:
+                return f"Playing {title} on YouTube."
+            if status == "playback_unconfirmed":
+                return f"I opened {title} on YouTube but couldn't confirm playback."
+            return f"I couldn't open {title} for verified playback on YouTube."
+        return "I couldn't resolve a matching YouTube video."
 
     elif intent == "get_time":
         return get_time()
@@ -363,18 +350,11 @@ def execute_command(command):
             if m:
                 query = m.group(1).strip()
 
-        # Open Spotify web player and search for query
-        if query:
-            ok = search_and_play_spotify(query)
-            if ok:
-                return f"Playing {query} on Spotify."
-            else:
-                url = f"https://open.spotify.com/search/{urllib.parse.quote(query)}"
-                open_in_preferred_browser(url)
-                return "Opening Spotify search results."
-        else:
-            open_in_preferred_browser("https://open.spotify.com")
-            return "Opening Spotify in Brave."
+        if not query:
+            return "Which track would you like to play on Spotify?"
+        if search_and_play_spotify(query):
+            return f"Playing {query} on Spotify."
+        return "I couldn't verify Spotify playback. An authorized, active Spotify session is required."
 
     elif intent == "terminal_command":
         cmd = args.get("command", command)
@@ -384,7 +364,7 @@ def execute_command(command):
             "Run it in your terminal, or ask me to do a specific action like creating/deleting files."
         )
 
-    if "distance" in command_lower:
+    if not deterministic_only and "distance" in command_lower:
         return get_distance(command)
 
     if command_lower.strip() in ["bye","see you", "goodbye", "exit", "quit"]:
