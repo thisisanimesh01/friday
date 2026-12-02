@@ -73,3 +73,16 @@ def test_clean_conversational_reply_strips_role_markers():
 
     raw = "Python is great.\nUser: Tell me more\nFriday: Sure!"
     assert _clean_conversational_reply(raw) == "Python is great."
+
+
+def test_adaptive_policy_preference_learning(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from friday.adaptive_policy import get_policy_hints, record_feedback
+
+    assert record_feedback("Keep your responses short") is not None
+    assert record_feedback("Don't call me boss every time") is not None
+    hints = get_policy_hints()
+    assert "brief" in hints.lower()
+    assert "boss" in hints.lower()
+    assert record_feedback("reset preferences") is not None
+    assert get_policy_hints() == ""
