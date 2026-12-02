@@ -401,7 +401,7 @@ def answer_contextual_query_with_ollama(
 
     # Call Ollama via local HTTP API
     try:
-        import urllib.request
+        from friday.runtime_mode import post_to_local_ollama
 
         req_data = {
             "model": ollama_model,
@@ -410,13 +410,11 @@ def answer_contextual_query_with_ollama(
             "stream": False,
             "options": {"temperature": 0.2, "num_predict": 100},
         }
-        req = urllib.request.Request(
-            "http://localhost:11434/api/generate",
-            data=json.dumps(req_data).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with post_to_local_ollama(
+            "http://localhost:11434/api/generate", json=req_data, timeout=timeout_seconds,
+        ) as resp:
+            resp.raise_for_status()
+            data = resp.json()
             return data.get("response", "").strip()
     except Exception as e:
         logger.debug(f"Ollama call failed or offline ({e}). Generating deterministic response.")

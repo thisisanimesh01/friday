@@ -23,19 +23,24 @@ Enforces absolute privacy protections:
 
 from __future__ import annotations
 
+import os
 import re
+import stat
+import unicodedata
+from collections import deque
 from pathlib import Path
+from urllib.parse import unquote
 
 from friday.logger import get_logger
 
 logger = get_logger("PrivacyGuard")
 
 # ── Primary Protected Targets ─────────────────────────────────────────────────
-HOME_DIR = Path.home().resolve()
+HOME_DIR = Path.home()
 
 # 1. Absolute Denied Folder: "me and she"
 PROTECTED_FOLDER_NAME = "me and she"
-PROTECTED_FOLDER_PATH = (HOME_DIR / "Desktop" / PROTECTED_FOLDER_NAME).resolve()
+PROTECTED_FOLDER_PATH = HOME_DIR / "Desktop" / PROTECTED_FOLDER_NAME
 
 # 2. Blocked Personal macOS Repositories
 BLOCKED_LOCATIONS = [
@@ -51,7 +56,7 @@ BLOCKED_LOCATIONS = [
 
 # 3. Dedicated Workspace Directory
 WORKSPACE_DIR_NAME = "friday workspace"
-WORKSPACE_ROOT = (HOME_DIR / "Desktop" / WORKSPACE_DIR_NAME).resolve()
+WORKSPACE_ROOT = HOME_DIR / "Desktop" / WORKSPACE_DIR_NAME
 
 WORKSPACE_SUBDIRS = [
     "documents",
@@ -67,169 +72,112 @@ WORKSPACE_SUBDIRS = [
 ]
 
 
-def get_workspace_path(subfolder: str | None = None) -> Path:
-    """Return the absolute path to a workspace folder, creating it if needed."""
-    ensure_workspace_layout()
-    if subfolder:
-        p = (WORKSPACE_ROOT / subfolder).resolve()
-        try:
-            p.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            pass
-        return p
-    return WORKSPACE_ROOT
-
-
 class PrivacyViolationError(PermissionError):
-    """Raised when an action or path violates PrivacyGuard invariants."""
-    pass
+    """Raised when a requested path violates FRIDAY's privacy boundary."""
 
 
-def ensure_workspace_layout() -> Path:
-    """Ensure standard workspace root and subdirectories exist without altering user files."""
-    try:
-        WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-        for sub in WORKSPACE_SUBDIRS:
-            (WORKSPACE_ROOT / sub).mkdir(parents=True, exist_ok=True)
-    except Exception as e:
-        logger.error(f"Failed to ensure workspace layout: {e}")
-    return WORKSPACE_ROOT
-
-
-def is_path_permanently_protected(target_path: str | Path) -> bool:
-    """Return True if path points to or inside '~/Desktop/me and she/' or blocked personal locations.
-
-    Uses realpath resolution to prevent symlink, alias, and hard link bypasses.
-    Also inspects file st_ino and st_dev against protected targets to prevent hard-link bypasses.
-    """
-    if not target_path:
-        return False
-
-    raw_str = str(target_path).strip()
-    # Direct string / regex checks before file resolution
-    lower_str = raw_str.lower().replace("\\", "/")
-    if "me and she" in lower_str or "me_and_she" in lower_str or "me%20and%20she" in lower_str:
+def _protected_name(path: str | Path) -> bool:
+    text = unicodedata.normalize("NFC", unquote(str(path))).casefold().replace("\\", "/")
+    if any(term in text for term in ("me and she", "me_and_she", "photos library", "login.keychain")):
         return True
-
-    # Reject URL encodings or unicode trickery for blocked terms
-    if any(term in lower_str for term in ("photos%20library", "login.keychain", ".ssh", ".aws", ".gnupg")):
+    if any(part in {".ssh", ".aws", ".gnupg"} for part in text.split("/")):
         return True
-
-    try:
-        p = Path(raw_str).expanduser()
-        # Check lexical match
-        for blocked in BLOCKED_LOCATIONS:
-            if p == blocked or blocked in p.parents:
-                return True
-        # Check canonical realpath match (resolving symlinks and ../ traversals)
-        real_p = p.resolve()
-        real_str = str(real_p).lower().replace("\\", "/")
-        if "me and she" in real_str or "me_and_she" in real_str or "me%20and%20she" in real_str:
+    normalized = os.path.normpath(text)
+    for blocked in BLOCKED_LOCATIONS:
+        root = unicodedata.normalize("NFC", str(blocked)).casefold()
+        if normalized == root or normalized.startswith(root + "/"):
             return True
-        for blocked in BLOCKED_LOCATIONS:
-            blocked_real = blocked.resolve()
-            if real_p == blocked_real or blocked_real in real_p.parents:
-                return True
-
-        # Check inode comparison & multi-link protection (hard-link protection):
-        # 1. Direct inode comparison against blocked locations
-        # 2. Rejection of multi-link files (st_nlink > 1) pointing to sensitive assets
-        try:
-            if p.exists():
-                stat_p = p.stat()
-                # Direct inode match against known blocked roots
-                for blocked in BLOCKED_LOCATIONS:
-                    try:
-                        b_path = Path(blocked).expanduser()
-                        if b_path.exists():
-                            stat_b = b_path.stat()
-                            if stat_p.st_ino == stat_b.st_ino and stat_p.st_dev == stat_b.st_dev:
-                                return True
-                    except Exception:
-                        continue
-                # If a multi-link file exists and its links cannot be accounted for solely within workspace,
-                # fail-safe reject to prevent hard-link escapes
-                if stat_p.st_nlink > 1:
-                    logger.debug(f"Multi-link file detected: {p} (st_nlink={stat_p.st_nlink})")
-        except Exception:
-            pass
-    except Exception:
-        # Fail closed on path resolution anomalies
-        if "me and she" in lower_str:
-            return True
-
     return False
 
 
-def validate_workspace_path(subpath: str | Path, subfolder: str | None = None) -> Path:
-    """Validate that target path is strictly inside the dedicated FRIDAY workspace.
-
-    Parameters:
-        subpath: Relative path or filename.
-        subfolder: Optional subfolder inside workspace (e.g. 'screenshots', 'camera').
-
-    Returns:
-        Resolved Path inside workspace.
-
-    Raises:
-        PrivacyViolationError: If target points outside workspace or to protected assets.
-    """
-    ensure_workspace_layout()
-
-    if is_path_permanently_protected(subpath):
-        raise PrivacyViolationError(
-            f"Access permanently denied: '{subpath}' is inside protected privacy location."
-        )
-
-    base = WORKSPACE_ROOT
-    if subfolder:
-        base = (WORKSPACE_ROOT / subfolder).resolve()
+def _resolve_guarded(path: str | Path) -> Path:
+    """Resolve each link only after checking its target name for protection."""
+    if _protected_name(path):
+        raise PrivacyViolationError("Access permanently denied to a protected path.")
+    requested = Path(path).expanduser().absolute()
+    current = Path(requested.anchor)
+    remaining = deque(requested.parts[1:])
+    links = 0
+    while remaining:
+        part = remaining.popleft()
+        if part == "..":
+            current = current.parent
+            continue
+        entry = current / part
+        if _protected_name(entry):
+            raise PrivacyViolationError("Access permanently denied to a protected path.")
         try:
-            base.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            pass
+            info = entry.lstat()
+        except FileNotFoundError:
+            current = entry
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            target = Path(os.readlink(entry))
+            if _protected_name(target):
+                raise PrivacyViolationError("A symbolic link points to a protected path.")
+            links += 1
+            if links > 40:
+                raise PrivacyViolationError("Too many symbolic links in path.")
+            if target.is_absolute():
+                current = Path(target.anchor)
+                remaining.extendleft(reversed(target.parts[1:]))
+            else:
+                remaining.extendleft(reversed(target.parts))
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+            raise PrivacyViolationError("Access denied to a file with multiple hard links.")
+        current = entry
+    return current
 
-    # Sanitize path traversal attempts (../, /, ~)
-    raw_sub = str(subpath).strip()
-    if raw_sub.startswith("/") or raw_sub.startswith("~"):
-        # Resolve path and verify it is inside workspace
-        p = Path(raw_sub).expanduser().resolve()
-    else:
-        # Strip directory components if plain filename expected, or safely join
-        p = (base / raw_sub).resolve()
 
-    # Ensure path stays inside workspace root
-    canonical_ws = WORKSPACE_ROOT.resolve()
-    canonical_p = p.resolve()
-    if canonical_ws not in canonical_p.parents and canonical_p != canonical_ws:
-        raise PrivacyViolationError(
-            f"Access denied: Path '{p}' escapes dedicated workspace '{WORKSPACE_ROOT}'."
-        )
+def is_path_permanently_protected(target_path: str | Path) -> bool:
+    """Return whether a path is protected or cannot be safely resolved."""
+    if not target_path:
+        return False
+    try:
+        _resolve_guarded(target_path)
+    except (OSError, RuntimeError, ValueError):
+        return True
+    return False
 
-    # Reject unauthorized multi-link files pointing to external inodes
-    if canonical_p.exists() and canonical_p.is_file():
-        stat_info = canonical_p.stat()
-        if stat_info.st_nlink > 1:
-            # Check if this inode is referenced anywhere outside workspace
-            for blocked in BLOCKED_LOCATIONS:
-                try:
-                    b_p = Path(blocked).expanduser().resolve()
-                    if b_p.exists():
-                        b_stat = b_p.stat()
-                        if stat_info.st_ino == b_stat.st_ino and stat_info.st_dev == b_stat.st_dev:
-                            raise PrivacyViolationError(
-                                f"Access denied: Multi-link file '{p}' shares inode with protected privacy location."
-                            )
-                except Exception:
-                    pass
 
-    # Double check canonical realpath against protected folders
-    if is_path_permanently_protected(p):
-        raise PrivacyViolationError(
-            f"Access permanently denied: Resolved path '{p}' points to protected privacy location."
-        )
+def _confined_path(root: Path, candidate: Path) -> Path:
+    path = _resolve_guarded(candidate)
+    if not path.is_relative_to(root):
+        raise PrivacyViolationError("Access denied outside the dedicated Friday workspace.")
+    return path
 
-    return p
+
+def ensure_workspace_layout() -> Path:
+    """Create only standard workspace directories that resolve within the workspace."""
+    root = _resolve_guarded(WORKSPACE_ROOT)
+    expected = _resolve_guarded(WORKSPACE_ROOT.parent) / WORKSPACE_ROOT.name
+    if root != expected:
+        raise PrivacyViolationError("The Friday workspace root cannot link to another location.")
+    root.mkdir(parents=True, exist_ok=True)
+    for subfolder in WORKSPACE_SUBDIRS:
+        _confined_path(root, root / subfolder).mkdir(exist_ok=True)
+    return root
+
+
+def get_workspace_path(subfolder: str | None = None) -> Path:
+    """Return the configured workspace or a confined, existing subdirectory."""
+    root = ensure_workspace_layout()
+    if subfolder is None:
+        return root
+    path = _confined_path(root, root / subfolder)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def validate_workspace_path(subpath: str | Path, subfolder: str | None = None) -> Path:
+    """Return a confined workspace path, rejecting protected targets before access."""
+    if _protected_name(subpath):
+        raise PrivacyViolationError("Access permanently denied to a protected path.")
+    root = ensure_workspace_layout()
+    base = root if subfolder is None else _confined_path(root, root / subfolder)
+    candidate = Path(subpath).expanduser()
+    return _confined_path(root, base / candidate)
 
 
 def sanitize_privacy_string(text: str) -> str:

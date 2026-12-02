@@ -222,10 +222,12 @@ def test_40_code_editing_scenarios(tmp_path: Path, monkeypatch, scenario_id: int
         with pytest.raises(EditSecurityError):
             create_edit_proposal(sym, "x = 1\n")
     elif kind == "hardlink_target":
+        p = create_edit_proposal(f, "x = 2\n")
+        a = approve_proposal(p)
         hl = ws / "hl.py"
         os.link(f, hl)
-        p = create_edit_proposal(hl, "x = 2\n")
-        a = approve_proposal(p)
+        with pytest.raises(EditSecurityError):
+            create_edit_proposal(hl, "x = 2\n")
         with pytest.raises(EditSecurityError):
             apply_approved_edits([p], [a])
     elif kind == "outside_workspace":

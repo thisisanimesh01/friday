@@ -520,7 +520,7 @@ def summarize_document(
     prompt = f"[Document Content: {analysis.file_name}]\n{bounded_content}\n\nSummary:"
 
     try:
-        import urllib.request
+        from friday.runtime_mode import post_to_local_ollama
         req_data = {
             "model": "qwen2.5:3b",
             "prompt": prompt,
@@ -528,13 +528,11 @@ def summarize_document(
             "stream": False,
             "options": {"temperature": 0.2, "num_predict": 200},
         }
-        req = urllib.request.Request(
-            "http://localhost:11434/api/generate",
-            data=json.dumps(req_data).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with post_to_local_ollama(
+            "http://localhost:11434/api/generate", json=req_data, timeout=30,
+        ) as resp:
+            resp.raise_for_status()
+            data = resp.json()
             res = data.get("response", "").strip()
             return res if res else deterministic_summary
     except Exception as e:
@@ -604,7 +602,7 @@ def answer_document_question(
     )
 
     try:
-        import urllib.request
+        from friday.runtime_mode import post_to_local_ollama
         req_data = {
             "model": "qwen2.5:3b",
             "prompt": prompt,
@@ -612,13 +610,11 @@ def answer_document_question(
             "stream": False,
             "options": {"temperature": 0.1, "num_predict": 150},
         }
-        req = urllib.request.Request(
-            "http://localhost:11434/api/generate",
-            data=json.dumps(req_data).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with post_to_local_ollama(
+            "http://localhost:11434/api/generate", json=req_data, timeout=30,
+        ) as resp:
+            resp.raise_for_status()
+            data = resp.json()
             res = data.get("response", "").strip()
             return res if res else deterministic_answer
     except Exception as e:

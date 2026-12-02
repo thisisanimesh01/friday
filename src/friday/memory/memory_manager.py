@@ -9,6 +9,7 @@ Storage layout:
 import json
 import os
 import re
+import tempfile
 import threading
 from pathlib import Path
 
@@ -37,6 +38,7 @@ from friday.memory.local import (
     set_preference,
 )
 from friday.runtime_mode import is_private_mode, post_to_local_ollama
+from friday.security.privacy_guard import validate_workspace_path
 
 load_dotenv()
 logger = get_logger("MemoryManager")
@@ -435,6 +437,7 @@ def export_memory_json(file_path: str) -> tuple[bool, str]:
     if not is_memory_enabled():
         return False, "Persistent memory is disabled for this session."
     try:
+        target_path = validate_workspace_path(file_path, subfolder="exports")
         data = {
             "version": "1.0",
             "exported_at": str(np.datetime64("now")),
@@ -444,10 +447,12 @@ def export_memory_json(file_path: str) -> tuple[bool, str]:
                 for r in get_all()
             ],
         }
-        target_path = Path(file_path).resolve()
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        with tempfile.TemporaryDirectory(prefix=".memory-", dir=target_path.parent) as staging:
+            backup = Path(staging) / "memory.json"
+            with backup.open("w", encoding="utf-8") as stream:
+                json.dump(data, stream, indent=2)
+            backup.replace(target_path)
         return True, f"Exported {len(data['conversations'])} memories and {len(data['preferences'])} preferences to {target_path}."
     except Exception as e:
         return False, f"Memory export failed: {e}"
@@ -458,7 +463,7 @@ def import_memory_json(file_path: str) -> tuple[bool, str]:
     if not is_memory_enabled():
         return False, "Persistent memory is disabled for this session."
     try:
-        source_path = Path(file_path).resolve()
+        source_path = validate_workspace_path(file_path, subfolder="exports")
         if not source_path.is_file():
             return False, f"Export file not found: {source_path}"
         with open(source_path, "r", encoding="utf-8") as f:
@@ -473,8 +478,7 @@ def import_memory_json(file_path: str) -> tuple[bool, str]:
         for item in data.get("conversations", []):
             u = item.get("user")
             b = item.get("bot")
-            if u:
-                store_memory(u, b, deduplicate=True)
+            if u and store_memory(u, b, deduplicate=True) is not None:
                 imported_mems += 1
 
         reload_memory_store()

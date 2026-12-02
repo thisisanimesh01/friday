@@ -219,6 +219,8 @@ def execute_command(command):
         return "Tell me the time like 18:30."
 
     elif intent == "send_telegram":
+        if not re.match(r"(?i)^send\s+.*\btelegram\b", command.strip()):
+            return "Explicitly ask to send the message via Telegram."
         name = args.get("name")
         message = args.get("message")
         if not name or not message:
@@ -226,8 +228,9 @@ def execute_command(command):
         try:
             chat_id = get_chat_id(name)
             if chat_id:
-                send_telegram_to(chat_id, message)
-                return f"Message sent to {name}."
+                if send_telegram_to(chat_id, message):
+                    return f"Message sent to {name}."
+                return "Telegram did not confirm delivery. Check online mode and Telegram settings."
             else:
                 return f"who is {name} sir?"
         except Exception as e:
