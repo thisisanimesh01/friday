@@ -149,11 +149,12 @@ def test_local_generation_receives_original_personality_and_scoped_preferences(m
     assert "Earlier question" not in actual[0]["content"]
 
 
-def test_topic_change_drops_previous_dialogue_and_followup_keeps_it():
+def test_topic_change_keeps_recent_turn_and_followup_keeps_it():
     from friday.app import _conversation_context
 
     history = [("Explain Python list comprehensions", "They build a list from an iterable.")]
-    assert _conversation_context("How is monsoon rainfall measured?", history) == ""
+    # The most recent turn stays available for continuity even on a topic change.
+    assert "list comprehensions" in _conversation_context("How is monsoon rainfall measured?", history)
     assert "list comprehensions" in _conversation_context("Tell me more.", history)
     assert "list comprehensions" in _conversation_context("Explain nested Python comprehensions", history)
 

@@ -130,12 +130,14 @@ def answer_runtime_state_question(user_input: str) -> str | None:
 
 
 def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
-    """Send only relevant successful dialogue from the current session."""
+    """Send recent + relevant successful dialogue so references resolve in context."""
     query = user_input.casefold().strip().rstrip("?.!")
     if not history:
         return ""
-    if re.match(r"^(?:why$|continue$|tell me more\b|give (?:me )?another example\b|"
-                r"(?:how|why|what) (?:does|is|did) (?:that|it)\b|(?:make|explain) (?:that|it)\b)", query):
+    followup = re.match(r"^(?:why$|continue$|tell me more\b|give (?:me )?another example\b|"
+                        r"(?:how|why|what) (?:does|is|did) (?:that|it)\b|(?:make|explain) (?:that|it)\b)", query)
+    pronoun = re.search(r"\b(it|its|that|this|they|them|those|these|he|she|there)\b", query)
+    if followup or pronoun:
         selected = history[-2:]
     else:
         stop = {"about", "could", "explain", "please", "should", "their", "there", "these",
@@ -145,8 +147,115 @@ def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> st
             (question, answer) for question, answer in history
             if len(tokens & set(re.findall(r"[^\W\d_]{4,}", question.casefold()))) >= 2
         ][-2:]
+    # Always keep the most recent turn so continuity is never lost.
+    if history[-1] not in selected:
+        selected = [*selected, history[-1]]
+    seen: set[tuple[str, str]] = set()
+    ordered = []
+    for turn in selected:
+        if turn not in seen:
+            seen.add(turn)
+            ordered.append(turn)
+    ordered = ordered[-3:]
     return "\n".join(f"Earlier question: {question[:500]}\nEarlier reply: {answer[:1000]}"
-                     for question, answer in selected)
+                     for question, answer in ordered)
+
+
+def summarize_conversation(history: list[tuple[str, str]]) -> str:
+    """Summarize the actual recorded session, never invented memories."""
+    if not history:
+        return "We haven't really talked yet today."
+    lines = [f"- You said: {q}\n  I replied: {a}" for q, a in history]
+    return "Here's what we've covered so far today:\n" + "\n".join(lines)
+
+
+_DO_ANYTHING = ("do anything", "do something", "surprise me", "anything", "entertain me",
+                "say something", "tell me something")
+_FAREWELL = ("goodbye", "good bye", "bye", "good night", "goodnight", "alvida", "sayonara",
+             "see you", "later friday")
+_CONTRIBUTIONS = [
+    "Here's a tiny thing that made me smile: otters hold hands while they sleep so they don't drift apart.",
+    "Fun fact: honey never really spoils — archaeologists have found edible honey in ancient tombs.",
+    "Random thought: the word 'robot' comes from a Czech play, and it means 'forced labour'. Cheerful, right?",
+    "Something I like: the smell of rain on dry earth has a name — petrichor.",
+    "Here's one: an octopus has three hearts, and two of them stop when it swims. Multitasking is hard.",
+]
+_contribution_index = 0
+
+
+def spontaneous_contribution() -> str:
+    """Return a harmless, rotating conversational contribution (no instructions demanded)."""
+    global _contribution_index
+    line = _CONTRIBUTIONS[_contribution_index % len(_CONTRIBUTIONS)]
+    _contribution_index += 1
+    return line
+
+
+def is_do_anything(user_input: str) -> bool:
+    q = user_input.casefold().strip().rstrip(".?!")
+    return q in _DO_ANYTHING
+
+
+def is_farewell(user_input: str) -> bool:
+    q = user_input.casefold().strip().rstrip(".?!")
+    return q in _FAREWELL
+
+
+def _try_math(text: str) -> str | None:
+    """Evaluate a natural-language arithmetic clause like 'add 6 plus 9'."""
+    from friday.plugins.framework import SafeCalculator
+
+    t = text.casefold()
+    t = re.sub(r"\b(divided by)\b", "/", t)
+    t = re.sub(r"\b(multiplied by|times)\b", "*", t)
+    t = re.sub(r"\b(plus)\b", "+", t)
+    t = re.sub(r"\b(minus)\b", "-", t)
+    t = re.sub(r"\b(add)\b", "", t)
+    t = t.replace("what is", "").replace("what's", "").strip(" ?.=+")
+    if re.fullmatch(r"[\d\s+\-*/().]+", t) and any(op in t for op in "+-*/"):
+        try:
+            ans = SafeCalculator.evaluate(t)
+            rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
+            return f"{t.strip()} = {rendered}"
+        except Exception:
+            return None
+    return None
+
+
+def _deterministic_result(text: str) -> str | None:
+    """Return a deterministic answer/action result for a single clause, else None."""
+    from friday.core.router import get_capability_router
+
+    math = _try_math(text)
+    if math:
+        return math
+    decision = get_capability_router().route(text)
+    if decision.intent == "calculate" and decision.plan:
+        expr = decision.plan[0].args.get("expression", "")
+        if expr:
+            try:
+                from friday.plugins.framework import SafeCalculator
+                ans = SafeCalculator.evaluate(expr)
+                rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
+                return f"{expr} = {rendered}"
+            except Exception:
+                return None
+    result = execute_command(text)
+    if isinstance(result, dict):
+        return result.get("message")
+    return result or None
+
+
+def handle_compound(user_input: str) -> str | None:
+    """Handle simple 'X and Y' requests so no requested action is silently dropped."""
+    parts = re.split(r"\s+and\s+", user_input.strip(), maxsplit=1)
+    if len(parts) != 2:
+        return None
+    first = _deterministic_result(parts[0].strip())
+    second = _deterministic_result(parts[1].strip())
+    if first and second:
+        return f"{first}\n{second}"
+    return None
 
 
 _logger = get_logger("Session")
@@ -275,38 +384,50 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return False
         return True
 
+    def record_turn(text: str) -> None:
+        """Record every response (deterministic, tool, or conversational) in history."""
+        if not text:
+            return
+        conversation_history.append((user_input, text))
+        del conversation_history[:-6]
+        try:
+            persist_turn(user_input, text)
+        except Exception:
+            pass
+
     def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
-        prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
-        should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
-        if should_speak:
-            engine = speech_engine()
-            if getattr(engine, "supports_stream_audio", lambda: False)():
-                # Coordinated path: reveal text as each spoken segment starts.
-                print(f"\n{prefix} ", end="", flush=True)
-                lifecycle.transition(AudioState.SPEAKING)
-                coordinator = StreamingTTSCoordinator(tts_engine=engine)
-                rendered = []
+        try:
+            prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
+            should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
+            if should_speak:
+                engine = speech_engine()
+                if getattr(engine, "supports_stream_audio", lambda: False)():
+                    # Coordinated path: reveal text as each spoken segment starts.
+                    print(f"\n{prefix} ", end="", flush=True)
+                    lifecycle.transition(AudioState.SPEAKING)
+                    coordinator = StreamingTTSCoordinator(tts_engine=engine)
+                    try:
+                        for chunk in coordinator.stream_and_speak_synchronized(iter((clean_text,))):
+                            print(chunk, end="", flush=True)
+                    except KeyboardInterrupt:
+                        engine.stop()
+                    print("\n", flush=True)
+                    lifecycle.transition(AudioState.LISTENING)
+                    if coordinator.output_failed:
+                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                    return
+            print(f"\n{prefix} {clean_text}\n", flush=True)
+            if should_speak:
                 try:
-                    for chunk in coordinator.stream_and_speak_synchronized(iter((clean_text,))):
-                        print(chunk, end="", flush=True)
-                        rendered.append(chunk)
+                    if engine.speak(clean_text) is False:
+                        print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
                 except KeyboardInterrupt:
                     engine.stop()
-                print("\n", flush=True)
-                lifecycle.transition(AudioState.LISTENING)
-                if coordinator.output_failed:
-                    print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
-                return
-        print(f"\n{prefix} {clean_text}\n", flush=True)
-        if should_speak:
-            try:
-                if engine.speak(clean_text) is False:
-                    print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
-            except KeyboardInterrupt:
-                engine.stop()
-            except Exception:
-                pass
+                except Exception:
+                    pass
+        finally:
+            record_turn(clean_text)
 
     def get_input(_attempt: int = 0) -> str:
         """Capture input from microphone if active, with bounded recovery.
@@ -443,6 +564,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             print("\n[Microphone temporarily unavailable; type for now. It will retry next turn.]", flush=True)
             return input("admin: ").strip()
 
+    user_input = ""
     while True:
         try:
             user_input = get_input()
@@ -559,6 +681,29 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         }
         if is_sensitive(user_input) and not private_mode_request:
             display_response("I can’t process sensitive or private information.")
+            continue
+
+        # Farewell ends a voice session cleanly instead of looping back to the
+        # microphone. In text mode the model handles it naturally (no canned text).
+        if is_farewell(user_input) and mic_active:
+            display_response("Goodbye — take care. I'll be right here whenever you need me.")
+            break
+
+        # "Do anything" -> a spontaneous, harmless conversational contribution.
+        if is_do_anything(user_input):
+            display_response(spontaneous_contribution())
+            continue
+
+        # Session summary is generated from the actual recorded conversation.
+        if re.search(r"\b(summari[sz]e|summary|recap|what did we talk about|what have we discussed)\b",
+                     user_input.casefold()):
+            display_response(summarize_conversation(conversation_history))
+            continue
+
+        # Compound "X and Y" requests: handle both authorized actions.
+        compound = handle_compound(user_input)
+        if compound:
+            display_response(compound)
             continue
 
         # Conversational turns (greetings, identity, social pleasantries, Hindi/Hinglish)
@@ -720,9 +865,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response(response)
 
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
-            conversation_history.append((user_input, response))
-            del conversation_history[:-6]
-            persist_turn(user_input, response)
+            record_turn(response)
 
 if __name__ == "__main__":
     run_friday()

@@ -1,7 +1,16 @@
 """Phase 0.4 natural conversation + runtime self-knowledge tests (fixtures only)."""
 
 from friday import runtime_mode
-from friday.app import answer_runtime_state_question, is_unsupported_transcription
+from friday.app import (
+    _conversation_context,
+    answer_runtime_state_question,
+    handle_compound,
+    is_do_anything,
+    is_farewell,
+    is_unsupported_transcription,
+    spontaneous_contribution,
+    summarize_conversation,
+)
 
 
 def test_unsupported_transcription_flags_cjk():
@@ -80,3 +89,39 @@ def test_guidance_encourages_natural_conversation(monkeypatch):
     assert "offers of assistance" in guidance
     # Must not prime honorifics by naming them.
     assert "boss" not in guidance and "sir" not in guidance
+
+
+def test_context_includes_most_recent_turn_for_pronouns():
+    history = [("Tell me about AI.", "AI is a broad field of study.")]
+    ctx = _conversation_context("What are its main uses?", history)
+    assert "AI is a broad field of study." in ctx
+
+
+def test_summary_uses_actual_history_only():
+    history = [("Hi", "Hello there."), ("What is 2+2?", "4")]
+    summary = summarize_conversation(history)
+    assert "Hello there." in summary and "What is 2+2?" in summary
+    assert "weekend" not in summary.casefold()
+
+
+def test_do_anything_and_farewell_detection():
+    assert is_do_anything("Do anything") is True
+    assert is_do_anything("What is 2+2?") is False
+    assert is_farewell("Goodbye") is True
+    assert is_farewell("Tell me a joke") is False
+
+
+def test_spontaneous_contribution_rotates_without_asking():
+    a = spontaneous_contribution()
+    b = spontaneous_contribution()
+    assert a and b
+    assert "?" not in a  # does not demand instructions
+
+
+def test_compound_math_handles_both_actions():
+    out = handle_compound("add 6 plus 9 and add 2 plus 3")
+    assert "6 + 9 = 15" in out and "2 + 3 = 5" in out
+
+
+def test_compound_returns_none_for_non_actions():
+    assert handle_compound("I like tea and coffee") is None

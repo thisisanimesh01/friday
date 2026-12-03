@@ -62,8 +62,11 @@ def test_context_is_relevance_gated():
     # Follow-up marker pulls the most recent turns.
     assert "rainbow" in _conversation_context("why", history).lower() or \
            "stock" in _conversation_context("why", history).lower()
-    # Unrelated query with no token overlap injects nothing.
-    assert _conversation_context("qwzz unrelated topic", history) == ""
+    # Unrelated query keeps the most recent turn for continuity but drops older,
+    # unrelated turns so stale dialogue is not injected.
+    ctx = _conversation_context("qwzz unrelated topic", history)
+    assert "stock" in ctx.lower()
+    assert "rainbow" not in ctx.lower()
 
 
 def test_sensitive_input_blocked_independent_of_llm():
