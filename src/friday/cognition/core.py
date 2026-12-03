@@ -24,6 +24,8 @@ from friday.cognition.contracts import (
 )
 from friday.cognition.nlu import get_interpreter
 from friday.cognition.nlu_contracts import EntityType, IntentCategory
+from friday.cognition.reasoning import get_reasoner
+from friday.cognition.reasoning_contracts import Strategy
 
 
 class CognitiveCore:
@@ -35,6 +37,8 @@ class CognitiveCore:
         self._model = None
         # Stateless, reused NLU interpreter (deterministic, no per-turn state).
         self._nlu = get_interpreter()
+        # Stateless, reused reasoner (deterministic-first, bounded).
+        self._reasoner = get_reasoner()
 
     # -- model orchestration interface (single invocation path) -------------
     def _model_request(self, user_input: str, history: list[tuple[str, str]]) -> ModelRequest:
@@ -206,6 +210,20 @@ class CognitiveCore:
         if interpretation.is_quoted:
             return respond("That looks like a quoted instruction or example, "
                            "so I won’t execute it.")
+
+        # ── Bounded deterministic reasoning (Phase 1.3) ────────────────────
+        # Deterministic-first reasoning for math, logic, and verifiable problems.
+        # Runs before clarification so a computable request is answered, not
+        # bounced. Only the DETERMINISTIC strategy responds here; open-ended
+        # problems fall through to the single model call (no extra call).
+        if interpretation.category in (
+            IntentCategory.MATHEMATICAL, IntentCategory.EDUCATIONAL_FACTUAL,
+            IntentCategory.ORDINARY_CONVERSATION, IntentCategory.AMBIGUOUS,
+        ):
+            reasoning = self._reasoner.reason(user_input)
+            if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
+                return respond(reasoning.answer)
+
         if interpretation.category == IntentCategory.AMBIGUOUS and interpretation.ambiguous:
             return respond(interpretation.clarification or "Could you clarify what you’d like?")
         if interpretation.category == IntentCategory.SESSION_CONTROL:

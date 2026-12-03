@@ -86,3 +86,27 @@ FRIDAY respects macOS TCC (Transparency, Consent, and Control) architecture with
   - System restart (`system_restart`) and shutdown (`system_shutdown`) are classified as CRITICAL risk and require fresh, action-specific user confirmation. Force-restarting or killing active processes is prohibited.
 * **Workspace Report Confinement:**
   - Automated system health summaries are validated to write strictly into `~/Desktop/friday workspace/reports/`. Traversal attempts (`../`, `/`, `~`) trigger immediate `PrivacyViolationError`.
+
+---
+
+## 9. Permanent Development & Publication Privacy Policy
+
+Auto Approval authorizes routine development operations only. It never authorizes
+unrestricted access, publication, or bypass of the restrictions below. These rules are
+permanent and apply to every commit, push, PR, issue comment, CI log, and artifact.
+
+* Never publish private user information, personal identities, conversations, preferences,
+  production memory, private file paths, photos, videos, raw audio, transcripts, or
+  sensitive diagnostics.
+* Never publish credentials, API keys, passwords, tokens, authentication details, or
+  environment files.
+* Never access protected folders or production memory.
+* Preserve all existing permanent privacy restrictions without exception.
+* Use synthetic identities, synthetic memory, and anonymized test fixtures only.
+* Keep private diagnostic evidence and user-facing reports inside the authorized workspace.
+* Inspect explicitly selected files before staging. Never blindly run `git add .` or
+  `git add -A`.
+* Inspect staged diffs and outgoing commits before every commit and push.
+* Inspect PR descriptions, issue comments, CI logs, and artifacts before publication.
+* Run appropriate local secret and sensitive-data checks before publishing.
+* Fail closed whenever potential private information is detected.
