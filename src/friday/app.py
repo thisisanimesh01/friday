@@ -24,6 +24,8 @@ from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
 from friday.core.router import get_capability_router
+from friday.cognition import SessionContext, TurnKind, get_core
+from friday import runtime_mode
 from friday.logger import get_logger
 from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
@@ -309,8 +311,6 @@ def _try_math(text: str) -> str | None:
 
 def _deterministic_result(text: str) -> str | None:
     """Return a deterministic answer/action result for a single clause, else None."""
-    from friday.core.router import get_capability_router
-
     math = _try_math(text)
     if math:
         return math
@@ -711,256 +711,56 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             break
 
         # ── Deterministic Voice Mode Commands ──────────────────────────────
-        lower_input = user_input.lower().strip()
+        session = SessionContext(
+            conversation_history=conversation_history,
+            pending_action=pending_action,
+            last_input=last_input,
+            mode=runtime_mode.get_mode(),
+            mic_active=mic_active,
+            voice_active=voice_active,
+        )
+        outcome = get_core().process_turn(
+            user_input, session, mic_active=mic_active, voice_active=voice_active,
+        )
 
-        if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
-            voice_active = True
-            display_response("Voice mode activated. Responses will now be spoken.")
-            continue
-
-        if lower_input in ("disable voice", "disable voice mode", "voice off", "turn off voice", "turn off voice mode"):
-            voice_active = False
-            display_response("Voice mode deactivated.")
-            continue
-
-        if pending_action is None:
-            feedback = record_feedback(user_input)
-            if feedback is not None:
-                display_response(feedback)
-                continue
-
-        if lower_input == "say hello":
-            display_response("Hello! I am Friday.", speak=True)
-            continue
-
-        m_say = re.match(r"^(?:say|speak)\s+(?!in\s+(?:english|hindi|hinglish)\b)(.+)$", user_input, re.IGNORECASE)
-        if m_say:
-            phrase_to_say = m_say.group(1).strip()
-            display_response(phrase_to_say, speak=True)
-            continue
-
-        if lower_input in ("start listening", "enable listening", "listen"):
-            mic_active = initialize_microphone()
-            display_response(
-                "Listening active. You can speak now." if mic_active else
-                "Microphone or local speech recognition unavailable. You can type here."
-            )
-            continue
-
-        if lower_input in ("stop listening", "disable listening"):
-            mic_active = False
-            display_response("Listening paused.")
-            continue
-
-        if is_last_message_query(user_input):
-            display_response(f"You said {last_input}" if last_input else "You haven't said anything yet.")
-            continue
-        if not is_sensitive(user_input):
-            last_input = user_input
-
-        if pending_action:
-            action, pending_action = pending_action, None
-            if action["type"] == "legacy_network":
-                if confirm_action(user_input) and time.monotonic() <= action["expires"]:
-                    response = execute_command(action["command"], deterministic_only=True, confirmed=True)
-                    display_response(response or "I couldn't complete that request.")
-                else:
-                    display_response("Action cancelled or confirmation expired.")
-                continue
-            if action["type"] == "memory_clear":
-                if confirm_action(user_input) and time.monotonic() <= action["expires"]:
-                    _, message = forget_memory("forget_all", confirmed=True)
-                    conversation_history.clear()
-                    last_input = None
-                    display_response(message)
-                else:
-                    display_response("Action cancelled or confirmation expired.")
-                continue
-            if action["type"] == "macos_action":
-                if confirm_action(user_input) and time.monotonic() <= action["expires"]:
-                    result = default_registry.execute(
-                        name=action["name"], confirmed=True, **action["args"],
-                    )
-                    display_response(format_action_result(result))
-                else:
-                    display_response("Action cancelled or confirmation expired.")
-                continue
-            pending_action = action
-            if confirm_action(user_input):
-                if pending_action["type"] == "delete_file":
-                    result = delete_file(pending_action["file"], confirm=True)
-                elif pending_action["type"] == "delete_folder":
-                    result = delete_folder(pending_action["file"], confirm=True)
-                elif pending_action["type"] == "empty_trash":
-                    result = empty_trash()
-                else:
-                    result = "Unknown pending action"
-            else:
-                result = "Action cancelled."
-
+        # Apply the core's requested state effects (single authoritative route).
+        fx = outcome.effects
+        if fx.voice_active is not None:
+            voice_active = fx.voice_active
+        if fx.mic_active is not None:
+            mic_active = fx.mic_active
+        if fx.set_mode is not None:
+            set_mode(fx.set_mode)
+        if fx.clear_history:
+            conversation_history.clear()
+        if fx.set_pending is not None:
+            pending_action = fx.set_pending
+        if fx.clear_pending:
             pending_action = None
-            display_response(result)
-            continue
+        if fx.clear_last_input:
+            last_input = None
+        elif fx.last_input is not None:
+            last_input = fx.last_input
 
-        private_mode_request = lower_input.rstrip(".?!") in {
-            "go private", "start a private session", "enter private mode", "private mode", "incognito mode",
-        }
-        if is_sensitive(user_input) and not private_mode_request:
-            display_response("I can’t process sensitive or private information.")
-            continue
-
-        # Farewell ends a voice session cleanly instead of looping back to the
-        # microphone. In text mode the model handles it naturally (no canned text).
-        if is_farewell(user_input) and mic_active:
-            display_response("Goodbye — take care. I'll be right here whenever you need me.")
+        if outcome.kind == TurnKind.EXIT:
+            if outcome.response:
+                display_response(outcome.response)
             break
 
-        # "Do anything" -> a spontaneous, harmless conversational contribution.
-        if is_do_anything(user_input):
-            display_response(spontaneous_contribution())
-            continue
-
-        # Session summary is generated from the actual recorded conversation.
-        if is_summary_request(user_input):
-            display_response(summarize_conversation(conversation_history))
-            continue
-
-        # Compound "X and Y" requests: handle both authorized actions.
-        compound = handle_compound(user_input)
-        if compound:
-            display_response(compound)
-            continue
-
-        # Conversational turns (greetings, identity, social pleasantries, Hindi/Hinglish)
-        # are generated by the language model so replies stay natural and context-aware.
-        # Only deterministic factual lookups are answered locally.
-        calendar_answer = answer_calendar_question(user_input)
-        if calendar_answer:
-            display_response(calendar_answer)
-            continue
-
-        if is_memory_enabled() and parse_memory_command(user_input)[0] == "forget_all":
-            pending_action = {"type": "memory_clear", "expires": time.monotonic() + 30}
-            display_response("Confirm forgetting all memories and preferences by typing yes.")
-            continue
-
-        explicit_memory_response = handle_explicit_memory(user_input)
-        if explicit_memory_response:
-            display_response(explicit_memory_response)
-            continue
-
-        # ── Capability Router & macOS System Control ────────────────────────
-        router = get_capability_router()
-        decision = router.route(user_input)
-
-        # 1. Deterministic Local Math Calculation
-        if decision.intent == "calculate":
-            expr = decision.plan[0].args.get("expression", "") if decision.plan else ""
-            if expr:
-                try:
-                    ans = SafeCalculator.evaluate(expr)
-                    if expr.startswith("isprime("):
-                        calc_resp = f"{expr[8:-1]} is {'prime' if ans else 'not prime'}."
-                    else:
-                        rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
-                        calc_resp = f"{expr} = {rendered}"
-                    display_response(calc_resp)
-                    continue
-                except Exception as e:
-                    display_response(f"Calculation error: {e}")
-                    continue
-
-        # 2. Operating Mode Transitions
-        if decision.intent == "set_mode":
-            mode_arg = decision.plan[0].args.get("mode", "hybrid") if decision.plan else "hybrid"
-            set_mode(mode_arg)
-            conversation_history.clear()
-            last_input = None
-            mode_resp = f"Friday operating mode switched to {mode_arg.upper()}."
-            display_response(mode_resp)
-            continue
-
-        # 3. macOS Native Action Execution
-        matched_mac, mac_result = route_macos_intent(user_input)
-        if matched_mac and mac_result is not None:
-            if mac_result.requires_confirmation:
-                pending_action = {
-                    "type": "macos_action",
-                    "name": mac_result.action_name,
-                    "args": mac_result.confirmation_args,
-                    "expires": time.monotonic() + 30,
-                }
-                display_response(format_action_result(mac_result))
-                continue
-            mac_formatted = format_action_result(mac_result)
-            display_response(mac_formatted)
-            continue
-
-        # 4. Plugins Execution (First-Party & Dynamic)
-        plugin_response = handle_plugin(user_input)
-        if plugin_response:
-            display_response(plugin_response)
-            continue
-
-        # 6. Legacy Commands (Files, Reminders, Apps)
-        _lower_in = user_input.lower().strip()
-        _sys_terms = ("battery", "cpu", "ram", "disk", "location", "weather", "time", "date", "day", "ip")
-        if (
-            any(_lower_in.startswith(p) for p in ("what is my ", "what's my ", "do you remember ", "what did i say about "))
-            and not any(t in _lower_in for t in _sys_terms)
-        ):
-            from friday.brain import handle_input as _brain_handle
-            _mem_ans = _brain_handle(user_input)
-            display_response(_mem_ans)
-            continue
-
-        result = execute_command(user_input, deterministic_only=True)
-        if result:
-            if isinstance(result, dict) and result.get("status") == "confirmation_required":
-                if result.get("action_type") == "legacy_network":
-                    pending_action = {
-                        "type": "legacy_network", "command": user_input, "expires": time.monotonic() + 30,
-                    }
-                elif "action_type" in result:
-                    pending_action = {
-                        "type": result["action_type"],
-                        "file": result.get("target")
-                    }
-                else:
-                    command_lower = user_input.lower()
-                    if "empty trash" in command_lower:
-                        pending_action = {"type": "empty_trash"}
-                    elif "delete" in command_lower or "remove" in command_lower:
-                        filename = extract_filename(user_input)
-                        path = os.path.join(os.path.expanduser("~/Desktop/friday_workspace"), filename)
-                        if os.path.isdir(path):
-                            pending_action = {"type": "delete_folder", "file": filename}
-                        else:
-                            pending_action = {"type": "delete_file", "file": filename}
-                    else:
-                        pending_action = None
-
-                display_response(result['message'])
-                continue
-
-            display_response(result)
-            continue
-
-        # 7. Grounded runtime self-knowledge (connectivity / mode / provider)
-        runtime_answer = answer_runtime_state_question(user_input)
-        if runtime_answer:
-            display_response(runtime_answer)
+        if outcome.kind != TurnKind.MODEL:
+            if outcome.response is not None:
+                display_response(outcome.response, speak=fx.speak)
             continue
 
         # 8. Conversational Streaming AI via Local Ollama / Brain
-        context = _conversation_context(user_input, conversation_history)
+        context = outcome.model_request.local_context
         response_chunks = []
         try:
             speak_turn = voice_active and speech_available()
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
 
-            stream_gen = ask_friday_stream(user_input, local_context=context)
+            stream_gen = ask_friday_stream(outcome.model_request.prompt, local_context=context)
             if speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
