@@ -12,10 +12,12 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 VALID_MODES = ("offline", "online", "hybrid", "private")
 
 _PROBE_ENDPOINT = ("1.1.1.1", 443)
+_PROVIDER_ENDPOINT = ("api.groq.com", 443)
 _PROBE_TIMEOUT = 1.0
 _STATUS_TTL = 15.0
 _connectivity_lock = threading.Lock()
 _sample: tuple[str, float, bool] | None = None
+_provider_sample: tuple[str, float, bool] | None = None
 _sample_generation = 0
 _monitor_thread: threading.Thread | None = None
 _monitor_stop: threading.Event | None = None
@@ -262,3 +264,59 @@ def check_connectivity(host: str = "1.1.1.1", port: int = 443, timeout: float = 
     if endpoint == _PROBE_ENDPOINT:
         return check_internet_available(ttl_seconds=3.0, timeout=timeout)
     return _probe_connectivity(endpoint, timeout)
+
+
+def _cloud_configured() -> bool:
+    return any(os.getenv(key) for key in ("GROQ_API", "GEMINI_API", "DEEPSEEK_API"))
+
+
+def cloud_provider_available(ttl_seconds: float = _STATUS_TTL,
+                             timeout: float = _PROBE_TIMEOUT) -> bool:
+    """Return True if authorized cloud services are reachable (cached, bounded).
+
+    Distinguishes cloud-provider availability from raw internet availability.
+    When no cloud provider is configured the session is local-only, so this is
+    True (there is no cloud dependency to lose). Offline/private modes are False.
+    """
+    mode = get_mode()
+    if mode in ("offline", "private"):
+        return False
+    if not _cloud_configured():
+        return True
+    global _provider_sample
+    with _connectivity_lock:
+        sample = _provider_sample
+    if sample and sample[0] == mode and time.monotonic() - sample[1] < ttl_seconds:
+        return sample[2]
+    reachable = _probe_connectivity(_PROVIDER_ENDPOINT, timeout)
+    with _connectivity_lock:
+        _provider_sample = (mode, time.monotonic(), reachable)
+    return reachable
+
+
+def refresh_connectivity(timeout: float = _PROBE_TIMEOUT) -> bool:
+    """Force a fresh bounded connectivity probe and return reachability.
+
+    Used on demand (e.g. after a failure) so hybrid mode can restore online
+    capabilities without waiting for the background monitor tick.
+    """
+    global _sample, _sample_generation, _provider_sample
+    mode = get_mode()
+    with _connectivity_lock:
+        _sample = None
+        _provider_sample = None
+        _sample_generation += 1
+    reachable = check_internet_available(ttl_seconds=0.0, timeout=timeout)
+    with _connectivity_lock:
+        _sample = (mode, time.monotonic(), reachable)
+    return reachable
+
+
+def connectivity_snapshot() -> dict:
+    """Return a cached view distinguishing internet from provider availability."""
+    mode = get_mode()
+    return {
+        "mode": mode,
+        "internet": check_internet_available(),
+        "provider": cloud_provider_available(),
+    }

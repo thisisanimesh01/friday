@@ -19,6 +19,7 @@ os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 os.environ.setdefault("CT2_VERBOSE", "0")
 
 from friday.adaptive_policy import record_feedback
+from friday.audio.lifecycle import AudioLifecycle, AudioState
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
@@ -29,17 +30,57 @@ from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.intelligence import parse_memory_command
 from friday.memory.memory_manager import (
     forget_memory,
-    is_memory_enabled,
     handle_explicit_memory,
+    is_memory_enabled,
     store_memory,
 )
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
 from friday.plugins.framework import SafeCalculator
 from friday.runtime_mode import set_mode
-from friday.time_date import answer_calendar_question
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
+from friday.time_date import answer_calendar_question
+
+
+def describe_audio_error(exc: BaseException) -> str:
+    """Return a stage-agnostic description of an audio failure.
+
+    Includes the concrete exception type, the numeric CoreAudio/PortAudio error
+    code when present (``PortAudioError.args[0]`` or ``OSError.errno``), and the
+    message. Never includes raw audio or user speech.
+    """
+    code: int | None = None
+    args = getattr(exc, "args", None)
+    if args and isinstance(args[0], int):
+        code = args[0]
+    if code is None:
+        errno = getattr(exc, "errno", None)
+        if isinstance(errno, int):
+            code = errno
+    name = type(exc).__name__
+    message = str(exc).strip() or "<no message>"
+    if code is not None:
+        return f"{name}(code={code}): {message}"
+    return f"{name}: {message}"
+
+
+def classify_audio_failure(stage: str, attempt: int, max_attempts: int) -> str:
+    """Decide the recovery action for a failed voice turn.
+
+    Returns one of:
+        - ``"transcribe_fallback"``: the STT stage failed; fall back to typing
+          for this turn without consuming the device-recovery budget.
+        - ``"device_retry"``: the capture/device stage failed but attempts remain.
+        - ``"device_fallback"``: the capture/device stage failed and the bounded
+          recovery budget is exhausted; fall back to typing for this turn.
+    """
+    if stage == "transcribe":
+        return "transcribe_fallback"
+    if attempt < max_attempts:
+        return "device_retry"
+    return "device_fallback"
+
 
 def is_sensitive(text: str) -> bool:
     text = text.lower()
@@ -72,13 +113,70 @@ def is_last_message_query(query: str) -> bool:
     ]
     return any(t in query for t in triggers)
 
+def is_unsupported_transcription(text: str, language: str) -> bool:
+    """Return True if a transcript is likely a mis-recognition in an unrelated language.
+
+    Flags CJK output (e.g. spurious Chinese during English/Hinglish speech) and
+    non-ASCII text whose detected language is outside the supported set
+    (English / Hindi / auto). Roman Hindi is ASCII, so it is never flagged.
+    """
+    detected = (language or "").casefold()
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+    unsupported = detected not in ("", "en", "hi", "auto") and not text.isascii()
+    return has_cjk or unsupported
+
+
+def answer_runtime_state_question(user_input: str) -> str | None:
+    """Answer connectivity / operating-mode questions from verified runtime state.
+
+    Distinguishes the FRIDAY process running, internet availability, operating
+    mode, cloud-provider availability and local inference, so the model never
+    has to guess and can never falsely claim connectivity or tool execution.
+    """
+    from friday import runtime_mode
+
+    q = user_input.casefold().strip().rstrip("?.!")
+    mode = runtime_mode.get_mode()
+
+    if any(p in q for p in (
+        "are you online", "am i online", "do you have internet", "is the internet",
+        "are you connected", "are you offline", "do you have a connection",
+        "do you have network", "is there internet",
+    )):
+        if mode == "private":
+            return "I'm running, but this is a private session, so external networking is blocked."
+        if mode == "offline":
+            return "I'm running locally, but I'm offline right now — no internet in this mode."
+        internet = runtime_mode.check_internet_available()
+        if internet:
+            return "I'm running and the internet is available right now."
+        return "I'm running, but I can't reach the internet right now, so I'm on local inference."
+
+    if any(p in q for p in (
+        "what mode", "operating mode", "which mode", "are you in hybrid",
+        "are you in online mode", "are you in offline mode", "are you in private mode",
+    )):
+        if mode == "hybrid":
+            return "I'm running in HYBRID mode, using online capabilities when the internet is available and local inference otherwise."
+        return f"I'm running in {mode.upper()} mode."
+
+    if "cloud" in q or "provider" in q:
+        provider = runtime_mode.cloud_provider_available()
+        return ("The cloud provider is available." if provider
+                else "The cloud provider isn't available, so I'm using local inference.")
+
+    return None
+
+
 def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
-    """Send only relevant successful dialogue from the current session."""
+    """Send recent + relevant successful dialogue so references resolve in context."""
     query = user_input.casefold().strip().rstrip("?.!")
     if not history:
         return ""
-    if re.match(r"^(?:why$|continue$|tell me more\b|give (?:me )?another example\b|"
-                r"(?:how|why|what) (?:does|is|did) (?:that|it)\b|(?:make|explain) (?:that|it)\b)", query):
+    followup = re.match(r"^(?:why$|continue$|tell me more\b|give (?:me )?another example\b|"
+                        r"(?:how|why|what) (?:does|is|did) (?:that|it)\b|(?:make|explain) (?:that|it)\b)", query)
+    pronoun = re.search(r"\b(it|its|that|this|they|them|those|these|he|she|there)\b", query)
+    if followup or pronoun:
         selected = history[-2:]
     else:
         stop = {"about", "could", "explain", "please", "should", "their", "there", "these",
@@ -88,8 +186,161 @@ def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> st
             (question, answer) for question, answer in history
             if len(tokens & set(re.findall(r"[^\W\d_]{4,}", question.casefold()))) >= 2
         ][-2:]
+    # Always keep the most recent turn so continuity is never lost.
+    if history[-1] not in selected:
+        selected = [*selected, history[-1]]
+    seen: set[tuple[str, str]] = set()
+    ordered = []
+    for turn in selected:
+        if turn not in seen:
+            seen.add(turn)
+            ordered.append(turn)
+    ordered = ordered[-3:]
     return "\n".join(f"Earlier question: {question[:500]}\nEarlier reply: {answer[:1000]}"
-                     for question, answer in selected)
+                     for question, answer in ordered)
+
+
+def _topic_label(text: str) -> str:
+    """Reduce a user turn to a short, grounded topic label (no invented content)."""
+    t = re.sub(r"[^\w\s]", " ", text.casefold())
+    t = re.sub(r"\s+", " ", t).strip()
+    filler = re.compile(
+        r"^(?:please\s+|can\s+you\s+|could\s+you\s+|would\s+you\s+|i\s+want\s+to\s+|"
+        r"i\s+need\s+to\s+|i\s+would\s+like\s+to\s+|tell\s+me\s+about\s+|what\s+is\s+|"
+        r"what's\s+|whats\s+|how\s+do\s+i\s+|how\s+do\s+you\s+|do\s+you\s+)"
+    )
+    prev = None
+    while prev != t:
+        prev = t
+        t = filler.sub("", t).strip()
+    words = t.split()[:6]
+    return " ".join(words)
+
+
+def summarize_conversation(history: list[tuple[str, str]]) -> str:
+    """Summarize the actual recorded session by topic, never full transcripts."""
+    if not history:
+        return "We haven't really talked yet today."
+    topics: list[str] = []
+    seen: set[str] = set()
+    for question, _answer in history:
+        label = _topic_label(question)
+        if label and label not in seen:
+            seen.add(label)
+            topics.append(label)
+    topics = topics[-6:]
+    if not topics:
+        return "We haven't covered much yet today."
+    return "Here's what we've covered today: " + "; ".join(topics) + "."
+
+
+_SUMMARY_REQUEST = re.compile(
+    r"\b(?:summari[sz]e|summary|recap)\b.*\b(?:conversation|today|we|our|discussed|talked|so far|session)\b"
+    r"|\bwhat (?:have|did) we (?:been )?(?:talk(?:ed|ing)?|discuss(?:ed|ing)?|chat(?:ted|ting)?|cover(?:ed|ing)?)\b"
+    r"|\bwhat we (?:have|'ve|had) (?:been )?(?:talk(?:ed|ing)?|discuss(?:ed|ing)?|chat(?:ted|ting)?|cover(?:ed|ing)?)\b"
+    r"|\b(?:our|the) (?:conversation|discussion|chat) so far\b"
+    r"|\bwhat (?:did|have) we (?:been )?(?:talking|discussing) about\b"
+    r"|\bcatch me up\b"
+    r"|\bwhat (?:did|have) we cover\b",
+    re.IGNORECASE,
+)
+
+
+def is_summary_request(text: str) -> bool:
+    """Return True for natural session-summary requests (not topic summaries)."""
+    return bool(_SUMMARY_REQUEST.search(text or ""))
+
+
+_DO_ANYTHING = ("do anything", "do something", "do something interesting", "do something fun",
+                "something interesting", "something fun", "surprise me", "anything", "entertain me",
+                "say something", "tell me something", "i'm bored", "i am bored", "im bored")
+
+
+_FAREWELL = ("goodbye", "good bye", "bye", "good night", "goodnight", "alvida", "sayonara",
+             "see you", "later friday")
+_CONTRIBUTIONS = [
+    "Here's a tiny thing that made me smile: otters hold hands while they sleep so they don't drift apart.",
+    "Fun fact: honey never really spoils — archaeologists have found edible honey in ancient tombs.",
+    "Random thought: the word 'robot' comes from a Czech play, and it means 'forced labour'. Cheerful, right?",
+    "Something I like: the smell of rain on dry earth has a name — petrichor.",
+    "Here's one: an octopus has three hearts, and two of them stop when it swims. Multitasking is hard.",
+]
+_contribution_index = 0
+
+
+def spontaneous_contribution() -> str:
+    """Return a harmless, rotating conversational contribution (no instructions demanded)."""
+    global _contribution_index
+    line = _CONTRIBUTIONS[_contribution_index % len(_CONTRIBUTIONS)]
+    _contribution_index += 1
+    return line
+
+
+def is_do_anything(user_input: str) -> bool:
+    q = user_input.casefold().strip().rstrip(".?!")
+    return q in _DO_ANYTHING
+
+
+def is_farewell(user_input: str) -> bool:
+    q = user_input.casefold().strip().rstrip(".?!")
+    return q in _FAREWELL
+
+
+def _try_math(text: str) -> str | None:
+    """Evaluate a natural-language arithmetic clause like 'add 6 plus 9'."""
+    from friday.plugins.framework import SafeCalculator
+
+    t = text.casefold()
+    t = re.sub(r"\b(divided by)\b", "/", t)
+    t = re.sub(r"\b(multiplied by|times)\b", "*", t)
+    t = re.sub(r"\b(plus)\b", "+", t)
+    t = re.sub(r"\b(minus)\b", "-", t)
+    t = re.sub(r"\b(add)\b", "", t)
+    t = t.replace("what is", "").replace("what's", "").strip(" ?.=+")
+    if re.fullmatch(r"[\d\s+\-*/().]+", t) and any(op in t for op in "+-*/"):
+        try:
+            ans = SafeCalculator.evaluate(t)
+            rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
+            return f"{t.strip()} = {rendered}"
+        except Exception:
+            return None
+    return None
+
+
+def _deterministic_result(text: str) -> str | None:
+    """Return a deterministic answer/action result for a single clause, else None."""
+    from friday.core.router import get_capability_router
+
+    math = _try_math(text)
+    if math:
+        return math
+    decision = get_capability_router().route(text)
+    if decision.intent == "calculate" and decision.plan:
+        expr = decision.plan[0].args.get("expression", "")
+        if expr:
+            try:
+                from friday.plugins.framework import SafeCalculator
+                ans = SafeCalculator.evaluate(expr)
+                rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
+                return f"{expr} = {rendered}"
+            except Exception:
+                return None
+    result = execute_command(text)
+    if isinstance(result, dict):
+        return result.get("message")
+    return result or None
+
+
+def handle_compound(user_input: str) -> str | None:
+    """Handle simple 'X and Y' requests so no requested action is silently dropped."""
+    parts = re.split(r"\s+and\s+", user_input.strip(), maxsplit=1)
+    if len(parts) != 2:
+        return None
+    first = _deterministic_result(parts[0].strip())
+    second = _deterministic_result(parts[1].strip())
+    if first and second:
+        return f"{first}\n{second}"
+    return None
 
 
 _logger = get_logger("Session")
@@ -134,8 +385,18 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak):
+    from friday.language_config import (
+        active_conversation_language,
+        active_stt_language,
+        is_multilingual_enabled,
+    )
+
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
+    # English-first: STT and conversation default to English; Hindi/Hinglish stay
+    # available only when multilingual mode is explicitly enabled.
+    stt_language = active_stt_language(language)
+    conversation_language = active_conversation_language(language)
     last_input = None
     wake_deadline = 0.0
     load_plugins()
@@ -163,6 +424,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     voice_active = voice_mode or speak
     mic_active = voice_mode
 
+    # Single authoritative audio lifecycle (state + stream ownership + recovery).
+    lifecycle = AudioLifecycle()
+
     # Hardware microphone & STT initialization if voice mode requested
     mic = None
     mic_detector = None
@@ -188,7 +452,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             if mic is None:
                 return False
             if stt_engine is None:
-                stt = WhisperEngine(language=language)
+                stt = WhisperEngine(language=stt_language)
                 if not stt.is_available():
                     return False
                 stt_engine = stt
@@ -197,7 +461,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 speech_end_silence_ms=1200, min_speech_duration_ms=250,
             )
             return True
-        except Exception:
+        except Exception as exc:
+            _logger.warning("Microphone initialization failed: %s", type(exc).__name__)
             return False
 
     if voice_mode:
@@ -214,31 +479,64 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return False
         return True
 
+    def record_turn(text: str) -> None:
+        """Record every response (deterministic, tool, or conversational) in history."""
+        if not text:
+            return
+        conversation_history.append((user_input, text))
+        del conversation_history[:-6]
+        try:
+            persist_turn(user_input, text)
+        except Exception:
+            pass
+
     def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
-        prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
-        print(f"\n{prefix} {clean_text}\n", flush=True)
-        if (voice_active or speak) and clean_text and speech_available():
-            try:
+        try:
+            prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
+            should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
+            if should_speak:
                 engine = speech_engine()
+                if getattr(engine, "supports_stream_audio", lambda: False)():
+                    # Coordinated path: reveal text as each spoken segment starts.
+                    print(f"\n{prefix} ", end="", flush=True)
+                    lifecycle.transition(AudioState.SPEAKING)
+                    coordinator = StreamingTTSCoordinator(tts_engine=engine)
+                    try:
+                        for chunk in coordinator.stream_and_speak_synchronized(iter((clean_text,))):
+                            print(chunk, end="", flush=True)
+                    except KeyboardInterrupt:
+                        engine.stop()
+                    print("\n", flush=True)
+                    lifecycle.transition(AudioState.LISTENING)
+                    if coordinator.output_failed:
+                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                    return
+            print(f"\n{prefix} {clean_text}\n", flush=True)
+            if should_speak:
                 try:
                     if engine.speak(clean_text) is False:
                         print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
                 except KeyboardInterrupt:
                     engine.stop()
-            except Exception:
-                pass
+                except Exception:
+                    pass
+        finally:
+            record_turn(clean_text)
 
-    def get_input() -> str:
-        """Capture input from microphone if active, with seamless keyboard fallback."""
-        nonlocal mic_active, wake_deadline
+    def get_input(_attempt: int = 0) -> str:
+        """Capture input from microphone if active, with bounded recovery.
+
+        Transient CoreAudio/PortAudio failures trigger a bounded number of
+        re-open attempts before falling back to keyboard for this turn. The
+        microphone is never permanently abandoned after a recoverable error.
+        """
+        nonlocal mic_active, wake_deadline, conversation_language
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
 
         import select
-
-        import sounddevice as sd
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=50)
@@ -257,18 +555,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             except queue.Full:
                 overflowed.set()
 
+        stage = "capture"
         try:
             while True:
+                stage = "capture"
                 mic_detector.reset()
                 speech_buffer.clear()
                 preroll.clear()
                 while not audio_frames.empty():
                     audio_frames.get_nowait()
                 overflowed.clear()
-                with sd.InputStream(
-                    samplerate=16000, blocksize=320, channels=1, dtype="int16",
-                    device=mic.index, callback=audio_callback,
-                ):
+                lifecycle.transition(AudioState.LISTENING)
+                with lifecycle.capture(mic, audio_callback):
                     while True:
                         if select.select([sys.stdin], [], [], 0)[0]:
                             line = sys.stdin.readline()
@@ -320,9 +618,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
-                # Close the device during transcription and while speaking.
+                # Stream is closed here (before transcription and while speaking).
+                lifecycle.transition(AudioState.TRANSCRIBING)
+                stage = "transcribe"
                 started = time.perf_counter()
-                res = stt_engine.transcribe_pcm16(bytes(speech_buffer))
+                res = stt_engine.transcribe_pcm16(bytes(speech_buffer),
+                                                  language_hint=conversation_language)
                 _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
                               time.perf_counter() - started, len(speech_buffer) / 32000,
                               mic_detector.endpoint_reason)
@@ -334,22 +635,62 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if res.text.strip():
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
+                elif res.error == "low_confidence" and res.text.strip():
+                    _repeat = ("I'm not sure I heard that clearly — could you repeat it in English?"
+                               if not is_multilingual_enabled() else
+                               "I'm not sure I heard that clearly — could you repeat it in English or Hindi?")
+                    print(f"\n[{_repeat}]", flush=True)
+                    print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                 elif not res.error and res.text.strip():
                     transcribed = res.text.strip()
+                    if is_unsupported_transcription(transcribed, res.language):
+                        _clarify = ("I didn't catch that clearly — could you say it again in English?"
+                                    if not is_multilingual_enabled() else
+                                    "I didn't catch that clearly — could you say it again in English or Hindi?")
+                        print(f"\n[{_clarify}]", flush=True)
+                        print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                        continue
+                    if (res.language or "").casefold() in ("en", "hi") and is_multilingual_enabled():
+                        conversation_language = res.language.casefold()
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
+                    lifecycle.transition(AudioState.THINKING)
+                    lifecycle.reset_recovery()
                     return transcribed
                 else:
                     print("\n[I couldn't transcribe that clearly. Please repeat or type it.]", flush=True)
                 print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         except (KeyboardInterrupt, EOFError):
             raise
-        except Exception:
-            mic_active = False
-            print("\n[Microphone unavailable. Continuing with keyboard input.]", flush=True)
+        except Exception as exc:
+            detail = describe_audio_error(exc)
+            action = classify_audio_failure(stage, _attempt, lifecycle.max_recovery_attempts)
+            if action == "transcribe_fallback":
+                # Transcription is a distinct stage from device capture. A STT
+                # failure must never be mislabeled as a microphone/CoreAudio
+                # problem, and must not consume the device-recovery budget. The
+                # microphone stays armed; only this turn falls back to typing.
+                _logger.warning(
+                    "Transcription failed (%s); microphone remains armed.", detail, exc_info=True
+                )
+                print("\n[Speech recognition failed for that turn. Please repeat or type it.]", flush=True)
+                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                return input("admin: ").strip()
+            if action == "device_retry":
+                lifecycle.transition(AudioState.RECOVERING)
+                _logger.warning(
+                    "Audio capture failed (%s); retrying microphone.", detail, exc_info=True
+                )
+                print("\n[Audio device hiccup; retrying microphone...]", flush=True)
+                return get_input(_attempt + 1)
+            # Capture/device stage, recovery budget exhausted: truthful per-turn
+            # keyboard fallback. The microphone is never permanently abandoned.
+            _logger.warning("Microphone unavailable after recovery: %s", detail)
+            print("\n[Microphone temporarily unavailable; type for now. It will retry next turn.]", flush=True)
             return input("admin: ").strip()
 
+    user_input = ""
     while True:
         try:
             user_input = get_input()
@@ -468,6 +809,28 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response("I can’t process sensitive or private information.")
             continue
 
+        # Farewell ends a voice session cleanly instead of looping back to the
+        # microphone. In text mode the model handles it naturally (no canned text).
+        if is_farewell(user_input) and mic_active:
+            display_response("Goodbye — take care. I'll be right here whenever you need me.")
+            break
+
+        # "Do anything" -> a spontaneous, harmless conversational contribution.
+        if is_do_anything(user_input):
+            display_response(spontaneous_contribution())
+            continue
+
+        # Session summary is generated from the actual recorded conversation.
+        if is_summary_request(user_input):
+            display_response(summarize_conversation(conversation_history))
+            continue
+
+        # Compound "X and Y" requests: handle both authorized actions.
+        compound = handle_compound(user_input)
+        if compound:
+            display_response(compound)
+            continue
+
         # Conversational turns (greetings, identity, social pleasantries, Hindi/Hinglish)
         # are generated by the language model so replies stay natural and context-aware.
         # Only deterministic factual lookups are answered locally.
@@ -583,7 +946,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response(result)
             continue
 
-        # 7. Conversational Streaming AI via Local Ollama / Brain
+        # 7. Grounded runtime self-knowledge (connectivity / mode / provider)
+        runtime_answer = answer_runtime_state_question(user_input)
+        if runtime_answer:
+            display_response(runtime_answer)
+            continue
+
+        # 8. Conversational Streaming AI via Local Ollama / Brain
         context = _conversation_context(user_input, conversation_history)
         response_chunks = []
         try:
@@ -594,12 +963,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             stream_gen = ask_friday_stream(user_input, local_context=context)
             if speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
-                for chunk in coordinator.stream_and_speak(stream_gen):
+                if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
+                    lifecycle.transition(AudioState.SPEAKING)
+                    chunks_iter = coordinator.stream_and_speak_synchronized(stream_gen)
+                else:
+                    chunks_iter = coordinator.stream_and_speak(stream_gen)
+                for chunk in chunks_iter:
                     clean_chunk = sanitize_terminal_text(chunk)
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
+                lifecycle.transition(AudioState.LISTENING)
                 if coordinator.output_failed:
-                    print("\n[Some audio could not be played. Check the output device and local voice assets.]")
+                    print("\n[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
             else:
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)
@@ -615,9 +990,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response(response)
 
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
-            conversation_history.append((user_input, response))
-            del conversation_history[:-6]
-            persist_turn(user_input, response)
+            record_turn(response)
 
 if __name__ == "__main__":
     run_friday()

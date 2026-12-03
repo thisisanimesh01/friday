@@ -146,10 +146,14 @@ class SpeechEndpointDetector:
 
         self._elapsed_s += frame_s
         silence_limit_s = self.speech_end_silence_ms / 1000
-        # Short utterances tolerate less trailing silence than longer speech.
-        # Keep the configured silence bound for longer utterances.
-        if self._speech_s >= self.min_speech_duration_ms / 1000 and silence_limit_s >= 0.6:
-            silence_limit_s = min(silence_limit_s, max(0.55, silence_limit_s * 0.55 + self._speech_s * 0.18))
+        # Tolerate natural mid-utterance pauses: never collapse the trailing
+        # silence window below a comfortable floor (~0.85 s), so a brief pause
+        # to think is not mistaken for the end of the utterance. Only the hard
+        # max_recording limit forces a "limit" endpoint.
+        if self._speech_s >= self.min_speech_duration_ms / 1000 and silence_limit_s > 0.85:
+            silence_limit_s = max(
+                0.85, min(silence_limit_s, silence_limit_s * 0.7 + self._speech_s * 0.15)
+            )
         if self._elapsed_s >= self.max_recording_s or self._silence_s >= silence_limit_s:
             completed = self._speech_s >= self.min_speech_duration_ms / 1000
             limit_reached = self._elapsed_s >= self.max_recording_s

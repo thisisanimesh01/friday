@@ -43,9 +43,13 @@ def test_guidance_trimmed_keeps_safety_and_drops_redundant(monkeypatch):
     # Redundant guidance removed (covered by personality prompt + deterministic routers).
     assert "Omit repeated greetings" not in guidance
     assert "For educational questions" not in guidance
-    # Still instructs language + directness.
-    assert "current language" in guidance
+    # English-first default instructs English + directness.
+    assert "Answer in English" in guidance
     assert "directly" in guidance
+    # Multilingual mode (inactive by default) retains the language-flexible rule.
+    monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
+    ml_guidance = _capture_messages(monkeypatch)[1]["content"]
+    assert "current language" in ml_guidance
 
 
 def test_personality_prompt_verbatim(monkeypatch):
@@ -62,8 +66,11 @@ def test_context_is_relevance_gated():
     # Follow-up marker pulls the most recent turns.
     assert "rainbow" in _conversation_context("why", history).lower() or \
            "stock" in _conversation_context("why", history).lower()
-    # Unrelated query with no token overlap injects nothing.
-    assert _conversation_context("qwzz unrelated topic", history) == ""
+    # Unrelated query keeps the most recent turn for continuity but drops older,
+    # unrelated turns so stale dialogue is not injected.
+    ctx = _conversation_context("qwzz unrelated topic", history)
+    assert "stock" in ctx.lower()
+    assert "rainbow" not in ctx.lower()
 
 
 def test_sensitive_input_blocked_independent_of_llm():

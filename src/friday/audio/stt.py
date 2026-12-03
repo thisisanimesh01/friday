@@ -105,12 +105,18 @@ class WhisperEngine:
         else:
             logger.debug("Local Whisper initialized in %.3fs", time.perf_counter() - started)
 
-    def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000) -> TranscriptionResult:
-        """Transcribe raw 16kHz mono PCM16 bytes locally."""
+    def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000,
+                         language_hint: str | None = None) -> TranscriptionResult:
+        """Transcribe raw 16kHz mono PCM16 bytes locally.
+
+        ``language_hint`` (e.g. 'hi' or 'en') biases detection without forcing it,
+        so English / Hindi / Hinglish are handled naturally.
+        """
         if not pcm_bytes or sample_rate <= 0:
             return TranscriptionResult(text="", language=self.language, duration_s=0.0)
 
         duration = len(pcm_bytes) / (sample_rate * 2)
+        hint = (language_hint or self.language or "auto").strip() or "auto"
 
         # 1. Try local whisper-cli binary if configured
         if self.binary_path and self.model_path and os.path.exists(self.model_path):
@@ -127,17 +133,37 @@ class WhisperEngine:
                 output = np.arange(round(audio_data.size * 16000 / sample_rate)) * (sample_rate / 16000)
                 audio_data = np.interp(output, np.arange(audio_data.size), audio_data).astype(np.float32)
 
-            kwargs = {"initial_prompt": "Friday"}
-            if self.language and self.language != "auto":
-                kwargs["language"] = self.language
+            # Multilingual, low-drift configuration: transcribe (never translate),
+            # do not condition on previous text (prevents English/Urdu drift on
+            # Hinglish), and bias detection with a language-aware initial prompt.
+            lang_word = {"hi": "Hindi", "en": "English"}.get(hint, "")
+            prompt = "Friday. " + (f"{lang_word} conversation." if lang_word else "")
+            kwargs = {
+                "initial_prompt": prompt,
+                "task": "transcribe",
+                "condition_on_previous_text": False,
+                "no_speech_threshold": 0.6,
+                "log_prob_threshold": -1.0,
+            }
+            if hint and hint != "auto":
+                kwargs["language"] = hint
 
             segments, info = model.transcribe(audio_data, **kwargs)
-            text = " ".join(seg.text for seg in segments).strip()
-            detected_lang = getattr(info, "language", self.language)
+            seg_list = list(segments)
+            text = " ".join(seg.text for seg in seg_list).strip()
+            detected_lang = getattr(info, "language", hint)
+            logprobs = [getattr(seg, "avg_logprob", 0.0) for seg in seg_list]
+            confidence = 1.0
+            if logprobs:
+                import math
+                confidence = max(0.0, min(1.0, math.exp(sum(logprobs) / len(logprobs))))
+            error = "low_confidence" if (text and confidence < 0.5) else None
             return TranscriptionResult(
                 text=text,
                 language=detected_lang,
                 duration_s=round(duration, 2),
+                confidence=confidence,
+                error=error,
             )
         except ImportError:
             pass

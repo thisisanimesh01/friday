@@ -76,9 +76,11 @@ class PersonalityConfig:
         if verbosity not in ("concise", "adaptive", "detailed"):
             verbosity = "adaptive"
 
-        lang = os.getenv("FRIDAY_LANGUAGE", "auto").lower()
+        from friday.language_config import is_multilingual_enabled
+
+        lang = os.getenv("FRIDAY_LANGUAGE", "auto" if is_multilingual_enabled() else "en").lower()
         if lang not in ("auto", "en", "hi", "hinglish"):
-            lang = "auto"
+            lang = "auto" if is_multilingual_enabled() else "en"
 
         raw_addr = os.getenv("FRIDAY_FORM_OF_ADDRESS", "").strip()
         form_of_address = raw_addr if raw_addr else None

@@ -303,10 +303,27 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
     prompt = sanitize_prompt(prompt)
     system_prompt = build_personality_system_prompt()
 
+    from friday.language_config import is_multilingual_enabled
+
     messages = [{"role": "system", "content": system_prompt}]
+    if is_multilingual_enabled():
+        language_rule = (
+            "Answer in the user's current language unless requested otherwise, and "
+            "understand Roman-script Hindi (Hinglish) such as 'Tum kasi ho' semantically. "
+        )
+    else:
+        language_rule = "Answer in English. "
     guidance = (
-        "Answer in the user's current language unless requested otherwise, and answer "
-        "the current request directly. "
+        language_rule
+        + "Answer the current request directly. "
+        "Continue the conversation naturally and warmly, with variety; do not append "
+        "offers of assistance or ask what the user wants to do next unless it is "
+        "genuinely helpful, and do not repeat the same closing question. "
+        "Treat casual messages as conversation, not as tasks. "
+        "Address the user like a friend rather than with honorifics. "
+        "Never write bracketed placeholders such as '[Calculator shows the result]' "
+        "or claim an app opened or an action ran unless a tool result is present in "
+        "the supplied context. "
         "Never claim to have used tools, inspected the desktop, or checked current "
         "information unless the supplied context contains a result."
     )
@@ -335,6 +352,9 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
             "stream": True,
             "options": {
                 "num_ctx": OLLAMA_NUM_CTX,
+                "temperature": 0.7,
+                "top_p": 0.9,
+                "repeat_penalty": 1.1,
                 "num_predict": int(
                     os.getenv("OLLAMA_NUM_PREDICT")
                     or (512 if any(k in prompt.lower() for k in ("detail", "story", "explain", "code", "python", "write", "list")) else 160)
