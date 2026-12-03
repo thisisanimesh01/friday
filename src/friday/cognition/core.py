@@ -15,6 +15,13 @@ from __future__ import annotations
 
 import time
 
+from friday.cognition.contextual_interpretation import (
+    has_action_clause,
+    is_conversational_followup,
+    is_correction,
+    needs_action_target,
+    starts_new_topic,
+)
 from friday.cognition.contracts import (
     ModelRequest,
     SessionContext,
@@ -23,17 +30,14 @@ from friday.cognition.contracts import (
     TurnOutcome,
 )
 from friday.cognition.model_selector import ModelSelector, SelectionDecision, SelectionStrategy
-from friday.cognition.nlu import NaturalLanguageInterpreter, get_interpreter
+from friday.cognition.nlu import get_interpreter
 from friday.cognition.nlu_contracts import (
-    CompoundSegment,
-    Entity,
     EntityType,
     IntentCategory,
-    Interpretation,
 )
 from friday.cognition.reasoning import get_reasoner
 from friday.cognition.reasoning_contracts import Strategy
-from friday.runtime_mode import get_mode, is_offline_mode, is_private_mode
+from friday.security.privacy_guard import references_protected_location
 
 
 class CognitiveCore:
@@ -125,6 +129,16 @@ class CognitiveCore:
                 record=record, terminate=terminate,
                 timing_ms=round((time.perf_counter() - started) * 1000, 2),
             )
+
+        def request_model(request: ModelRequest) -> TurnOutcome:
+            return TurnOutcome(
+                kind=TurnKind.MODEL, model_request=request, effects=effects, record=True,
+                timing_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
+
+        if references_protected_location(user_input):
+            effects.clear_pending = pending is not None
+            return respond("FRIDAY can't access protected information.")
 
         # Deterministic voice-mode commands.
         if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
@@ -221,6 +235,14 @@ class CognitiveCore:
             return respond("That looks like a quoted instruction or example, "
                            "so I won't execute it.")
 
+        if needs_action_target(user_input):
+            return respond("Which target do you want FRIDAY to use?")
+
+        if interpretation.is_compound and has_action_clause(
+            [segment.text for segment in interpretation.segments]
+        ):
+            return respond("Please give FRIDAY each action separately so it can be checked.")
+
         # ── Unified model selection (Phase 1.4) ────────────────────────────
         # Single authoritative model-selector component that evaluates deterministic
         # solvability, privacy classification, connectivity, and resource constraints.
@@ -241,19 +263,6 @@ class CognitiveCore:
                 return respond(reasoning.answer)
             # Fall through if deterministic not answerable despite selector decision
 
-        elif decision.strategy == SelectionStrategy.LOCAL_OLLAMA:
-            # Local Ollama inference - one on-device model call
-            try:
-                from friday.brain import ask_friday_stream
-                response_text = "".join(ask_friday_stream(
-                    interpretation.normalized, local_context=str(history)
-                ))
-                return respond(response_text, speak=False)
-            except Exception:  # noqa: BLE001
-                # Graceful fallback to limitation if local model unavailable
-                return respond("I'm having trouble accessing the local model. "
-                               "Please try again in a moment.")
-
         elif decision.strategy == SelectionStrategy.LIMITATION:
             # Truthful limitation response, 0 model calls
             return respond("I don't have a reliable answer for that yet.")
@@ -271,6 +280,14 @@ class CognitiveCore:
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
                 return respond(reasoning.answer)
 
+        if starts_new_topic(user_input):
+            effects.clear_history = True
+            return request_model(self._model_request(user_input, []))
+        if is_correction(user_input) or is_conversational_followup(user_input):
+            model_request = self._model_request(user_input, history)
+            if model_request.local_context:
+                return request_model(model_request)
+            return respond("What would you like FRIDAY to refer to?")
         if interpretation.category == IntentCategory.AMBIGUOUS and interpretation.ambiguous:
             return respond(interpretation.clarification or "Could you clarify what you'd like?")
         if interpretation.category == IntentCategory.SESSION_CONTROL:
@@ -400,14 +417,7 @@ class CognitiveCore:
             return respond(runtime_answer)
 
         # Ordinary conversation: exactly one model invocation (executed by app).
-        model_request = self._model_request(user_input, history)
-        return TurnOutcome(
-            kind=TurnKind.MODEL,
-            model_request=model_request,
-            effects=effects,
-            record=True,
-            timing_ms=round((time.perf_counter() - started) * 1000, 2),
-        )
+        return request_model(self._model_request(user_input, history))
 
 
 def get_core() -> CognitiveCore:

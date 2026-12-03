@@ -63,14 +63,10 @@ def test_personality_prompt_verbatim(monkeypatch):
 def test_context_is_relevance_gated():
     history = [("What is a rainbow?", "A rainbow is light bent by raindrops."),
                ("Tell me about the stock market.", "Stocks are shares of companies.")]
-    # Follow-up marker pulls the most recent turns.
-    assert "rainbow" in _conversation_context("why", history).lower() or \
-           "stock" in _conversation_context("why", history).lower()
-    # Unrelated query keeps the most recent turn for continuity but drops older,
-    # unrelated turns so stale dialogue is not injected.
-    ctx = _conversation_context("qwzz unrelated topic", history)
-    assert "stock" in ctx.lower()
-    assert "rainbow" not in ctx.lower()
+    followup = _conversation_context("why", history).lower()
+    assert "stock" in followup
+    assert "rainbow" not in followup
+    assert _conversation_context("qwzz unrelated topic", history) == ""
 
 
 def test_sensitive_input_blocked_independent_of_llm():

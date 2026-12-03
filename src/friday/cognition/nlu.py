@@ -85,7 +85,7 @@ _APP_NAMES = [
     "System Settings", "Finder", "Calendar", "Photos", "Maps", "Weather",
 ]
 _APP_ALT = "|".join(re.escape(a) for a in sorted(_APP_NAMES, key=len, reverse=True))
-_ACTION_VERBS = r"(?:open|launch|start|run|quit|close|kill|force quit|search for|play)"
+_ACTION_VERBS = r"(?:open|launch|start)"
 _EXPLICIT_ACTION_RE = re.compile(
     rf"^\s*(?:please\s+)?(?:go ahead and\s+)?{_ACTION_VERBS}\s+(?:the\s+|my\s+)?(?P<app>{_APP_ALT})\b",
     re.IGNORECASE,
@@ -117,7 +117,6 @@ _VAGUE_IMPERATIVE_RE = re.compile(
     r")\s*[?!.]*\s*$",
     re.IGNORECASE,
 )
-_APP_MENTION_RE = re.compile(rf"\b(?P<app>{_APP_ALT})\b", re.IGNORECASE)
 
 # ── memory operations ───────────────────────────────────────────────────────
 _MEMORY_RE = re.compile(
@@ -241,16 +240,15 @@ class NaturalLanguageInterpreter:
                               confidence=0.5 if ambiguous else 0.85)
 
         # Indirect action (polite request) — only with an explicit app + verb.
-        if _INDIRECT_ACTION_RE.search(normalized):
-            m_app = _APP_MENTION_RE.search(normalized)
-            has_verb = re.search(_ACTION_VERBS, lowered) is not None
-            if m_app and has_verb:
+        if prefix := _INDIRECT_ACTION_RE.match(normalized):
+            offset = prefix.end()
+            if m_app := _EXPLICIT_ACTION_RE.match(normalized[offset:]):
                 app = m_app.group("app")
                 return self._make(
                     original, normalized, IntentCategory.INDIRECT_ACTION,
                     requested_operation="launch_app",
                     entities=[self._entity(EntityType.APPLICATION, app, app,
-                                           m_app.start("app"), m_app.end("app"))],
+                                           offset + m_app.start("app"), offset + m_app.end("app"))],
                     provenance="semantic", confidence=0.7,
                 )
             # Polite request without a concrete target is ambiguous.

@@ -1,0 +1,79 @@
+"""Select bounded conversational reference data without rewriting commands."""
+
+from __future__ import annotations
+
+import re
+
+_FOLLOW_UP = re.compile(
+    r"^(?:why[?!.]*$|how so[?!.]*$|continue|go on|what else|another example|"
+    r"tell me more|give (?:me )?another example|can you elaborate)\b"
+)
+_CORRECTION = re.compile(
+    r"^(?:actually[ ,]+|sorry[ ,]+i meant\b|i meant\b|no[ ,]+i meant\b|"
+    r"correction\b|make that\b|instead[ ,])"
+)
+_REFERENCE = re.compile(
+    r"\b(?:it|its|that|this|they|them|those|these|he|she|there|"
+    r"the former|the latter|the first one|the second one|the previous answer)\b"
+)
+_TOPIC_CHANGE = re.compile(
+    r"^(?:new topic\b|change (?:the )?topic\b|switch(?:ing)? topics?\b|"
+    r"unrelated(?: question)?\b|on another note\b)"
+)
+_ACTION_REFERENCE = re.compile(
+    r"^(?:(?:can|could|would|will) you |please )*"
+    r"(?:open|launch|close|quit|delete|remove|move|run|execute|send|play)\s+"
+    r"(?:it|that|this|them|those|these|the (?:same|previous) one)\b"
+)
+_CONTEXT_FREE = re.compile(r"^(?:hi|hey|hello|good morning|thanks|thank you|okay)[!?. ]*$")
+
+
+def needs_action_target(text: str) -> bool:
+    """A conversational reference cannot supply an executable action target."""
+    return bool(_ACTION_REFERENCE.match(text.casefold().strip()))
+
+
+def select_context(text: str, history: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Use at most the immediate exchange, and only for a contextual request."""
+    query = text.casefold().strip().rstrip("?.!")
+    if not history or starts_new_topic(query):
+        return []
+    question, answer = history[-1]
+    if not answer.strip() or _CONTEXT_FREE.fullmatch(question.casefold().strip()):
+        return []
+    if _FOLLOW_UP.match(query) or _CORRECTION.match(query) or _REFERENCE.search(query):
+        return [(question, answer)]
+    generic = {"about", "could", "describe", "explain", "please", "should", "tell", "what", "would"}
+    current_words = set(re.findall(r"[^\W\d_]{4,}", query)) - generic
+    previous_words = set(re.findall(r"[^\W\d_]{4,}", question.casefold()))
+    return [(question, answer)] if len(current_words & previous_words) >= 2 else []
+
+
+def is_conversational_followup(text: str) -> bool:
+    """Recognize language-only follow-ups that may otherwise look ambiguous."""
+    query = text.casefold().strip()
+    return bool(
+        _FOLLOW_UP.match(query)
+        or re.match(r"^(?:(?:can|could|would) you )?(?:compare|describe|explain)\s", query)
+        and _REFERENCE.search(query)
+    )
+
+
+_ACTION_CLAUSE = re.compile(
+    r"^(?:(?:can|could|would|will) you |please )*"
+    r"(?:open|launch|close|quit|delete|remove|move|run|execute|send|play|"
+    r"sleep|restart|shut down|empty|forget|remember)\b"
+)
+
+
+def has_action_clause(clauses: list[str]) -> bool:
+    """Keep mixed action clauses out of the legacy single-action path."""
+    return any(_ACTION_CLAUSE.match(clause.casefold().strip()) for clause in clauses)
+
+
+def starts_new_topic(text: str) -> bool:
+    return bool(_TOPIC_CHANGE.match(text.casefold().strip()))
+
+
+def is_correction(text: str) -> bool:
+    return bool(_CORRECTION.match(text.casefold().strip()))
