@@ -74,6 +74,61 @@ def is_last_message_query(query: str) -> bool:
     ]
     return any(t in query for t in triggers)
 
+def is_unsupported_transcription(text: str, language: str) -> bool:
+    """Return True if a transcript is likely a mis-recognition in an unrelated language.
+
+    Flags CJK output (e.g. spurious Chinese during English/Hinglish speech) and
+    non-ASCII text whose detected language is outside the supported set
+    (English / Hindi / auto). Roman Hindi is ASCII, so it is never flagged.
+    """
+    detected = (language or "").casefold()
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+    unsupported = detected not in ("", "en", "hi", "auto") and not text.isascii()
+    return has_cjk or unsupported
+
+
+def answer_runtime_state_question(user_input: str) -> str | None:
+    """Answer connectivity / operating-mode questions from verified runtime state.
+
+    Distinguishes the FRIDAY process running, internet availability, operating
+    mode, cloud-provider availability and local inference, so the model never
+    has to guess and can never falsely claim connectivity or tool execution.
+    """
+    from friday import runtime_mode
+
+    q = user_input.casefold().strip().rstrip("?.!")
+    mode = runtime_mode.get_mode()
+
+    if any(p in q for p in (
+        "are you online", "am i online", "do you have internet", "is the internet",
+        "are you connected", "are you offline", "do you have a connection",
+        "do you have network", "is there internet",
+    )):
+        if mode == "private":
+            return "I'm running, but this is a private session, so external networking is blocked."
+        if mode == "offline":
+            return "I'm running locally, but I'm offline right now — no internet in this mode."
+        internet = runtime_mode.check_internet_available()
+        if internet:
+            return "I'm running and the internet is available right now."
+        return "I'm running, but I can't reach the internet right now, so I'm on local inference."
+
+    if any(p in q for p in (
+        "what mode", "operating mode", "which mode", "are you in hybrid",
+        "are you in online mode", "are you in offline mode", "are you in private mode",
+    )):
+        if mode == "hybrid":
+            return "I'm running in HYBRID mode, using online capabilities when the internet is available and local inference otherwise."
+        return f"I'm running in {mode.upper()} mode."
+
+    if "cloud" in q or "provider" in q:
+        provider = runtime_mode.cloud_provider_available()
+        return ("The cloud provider is available." if provider
+                else "The cloud provider isn't available, so I'm using local inference.")
+
+    return None
+
+
 def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
     """Send only relevant successful dialogue from the current session."""
     query = user_input.casefold().strip().rstrip("?.!")
@@ -362,6 +417,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
                 elif not res.error and res.text.strip():
                     transcribed = res.text.strip()
+                    if is_unsupported_transcription(transcribed, res.language):
+                        print("\n[I didn't catch that clearly — could you say it again in English or Hindi?]", flush=True)
+                        print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                        continue
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
@@ -617,7 +676,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response(result)
             continue
 
-        # 7. Conversational Streaming AI via Local Ollama / Brain
+        # 7. Grounded runtime self-knowledge (connectivity / mode / provider)
+        runtime_answer = answer_runtime_state_question(user_input)
+        if runtime_answer:
+            display_response(runtime_answer)
+            continue
+
+        # 8. Conversational Streaming AI via Local Ollama / Brain
         context = _conversation_context(user_input, conversation_history)
         response_chunks = []
         try:
