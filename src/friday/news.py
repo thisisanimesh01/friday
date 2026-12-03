@@ -3,6 +3,8 @@ import os
 import re
 from dotenv import load_dotenv
 
+from friday.runtime_mode import legacy_external_get
+
 load_dotenv()
 
 API_KEY = os.getenv("NEWS_API_KEY")
@@ -63,7 +65,7 @@ def detect_category(query):
 def fetch_indian_news_fast(params, num_articles):
     try:
         url = "https://newsdata.io/api/1/news"
-        response = requests.get(url, params=params, timeout=4)
+        response = legacy_external_get(url, params=params, timeout=4)
         data = response.json()
 
         articles = data.get("results", [])
@@ -114,7 +116,7 @@ def fetch_newsapi(query, cleaned_query, category, num_articles, is_indian):
     else:
         params["q"] = cleaned_query if cleaned_query else "latest"
 
-    response = requests.get(url, params=params, timeout=6)
+    response = legacy_external_get(url, params=params, timeout=6)
     data = response.json()
 
     if data.get("status") != "ok":

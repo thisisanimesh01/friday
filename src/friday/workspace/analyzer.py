@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import tomllib
 
-from friday.workspace.scanner import ProjectIndex
+from friday.workspace.scanner import DEFAULT_MAX_FILE_SIZE_BYTES, ProjectIndex
 from friday.workspace.security import is_safe_project_path, sanitize_untrusted_content
 
 
@@ -129,36 +131,40 @@ def _parse_package_json(content: str) -> tuple[list[str], list[str], list[str]]:
     return deps, dev_deps, entries
 
 
+def _read_git_metadata_file(project_root: Path, path: Path) -> str:
+    if not is_safe_project_path(project_root, path):
+        return ""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return ""
+            limit = DEFAULT_MAX_FILE_SIZE_BYTES
+            data = source.read(limit + 1)
+            return data.decode("utf-8", errors="replace") if len(data) <= limit else ""
+    except OSError:
+        return ""
+
+
 def _read_git_metadata(project_root: Path) -> GitMetadata:
-    """Read .git/HEAD and .git/config directly without executing git subprocesses."""
+    """Read bounded, confined .git metadata without executing git subprocesses."""
     git_dir = project_root / ".git"
-    if not git_dir.exists() or git_dir.is_symlink() or not git_dir.is_dir():
+    if not is_safe_project_path(project_root, git_dir) or not git_dir.is_dir():
         return GitMetadata(is_git_repo=False)
 
-    branch: str | None = None
-    head_file = git_dir / "HEAD"
-    if head_file.exists() and not head_file.is_symlink():
-        try:
-            head_text = head_file.read_text(encoding="utf-8", errors="replace").strip()
-            if head_text.startswith("ref: refs/heads/"):
-                branch = head_text[len("ref: refs/heads/") :]
-            elif head_text:
-                branch = head_text[:12]
-        except OSError:
-            pass
+    head_text = _read_git_metadata_file(project_root, git_dir / "HEAD").strip()
+    branch = None
+    if head_text.startswith("ref: refs/heads/"):
+        branch = head_text[len("ref: refs/heads/") :]
+    elif head_text:
+        branch = head_text[:12]
 
-    remote_url: str | None = None
-    config_file = git_dir / "config"
-    if config_file.exists() and not config_file.is_symlink():
-        try:
-            cfg_text = config_file.read_text(encoding="utf-8", errors="replace")
-            m = re.search(r'\[remote\s+"origin"\][^\[]*?url\s*=\s*(.+)', cfg_text)
-            if m:
-                raw_url = m.group(1).strip()
-                # Strip any embedded credentials in remote URL
-                remote_url = re.sub(r"://[^/@]+@", "://[REDACTED]@", raw_url)
-        except OSError:
-            pass
+    remote_url = None
+    cfg_text = _read_git_metadata_file(project_root, git_dir / "config")
+    if match := re.search(r'\[remote\s+"origin"\][^\[]*?url\s*=\s*(.+)', cfg_text):
+        # Strip any embedded credentials in remote URL.
+        remote_url = re.sub(r"://[^/@]+@", "://[REDACTED]@", match.group(1).strip())
 
     return GitMetadata(is_git_repo=True, branch=branch, remote_url=remote_url)
 

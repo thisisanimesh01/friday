@@ -6,41 +6,33 @@ from datetime import datetime
 
 from dotenv import load_dotenv
 
+from friday.runtime_mode import is_online_mode
+
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT")
-CHAT_ID = os.getenv("CHAT_ID")
 
-def send_telegram(message):
-    if not BOT_TOKEN or not CHAT_ID:
-        return
-    try:
-        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-        data = {"chat_id": CHAT_ID, "text": message}
-        requests.post(url, data=data, timeout=8)
-    except Exception:
-        pass
 
 def set_reminder(reminder_time, message):
     def reminder_thread():
         while True:
             now = datetime.now().strftime("%H:%M")
             if now == reminder_time:
-                send_telegram(f"Reminder: {message}")
+                print(f"\nReminder: {message}", flush=True)
                 break
             time.sleep(30)
 
     threading.Thread(target=reminder_thread, daemon=True).start()
 
-def send_telegram_to(chat_id, message):
-    if not BOT_TOKEN:
-        return
+def send_telegram_to(chat_id, message) -> bool:
+    """Send an explicitly requested Telegram message while in online mode."""
+    if not is_online_mode() or not BOT_TOKEN:
+        return False
     try:
         url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-        data = {
-            "chat_id": chat_id,
-            "text": message
-        }
-        requests.post(url, data=data, timeout=8)
-    except Exception:
-        pass
+        response = requests.post(
+            url, data={"chat_id": chat_id, "text": message}, timeout=8, allow_redirects=False,
+        )
+        return response.status_code == 200 and response.json().get("ok") is True
+    except (requests.RequestException, ValueError):
+        return False

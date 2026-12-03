@@ -26,12 +26,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable
 
-import requests
 from friday.logger import get_logger
-
 from friday.network.gateway import NetworkGateway, get_network_gateway
 from friday.network.search import SearchResponse, WebSearchEngine, get_web_search_engine
 from friday.network.website import ParsedWebsite, WebsiteUnderstandingEngine
+from friday.runtime_mode import post_to_local_ollama
 from friday.security.privacy_guard import get_workspace_path, validate_workspace_path
 
 logger = get_logger("IntelligentResearch")
@@ -360,7 +359,7 @@ class IntelligentResearchEngine:
         )
 
         try:
-            res = requests.post(
+            res = post_to_local_ollama(
                 OLLAMA_API_URL,
                 json={
                     "model": DEFAULT_MODEL,
@@ -407,7 +406,7 @@ class IntelligentResearchEngine:
 
         answer = ""
         try:
-            res = requests.post(
+            res = post_to_local_ollama(
                 OLLAMA_API_URL,
                 json={"model": DEFAULT_MODEL, "prompt": prompt, "stream": False, "options": {"temperature": 0.2}},
                 timeout=10,

@@ -1,5 +1,6 @@
 """Regression tests for Friday CLI launcher and core dependencies."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -175,13 +176,23 @@ def test_cli_launcher_from_diverse_working_directories(tmp_path):
         assert proc_h.returncode == 0, f"Failed -h from {cwd}: {proc_h.stderr}"
         assert "usage: friday" in proc_h.stdout
 
-        # Check interactive dry-run 'm' with empty stdin (instant exit)
+        # Check interactive dry-run 'm' with empty stdin (instant exit).
+        # Isolate from host audio hardware so a real microphone cannot make the
+        # CLI block on capture; this exercises the deterministic no-mic fallback.
+        shadow = tmp_path / "no_audio_shadow"
+        shadow.mkdir(exist_ok=True)
+        (shadow / "sounddevice.py").write_text(
+            "raise ImportError('audio hardware disabled for test isolation')\n"
+        )
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(shadow) + os.pathsep + env.get("PYTHONPATH", "")
         proc_m = subprocess.run(
             [sys.executable, str(main_py), "m"],
             input="",
             capture_output=True,
             text=True,
             cwd=cwd,
+            env=env,
             timeout=10,
             check=False,
         )

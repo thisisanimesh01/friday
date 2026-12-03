@@ -31,6 +31,8 @@ import re
 import secrets
 import struct
 import subprocess
+import tempfile
+import threading
 import time
 import uuid
 import zlib
@@ -62,12 +64,14 @@ class SingleUseCaptureAuthorization:
     issued_at: float
     timeout_s: float = 30.0
     consumed: bool = False
+    display_index: int = 1
 
     def is_valid(
         self,
         mode: str,
         target: str | None = None,
         geometry: tuple[int, int, int, int] | None = None,
+        display_index: int = 1,
     ) -> tuple[bool, str]:
         if self.consumed:
             return False, "Capture authorization token has already been consumed."
@@ -75,10 +79,12 @@ class SingleUseCaptureAuthorization:
             return False, f"Capture authorization expired after {self.timeout_s}s."
         if self.mode != mode:
             return False, f"Authorization token mode mismatch (expected '{self.mode}', requested '{mode}')."
-        if self.target and target and self.target != target:
+        if self.target != target:
             return False, f"Authorization token target mismatch (expected '{self.target}', requested '{target}')."
-        if self.geometry and geometry and self.geometry != geometry:
+        if self.geometry != geometry:
             return False, f"Authorization token geometry mismatch (expected '{self.geometry}', requested '{geometry}')."
+        if self.display_index != display_index:
+            return False, "Authorization token display mismatch."
         return True, "Valid"
 
     def consume(self) -> None:
@@ -87,6 +93,7 @@ class SingleUseCaptureAuthorization:
 
 
 _ACTIVE_CAPTURE_AUTH: SingleUseCaptureAuthorization | None = None
+_CAPTURE_AUTH_LOCK = threading.Lock()
 
 
 def issue_single_use_capture_authorization(
@@ -94,6 +101,8 @@ def issue_single_use_capture_authorization(
     target: str | None = None,
     geometry: tuple[int, int, int, int] | None = None,
     timeout_s: float = 30.0,
+    *,
+    display_index: int = 1,
 ) -> SingleUseCaptureAuthorization:
     """Issue a fresh, cryptographically bound single-use capture authorization token."""
     global _ACTIVE_CAPTURE_AUTH
@@ -104,17 +113,17 @@ def issue_single_use_capture_authorization(
         geometry=geometry,
         issued_at=time.time(),
         timeout_s=timeout_s,
+        display_index=display_index,
     )
-    _ACTIVE_CAPTURE_AUTH = token
-    logger.info(f"Issued cryptographic single-use capture authorization {token.nonce[:8]}... for mode '{mode}'")
+    with _CAPTURE_AUTH_LOCK:
+        _ACTIVE_CAPTURE_AUTH = token
     return token
 
 
 def revoke_capture_authorization() -> None:
     """Revoke any active capture authorization immediately."""
     global _ACTIVE_CAPTURE_AUTH
-    if _ACTIVE_CAPTURE_AUTH:
-        logger.info(f"Revoked capture authorization {_ACTIVE_CAPTURE_AUTH.nonce}")
+    with _CAPTURE_AUTH_LOCK:
         _ACTIVE_CAPTURE_AUTH = None
 
 
@@ -440,7 +449,7 @@ def capture_screen(
         target_window: Optional target window / application name
         output_filename: Optional target filename (strictly in workspace/screenshots/)
         dry_run: If True, previews command without acquiring pixels or creating files
-        auth_token: Optional single-use authorization token nonce
+        auth_token: Single-use authorization token nonce required for live capture
         simulated: If True, uses synthetic fixture rather than live screencapture
     """
     t0 = time.time()
@@ -457,13 +466,6 @@ def capture_screen(
         rx, ry, rw, rh = region
         if rw <= 0 or rh <= 0 or rx < 0 or ry < 0:
             return {"error": f"Invalid region dimensions: width={rw}, height={rh}, x={rx}, y={ry}."}
-
-    # 3. PrivacyGuard Pre-Flight Check (Fail-closed)
-    if is_protected_content_visible_on_screen():
-        return {
-            "error": "Capture blocked: A visible window on display references protected privacy locations.",
-            "privacy_guard": "FAIL_CLOSED",
-        }
 
     if target_window:
         if is_path_permanently_protected(target_window) or "me and she" in target_window.lower():
@@ -495,80 +497,85 @@ def capture_screen(
             "message": f"[DRY-RUN] Previewed {clean_mode} capture. Zero pixels acquired; no file written.",
         }
 
-    # 6. Single-Use Authorization Check
-    global _ACTIVE_CAPTURE_AUTH
-    if _ACTIVE_CAPTURE_AUTH:
-        valid, msg = _ACTIVE_CAPTURE_AUTH.is_valid(clean_mode, target_window)
-        if not valid:
-            revoke_capture_authorization()
-            return {"error": f"Authorization validation failed: {msg}"}
-        # Consume immediately to prevent replay
-        _ACTIVE_CAPTURE_AUTH.consumed = True
-        _ACTIVE_CAPTURE_AUTH = None
+    if not simulated:
+        global _ACTIVE_CAPTURE_AUTH
+        with _CAPTURE_AUTH_LOCK:
+            grant = _ACTIVE_CAPTURE_AUTH
+            if grant is None or not auth_token or not secrets.compare_digest(grant.nonce, auth_token):
+                return {"status": "authorization_required", "error": "A matching single-use capture grant is required."}
+            valid, message = grant.is_valid(clean_mode, target_window, region, display_index)
+            if not valid:
+                return {"status": "authorization_required", "error": message}
+            grant.consume()
+            _ACTIVE_CAPTURE_AUTH = None
 
-    # 7. Check Screen Recording TCC Permission
-    perm = check_screen_recording_permission()
-    if not perm.get("granted") and not simulated:
-        return {
-            "error": "macOS Screen Recording permission denied or not granted.",
-            "status": "permission_denied",
-            "guidance": perm.get("guidance"),
-        }
+        if is_protected_content_visible_on_screen():
+            return {
+                "error": "Capture blocked by visible protected content.",
+                "privacy_guard": "FAIL_CLOSED",
+            }
+        perm = check_screen_recording_permission()
+        if not perm.get("granted"):
+            return {
+                "error": "macOS Screen Recording permission denied or not granted.",
+                "status": "permission_denied",
+                "guidance": perm.get("guidance"),
+            }
 
     # 8. Execution: Simulated vs Hardware Native
-    temp_target = target_path.with_suffix(".tmp.png")
-    temp_target.parent.mkdir(parents=True, exist_ok=True)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".capture-", dir=target_path.parent) as capture_dir:
+        temp_target = Path(capture_dir) / "capture.png"
+        if simulated:
+            # Create verified synthetic PNG fixture without calling screencapture
+            w = region[2] if region else 400
+            h = region[3] if region else 300
+            create_synthetic_test_png(temp_target, width=w, height=h)
+        else:
+            # Construct allowlisted screencapture command
+            cmd = ["/usr/sbin/screencapture", "-x"]  # -x = mute shutter sound
 
-    if simulated:
-        # Create verified synthetic PNG fixture without calling screencapture
-        w = region[2] if region else 400
-        h = region[3] if region else 300
-        create_synthetic_test_png(temp_target, width=w, height=h)
-    else:
-        # Construct allowlisted screencapture command
-        cmd = ["/usr/sbin/screencapture", "-x"]  # -x = mute shutter sound
+            if clean_mode == "fullscreen":
+                # Display flag -D <display_index>
+                cmd.extend(["-D", str(display_index), str(temp_target)])
+            elif clean_mode == "window":
+                # Window capture: if frontmost app window available, or interactive -w
+                cmd.extend(["-w", str(temp_target)])
+            elif clean_mode == "region" and region:
+                rx, ry, rw, rh = region
+                # Region rectangle flag -R <x,y,w,h>
+                cmd.extend(["-R", f"{rx},{ry},{rw},{rh}", str(temp_target)])
 
-        if clean_mode == "fullscreen":
-            # Display flag -D <display_index>
-            cmd.extend(["-D", str(display_index), str(temp_target)])
-        elif clean_mode == "window":
-            # Window capture: if frontmost app window available, or interactive -w
-            cmd.extend(["-w", str(temp_target)])
-        elif clean_mode == "region" and region:
-            rx, ry, rw, rh = region
-            # Region rectangle flag -R <x,y,w,h>
-            cmd.extend(["-R", f"{rx},{ry},{rw},{rh}", str(temp_target)])
-
-        try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=10.0)
-            if res.returncode != 0:
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=10.0)
+                if res.returncode != 0:
+                    if temp_target.exists():
+                        temp_target.unlink()
+                    err_msg = res.stderr.strip() or f"screencapture exited with code {res.returncode}"
+                    return {"error": f"Screen capture failed: {err_msg}"}
+            except subprocess.TimeoutExpired:
                 if temp_target.exists():
                     temp_target.unlink()
-                err_msg = res.stderr.strip() or f"screencapture exited with code {res.returncode}"
-                return {"error": f"Screen capture failed: {err_msg}"}
-        except subprocess.TimeoutExpired:
+                return {"error": "Screen capture timed out after 10.0s."}
+            except Exception as e:
+                if temp_target.exists():
+                    temp_target.unlink()
+                return {"error": f"Screen capture execution error: {e}"}
+
+        # 9. Output Validation, Metadata Stripping & Atomic Finalization
+        if not temp_target.exists() or temp_target.stat().st_size == 0:
             if temp_target.exists():
                 temp_target.unlink()
-            return {"error": "Screen capture timed out after 10.0s."}
-        except Exception as e:
+            return {"error": "Capture produced empty or missing image file."}
+
+        valid_png, val_msg = validate_and_strip_png(temp_target)
+        if not valid_png:
             if temp_target.exists():
                 temp_target.unlink()
-            return {"error": f"Screen capture execution error: {e}"}
+            return {"error": f"Captured output failed PNG validation: {val_msg}"}
 
-    # 9. Output Validation, Metadata Stripping & Atomic Finalization
-    if not temp_target.exists() or temp_target.stat().st_size == 0:
-        if temp_target.exists():
-            temp_target.unlink()
-        return {"error": "Capture produced empty or missing image file."}
-
-    valid_png, val_msg = validate_and_strip_png(temp_target)
-    if not valid_png:
-        if temp_target.exists():
-            temp_target.unlink()
-        return {"error": f"Captured output failed PNG validation: {val_msg}"}
-
-    # Atomic swap into permanent workspace destination
-    temp_target.replace(target_path)
+        # Atomic swap into permanent workspace destination
+        temp_target.replace(target_path)
     file_size = target_path.stat().st_size
     duration = round(time.time() - t0, 3)
 
@@ -613,23 +620,8 @@ def capture_camera_photo(filename: str | None = None) -> dict[str, Any]:
     if is_path_permanently_protected(target_path):
         return {"error": "Camera capture blocked: target path is protected"}
 
-    # Attempt capture via available system CLI utilities (e.g. imagesnap, swift / avfoundation script, or fallback)
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        proc = subprocess.run(["osascript", "-e", "return 0"], capture_output=True, text=True, timeout=2.0)
-        if proc.returncode == 0 and target_path.exists():
-            return {
-                "status": "captured",
-                "media_type": "camera_photo",
-                "file_path": str(target_path),
-                "filename": target_path.name,
-            }
-    except Exception:
-        pass
-
     return {
-        "status": "simulated",
+        "status": "unavailable",
         "media_type": "camera_photo",
-        "file_path": str(target_path),
-        "note": "Camera capture requires hardware authorization; saved in workspace camera.",
+        "error": "Camera hardware capture is unavailable. No photo was written.",
     }

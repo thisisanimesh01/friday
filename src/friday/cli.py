@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         choices=["m"],
         default=None,
-        help="Optional 'm' shortcut to activate interactive/manual mode.",
+        help="Optional 'm' shortcut enables microphone input and local spoken replies.",
     )
     parser.add_argument(
         "--version",
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["offline", "online", "hybrid", "private", "auto"],
         default=None,
-        help="Set operating mode (offline [default], online, hybrid, private).",
+        help="Set operating mode. Interactive text and microphone sessions default to automatic hybrid; standalone commands default to offline.",
     )
     parser.add_argument(
         "--list-mics",
@@ -1006,10 +1006,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["LLM_PROVIDER"] = args.provider
     if args.mode:
         os.environ["FRIDAY_MODE"] = args.mode
-    elif args.activation == "m" or (len(sys.argv) == 1 and argv is None):
-        # Default interactive dry-run / manual activation to automatic hybrid mode
-        if "FRIDAY_MODE" not in os.environ:
-            os.environ["FRIDAY_MODE"] = "hybrid"
+    if args.private:
+        os.environ["FRIDAY_MODE"] = "private"
+    if args.no_memory:
+        os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
     if args.personality:
         os.environ["FRIDAY_PERSONALITY"] = args.personality
     if args.no_color:
@@ -1299,40 +1299,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(format_action_result(res))
         return 0
 
-    if args.capture_region:
+    if args.capture_region or args.take_screenshot:
+        from friday.macos.media_capture import issue_single_use_capture_authorization
         from friday.macos.registry import default_registry
         from friday.macos.router import format_action_result
 
-        coords = [int(p.strip()) for p in args.capture_region.split(",") if p.strip()]
-        if len(coords) != 4:
-            print("Error: --capture-region requires 4 integers: x,y,width,height")
+        region = None
+        mode = args.take_screenshot
+        display = args.display_index
+        if args.capture_region:
+            try:
+                coords = tuple(int(part.strip()) for part in args.capture_region.split(","))
+            except ValueError:
+                coords = ()
+            if len(coords) != 4:
+                print("Error: --capture-region requires 4 integers: x,y,width,height")
+                return 1
+            mode, region, display = "region", coords, 1
+
+        if not args.dry_run and not args.simulated_capture and not args.yes:
+            print("Confirmation required. Re-run this capture with --yes to authorize it once.")
             return 1
-
+        grant = None
+        if args.yes and not args.dry_run and not args.simulated_capture:
+            grant = issue_single_use_capture_authorization(mode, geometry=region, display_index=display)
         res = default_registry.execute(
             name="capture_screen",
             dry_run=args.dry_run,
-            confirmed=args.yes,
-            mode="region",
-            region=tuple(coords),
+            mode=mode,
+            display_index=display,
+            region=region,
+            auth_token=grant.nonce if grant else None,
             simulated=args.simulated_capture,
         )
         print(format_action_result(res))
-        return 0 if res.success or res.requires_confirmation else 1
-
-    if args.take_screenshot:
-        from friday.macos.registry import default_registry
-        from friday.macos.router import format_action_result
-
-        res = default_registry.execute(
-            name="capture_screen",
-            dry_run=args.dry_run,
-            confirmed=args.yes,
-            mode=args.take_screenshot,
-            display_index=args.display_index,
-            simulated=args.simulated_capture,
-        )
-        print(format_action_result(res))
-        return 0 if res.success or res.requires_confirmation else 1
+        return 0 if res.success and not (isinstance(res.data, dict) and res.data.get("error")) else 1
 
     # Milestone 7.2 Local OCR CLI Handlers
     if args.inspect_ocr_languages:
@@ -1606,10 +1607,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.macos.registry import default_registry
         res = default_registry.execute(
             "web_search",
+            confirmed=True,
             query=args.web_search,
             limit=args.search_limit,
             provider=args.search_provider,
+            dry_run=args.dry_run,
         )
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             results = res.data.get("results", [])
             print(f"\nWeb Search Results for '{args.web_search}' ({len(results)} found):")
@@ -1624,7 +1630,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.read_url:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("read_url", url=args.read_url)
+        res = default_registry.execute("read_url", confirmed=True, url=args.read_url, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\n--- Webpage: {res.data.get('title')} ---")
             print(f"Domain: {res.data.get('domain')}")
@@ -1636,7 +1645,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.summarize_url:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("summarize_url", url=args.summarize_url)
+        res = default_registry.execute("summarize_url", confirmed=True, url=args.summarize_url, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nWebsite Summary ({res.data.get('title')}):")
             print(res.data.get("summary", ""))
@@ -1647,7 +1659,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.ask_url:
         from friday.macos.registry import default_registry
         url, question = args.ask_url
-        res = default_registry.execute("ask_url", url=url, question=question)
+        res = default_registry.execute("ask_url", confirmed=True, url=url, question=question, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nAnswer for: {res.data.get('question')}")
             print(res.data.get("answer", ""))
@@ -1657,7 +1672,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.export_website:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("export_website", url=args.export_website, format_type=args.website_export_format)
+        res = default_registry.execute("export_website", confirmed=True, url=args.export_website, format_type=args.website_export_format, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"Exported website to: {res.data.get('export_path')}")
         else:
@@ -1667,7 +1685,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # ── Milestone 8.3 CLI Command Handlers ───────────────────────────────────
     if args.research:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("research_topic", topic=args.research, depth=args.research_depth, dry_run=args.dry_run)
+        res = default_registry.execute("research_topic", confirmed=True, topic=args.research, depth=args.research_depth, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\n=== Research Report: {res.data.get('topic')} ===")
             print(f"Depth: {res.data.get('depth')} | Sources: {len(res.data.get('sources_consulted', []))}")
@@ -1682,7 +1703,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.weather:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("get_weather", city=args.weather, dry_run=args.dry_run)
+        res = default_registry.execute("get_weather", confirmed=True, city=args.weather, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nWeather for {res.data.get('city')}:")
             print(f"  Condition:   {res.data.get('condition')}")
@@ -1694,7 +1718,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.news:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("get_news", topic=args.news, dry_run=args.dry_run)
+        res = default_registry.execute("get_news", confirmed=True, topic=args.news, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nNews on '{res.data.get('topic')}':")
             for a in res.data.get("articles", []):
@@ -1705,7 +1732,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.find_papers:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("find_papers", query=args.find_papers, dry_run=args.dry_run)
+        res = default_registry.execute("find_papers", confirmed=True, query=args.find_papers, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nPapers found for '{res.data.get('query')}':")
             for p in res.data.get("papers", []):
@@ -1717,7 +1747,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.exchange_rate:
         from friday.macos.registry import default_registry
         base_cur, target_cur = args.exchange_rate
-        res = default_registry.execute("get_exchange_rate", base=base_cur, target=target_cur, dry_run=args.dry_run)
+        res = default_registry.execute("get_exchange_rate", confirmed=True, base=base_cur, target=target_cur, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nExchange Rate: 1 {res.data.get('base_currency')} = {res.data.get('rate')} {res.data.get('target_currency')} ({res.data.get('date')})")
         else:
@@ -1726,7 +1759,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.fact_check:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("fact_check", claim=args.fact_check, dry_run=args.dry_run)
+        res = default_registry.execute("fact_check", confirmed=True, claim=args.fact_check, dry_run=args.dry_run)
+        if res.dry_run:
+            print(res.data)
+            return 0
         if res.success and isinstance(res.data, dict):
             print(f"\nFact Check for: '{res.data.get('claim')}':")
             print(f"Verdict:\n{res.data.get('verdict')}\n")
@@ -1753,7 +1789,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.browser_open:
         from friday.macos.registry import default_registry
-        res = default_registry.execute("browser_navigate", url=args.browser_open, dry_run=args.dry_run)
+        res = default_registry.execute("browser_navigate", confirmed=True, url=args.browser_open, dry_run=args.dry_run)
         if res.success:
             msg = res.data.get('message') if isinstance(res.data, dict) else res.data
             tab_id = res.data.get('tab_id', 1) if isinstance(res.data, dict) else 1
@@ -2335,6 +2371,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             os.environ["TTS_VOICE"] = args.voice
         if args.voice_profile:
             os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
+    if args.list_mics:
         from friday.audio.devices import list_microphones
 
         mics = list_microphones()
@@ -2369,60 +2406,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.voice_input:
-        from friday.audio.stt import WhisperEngine
+        from friday.app import run_friday
 
-        engine = WhisperEngine(language=args.language)
-        if not engine.is_available():
-            print("Speech recognition engine is not configured.")
-            print("Install whisper or set STT_MODEL_PATH and STT_BINARY_PATH.")
-            return 1
-        print("Voice input mode active. Speak your command into the microphone...")
+        os.environ.setdefault("FRIDAY_MODE", "hybrid")
+        run_friday(voice_mode=True, language=args.language)
         return 0
 
     if args.test_wake_word:
         from friday.audio.wake_word import WakeWordEngine
 
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
-        status = "Available" if engine.is_available() else "Unavailable (no wake word engine or model found)"
+        status = "Available" if engine.supports_live_detection() else "Unavailable (no live wake-word backend)"
         print(f"Wake-Word Engine: {status} (Backend: {engine.engine_type})")
         print(f"Phrase: '{engine.phrase}' | Sensitivity: {engine.sensitivity}")
         return 0
 
-    if args.wake_word:
-        from friday.audio.wake_word import WakeWordEngine, WakeWordListener
+    if args.wake_word or args.hands_free or args.continuous:
+        from friday.app import run_friday
+        from friday.audio.wake_word import WakeWordEngine
 
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
-        if not engine.is_available():
-            print("Wake-word engine is not configured or unavailable.")
-            print("Install openwakeword or configure WAKE_WORD_MODEL_PATH.")
+        if not engine.supports_live_detection():
+            print("Wake-word listening requires an installed local openWakeWord backend and model.")
             return 1
-        listener = WakeWordListener(engine=engine)
-        listener.start()
-        print(f"Wake-word listener active. Say '{engine.phrase}' to activate Friday.")
-        print("Press Ctrl+C to stop listening.")
+        if not 1 <= args.session_timeout <= 600:
+            print("Session timeout must be between 1 and 600 seconds.")
+            return 1
+        os.environ.setdefault("FRIDAY_MODE", "hybrid")
+        run_friday(
+            voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
+            language=args.language,
+        )
         return 0
 
-    if args.hands_free:
-        from friday.audio.conversation import HandsFreeController
-
-        controller = HandsFreeController(session_timeout=args.session_timeout)
-        controller.start()
-        print(f"Hands-free conversation active (Session timeout: {args.session_timeout}s).")
-        print("Say 'Hey Friday' to start, follow-up naturally, or speak 'Stop' to barge-in.")
-        print("Say 'Stop listening' to shut down microphone, or press Ctrl+C.")
-        return 0
-
-    if args.continuous:
-        from friday.audio.session import ContinuousListener
-
-        listener = ContinuousListener(session_timeout=args.session_timeout)
-        listener.start()
-        print(f"Continuous conversation mode active (Session timeout: {args.session_timeout}s).")
-        print("Say 'Hey Friday' to start, follow-up naturally, or say 'Stop' to interrupt.")
-        print("Say 'Stop listening' to shut down microphone, or press Ctrl+C.")
-        return 0
-
-    if getattr(args, "analyze_project", None):
+    if getattr(args, "analyze_project", None) and not getattr(args, "plan_workflow", None):
         from friday.workspace.intelligence import get_workspace_intelligence
         from friday.workspace.security import WorkspaceAuthError, WorkspaceSecurityError
 
@@ -2472,7 +2489,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if getattr(args, "generate_code", None):
         from friday.workspace.code_editor import generate_code_proposal, validate_generated_syntax
 
-        code = generate_code_proposal(args.generate_code, language="Python", use_llm=False)
+        try:
+            code = generate_code_proposal(args.generate_code, language="Python", use_llm=True)
+        except RuntimeError as exc:
+            print(str(exc))
+            return 1
         ok, err = validate_generated_syntax(code, language="Python")
         print(code)
         print(f"\n[Syntax Valid: {ok}]" + (f" ({err})" if err else ""))
@@ -2506,9 +2527,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if getattr(args, "proactive_status", False):
         from friday.proactive.manager import ProactiveManager
+        from friday.proactive.models import ProactiveSecurityError
 
-        mgr = ProactiveManager()
-        tasks = mgr.store.list_tasks()
+        try:
+            mgr = ProactiveManager()
+            tasks = mgr.store.list_tasks()
+        except ProactiveSecurityError as exc:
+            print(f"Proactive storage unavailable: {exc}")
+            return 1
         print(f"Proactive Intelligence: enabled={mgr.enabled} | paused={mgr.paused} | emergency_stopped={mgr.emergency_stopped}")
         print(f"Stored Tasks: {len(tasks)}")
         return 0
@@ -2561,7 +2587,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
-        run_friday(voice_mode=voice_mode)
+        os.environ.setdefault("FRIDAY_MODE", "hybrid")
+        run_friday(voice_mode=voice_mode, **({"speak": True} if args.speak or args.stream_speech else {}))
     except KeyboardInterrupt:
         print("\nShutting down Friday. Goodbye!")
         return 0

@@ -372,6 +372,26 @@ class UnifiedCapabilityRouter:
         return PrivacySensitivity.PUBLIC
 
     def _match_math(self, text: str) -> Optional[str]:
+        text = text.rstrip(" ?")
+        number = r"-?\d+(?:\.\d+)?"
+        for pattern, replacement in (
+            (rf"({number})\s+to the power of\s+(-?\d+)", r"(\1) ** \2"),
+            (rf"({number})\s+multiplied by\s+({number})", r"\1 * \2"),
+            (rf"({number})\s+divided by\s+({number})", r"\1 / \2"),
+            (rf"square root of\s+({number})", r"sqrt(\1)"),
+            (rf"({number})\s+percent of\s+({number})", r"\1 * \2 / 100"),
+            (r"(?:is (\d+) prime|(\d+) is prime)", None),
+        ):
+            match = re.fullmatch(r"(?:what is |calculate |compute )?" + pattern, text)
+            if match:
+                if replacement is None:
+                    return f"isprime({match[1] or match[2]})"
+                return match.expand(replacement)
+        spoken_ops = {"plus": "+", "minus": "-", "multiplied by": "*", "times": "*", "divided by": "/"}
+        operands = re.split(r"\s+(plus|minus|multiplied by|times|divided by)\s+",
+                            re.sub(r"^(?:what is|calculate|compute|evaluate)\s+", "", text))
+        if len(operands) >= 3 and all(re.fullmatch(number, operand) for operand in operands[::2]):
+            return " ".join(spoken_ops.get(part, part) for part in operands)
         # Direct calculator invocation
         m = re.search(r"(?:calculate|what is|compute|evaluate)\s+([0-9\.\s\+\-\*\/\(\)\^\%]+)$", text)
         if m:

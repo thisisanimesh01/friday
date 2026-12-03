@@ -4,14 +4,19 @@ Supports local transcription using whisper.cpp (CLI/dylib) or faster-whisper/whi
 processing 16kHz mono PCM16 audio without cloud transmission.
 """
 
+import logging
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from typing import Optional
 
 from friday.audio.processing import pcm16_to_wav_bytes
+from friday.logger import get_logger
+
+logger = get_logger("STT")
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,7 @@ class WhisperEngine:
         # Check for Python whisper package as fallback
         try:
             import importlib.util
-            if importlib.util.find_spec("whisper") is not None:
+            if self.model_path and os.path.isfile(self.model_path) and importlib.util.find_spec("whisper") is not None:
                 return True
         except Exception:
             pass
@@ -69,30 +74,40 @@ class WhisperEngine:
         with self._model_lock:
             if self._faster_whisper_model is None:
                 from faster_whisper import WhisperModel
+
+                try:
+                    import ctranslate2
+
+                    if os.getenv("FRIDAY_DEBUG") != "1":
+                        ctranslate2.set_log_level(logging.ERROR)
+                except (ImportError, AttributeError):
+                    pass
                 model_ref = (
                     self.model_path
                     if (self.model_path and os.path.isdir(self.model_path))
                     else self.model_name
                 )
-                # Try offline local load first
-                try:
-                    self._faster_whisper_model = WhisperModel(
-                        model_ref,
-                        device="cpu",
-                        compute_type="int8",
-                        local_files_only=True,
-                    )
-                except Exception:
-                    self._faster_whisper_model = WhisperModel(
-                        model_ref,
-                        device="cpu",
-                        compute_type="int8",
-                    )
+                self._faster_whisper_model = WhisperModel(
+                    model_ref,
+                    device="cpu",
+                    compute_type="int8",
+                    local_files_only=True,
+                )
         return self._faster_whisper_model
+
+    def prewarm(self) -> None:
+        """Prime the local model without printing an exception from its worker thread."""
+        started = time.perf_counter()
+        try:
+            self._get_faster_whisper_model()
+        except Exception as exc:
+            logger.debug("Whisper prewarm unavailable: %s", type(exc).__name__)
+        else:
+            logger.debug("Local Whisper initialized in %.3fs", time.perf_counter() - started)
 
     def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000) -> TranscriptionResult:
         """Transcribe raw 16kHz mono PCM16 bytes locally."""
-        if not pcm_bytes:
+        if not pcm_bytes or sample_rate <= 0:
             return TranscriptionResult(text="", language=self.language, duration_s=0.0)
 
         duration = len(pcm_bytes) / (sample_rate * 2)
@@ -107,7 +122,10 @@ class WhisperEngine:
 
             model = self._get_faster_whisper_model()
             # Convert PCM16 bytes to normalized float32 numpy array
-            audio_data = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+            audio_data = np.frombuffer(pcm_bytes[:len(pcm_bytes) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
+            if sample_rate != 16000 and audio_data.size:
+                output = np.arange(round(audio_data.size * 16000 / sample_rate)) * (sample_rate / 16000)
+                audio_data = np.interp(output, np.arange(audio_data.size), audio_data).astype(np.float32)
 
             kwargs = {"initial_prompt": "Friday"}
             if self.language and self.language != "auto":
@@ -128,6 +146,8 @@ class WhisperEngine:
 
         # 3. Try Python whisper package if installed
         try:
+            if not self.model_path or not os.path.isfile(self.model_path):
+                raise ImportError("No local Whisper checkpoint configured")
             import whisper
 
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
@@ -136,7 +156,7 @@ class WhisperEngine:
                 tmp.write(wav_data)
 
             try:
-                model = whisper.load_model(self.model_name)
+                model = whisper.load_model(self.model_path)
                 kwargs = {}
                 if self.language and self.language != "auto":
                     kwargs["language"] = self.language
@@ -149,7 +169,7 @@ class WhisperEngine:
             finally:
                 if os.path.exists(tmp_path):
                     os.unlink(tmp_path)
-        except ImportError:
+        except (ImportError, RuntimeError, ValueError, OSError):
             pass
 
         # Engine not configured/available

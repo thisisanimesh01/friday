@@ -346,7 +346,7 @@ class ControlledBrowserEngine:
             method="GET",
             headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
         )
-        auth = self.gateway.issue_authorization(urllib.parse.urlparse(url).hostname or "", capability="read_url", method="GET")
+        auth = self.gateway.authorize_request(req)
 
         try:
             resp = self.gateway.execute(req, authorization=auth)
@@ -628,7 +628,7 @@ class ControlledBrowserEngine:
             capability="read_url",
             method="GET",
         )
-        auth = self.gateway.issue_authorization(urllib.parse.urlparse(url).hostname or "", capability="read_url", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         # Atomic write

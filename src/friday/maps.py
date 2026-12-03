@@ -5,6 +5,8 @@ from math import radians, cos, sin, sqrt, atan2
 
 import re as regex
 
+from friday.runtime_mode import legacy_external_get
+
 load_dotenv()
 
 API_KEY = os.getenv("MAP")
@@ -23,7 +25,7 @@ def get_coordinates(place):
         "limit": 1
     }
 
-    response = requests.get(BASE_URL, params=params)
+    response = legacy_external_get(BASE_URL, params=params, timeout=5)
     data = response.json()
 
     if data.get("results"):
@@ -94,7 +96,7 @@ def get_distance(query):
 
 def get_location():
     try:
-        res = requests.get("https://ipinfo.io/json")
+        res = legacy_external_get("https://ipinfo.io/json", timeout=5)
         data = res.json()
 
         city = data.get("city")

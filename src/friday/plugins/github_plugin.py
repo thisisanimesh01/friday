@@ -10,6 +10,7 @@ import subprocess
 import requests
 from dotenv import load_dotenv
 from friday.logger import get_logger
+from friday.runtime_mode import is_online_mode, legacy_external_get
 
 load_dotenv()
 logger = get_logger("GitHubPlugin")
@@ -47,14 +48,10 @@ def run(command: str) -> str:
             return get_notifications()
         elif "pr" in command_lower or "pull request" in command_lower:
             return get_prs()
-        elif "status" in command_lower:
-            return run_git_cmd("git status")
-        elif "commit" in command_lower:
-            return run_git_cmd('git commit -m "auto commit by Friday"')
-        elif "push" in command_lower:
-            return run_git_cmd("git push")
-        elif "pull" in command_lower:
-            return run_git_cmd("git pull")
+        elif command_lower.strip() == "git status":
+            return run_git_status()
+        elif command_lower.strip() in {"git commit", "git pull", "git push"}:
+            return "Use the approved developer workflow for Git changes or remote operations."
         else:
             return "I can help with: GitHub pull requests, notifications, git status, push, pull, commit."
     except Exception as e:
@@ -62,24 +59,26 @@ def run(command: str) -> str:
         return f"GitHub error: {e}"
 
 
-def run_git_cmd(cmd: str) -> str:
+def run_git_status() -> str:
     """Run a local git command inside the workspace directory."""
     if not os.path.isdir(WORKSPACE):
         return f"Workspace not found at {WORKSPACE}."
     result = subprocess.run(
-        cmd, shell=True, cwd=WORKSPACE, capture_output=True, text=True
+        ["git", "status"], cwd=WORKSPACE, capture_output=True, text=True, timeout=8
     )
     output = result.stdout.strip() or result.stderr.strip()
     return output if output else f"Command exited with code {result.returncode}."
 
 
 def get_notifications() -> str:
+    if not is_online_mode():
+        return "GitHub account access requires online mode."
     if not GITHUB_TOKEN:
         logger.warning("GitHub notifications requested but GITHUB_TOKEN is not set.")
         return NO_TOKEN_MSG
 
     try:
-        response = requests.get(
+        response = legacy_external_get(
             "https://api.github.com/notifications",
             headers=_HEADERS,
             timeout=8,
@@ -108,13 +107,15 @@ def get_notifications() -> str:
 
 
 def get_prs() -> str:
+    if not is_online_mode():
+        return "GitHub account access requires online mode."
     if not GITHUB_TOKEN:
         logger.warning("GitHub PRs requested but GITHUB_TOKEN is not set.")
         return NO_TOKEN_MSG
 
     try:
         # First, find out the authenticated user's login
-        user_resp = requests.get("https://api.github.com/user", headers=_HEADERS, timeout=8)
+        user_resp = legacy_external_get("https://api.github.com/user", headers=_HEADERS, timeout=8)
         if user_resp.status_code == 401:
             return "GitHub token is invalid or expired. Please update GITHUB_TOKEN in your .env file."
         if user_resp.status_code != 200:
@@ -128,7 +129,7 @@ def get_prs() -> str:
             f"https://api.github.com/search/issues"
             f"?q=is:pr+is:open+author:{username}&sort=updated&order=desc&per_page=5"
         )
-        pr_resp = requests.get(search_url, headers=_HEADERS, timeout=8)
+        pr_resp = legacy_external_get(search_url, headers=_HEADERS, timeout=8)
         logger.info(f"GitHub PRs API: HTTP {pr_resp.status_code}")
 
         if pr_resp.status_code != 200:

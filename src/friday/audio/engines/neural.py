@@ -85,13 +85,14 @@ class NeuralTTSEngine:
         self._hinata_voice_vector: Optional[np.ndarray] = None
         self._init_lock = threading.Lock()
         self._playback_lock = threading.Lock()
-        self._interrupted = False
+        self._playback_generation = 0
+        self._synthesis_lock = threading.Lock()
 
     def is_available(self) -> bool:
         """Return True if kokoro-onnx is installed and model weights exist on disk."""
         if not KOKORO_AVAILABLE:
             return False
-        return self.model_path.is_file() and self.voices_path.is_file()
+        return self.model_path.is_file() and self.voices_path.is_file() and self.hinata_vector_path.is_file()
 
     def _ensure_loaded(self) -> bool:
         """Lazily load ONNX model weights and Hinata style vector once."""
@@ -111,26 +112,11 @@ class NeuralTTSEngine:
                     return False
 
             if self._hinata_voice_vector is None:
-                # 1. Check if precomputed hinata_voice.npy exists
-                if self.hinata_vector_path.is_file():
-                    try:
-                        self._hinata_voice_vector = np.load(str(self.hinata_vector_path))
-                    except Exception as e:
-                        logger.warning("Failed to load hinata_voice.npy: %s", e)
-
-                # 2. If not precomputed, compute and cache it on the fly
-                if self._hinata_voice_vector is None:
-                    try:
-                        data = np.load(str(self.voices_path))
-                        v1 = data["af_bella"]
-                        v2 = data["af_sarah"]
-                        v3 = data["jf_alpha"]
-                        self._hinata_voice_vector = (v1 * 0.45 + v2 * 0.35 + v3 * 0.20).astype(np.float32)
-                        self.model_dir.mkdir(parents=True, exist_ok=True)
-                        np.save(str(self.hinata_vector_path), self._hinata_voice_vector)
-                    except Exception as e:
-                        logger.error("Failed to construct Hinata style vector: %s", e)
-                        return False
+                try:
+                    self._hinata_voice_vector = np.load(str(self.hinata_vector_path))
+                except (OSError, ValueError) as exc:
+                    logger.warning("Failed to read the approved voice embedding: %s", type(exc).__name__)
+                    return False
 
         return True
 
@@ -148,16 +134,17 @@ class NeuralTTSEngine:
         target_speed = speed if speed is not None else self.speed
 
         try:
-            samples, sr = self._kokoro.create(
-                text,
-                voice=target_voice,
-                speed=target_speed,
-                lang=self.lang,
-            )
-            self.sample_rate = sr
+            with self._synthesis_lock:
+                samples, sr = self._kokoro.create(
+                    text,
+                    voice=target_voice,
+                    speed=target_speed,
+                    lang=self.lang,
+                )
+                self.sample_rate = sr
             return samples
         except Exception as e:
-            logger.error("Neural TTS synthesis error for text '%s': %s", text, e)
+            logger.error("Neural TTS synthesis failed: %s", type(e).__name__)
             return None
 
     def speak(
@@ -167,28 +154,39 @@ class NeuralTTSEngine:
         voice_vector: Optional[np.ndarray] = None,
     ) -> bool:
         """Synthesize and play audio immediately through sounddevice."""
+        with self._playback_lock:
+            generation = self._playback_generation
         samples = self.synthesize(text, speed=speed, voice_vector=voice_vector)
         if samples is None:
             return False
+        return self.play_samples(samples, generation=generation)
 
+    def play_samples(
+        self,
+        samples: np.ndarray,
+        *,
+        generation: int | None = None,
+        cancelled: threading.Event | None = None,
+    ) -> bool:
+        """Play a prepared waveform, unless this response has been cancelled."""
         if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
             logger.warning("sounddevice not available for direct neural audio playback.")
             return False
 
-        with self._playback_lock:
-            self._interrupted = False
-
         try:
-            sd.stop()
-            sd.play(samples, samplerate=self.sample_rate)
-            # Polling wait with fast interruption check (50ms intervals)
-            while sd.get_stream() and sd.get_stream().active:
-                with self._playback_lock:
-                    if self._interrupted:
-                        sd.stop()
-                        return False
-                sd.sleep(50)
-            return True
+            with self._playback_lock:
+                if (generation is not None and generation != self._playback_generation) or (
+                    cancelled is not None and cancelled.is_set()
+                ):
+                    return False
+                generation = self._playback_generation
+                sd.stop()
+                sd.play(samples, samplerate=self.sample_rate)
+                stream = sd.get_stream()
+            while stream is not None and stream.active:
+                sd.sleep(20)
+            with self._playback_lock:
+                return generation == self._playback_generation
         except Exception as e:
             logger.error("Audio playback error: %s", e)
             return False
@@ -196,12 +194,12 @@ class NeuralTTSEngine:
     def stop(self) -> None:
         """Immediately interrupt active playback."""
         with self._playback_lock:
-            self._interrupted = True
-        if AUDIO_PLAYBACK_AVAILABLE and sd is not None:
-            try:
-                sd.stop()
-            except Exception:
-                pass
+            self._playback_generation += 1
+            if AUDIO_PLAYBACK_AVAILABLE and sd is not None:
+                try:
+                    sd.stop()
+                except Exception:
+                    pass
 
     def get_info(self) -> NeuralVoiceInfo:
         """Return neural voice status and configuration metadata."""

@@ -200,9 +200,10 @@ class ProactiveManager:
             raise ProactiveSecurityError(f"Action '{task.action_name}' is not registered.")
 
         started = now.isoformat()
+        if not self.store.claim_task(task, started_at_iso=started):
+            raise ProactiveApprovalError(f"Task '{task.task_id}' was already claimed or changed.")
         task.status = TaskStatus.RUNNING
         task.updated_at_iso = started
-        self.store.save_task(task)
 
         try:
             result = handler(**task.action_args)
@@ -231,7 +232,9 @@ class ProactiveManager:
         self.store.record_execution(rec)
         return rec
 
-    def run_due_tasks(self, handler_map: dict[str, Callable]) -> list[TaskExecutionRecord]:
+    def run_due_tasks(
+        self, handler_map: dict[str, Callable], *, action_names: set[str] | None = None,
+    ) -> list[TaskExecutionRecord]:
         """Execute all due, approved TIME tasks if enabled and not paused."""
         if not self.enabled or self.paused or self.emergency_stopped:
             raise ProactiveSecurityError("Proactive execution is disabled, paused, or emergency-stopped.")
@@ -240,6 +243,8 @@ class ProactiveManager:
         records: list[TaskExecutionRecord] = []
         with self._exec_lock:
             for task in self.store.list_tasks(status=TaskStatus.PENDING):
+                if action_names is not None and task.action_name not in action_names:
+                    continue
                 if task.trigger.trigger_type != TriggerType.TIME or not task.trigger.run_at_iso:
                     continue
                 run_dt = _parse_iso(task.trigger.run_at_iso, task.trigger.timezone_name)

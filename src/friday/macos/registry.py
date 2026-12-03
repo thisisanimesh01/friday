@@ -44,6 +44,7 @@ class ActionResult:
     dry_run: bool = False
     requires_confirmation: bool = False
     confirmation_prompt: str | None = None
+    confirmation_args: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -55,6 +56,8 @@ class ActionDefinition:
     arg_schema: dict[str, type] = field(default_factory=dict)
     timeout_s: float = 5.0
     requires_confirmation: bool = False
+    requires_network: bool = False
+    forward_confirmation: bool = False
 
     def validate_args(self, kwargs: dict[str, Any]) -> tuple[bool, str | None]:
         for arg_name, expected_type in self.arg_schema.items():
@@ -113,14 +116,36 @@ class ActionRegistry:
                 risk=act.risk.value,
             )
 
+        hybrid_network_approval = False
+        if act.requires_network and not dry_run:
+            from friday.runtime_mode import external_network_available, is_hybrid_mode
+
+            if not external_network_available():
+                return ActionResult(
+                    success=False,
+                    error="This external action is unavailable in the current network state.",
+                    action_name=name,
+                    risk=act.risk.value,
+                )
+            hybrid_network_approval = is_hybrid_mode()
+
         # 2. Risk & confirmation checks
-        needs_confirm = act.requires_confirmation or act.risk in (RiskTier.HIGH, RiskTier.CRITICAL)
+        needs_confirm = (
+            act.requires_confirmation or hybrid_network_approval or
+            act.risk in (RiskTier.HIGH, RiskTier.CRITICAL)
+        )
         if needs_confirm and not confirmed and not dry_run:
-            prompt = f"Confirmation required to execute {act.risk.value} action '{name}' on macOS."
+            prompt = (
+                f"Confirmation required to send this {name.replace('_', ' ')} request to an external service."
+                if hybrid_network_approval else
+                f"Confirmation required to execute {act.risk.value} action '{name}' on macOS."
+            )
             return ActionResult(
                 success=False,
                 requires_confirmation=True,
                 confirmation_prompt=prompt,
+                error=prompt,
+                confirmation_args=dict(kwargs),
                 action_name=name,
                 risk=act.risk.value,
             )
@@ -138,7 +163,8 @@ class ActionRegistry:
         # 4. Timed execution with timeout guard
         t0 = time.time()
         try:
-            res = act.handler(**kwargs)
+            handler_args = {**kwargs, "confirmed": confirmed} if act.forward_confirmation else kwargs
+            res = act.handler(**handler_args)
             duration = time.time() - t0
             record_audit_log(name, act.risk.value, kwargs, success=True, duration_s=duration)
             return ActionResult(
@@ -860,6 +886,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="set_wifi_power",
+            forward_confirmation=True,
             description="Turn macOS Wi-Fi on or off (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_wifi_power_handler,
@@ -870,6 +897,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="set_bluetooth_power",
+            forward_confirmation=True,
             description="Turn macOS Bluetooth on or off (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_bluetooth_power_handler,
@@ -880,6 +908,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="lock_screen",
+            forward_confirmation=True,
             description="Lock macOS display screen (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_lock_screen_handler,
@@ -889,6 +918,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="system_sleep",
+            forward_confirmation=True,
             description="Put macOS to sleep (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_system_sleep_handler,
@@ -898,6 +928,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="system_restart",
+            forward_confirmation=True,
             description="Restart macOS safely protecting unsaved work (Requires fresh confirmation).",
             risk=RiskTier.CRITICAL,
             handler=_system_restart_handler,
@@ -907,6 +938,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="system_shutdown",
+            forward_confirmation=True,
             description="Shut down macOS safely protecting unsaved work (Requires fresh confirmation).",
             risk=RiskTier.CRITICAL,
             handler=_system_shutdown_handler,
@@ -1429,6 +1461,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="web_search",
+            requires_network=True,
             description="Perform a public web search via DuckDuckGo or Brave through NetworkGateway.",
             risk=RiskTier.READ_ONLY,
             handler=_web_search_handler,
@@ -1438,6 +1471,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="read_url",
+            requires_network=True,
             description="Retrieve and parse a public HTTPS webpage, extracting text, headings, and tables.",
             risk=RiskTier.READ_ONLY,
             handler=_read_url_handler,
@@ -1447,6 +1481,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="summarize_url",
+            requires_network=True,
             description="Retrieve and summarize a public webpage locally using Ollama qwen2.5:3b.",
             risk=RiskTier.READ_ONLY,
             handler=_summarize_url_handler,
@@ -1456,6 +1491,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="ask_url",
+            requires_network=True,
             description="Answer questions grounded in public webpage content using Ollama qwen2.5:3b.",
             risk=RiskTier.READ_ONLY,
             handler=_ask_url_handler,
@@ -1465,6 +1501,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="export_website",
+            requires_network=True,
             description="Export parsed webpage contents to txt, md, or json in ~/Desktop/friday workspace/exports/.",
             risk=RiskTier.LOW,
             handler=_export_website_handler,
@@ -1518,6 +1555,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="research_topic",
+            requires_network=True,
             description="Decompose, search, retrieve multi-source evidence and synthesize research report.",
             risk=RiskTier.READ_ONLY,
             handler=_research_topic_handler,
@@ -1527,6 +1565,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="get_weather",
+            requires_network=True,
             description="Retrieve real-time weather and forecast via Open-Meteo API.",
             risk=RiskTier.READ_ONLY,
             handler=_get_weather_handler,
@@ -1536,6 +1575,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="get_news",
+            requires_network=True,
             description="Retrieve public real-time news headlines on a topic.",
             risk=RiskTier.READ_ONLY,
             handler=_get_news_handler,
@@ -1545,6 +1585,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="find_papers",
+            requires_network=True,
             description="Find academic research papers via Crossref or arXiv.",
             risk=RiskTier.READ_ONLY,
             handler=_find_papers_handler,
@@ -1554,6 +1595,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="get_exchange_rate",
+            requires_network=True,
             description="Retrieve current fiat currency exchange rates via Frankfurter API.",
             risk=RiskTier.READ_ONLY,
             handler=_get_exchange_rate_handler,
@@ -1563,6 +1605,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="fact_check",
+            requires_network=True,
             description="Fact-check a claim against multi-source web evidence and report contradictions.",
             risk=RiskTier.READ_ONLY,
             handler=_fact_check_handler,
@@ -1644,6 +1687,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="browser_navigate",
+            requires_network=True,
             description="Navigate active tab to an authorized public HTTPS URL.",
             risk=RiskTier.READ_ONLY,
             handler=_browser_navigate_handler,

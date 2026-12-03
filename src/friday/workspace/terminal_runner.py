@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import selectors
 import signal
 import subprocess
 import sys
 import threading
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -215,43 +217,52 @@ def execute_approved_command(
     t0 = time.perf_counter()
     timed_out = False
     cancelled = False
-    stdout_str = ""
-    stderr_str = ""
-    exit_code = -1
-
-    proc = subprocess.Popen(
+    # Drain both pipes while the process is running. A blocked pipe must not
+    # stall the child, and discarded output should not occupy Python memory.
+    captured = [bytearray(), bytearray()]
+    byte_limit = max(0, max_output_chars) * 4 + 4
+    deadline = time.monotonic() + timeout_seconds
+    with selectors.DefaultSelector() as selector, subprocess.Popen(
         [resolved_exe, *clean_args],
         cwd=str(resolved_cwd),
         env=env,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
         shell=False,
         start_new_session=True,
-    )
-
-    try:
-        deadline = time.monotonic() + timeout_seconds
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                cancelled = True
-                os.killpg(proc.pid, signal.SIGKILL)
-                break
-            if time.monotonic() >= deadline:
-                timed_out = True
-                os.killpg(proc.pid, signal.SIGKILL)
-                break
-            time.sleep(0.02)
-        out, err = proc.communicate(timeout=2)
-        stdout_str = sanitize_error_log(out or "", max_chars=max_output_chars)
-        stderr_str = sanitize_error_log(err or "", max_chars=max_output_chars)
-        exit_code = proc.returncode if proc.returncode is not None else -1
-    except Exception:
+    ) as proc:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        raise
+            selector.register(proc.stdout, selectors.EVENT_READ, captured[0])
+            selector.register(proc.stderr, selectors.EVENT_READ, captured[1])
+            while selector.get_map() or proc.poll() is None:
+                cancelled = cancel_event is not None and cancel_event.is_set()
+                remaining = deadline - time.monotonic()
+                if cancelled or remaining <= 0:
+                    timed_out = not cancelled
+                    break
+                wait = min(remaining, 0.02)
+                if not selector.get_map():
+                    time.sleep(wait)
+                    continue
+                for key, _ in selector.select(wait):
+                    chunk = os.read(key.fd, 65536)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+                    buf = key.data
+                    buf.extend(chunk[: max(0, byte_limit - len(buf))])
+        finally:
+            # Include descendants that still hold a pipe after the leader exits,
+            # and tear down the process group on callback errors or interruption.
+            if selector.get_map() or proc.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+        exit_code = proc.wait()
+    stdout_str, stderr_str = (
+        sanitize_error_log(bytes(buffer).decode("utf-8", errors="replace"), max_chars=max_output_chars)
+        for buffer in captured
+    )
 
     duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     debug_rep = None
@@ -289,6 +300,8 @@ def plan_dev_workflow(workflow_name: str, project_path: str | Path) -> dict:
     if workflow_name not in DEV_WORKFLOWS:
         raise ValueError(f"Unknown development workflow: {workflow_name}")
     steps = DEV_WORKFLOWS[workflow_name]
+    if is_path_permanently_protected(project_path):
+        raise ValueError("This project path is protected.")
     resolved = Path(project_path).expanduser().resolve()
     writable = is_within_friday_workspace(resolved)
     return {

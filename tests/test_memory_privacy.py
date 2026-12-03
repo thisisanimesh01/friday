@@ -127,13 +127,14 @@ def test_retention_policy_pruning():
         assert pruned_mock == 1
 
 
-def test_local_memory_export_and_restore(tmp_path: Path):
+def test_local_memory_export_and_restore(tmp_path: Path, monkeypatch):
     """Verify JSON export and restore functionality."""
     set_preference("programming_language", "Rust")
     store_memory("Building distributed systems in Rust", "Nice!")
     assert len(get_all()) == 1
 
-    export_file = tmp_path / "friday_memory_backup.json"
+    monkeypatch.setattr("friday.security.privacy_guard.WORKSPACE_ROOT", tmp_path / "workspace")
+    export_file = tmp_path / "workspace" / "friday_memory_backup.json"
     success, msg = export_memory_json(str(export_file))
     assert success is True
     assert export_file.is_file()

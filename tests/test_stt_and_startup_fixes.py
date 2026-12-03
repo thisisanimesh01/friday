@@ -76,8 +76,10 @@ def test_clean_conversational_reply_strips_role_markers():
 
 
 def test_adaptive_policy_preference_learning(monkeypatch, tmp_path):
-    monkeypatch.setenv("HOME", str(tmp_path))
     from friday.adaptive_policy import get_policy_hints, record_feedback
+    from friday.security import privacy_guard
+
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", tmp_path / "friday workspace")
 
     assert record_feedback("Keep your responses short") is not None
     assert record_feedback("Don't call me boss every time") is not None

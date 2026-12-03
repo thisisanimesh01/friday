@@ -1,17 +1,13 @@
-"""Streaming Text-to-Speech coordinator.
-
-Consumes streaming text generators (e.g. from Ollama or brain.ask_friday_stream),
-segments text at natural sentence boundaries, and synthesizes completed segments
-progressively while applying context-aware expression tuning and half-duplex mic gating.
-"""
+"""Play completed response segments in order while text generation continues."""
 
 import logging
 import queue
 import threading
 from collections.abc import Generator, Iterable
-from typing import Optional
 
-from friday.audio.expression import ExpressionTuning, select_expression_for_context
+import numpy as np
+
+from friday.audio.expression import select_expression_for_context
 from friday.audio.playback import PlaybackManager
 from friday.audio.speech_segmenter import SpeechSegmenter
 from friday.audio.tts import TTSEngine
@@ -21,13 +17,13 @@ logger = logging.getLogger(__name__)
 
 
 class StreamingTTSCoordinator:
-    """Coordinates incremental speech synthesis and concurrent ordered playback for streaming responses."""
+    """A bounded, single-response producer and ordered playback worker."""
 
     def __init__(
         self,
-        playback_manager: Optional[PlaybackManager] = None,
-        tts_engine: Optional[TTSEngine] = None,
-        voice_profile: Optional[VoiceProfile] = None,
+        playback_manager: PlaybackManager | None = None,
+        tts_engine: TTSEngine | None = None,
+        voice_profile: VoiceProfile | None = None,
         min_segment_chars: int = 25,
         max_queue_size: int = 10,
     ):
@@ -35,120 +31,158 @@ class StreamingTTSCoordinator:
         self.playback = playback_manager or PlaybackManager(tts_engine=self.tts)
         self.profile = voice_profile or VoiceRegistry().get_profile()
         self.segmenter = SpeechSegmenter(min_chars=min_segment_chars)
+        self._cancelled = threading.Event()
+        self._input_done = threading.Event()
+        self._synthesis_done = threading.Event()
+        self._output_failed = threading.Event()
+        self._active = threading.Lock()
+        self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size))
+        self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
+        self._worker_thread: threading.Thread | None = None
 
-        self._cancelled: bool = False
-        self._lock = threading.Lock()
-        self._queue: queue.Queue = queue.Queue(maxsize=max_queue_size)
-        self._worker_thread: Optional[threading.Thread] = None
+    @property
+    def output_failed(self) -> bool:
+        return self._output_failed.is_set() and not self._cancelled.is_set()
 
     def cancel(self) -> None:
-        """Immediately cancel active synthesis and playback."""
-        with self._lock:
-            self._cancelled = True
-        # Drain queue
-        while not self._queue.empty():
-            try:
-                self._queue.get_nowait()
-                self._queue.task_done()
-            except Exception:
-                break
+        """Discard pending speech and ask the backend to stop current playback."""
+        self._cancelled.set()
         self.playback.stop()
-        self.segmenter.reset()
 
-    def _tts_worker(self, listener: Optional[object] = None) -> None:
-        """Background worker consuming completed segments and speaking them in strict FIFO order."""
-        while True:
+    def _enqueue(self, target: queue.Queue, item) -> None:
+        while not self._cancelled.is_set():
             try:
-                item = self._queue.get()
+                target.put(item, timeout=0.05)
+                return
+            except queue.Full:
+                continue
+
+    def _items(self, source: queue.Queue, done: threading.Event):
+        while not self._cancelled.is_set():
+            try:
+                item = source.get(timeout=0.05)
+            except queue.Empty:
+                if done.is_set() and source.empty():
+                    return
+                continue
+            try:
+                if not self._cancelled.is_set():
+                    yield item
+            finally:
+                source.task_done()
+
+    def _tts_worker(self, listener: object | None) -> None:
+        for segment, rate in self._items(self._queue, self._input_done):
+            try:
+                if listener is not None:
+                    success = self.playback.speak(segment, listener=listener, rate=rate)
+                elif rate is None:
+                    success = self.tts.speak(segment)
+                else:
+                    success = self.tts.speak(segment, rate=rate)
+                if success is False:
+                    self._output_failed.set()
             except Exception:
-                break
+                self._output_failed.set()
+                logger.debug("Streaming speech playback failed.", exc_info=True)
 
-            if item is None:  # Sentinel to terminate worker
-                self._queue.task_done()
-                break
-
-            with self._lock:
-                cancelled = self._cancelled
-
-            if not cancelled:
-                seg, rate = item
+    def _synthesize_worker(self) -> None:
+        try:
+            for segment, _ in self._items(self._queue, self._input_done):
                 try:
-                    if listener and hasattr(listener, "mute"):
-                        self.playback.speak(seg, listener=listener)
+                    samples = self.tts.synthesize_segment(segment)
+                    if samples is not None:
+                        self._enqueue(self._audio_queue, samples)
                     else:
-                        self.tts.speak(seg, rate=rate)
-                except Exception as e:
-                    logger.debug("Async TTS playback error: %s", e)
+                        self._output_failed.set()
+                except Exception:
+                    self._output_failed.set()
+                    logger.debug("Streaming speech synthesis failed.", exc_info=True)
+        finally:
+            self._synthesis_done.set()
 
-            self._queue.task_done()
+    def _play_audio_worker(self) -> None:
+        for samples in self._items(self._audio_queue, self._synthesis_done):
+            try:
+                if self.tts.play_segment(samples, self._cancelled) is False:
+                    self._output_failed.set()
+            except Exception:
+                self._output_failed.set()
+                logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def stream_and_speak(
         self,
         token_stream: Iterable[str],
-        listener: Optional[object] = None,
-        explicit_style: Optional[str] = None,
+        listener: object | None = None,
+        explicit_style: str | None = None,
     ) -> Generator[str, None, None]:
-        """Process streaming tokens: yields tokens immediately to caller while asynchronously speaking segments concurrently."""
-        with self._lock:
-            self._cancelled = False
+        """Yield text as generated, preserving every segment unless cancelled."""
+        source = iter(token_stream)
+        if not self._active.acquire(blocking=False):
+            raise RuntimeError("A speech response is already active.")
+        self._cancelled.clear()
+        self._input_done.clear()
+        self._synthesis_done.clear()
+        self._output_failed.clear()
         self.segmenter.reset()
-
-        # Start background async TTS worker
-        self._worker_thread = threading.Thread(
-            target=self._tts_worker,
-            args=(listener,),
-            daemon=True,
-            name="StreamingTTSWorker",
-        )
-        self._worker_thread.start()
-
-        accumulated_text = ""
-        expression: Optional[ExpressionTuning] = None
-
+        rate = None
+        style_probe = ""
+        finished = False
+        workers = []
         try:
-            for chunk in token_stream:
-                with self._lock:
-                    if self._cancelled:
-                        break
-
-                accumulated_text += chunk
+            if listener is None and isinstance(self.tts, TTSEngine) and self.tts.supports_stream_audio():
+                self._worker_thread = threading.Thread(
+                    target=self._play_audio_worker, daemon=True, name="StreamingTTSPlayback",
+                )
+                workers.append(threading.Thread(
+                    target=self._synthesize_worker, daemon=True, name="StreamingTTSSynthesis",
+                ))
+            else:
+                self._worker_thread = threading.Thread(
+                    target=self._tts_worker, args=(listener,), daemon=True, name="StreamingTTSWorker",
+                )
+            workers.append(self._worker_thread)
+            for worker in workers:
+                worker.start()
+            for chunk in source:
+                if self._cancelled.is_set():
+                    break
                 yield chunk
+                if self.profile.primary_voice != "hinata" and len(style_probe) < 20:
+                    style_probe += chunk[: 20 - len(style_probe)]
+                    if len(style_probe) >= 20:
+                        expression = select_expression_for_context(style_probe, explicit_style=explicit_style)
+                        rate = int(self.profile.speech_rate * expression.rate_multiplier)
+                for segment in self.segmenter.add_chunk(chunk):
+                    self._enqueue(self._queue, (segment, rate))
 
-                # Lazy expression detection once sufficient context is available
-                if expression is None and len(accumulated_text) >= 20:
-                    expression = select_expression_for_context(
-                        accumulated_text,
-                        explicit_style=explicit_style,
-                    )
-
-                # Check for completed speakable segments
-                new_segments = self.segmenter.add_chunk(chunk)
-                for seg in new_segments:
-                    with self._lock:
-                        if self._cancelled:
-                            break
-                    effective_rate = int(self.profile.speech_rate * (expression.rate_multiplier if expression else 1.0))
-                    try:
-                        self._queue.put((seg, effective_rate), timeout=5.0)
-                    except queue.Full:
-                        logger.warning("TTS queue full; dropping segment to prevent unbounded memory growth")
-
-            # Flush final remaining sentence segment
-            final_segments = self.segmenter.flush()
-            for seg in final_segments:
-                with self._lock:
-                    if self._cancelled:
-                        break
-                effective_rate = int(self.profile.speech_rate * (expression.rate_multiplier if expression else 1.0))
-                try:
-                    self._queue.put((seg, effective_rate), timeout=5.0)
-                except queue.Full:
-                    pass
+            if not self._cancelled.is_set():
+                for segment in self.segmenter.flush():
+                    self._enqueue(self._queue, (segment, rate))
+            finished = True
+            self._input_done.set()
+            # Waiting here keeps the microphone closed until playback completes.
+            for worker in workers:
+                while worker.is_alive():
+                    worker.join(timeout=0.05)
         finally:
-            # Signal worker termination and wait for playback to finish (bounded)
+            self._input_done.set()
             try:
-                self._queue.put(None, timeout=2.0)
-            except queue.Full:
-                pass
-            if self._worker_thread and self._worker_thread.is_alive():
-                self._worker_thread.join(timeout=15.0)
+                if not finished or any(worker.is_alive() for worker in workers):
+                    self.cancel()
+                for worker in workers:
+                    if worker.is_alive():
+                        worker.join()
+                for pending in (self._queue, self._audio_queue):
+                    while True:
+                        try:
+                            pending.get_nowait()
+                        except queue.Empty:
+                            break
+                        pending.task_done()
+                if not finished or self._cancelled.is_set():
+                    close = getattr(source, "close", None)
+                    if close is not None:
+                        close()
+            finally:
+                self._active.release()

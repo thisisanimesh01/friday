@@ -119,15 +119,17 @@ def test_media_capture_workspace_isolation(tmp_path, monkeypatch):
     # Test camera photo target
     with patch("subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0)
-        # Create dummy target file to satisfy existence check
+        # A preexisting file must not be reported as a fresh capture.
         cam_dir = fake_workspace / "camera"
         cam_dir.mkdir(parents=True, exist_ok=True)
         dummy_file = cam_dir / "my_photo.jpg"
         dummy_file.write_text("photo data")
 
         res_cam = capture_camera_photo("my_photo.jpg")
-        assert res_cam.get("status") == "captured"
-        assert str(dummy_file) in res_cam.get("file_path")
+        assert res_cam.get("status") == "unavailable"
+        assert "file_path" not in res_cam
+        assert dummy_file.read_text() == "photo data"
+        mock_run.assert_not_called()
 
     # Test screenshot target
     with patch("subprocess.check_call") as mock_sc:

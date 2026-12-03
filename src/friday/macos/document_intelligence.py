@@ -31,6 +31,8 @@ import shutil
 import subprocess
 import time
 import uuid
+import zipfile
+from xml.etree import ElementTree
 from dataclasses import asdict, dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -285,6 +287,43 @@ def calculate_numeric_totals(text: str) -> dict[str, Any]:
     }
 
 
+def _read_docx(path: Path) -> tuple[str, list[list[str]]]:
+    """Read bounded WordprocessingML without extracting archive members to disk."""
+    limit = 4 * 1024 * 1024
+    with zipfile.ZipFile(path) as archive:
+        member = archive.getinfo("word/document.xml")
+        if member.file_size > limit:
+            raise ValueError("DOCX text exceeds the analysis size limit.")
+        with archive.open(member) as stream:
+            xml = stream.read(limit + 1).decode("utf-8-sig")
+    if len(xml) > limit or re.search(r"<!\s*(?:DOCTYPE|ENTITY)", xml, re.IGNORECASE):
+        raise ValueError("DOCX markup is not supported for safe analysis.")
+    root = ElementTree.fromstring(xml)
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    body = root.find(f"{ns}body")
+    if body is None:
+        raise ValueError("DOCX document body is missing.")
+
+    def paragraph_text(paragraph):
+        return "".join(node.text or "" for node in paragraph.iter(f"{ns}t"))
+
+    lines = []
+    tables = []
+    for block in body:
+        if block.tag == f"{ns}p":
+            lines.append(paragraph_text(block))
+        elif block.tag == f"{ns}tbl":
+            for row in block.findall(f"{ns}tr"):
+                cells = [
+                    "\n".join(paragraph_text(p) for p in cell.findall(f"{ns}p"))
+                    for cell in row.findall(f"{ns}tc")
+                ]
+                if cells:
+                    tables.append(cells)
+                    lines.append(" | ".join(cells))
+    return "\n".join(lines), tables
+
+
 def process_document(
     file_path: str | Path,
     dry_run: bool = False,
@@ -360,6 +399,19 @@ def process_document(
                 tables=csv_rows,
             )
         )
+
+    elif ext == ".docx":
+        try:
+            content, rows = _read_docx(valid_path)
+        except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, ElementTree.ParseError):
+            return DocumentAnalysisResult(
+                status="failed", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="", error="Could not read the DOCX document.",
+                latency_seconds=time.perf_counter() - start_time,
+            )
+        pages.append(DocumentPage(
+            page_number=1, text=content, source_type="native_text", confidence=1.0, tables=rows,
+        ))
 
     # 3. Images (PNG, JPEG)
     elif ext in {".png", ".jpg", ".jpeg"}:
@@ -520,7 +572,7 @@ def summarize_document(
     prompt = f"[Document Content: {analysis.file_name}]\n{bounded_content}\n\nSummary:"
 
     try:
-        import urllib.request
+        from friday.runtime_mode import post_to_local_ollama
         req_data = {
             "model": "qwen2.5:3b",
             "prompt": prompt,
@@ -528,13 +580,11 @@ def summarize_document(
             "stream": False,
             "options": {"temperature": 0.2, "num_predict": 200},
         }
-        req = urllib.request.Request(
-            "http://localhost:11434/api/generate",
-            data=json.dumps(req_data).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with post_to_local_ollama(
+            "http://localhost:11434/api/generate", json=req_data, timeout=30,
+        ) as resp:
+            resp.raise_for_status()
+            data = resp.json()
             res = data.get("response", "").strip()
             return res if res else deterministic_summary
     except Exception as e:
@@ -604,7 +654,7 @@ def answer_document_question(
     )
 
     try:
-        import urllib.request
+        from friday.runtime_mode import post_to_local_ollama
         req_data = {
             "model": "qwen2.5:3b",
             "prompt": prompt,
@@ -612,13 +662,11 @@ def answer_document_question(
             "stream": False,
             "options": {"temperature": 0.1, "num_predict": 150},
         }
-        req = urllib.request.Request(
-            "http://localhost:11434/api/generate",
-            data=json.dumps(req_data).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with post_to_local_ollama(
+            "http://localhost:11434/api/generate", json=req_data, timeout=30,
+        ) as resp:
+            resp.raise_for_status()
+            data = resp.json()
             res = data.get("response", "").strip()
             return res if res else deterministic_answer
     except Exception as e:

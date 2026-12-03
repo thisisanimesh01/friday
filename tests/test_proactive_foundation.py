@@ -181,3 +181,25 @@ def test_40_proactive_scenarios(tmp_path: Path, scenario_id: int):
         mgr.approve_task(t.task_id)
         recs = mgr.emit_event("go", {"ok": lambda val: f"v={val}"})
         assert recs[0].message == f"v={scenario_id}"
+
+
+def test_two_managers_cannot_execute_stale_snapshot_twice(tmp_path):
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    db = tmp_path / "shared.db"
+    first = ProactiveManager(db_path=db, clock=lambda: now)
+    second = ProactiveManager(db_path=db, clock=lambda: now)
+    first.enable()
+    second.enable()
+    task = first.schedule_task(
+        "Count once", "count", trigger=TriggerSpec(TriggerType.TIME, run_at_iso=now.isoformat()),
+    )
+    first.approve_task(task.task_id)
+    second.approve_task(task.task_id)
+    stale = second.store.get_task(task.task_id)
+    seen = []
+
+    assert len(first.run_due_tasks({"count": lambda: seen.append("ran")})) == 1
+    with pytest.raises(ProactiveApprovalError, match="already claimed"):
+        second._execute_single(stale, {"count": lambda: seen.append("duplicate")})
+    assert seen == ["ran"]
+    assert len(first.store.get_history(task.task_id)) == 1

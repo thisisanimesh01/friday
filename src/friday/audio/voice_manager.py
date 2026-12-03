@@ -9,6 +9,7 @@ Coordinates:
 
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from typing import Optional
 
@@ -42,10 +43,15 @@ class VoiceManager:
         neural_engine: Optional[NeuralTTSEngine] = None,
         native_engine: Optional[NativeTTSEngine] = None,
         profile_registry: Optional[VoiceRegistry] = None,
+        *,
+        allow_native_fallback: bool = True,
     ):
+        self._speech_lock = threading.Lock()
+        self._speech_generation = 0
         self.neural = neural_engine or NeuralTTSEngine()
         self.native = native_engine or NativeTTSEngine()
         self.registry = profile_registry or VoiceRegistry()
+        self.allow_native_fallback = allow_native_fallback
 
         # Engine selection preference: neural unless forced to native
         env_engine = os.getenv("TTS_ENGINE", "neural").lower()
@@ -98,13 +104,16 @@ class VoiceManager:
             return False
 
         # If forced or preferred native, or if neural is unavailable, explicitly use native
-        if force_native or self.preferred_engine == "native" or not self.is_neural_ready:
-            if not force_native and self.preferred_engine != "native":
-                logger.warning(
-                    "NOTICE: Neural TTS weights unavailable at %s. Falling back to native %s voice.",
-                    self.neural.model_path,
-                    self.native.voice,
-                )
+        if force_native or self.preferred_engine == "native":
+            return self.native.speak(text, voice=voice, rate=rate)
+        if not self.is_neural_ready:
+            if not self.allow_native_fallback:
+                return False
+            logger.warning(
+                "NOTICE: Neural TTS weights unavailable at %s. Falling back to native %s voice.",
+                self.neural.model_path,
+                self.native.voice,
+            )
             return self.native.speak(text, voice=voice, rate=rate)
 
         # Primary neural synthesis
@@ -117,8 +126,15 @@ class VoiceManager:
             else:
                 target_speed = self.neural.speed
 
+        with self._speech_lock:
+            generation = self._speech_generation
         success = self.neural.speak(text, speed=target_speed)
         if not success:
+            with self._speech_lock:
+                if generation != self._speech_generation:
+                    return False
+            if not self.allow_native_fallback:
+                return False
             logger.warning("Neural speech synthesis failed. Falling back to native macOS voice.")
             return self.native.speak(text, voice=voice, rate=rate)
 
@@ -126,6 +142,8 @@ class VoiceManager:
 
     def stop(self) -> None:
         """Stop playback across both engines immediately."""
+        with self._speech_lock:
+            self._speech_generation += 1
         self.neural.stop()
         self.native.stop()
 

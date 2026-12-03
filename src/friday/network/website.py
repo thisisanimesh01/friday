@@ -113,7 +113,7 @@ class WebsiteUnderstandingEngine:
                 dry_run=True,
             )
 
-        auth = self.gateway.issue_authorization(domain, capability="read_url", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         return self.parse_html(url, resp.untrusted_data.content, latency_ms=resp.latency_ms)
@@ -199,13 +199,9 @@ class WebsiteUnderstandingEngine:
 
     def summarize(self, parsed: ParsedWebsite, max_chars: int = 3000) -> str:
         """Summarize parsed website content locally using Ollama qwen2.5:3b."""
-        import requests
-
-        from friday.runtime_mode import validate_local_ollama_url
+        from friday.runtime_mode import post_to_local_ollama
 
         ollama_url = "http://localhost:11434/api/generate"
-        if not validate_local_ollama_url(ollama_url):
-            raise PermissionError("Ollama endpoint must target local loopback.")
 
         content_sample = parsed.clean_text[:max_chars]
         prompt = (
@@ -218,7 +214,7 @@ class WebsiteUnderstandingEngine:
         )
 
         try:
-            resp = requests.post(
+            resp = post_to_local_ollama(
                 ollama_url,
                 json={"model": "qwen2.5:3b", "prompt": prompt, "stream": False},
                 timeout=30,
@@ -237,13 +233,9 @@ class WebsiteUnderstandingEngine:
 
     def ask(self, parsed: ParsedWebsite, question: str, max_chars: int = 3000) -> str:
         """Answer question grounded strictly in parsed website content using Ollama qwen2.5:3b."""
-        import requests
-
-        from friday.runtime_mode import validate_local_ollama_url
+        from friday.runtime_mode import post_to_local_ollama
 
         ollama_url = "http://localhost:11434/api/generate"
-        if not validate_local_ollama_url(ollama_url):
-            raise PermissionError("Ollama endpoint must target local loopback.")
 
         content_sample = parsed.clean_text[:max_chars]
         prompt = (
@@ -257,7 +249,7 @@ class WebsiteUnderstandingEngine:
         )
 
         try:
-            resp = requests.post(
+            resp = post_to_local_ollama(
                 ollama_url,
                 json={"model": "qwen2.5:3b", "prompt": prompt, "stream": False},
                 timeout=30,

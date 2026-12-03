@@ -1,11 +1,30 @@
 import subprocess
+import json
+import re
 import urllib.parse
 from friday.logger import get_logger
+from friday.runtime_mode import external_network_available
 import time
 import os
 import html
 
 logger = get_logger("BrowserManager")
+
+
+def legacy_navigation_allowed(url: str) -> bool:
+    if not external_network_available():
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        return (
+            parsed.scheme in {"http", "https"}
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and not any(ord(ch) < 32 or ch in {'"', "\\"} for ch in url)
+        )
+    except ValueError:
+        return False
 
 
 def _run_osascript(script: str) -> str:
@@ -17,7 +36,7 @@ def _run_osascript(script: str) -> str:
         return ""
 
 
-def _open_new_tab(app_name: str, url: str):
+def _open_new_tab(app_name: str, url: str) -> bool:
     """Open url in a single tab of app_name.
 
     Reuses an empty/newtab if open in front window, or makes a new tab,
@@ -45,11 +64,11 @@ def _open_new_tab(app_name: str, url: str):
     try:
         res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, check=False)
         if res.returncode == 0:
-            return
+            return True
     except Exception:
         pass
     # Fallback: open via system launch services if AppleScript failed
-    subprocess.run(["open", "-a", app_name, url], check=False)
+    return subprocess.run(["open", "-a", app_name, url], check=False, timeout=5).returncode == 0
 
 
 def is_app_installed(app_name: str) -> bool:
@@ -168,6 +187,8 @@ def open_or_reuse_tab(url: str, browser_pref: str, match_substring: str = None, 
     match_substring: substring to look for in existing tabs (e.g., 'youtube.com')
     js: optional JavaScript to execute in the activated tab
     """
+    if not legacy_navigation_allowed(url):
+        return False
     app_name = "Google Chrome" if browser_pref == "chrome" else "Brave Browser"
 
     # Verify app installed
@@ -211,7 +232,8 @@ def open_or_reuse_tab(url: str, browser_pref: str, match_substring: str = None, 
                 return True
 
         # Not found: open tab
-        _open_new_tab(app_name, url)
+        if not _open_new_tab(app_name, url):
+            return False
         time.sleep(0.3)
         if js:
             exec_script = f'tell application "{app_name}" to delay 0.3\n tell front window to tell active tab to execute javascript "{js}"'
@@ -220,8 +242,7 @@ def open_or_reuse_tab(url: str, browser_pref: str, match_substring: str = None, 
     except Exception as e:
         logger.error(f"Browser open_or_reuse_tab failed: {e}")
         try:
-            subprocess.run(["open", "-a", app_name, url], check=False)
-            return True
+            return subprocess.run(["open", "-a", app_name, url], check=False, timeout=5).returncode == 0
         except Exception as e2:
             logger.error(f"Fallback open failed: {e2}")
             return False
@@ -323,12 +344,14 @@ def search_and_play_spotify(query: str) -> bool:
             break
         time.sleep(1.0)
 
-    if track_url:
-        # Navigate directly to track page
-        safe_url = track_url.replace('"', '\\"')
-        nav_script = f'tell application "{app_name}" to tell front window to tell active tab to set URL to "{safe_url}"'
-        _run_cmd(["osascript", "-e", nav_script])
-        time.sleep(3.0)  # Wait for track page to load
+    if not track_url:
+        return False
+    parsed = urllib.parse.urlparse(track_url)
+    if parsed.hostname != "open.spotify.com" or not re.fullmatch(r"/track/[A-Za-z0-9]+", parsed.path):
+        return False
+    if not open_or_reuse_tab(track_url, browser_pref, match_substring="open.spotify.com"):
+        return False
+    time.sleep(3.0)
 
     # Use AppleScript Space keystroke — Spotify's play shortcut, counts as user gesture
     play_keystroke_script = f'''tell application "{app_name}"
@@ -343,113 +366,83 @@ end tell'''
     _run_cmd(["osascript", "-e", play_keystroke_script])
     time.sleep(2.0)
 
-    if _verify_spotify_playback(app_name):
-        logger.info("Spotify: playback verified after keystroke")
-        return True
-
-    # Second attempt — press Space again
-    _run_cmd(["osascript", "-e", play_keystroke_script])
-    time.sleep(2.0)
-    if _verify_spotify_playback(app_name):
-        logger.info("Spotify: playback verified after second keystroke")
-        return True
-
-    logger.error("Spotify: failed to find or play track via web player")
-    return False
+    return _verify_spotify_playback(app_name, parsed.path)
 
 
+def _verify_spotify_playback(app_name: str, track_path: str) -> bool:
+    """Require the now-playing track and increasing playback progress."""
+    script = """(() => {
+        const bar = document.querySelector('[data-testid="now-playing-bar"]');
+        const track = bar?.querySelector('a[href*="/track/"]');
+        const progress = bar?.querySelector('[role="progressbar"], [role="slider"]');
+        const position = progress?.getAttribute('aria-valuenow');
+        return JSON.stringify({
+            track: track ? new URL(track.href).pathname : null,
+            position: position === null || position === undefined ? null : Number(position)
+        });
+    })()"""
+    def read_position():
+        try:
+            state = json.loads(execute_js_in_active_tab(app_name, script))
+            position = state.get("position")
+            if state.get("track") == track_path and type(position) in (int, float):
+                return position
+        except (TypeError, ValueError, AttributeError):
+            pass
+        return None
 
-def _verify_spotify_playback(app_name: str) -> bool:
-    """Attempt to verify playback state on Spotify web player by inspecting DOM."""
-    try:
-        pause_js = '''(function(){var p=document.querySelector('button[aria-label^="Pause"]'); if(p) return 'pause'; var pp=document.querySelector('button[class*="pause"]'); if(pp) return 'pause'; return 'none';})()'''
-        res = execute_js_in_active_tab(app_name, pause_js)
-        if res and 'pause' in res.lower():
-            logger.info("Spotify: detected pause button — playback active")
-            return True
-
-        prog_js = '''(function(){var el=document.querySelector('[role="progressbar"]'); if(!el) return 'none'; var val=el.getAttribute('aria-valuenow'); if(val) return 'progress:'+val; return 'none';})()'''
-        pres = execute_js_in_active_tab(app_name, prog_js)
-        if pres and 'progress:' in pres.lower():
-            logger.info("Spotify: detected progress bar — playback active")
-            return True
-
-        url_js = '''(function(){return window.location.href})()'''
-        cur = execute_js_in_active_tab(app_name, url_js)
-        if cur and '/track/' in cur:
-            logger.info("Spotify: URL indicates track page — may be playing")
-            playing_js = '''(function(){var el=document.querySelector('[data-testid=\'play-button\']'); if(el && el.getAttribute('aria-pressed')=='true') return 'playing'; return 'no';})()'''
-            pp = execute_js_in_active_tab(app_name, playing_js)
-            if pp and 'playing' in pp.lower():
-                return True
-
+    start = read_position()
+    if start is None:
         return False
-    except Exception as e:
-        logger.error(f"Playback verification failed: {e}")
-        return False
+    time.sleep(1.2)
+    end = read_position()
+    return end is not None and end > start
 
 
 def play_youtube_watch(url: str, browser_pref: str = "brave") -> tuple[bool, str]:
     """Open a YouTube watch URL, trigger playback via keystroke k (avoids autoplay-policy block),
     and verify via video element state. Returns (success, status_message).
     """
-    import json as _json
+    parsed = urllib.parse.urlparse(url)
+    video_id = urllib.parse.parse_qs(parsed.query).get("v", [""])[0]
+    if parsed.hostname not in {"www.youtube.com", "youtube.com"} or not video_id:
+        return False, "invalid_video_url"
     app_name = "Google Chrome" if browser_pref == "chrome" else "Brave Browser"
     if not is_app_installed(app_name):
-        logger.error(f"Requested browser not installed: {app_name}")
         return False, "browser_not_installed"
-
-    opened = open_or_reuse_tab(url, browser_pref, match_substring="youtube.com")
-    if not opened:
+    if not open_or_reuse_tab(url, browser_pref, match_substring="youtube.com"):
         return False, "open_failed"
 
-    # Wait for the YouTube player to fully load
-    time.sleep(3.5)
-
-    # Check if video element is already playing (autoplay may have worked)
-    check_js = "(function(){var v=document.querySelector('video'); if(!v) return 'no_video'; return JSON.stringify({paused:v.paused,currentTime:v.currentTime});})()"
-    res = execute_js_in_active_tab(app_name, check_js)
-    if res and res.startswith('{'):
-        try:
-            info = _json.loads(res)
-            if info.get('paused') is False and float(info.get('currentTime', 0) or 0) > 0:
-                logger.info("YouTube: already playing")
-                return True, "playing"
-        except Exception:
-            pass
-
-    # Send keystroke "k" to toggle play/pause — this IS a user gesture in Chromium
-    keystroke_script = f'''tell application "{app_name}"
-  activate
-  delay 0.3
-end tell
-tell application "System Events"
-  tell process "{app_name}"
-    keystroke "k"
-  end tell
-end tell'''
-    _run_cmd(["osascript", "-e", keystroke_script])
-    time.sleep(1.5)
-
-    # Verify playback state
-    for _ in range(4):
-        res2 = execute_js_in_active_tab(app_name, check_js)
-        if res2 and res2.startswith('{'):
-            try:
-                info2 = _json.loads(res2)
-                paused = info2.get('paused')
-                current = float(info2.get('currentTime', 0) or 0)
-                if paused is False and current > 0:
-                    logger.info("YouTube: playback verified via keystroke k")
-                    return True, "playing"
-                elif paused is True:
-                    # Video loaded but paused — try pressing k again
-                    _run_cmd(["osascript", "-e", keystroke_script])
-                    time.sleep(1.0)
-            except Exception:
-                pass
+    script = """(() => {
+        const video = document.querySelector('video');
+        return JSON.stringify({
+            video: new URL(location.href).searchParams.get('v'),
+            paused: video?.paused, position: video?.currentTime,
+            advertisement: Boolean(document.querySelector('.ad-showing'))
+        });
+    })()"""
+    previous = None
+    attempted = False
+    for _ in range(6):
         time.sleep(0.8)
-
-    logger.info("YouTube: opened video but playback state unconfirmed")
+        try:
+            state = json.loads(execute_js_in_active_tab(app_name, script))
+            if state.get("video") != video_id or state.get("advertisement"):
+                previous = None
+                continue
+            if state.get("paused") is True and not attempted:
+                # A single supported player shortcut, after verifying the active watch page.
+                attempted = True
+                _run_cmd(["osascript", "-e", f'tell application "{app_name}" to activate',
+                          "-e", 'tell application "System Events" to keystroke "k"'])
+                continue
+            position = state.get("position")
+            if state.get("paused") is False and type(position) in (int, float):
+                if previous is not None and position > previous:
+                    return True, "playing"
+                previous = position
+            else:
+                previous = None
+        except (TypeError, ValueError, AttributeError):
+            previous = None
     return False, "playback_unconfirmed"
-

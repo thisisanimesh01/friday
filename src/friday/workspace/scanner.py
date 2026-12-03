@@ -8,7 +8,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from friday.security.privacy_guard import is_path_permanently_protected
 from friday.workspace.security import (
+    WorkspaceSecurityError,
     is_excluded_dir,
     is_excluded_file,
     is_safe_project_path,
@@ -96,6 +98,8 @@ def scan_project(
     cancel_event: threading.Event | None = None,
 ) -> ProjectIndex:
     """Perform a bounded, read-only scan of project_root."""
+    if is_path_permanently_protected(project_root):
+        raise WorkspaceSecurityError("Access to permanently protected folder is denied.")
     root = project_root.resolve(strict=True)
     index = ProjectIndex(project_root=root)
 

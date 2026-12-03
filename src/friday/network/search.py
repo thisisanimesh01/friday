@@ -125,7 +125,7 @@ class DuckDuckGoSearchProvider(SearchProvider):
                 dry_run=True,
             )
 
-        auth = gw.issue_authorization(self.DOMAIN, capability="web_search", method="POST")
+        auth = gw.authorize_request(req)
         resp = gw.execute(req, authorization=auth)
 
         results = self.parse_html_results(resp.untrusted_data.content, limit=limit)
@@ -233,7 +233,7 @@ class BraveSearchProvider(SearchProvider):
             gw.execute(req)
             return SearchResponse(query=query, provider=self.name, results=[], total_results=0, latency_ms=0.0, dry_run=True)
 
-        auth = gw.issue_authorization(self.DOMAIN, capability="web_search", method="GET")
+        auth = gw.authorize_request(req)
         resp = gw.execute(req, authorization=auth)
 
         import json

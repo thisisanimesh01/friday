@@ -6,7 +6,7 @@ import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
-from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
+from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode, post_to_local_ollama
 
 # Lazy import Groq to avoid heavy dependencies in offline/CLI contexts
 try:
@@ -75,7 +75,7 @@ def _clean_json_text(text: str) -> dict:
         text = text[:-3]
     return json.loads(text.strip())
 
-def route_command(user_input):
+def route_command(user_input, *, deterministic_only=False):
     # First: explicit pattern checks (highest priority) to avoid LLM misclassification
     lower = user_input.lower()
 
@@ -107,13 +107,13 @@ def route_command(user_input):
         return {"intent": "open_website", "args": {"website_name": _stripped, "is_url": True}}
 
     # Explicit media intent detection (highest priority)
-    m_spotify = re.search(r"(?is)play\s+(.+?)\s+on\s+spotify", user_input)
+    m_spotify = re.search(r"(?is)^play\s+(.+?)\s+on\s+spotify", user_input)
     if m_spotify:
         query = m_spotify.group(1).strip()
         logger.info(f"Detected explicit Spotify play intent. Query: {query}")
         return {"intent": "play_spotify", "args": {"query": query}}
 
-    m_youtube = re.search(r"(?is)play\s+(.+?)\s+on\s+youtube", user_input)
+    m_youtube = re.search(r"(?is)^play\s+(.+?)\s+on\s+youtube", user_input)
     if m_youtube:
         query = m_youtube.group(1).strip()
         logger.info(f"Detected explicit YouTube play intent. Query: {query}")
@@ -122,7 +122,7 @@ def route_command(user_input):
     # Coursera explicit triggers (must go to Chrome)
     coursera_triggers = ["coursera", "my coursera", "coursera course", "coursera lecture", "continue coursera", "open coursera"]
     for t in coursera_triggers:
-        if t in lower:
+        if (cleaned_lower == t if deterministic_only else t in lower):
             logger.info(f"Browser request detected (deterministic fallback). Input: {user_input}")
             logger.info("Intent: browser_action | Target: Coursera | Browser selected: chrome")
             return {"intent": "open_website", "args": {"website_name": "coursera"}}
@@ -134,7 +134,8 @@ def route_command(user_input):
         "whatsapp", "chess", "portfolio"
     ]
     for s in known_sites:
-        if re.search(rf"\b{s}\b", lower):
+        query = rf"^(?:(?:open|go to|visit)\s+)?{s}$" if deterministic_only else rf"\b{s}\b"
+        if re.search(query, cleaned_lower):
             logger.info(f"Browser request detected (deterministic fallback). Input: {user_input}")
             logger.info(f"Intent: browser_action | Target: {s.title()} | Browser selected: brave")
             return {"intent": "open_website", "args": {"website_name": s}}
@@ -143,10 +144,13 @@ def route_command(user_input):
     if lower.startswith("http://") or lower.startswith("https://"):
         return {"intent": "open_website", "args": {"website_name": user_input.strip(), "is_url": True}}
 
-    if re.search(r"\b(search for|search|browse)\b", lower) and not any(kw in lower for kw in ["file", "files", "folder", "trash", "code"]):
+    if re.search(r"^(?:search for|search|browse)\b" if deterministic_only else r"\b(search for|search|browse)\b", lower) and not any(kw in lower for kw in ["file", "files", "folder", "trash", "code"]):
         logger.info(f"Browser request detected (deterministic fallback). Input: {user_input}")
         logger.info("Intent: browser_action | Target: general web | Browser selected: brave")
         return {"intent": "open_website", "args": {"website_name": lower}}
+
+    if deterministic_only:
+        return _match_explicit_legacy_command(user_input.strip())
 
     def _try_ollama():
         url = f"{OLLAMA_BASE_URL}/api/chat"
@@ -159,7 +163,7 @@ def route_command(user_input):
             "format": "json",
             "stream": False
         }
-        res = requests.post(url, json=payload, timeout=OLLAMA_TIMEOUT)
+        res = post_to_local_ollama(url, json=payload, timeout=OLLAMA_TIMEOUT)
         res.raise_for_status()
         data = res.json()
         text = data["message"]["content"]
@@ -298,4 +302,39 @@ def route_command(user_input):
     if "list files" in lower or "show files" in lower:
         return {"intent": "list_files", "args": {}}
 
+    return {"intent": "chat", "args": {}}
+
+
+
+def _match_explicit_legacy_command(text):
+    """Recognize interactive command forms without calling a model."""
+    cleaned = text.rstrip("?!.")
+    lower = cleaned.lower()
+    fixed = {
+        "time": "get_time", "current time": "get_time", "what time is it": "get_time",
+        "date": "get_date", "what is the date": "get_date", "what day is it": "get_day",
+        "list files": "list_files", "show files": "list_files",
+        "list trash": "list_trash", "show trash": "list_trash", "empty trash": "empty_trash",
+        "where am i": "get_location", "my location": "get_location", "open code": "open_code",
+    }
+    if lower in fixed:
+        return {"intent": fixed[lower], "args": {}}
+    for pattern, intent, argument in (
+        (r"(?:create|make)\s+folder\s+(.+)", "create_folder", "folder_name"),
+        (r"(?:delete|remove)\s+folder\s+(.+)", "delete_folder", "folder_name"),
+        (r"(?:create|make)\s+(?:file\s+)?([^/\s]+\.[^/\s]+|.+)", "create_file", "filename"),
+        (r"(?:delete|remove)\s+file\s+(.+)", "delete_file", "filename"),
+        (r"(?:read|show)\s+file\s+(.+)", "read_file", "filename"),
+        (r"open\s+file\s+(.+)", "open_file", "filename"),
+        (r"restore\s+(?:file\s+)?(.+)", "restore_file", "filename"),
+        (r"(?:distance (?:from |between )?)(.+)", "get_distance", "query"),
+        (r"((?:latest |show me the )?(?:news|headlines)(?:\s+.+)?)", "get_news", "query"),
+        (r"((?:weather|temperature)(?:\s+.+)?)", "get_weather", "location"),
+    ):
+        match = re.fullmatch(pattern, cleaned, re.IGNORECASE)
+        if match:
+            if intent == "create_file" and not re.match(r"(?i)^(?:create|make)\s+file\s+", cleaned):
+                if not re.fullmatch(r"[^/\s]+\.[^/\s]+", match[1]):
+                    continue
+            return {"intent": intent, "args": {argument: match[1].strip()}}
     return {"intent": "chat", "args": {}}

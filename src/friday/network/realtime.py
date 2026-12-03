@@ -87,9 +87,10 @@ class RealTimeInfoEngine:
         self.gateway = gateway or get_network_gateway()
 
     def get_weather(self, city: str, dry_run: bool = False) -> WeatherReport:
-        norm_city = city.strip().lower()
-        coords = CITY_COORDINATES.get(norm_city, (28.6139, 77.2090, "Asia/Kolkata"))
-        lat, lon, tz = coords
+        norm_city = " ".join(city.strip().casefold().split())
+        if norm_city not in CITY_COORDINATES:
+            raise ValueError(f"Couldn't resolve weather location {city!r}. Specify a supported city.")
+        lat, lon, tz = CITY_COORDINATES[norm_city]
 
         url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone={urllib.parse.quote(tz)}"
         req = NetworkRequest(url=url, capability="weather", method="GET", dry_run=dry_run)
@@ -108,14 +109,16 @@ class RealTimeInfoEngine:
                 source_url=url,
             )
 
-        auth = self.gateway.issue_authorization("api.open-meteo.com", capability="weather", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)
-        current = data.get("current_weather", {})
-        code = current.get("weathercode", 0)
-        temp = current.get("temperature", 0.0)
-        wind = current.get("windspeed", 0.0)
+        current = data.get("current_weather")
+        if not isinstance(current, dict) or not {"weathercode", "temperature", "windspeed"} <= current.keys():
+            raise ValueError("The provider did not return current weather observations.")
+        code = current["weathercode"]
+        temp = current["temperature"]
+        wind = current["windspeed"]
 
         conditions_map = {
             0: "Clear sky",
@@ -128,7 +131,7 @@ class RealTimeInfoEngine:
             71: "Slight snow",
             95: "Thunderstorm",
         }
-        condition_str = conditions_map.get(code, "Clear / Fair")
+        condition_str = conditions_map.get(code, f"Weather condition code {code}")
 
         return WeatherReport(
             city=city.title(),
@@ -178,7 +181,7 @@ class RealTimeInfoEngine:
                 )
             ]
 
-        auth = self.gateway.issue_authorization("api.crossref.org", capability="papers", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)
@@ -236,7 +239,7 @@ class RealTimeInfoEngine:
                 source_url=url,
             )
 
-        auth = self.gateway.issue_authorization("api.frankfurter.dev", capability="market", method="GET")
+        auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)

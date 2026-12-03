@@ -13,7 +13,7 @@ from friday.macos.registry import ActionResult, default_registry
 ROUTING_PATTERNS = [
     # Battery checks
     (
-        re.compile(r"(?i)\b(?:battery|power|charging)\b"),
+        re.compile(r"(?i)^(?:(?:check|show|get|what is)\s+(?:(?:the|my|current)\s+)*battery(?:\s+(?:level|status|percentage|life))?|battery(?:\s+(?:level|status|percentage|life))?|is\s+(?:my\s+)?(?:mac|battery)\s+charging)[?!.]*$"),
         "get_battery",
         lambda m, text: {},
     ),
@@ -317,7 +317,17 @@ ROUTING_PATTERNS = [
     ),
     # System Monitoring: CPU, RAM, Hardware metrics
     (
-        re.compile(r"(?i)\b(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+metrics|hardware\s+metrics|system\s+ram|check\s+system\s+ram|check\s+ram|ram\s+kitna\s+hai)\b"),
+        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+(?:metrics|information)|hardware\s+metrics|system\s+ram|ram\s+kitna\s+hai)[?!.]*$"),
+        "get_hardware_metrics",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:how much (?:ram|memory) (?:is )?available|(?:show|check) available ram|available ram)[?!.]*$"),
+        "get_hardware_metrics",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:what processor (?:does my mac have|do i have)|what is my processor|(?:show|check) processor information)[?!.]*$"),
         "get_hardware_metrics",
         lambda m, text: {},
     ),
@@ -367,7 +377,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {},
     ),
     (
-        re.compile(r"(?i)\b(?:sleep\s+system|put\s+to\s+sleep|sleep\s+mac|so\s+jao)\b"),
+        re.compile(r"(?i)^(?:friday[, ]+)?(?:sleep(?:\s+(?:system|mac))?|put\s+(?:(?:my|the)\s+mac\s+)?to\s+sleep|so\s+jao)[?!.]*$"),
         "system_sleep",
         lambda m, text: {},
     ),
@@ -884,6 +894,8 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"Screenshot error: {data['error']}"
         if data.get("status") == "dry_run":
             return f"{data.get('message', '[DRY-RUN] Preview completed.')}"
+        if data.get("simulated"):
+            return f"Synthetic screenshot fixture saved to {data.get('file_path')}. No screen was captured."
         return f"Screenshot captured successfully ({data.get('mode')}, {data.get('file_size_bytes', 0)} bytes): {data.get('file_path')} (Saved in friday workspace/screenshots/)."
 
     if act == "check_screen_recording_permission" and isinstance(data, dict):
@@ -967,11 +979,18 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Thermal state: {data.get('thermal_state')}{throttled}. {data.get('details')}"
 
     if act == "get_hardware_metrics" and isinstance(data, dict):
-        return (
-            f"Hardware Metrics: CPU: {data.get('cpu_percent')}% | "
-            f"RAM: {data.get('ram_used_gb')}/{data.get('ram_total_gb')} GB ({data.get('ram_percent')}%) | "
-            f"Disk: {data.get('disk_free_gb')} GB free ({data.get('disk_percent')}% used)."
-        )
+        lines = []
+        if data.get("processor"):
+            lines.append(f"Processor: {data['processor']}.")
+        elif data.get("architecture"):
+            lines.append(f"Processor model unavailable. Host architecture: {data['architecture']}.")
+        if data.get("cpu_percent") is not None:
+            lines.append(f"CPU usage: {data['cpu_percent']}%.")
+        if data.get("ram_available_gb") is not None:
+            lines.append(f"Available RAM: {data['ram_available_gb']} GB of {data['ram_total_gb']} GB.")
+        if data.get("disk_free_gb") is not None:
+            lines.append(f"Disk: {data['disk_free_gb']} GB free ({data['disk_percent']}% used).")
+        return "\n".join(lines) or "Hardware metrics are unavailable."
 
     if act == "get_wifi" and isinstance(data, dict):
         return f"Wi-Fi is {data.get('power')} (Connected SSID: {data.get('ssid', 'N/A')})."
@@ -1118,6 +1137,25 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Q: {data.get('question')}\nA: {data.get('answer')}"
 
     # ── Milestone 8.6 Hybrid Intelligence Formatters ─────────────────────────
+    if act == "get_weather" and isinstance(data, dict):
+        return (
+            f"{data.get('city')}: {data.get('temperature_celsius')}°C, "
+            f"{data.get('condition')}, wind {data.get('windspeed_kmh')} km/h."
+        )
+
+    if act == "get_exchange_rate" and isinstance(data, dict):
+        return (
+            f"1 {data.get('base_currency')} = {data.get('rate')} "
+            f"{data.get('target_currency')} ({data.get('date')})."
+        )
+
+    if act in {"web_search", "get_news", "find_papers"} and isinstance(data, dict):
+        entries = data.get("results") or data.get("articles") or data.get("papers") or []
+        return "\n".join(
+            f"- {entry.get('title', 'Untitled')}: {entry.get('url') or entry.get('doi_or_url') or ''}"
+            for entry in entries
+        ) or "No results were returned."
+
     if act == "set_network_mode" and isinstance(data, dict):
         mode = data.get("mode", "").upper()
         net = "Allowed" if data.get("external_network_allowed") else "Blocked"

@@ -1,74 +1,73 @@
-"""Incremental speech segmentation for streaming LLM responses.
-
-Buffers incoming token chunks and emits speakable text segments at natural sentence
-or punctuation boundaries (., !, ?, ।, \n) while respecting minimum/maximum length
-bounds, code block avoidance, and proper final segment flushing.
-"""
+"""Incrementally collect complete sentences for local speech synthesis."""
 
 import re
 
 
 class SpeechSegmenter:
-    """Buffers text chunks from streaming LLMs and emits speakable sentence segments."""
+    """Emit speakable segments without reading fenced code aloud."""
 
-    def __init__(
-        self,
-        min_chars: int = 25,
-        max_chars: int = 250,
-    ):
+    _sentence_ending = re.compile(r"[.!?।\n]+")
+
+    def __init__(self, min_chars: int = 25, max_chars: int = 250):
         self.min_chars = min_chars
-        self.max_chars = max_chars
-        self._buffer: str = ""
-        # Split on sentence ending punctuation: period, exclamation, question mark, or Devanagari danda (।)
-        self._sentence_regex = re.compile(r"([^.!?।\n]+[.!?।\n]+)")
+        self.max_chars = max(1, max_chars)
+        self.reset()
+
+    def _append_spoken_text(self, chunk: str) -> None:
+        """Handle Markdown fences even when the three ticks span token chunks."""
+        pending = self._trailing_ticks + chunk
+        self._trailing_ticks = ""
+        while pending:
+            before, fence, after = pending.partition("```")
+            if not fence:
+                remainder = before.rstrip("`")
+                self._trailing_ticks = before[len(remainder):]
+                if not self._in_code:
+                    self._buffer += remainder
+                break
+            if not self._in_code:
+                self._buffer += before + " [code block omitted] "
+            self._in_code = not self._in_code
+            pending = after
 
     def add_chunk(self, chunk: str) -> list[str]:
-        """Add streaming text chunk and return any newly completed speakable segments."""
+        """Return newly completed sentences while retaining the unfinished tail."""
         if not chunk:
             return []
+        self._append_spoken_text(chunk)
+        segments = []
+        consumed = 0
+        for punctuation in self._sentence_ending.finditer(self._buffer):
+            start, end = punctuation.span()
+            if punctuation.group() == "." and start > 0 and self._buffer[start - 1].isdigit():
+                if end == len(self._buffer) or self._buffer[end].isdigit():
+                    continue
+            candidate = self._buffer[consumed:end].strip()
+            if len(candidate) >= self.min_chars:
+                segments.append(candidate)
+                consumed = end
+        self._buffer = self._buffer[consumed:]
 
-        self._buffer += chunk
-        segments: list[str] = []
-
-        # Find all punctuation-delimited segments
-        matches = self._sentence_regex.findall(self._buffer)
-        if matches:
-            processed_length = 0
-            current_combined = ""
-
-            for match in matches:
-                current_combined += match
-                processed_length += len(match)
-
-                # Emit if accumulated segment meets minimum character threshold
-                if len(current_combined.strip()) >= self.min_chars:
-                    segments.append(current_combined.strip())
-                    current_combined = ""
-
-            # Truncate processed portion from buffer
-            if processed_length > 0:
-                self._buffer = current_combined + self._buffer[processed_length:]
-
-        # If buffer exceeds max_chars without punctuation, force split at last word boundary
-        if len(self._buffer) >= self.max_chars:
-            last_space = self._buffer.rfind(" ", 0, self.max_chars)
-            if last_space > self.min_chars:
-                segments.append(self._buffer[:last_space].strip())
-                self._buffer = self._buffer[last_space:].lstrip()
-            else:
-                segments.append(self._buffer[:self.max_chars].strip())
-                self._buffer = self._buffer[self.max_chars:]
-
+        while len(self._buffer) >= self.max_chars:
+            split = self._buffer.rfind(" ", 1, self.max_chars + 1)
+            if split < 0:
+                split = self.max_chars
+            segment = self._buffer[:split].strip()
+            if segment:
+                segments.append(segment)
+            self._buffer = self._buffer[split:].lstrip()
         return segments
 
     def flush(self) -> list[str]:
-        """Flush any remaining text in the buffer as the final segment."""
-        remaining = self._buffer.strip()
-        self._buffer = ""
-        if remaining:
-            return [remaining]
-        return []
+        """Emit the final sentence and discard any unfinished fenced block."""
+        remaining = self._buffer
+        if not self._in_code:
+            remaining += self._trailing_ticks
+        self.reset()
+        remaining = remaining.strip()
+        return [remaining] if remaining else []
 
     def reset(self) -> None:
-        """Clear internal buffer."""
         self._buffer = ""
+        self._trailing_ticks = ""
+        self._in_code = False

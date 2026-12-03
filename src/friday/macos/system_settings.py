@@ -31,6 +31,7 @@ Provides:
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -364,32 +365,20 @@ def get_hardware_metrics() -> dict[str, Any]:
     - RAM total, used, active, wired, available, and percentage (aligned with macOS Activity Monitor conventions)
     - Disk storage total, used, free, and percentage using macOS APFS pool dimensions
     """
-    data: dict[str, Any] = {
-        "cpu_percent": 0.0,
-        "ram_total_gb": 8.0,
-        "ram_used_gb": 4.0,
-        "ram_active_gb": 2.0,
-        "ram_wired_gb": 1.5,
-        "ram_available_gb": 2.5,
-        "ram_percent": 50.0,
-        "disk_total_gb": 250.0,
-        "disk_used_gb": 100.0,
-        "disk_free_gb": 150.0,
-        "disk_percent": 40.0,
-    }
+    data: dict[str, Any] = {"architecture": platform.machine(), "processor": None}
+    if platform.system() == "Darwin":
+        try:
+            cpu_name = subprocess.run(
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], check=True,
+                capture_output=True, text=True, timeout=1,
+            ).stdout.strip()
+            data["processor"] = cpu_name or None
+        except (OSError, subprocess.SubprocessError):
+            pass
     try:
         import psutil
 
-        # Sample cpu_percent with a reliable interval; if 0.0 on quick succession, check load average
-        cpu = psutil.cpu_percent(interval=0.15)
-        if cpu == 0.0:
-            try:
-                load1, _, _ = os.getloadavg()
-                cpu_count = os.cpu_count() or 1
-                cpu = min(100.0, round((load1 / cpu_count) * 100.0, 1))
-            except Exception:
-                pass
-        data["cpu_percent"] = cpu
+        data["cpu_percent"] = psutil.cpu_percent(interval=0.1)
 
         vm = psutil.virtual_memory()
         total_gb = round(vm.total / (1024**3), 2)

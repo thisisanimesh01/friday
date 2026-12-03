@@ -4,7 +4,12 @@ import psutil
 
 
 def can_handle(text):
-    return bool(re.search(r"\b(?:system status|cpu|ram|disk)\b", text.lower()))
+    query = text.lower().strip().rstrip("?.!")
+    return bool(re.fullmatch(
+        r"(?:system status|(?:check|show|get) (?:my |the )?(?:cpu|ram|disk)(?: and (?:cpu|ram|disk))?(?: usage)?|"
+        r"(?:what is (?:my |the )?)?(?:cpu|ram|disk) usage)",
+        query,
+    ))
 
 
 def run(command):

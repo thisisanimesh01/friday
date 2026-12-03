@@ -97,14 +97,34 @@ def test_cli_generate_code_and_registry_propose(tmp_path: Path):
     assert res.success is True
     assert res.data["syntax_valid"] is True
 
+    driver = """
+import runpy
+import sys
+from unittest.mock import MagicMock
+from friday import brain
+
+def generate(url, **kwargs):
+    assert "double an integer" in kwargs["json"]["messages"][-1]["content"]
+    provider = MagicMock()
+    provider.__enter__.return_value = provider
+    provider.json.return_value = {"message": {"content": "def double(value):\\n    return value * 2"}}
+    return provider
+
+brain.post_to_local_ollama = generate
+brain.LLM_PROVIDER = "ollama"
+sys.argv = [sys.argv[1], "--generate-code", "Write a function to double an integer"]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
     proc = subprocess.run(
-        [sys.executable, _MAIN_PY, "--generate-code", "create a helper function"],
+        [sys.executable, "-c", driver, _MAIN_PY],
         cwd=str(_REPO_ROOT),
+        env={**os.environ, "PYTHONPATH": str(_REPO_ROOT / "src"), "HOME": str(tmp_path)},
         capture_output=True,
         text=True,
         timeout=15,
     )
-    assert proc.returncode == 0
+    assert proc.returncode == 0, proc.stderr
+    assert "return value * 2" in proc.stdout
     assert "[Syntax Valid: True]" in proc.stdout
 
 
@@ -222,10 +242,12 @@ def test_40_code_editing_scenarios(tmp_path: Path, monkeypatch, scenario_id: int
         with pytest.raises(EditSecurityError):
             create_edit_proposal(sym, "x = 1\n")
     elif kind == "hardlink_target":
+        p = create_edit_proposal(f, "x = 2\n")
+        a = approve_proposal(p)
         hl = ws / "hl.py"
         os.link(f, hl)
-        p = create_edit_proposal(hl, "x = 2\n")
-        a = approve_proposal(p)
+        with pytest.raises(EditSecurityError):
+            create_edit_proposal(hl, "x = 2\n")
         with pytest.raises(EditSecurityError):
             apply_approved_edits([p], [a])
     elif kind == "outside_workspace":

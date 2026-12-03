@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from friday.memory.memory_manager import is_memory_enabled, is_private_session
 from friday.proactive.manager import ProactiveManager, _parse_iso
 from friday.proactive.models import ProactiveSecurityError, TaskStatus
-from friday.proactive.reminders import ReminderService
+from friday.proactive.reminders import ReminderService, detect_local_timezone
 from friday.workspace.security import sanitize_untrusted_content
 
 
@@ -32,10 +33,11 @@ class Suggestion:
 class ContextEngine:
     """Event-driven contextual awareness engine (disabled by default)."""
 
-    def __init__(self, *, cooldown_seconds: float = 300.0) -> None:
+    def __init__(self, *, cooldown_seconds: float = 300.0, timezone_name: str | None = None) -> None:
         self.enabled: bool = False
         self.cooldown_seconds = cooldown_seconds
         self.quiet_hours: tuple[int, int] | None = None
+        self.timezone = ZoneInfo(timezone_name or detect_local_timezone())
         self._dismissed: set[str] = set()
         self._last_emitted: dict[str, float] = {}
         self.feedback_log: dict[str, bool] = {}
@@ -83,22 +85,25 @@ class ContextEngine:
             return []
 
         now = manager._clock()
-        if self._in_quiet_hours(now.hour):
+        if self._in_quiet_hours(now.astimezone(self.timezone).hour):
             return []
 
         now_ts = now.timestamp()
         expires_iso = (now + timedelta(hours=1)).isoformat()
         candidates: list[Suggestion] = []
 
-        svc = reminder_service or ReminderService(manager)
-        for t in svc.list_summary("overdue"):
-            sid = self._make_id("overdue_task", t.name)
+        source = reminder_service.manager if reminder_service else manager
+        for t in source.store.list_tasks(status=TaskStatus.PENDING):
+            if not t.trigger.run_at_iso or _parse_iso(t.trigger.run_at_iso, t.trigger.timezone_name) >= now:
+                continue
+            name = sanitize_untrusted_content(t.name, 80)
+            sid = self._make_id("overdue_task", t.task_id)
             candidates.append(
                 Suggestion(
                     suggestion_id=sid,
                     category="overdue_task",
-                    title=f"Overdue: {sanitize_untrusted_content(t.name, 80)}",
-                    detail=f"Task '{t.name}' was scheduled for {t.trigger.run_at_iso}.",
+                    title=f"Overdue: {name}",
+                    detail=f"Task '{name}' was scheduled for {t.trigger.run_at_iso}.",
                     relevance=0.95,
                     urgency=0.95,
                     confidence=1.0,
@@ -121,14 +126,16 @@ class ContextEngine:
             dt1, t1 = parsed_times[i]
             dt2, t2 = parsed_times[i + 1]
             if abs((dt2 - dt1).total_seconds()) <= 900:
-                title = f"Schedule conflict: {t1.name} & {t2.name}"
-                sid = self._make_id("schedule_conflict", title)
+                name1 = sanitize_untrusted_content(t1.name, 80)
+                name2 = sanitize_untrusted_content(t2.name, 80)
+                title = f"Schedule conflict: {name1} & {name2}"
+                sid = self._make_id("schedule_conflict", f"{t1.task_id}:{t2.task_id}")
                 candidates.append(
                     Suggestion(
                         suggestion_id=sid,
                         category="schedule_conflict",
                         title=sanitize_untrusted_content(title, 80),
-                        detail=f"'{t1.name}' and '{t2.name}' are within 15 minutes of each other.",
+                        detail=f"'{name1}' and '{name2}' are within 15 minutes of each other.",
                         relevance=0.9,
                         urgency=0.9,
                         confidence=0.95,

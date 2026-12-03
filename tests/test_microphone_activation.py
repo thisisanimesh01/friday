@@ -32,7 +32,15 @@ def test_cli_microphone_activation_m(tmp_path):
     We terminate the process early to avoid needing real mic input.
     """
     cmd = [sys.executable, _MAIN_PY, "m"]
-    env = os.environ.copy()
+    # Isolate from host audio hardware so a real microphone cannot change the
+    # deterministic startup path; the no-mic fallback still proves activation.
+    shadow = tmp_path / "no_audio_shadow"
+    shadow.mkdir(exist_ok=True)
+    (shadow / "sounddevice.py").write_text(
+        "raise ImportError('audio hardware disabled for test isolation')\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(shadow) + os.pathsep + env.get("PYTHONPATH", "")
     # Reduce any long-running loops in the app by setting a short session timeout
     env["FRIDAY_TEST_MODE"] = "1"
     proc = subprocess.Popen(

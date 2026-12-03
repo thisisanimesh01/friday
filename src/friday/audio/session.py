@@ -158,8 +158,13 @@ class ContinuousListener:
                     return "Session timed out. Returning to wake-word standby."
 
                 # Append chunk to recorder
-                self.recorder.record_chunk(pcm_chunk)
                 in_progress, completed = self.endpoint_detector.process_chunk(pcm_chunk)
+                if in_progress or completed:
+                    self.recorder.record_chunk(pcm_chunk)
+                else:
+                    self.recorder.reset()
+                    if self.state == ConversationState.RECORDING:
+                        self.state = ConversationState.LISTENING
 
                 if in_progress:
                     self.state = ConversationState.RECORDING

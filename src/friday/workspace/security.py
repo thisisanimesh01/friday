@@ -145,7 +145,7 @@ def is_safe_project_path(
     Fails closed on any OS error or ambiguity.
     """
     try:
-        if is_path_permanently_protected(target_path):
+        if is_path_permanently_protected(target_path) or is_path_permanently_protected(project_root):
             return False
 
         root_resolved = project_root.resolve(strict=True)
@@ -216,10 +216,10 @@ class WorkspaceAuthorizer:
     def authorize(self, project_path: str | Path) -> WorkspaceAuthorization:
         """Explicitly authorize a project directory for read-only analysis."""
         raw = Path(project_path).expanduser()
-        if raw.is_symlink():
-            raise WorkspaceSecurityError("Symlink project roots are not permitted.")
         if is_path_permanently_protected(raw):
             raise WorkspaceSecurityError("Access to permanently protected folder is denied.")
+        if raw.is_symlink():
+            raise WorkspaceSecurityError("Symlink project roots are not permitted.")
 
         resolved = raw.resolve(strict=True)
         if not resolved.is_dir():
@@ -233,17 +233,21 @@ class WorkspaceAuthorizer:
 
     def revoke(self, project_path: str | Path) -> bool:
         """Revoke authorization for a project directory."""
+        if is_path_permanently_protected(project_path):
+            return False
         try:
             resolved = Path(project_path).expanduser().resolve()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             return False
         return self._grants.pop(resolved, None) is not None
 
     def is_authorized(self, project_path: str | Path) -> bool:
         """Return True if project_path is explicitly authorized."""
+        if is_path_permanently_protected(project_path):
+            return False
         try:
             resolved = Path(project_path).expanduser().resolve()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             return False
         if is_path_permanently_protected(resolved):
             return False
@@ -251,9 +255,11 @@ class WorkspaceAuthorizer:
 
     def require_authorized(self, project_path: str | Path) -> WorkspaceAuthorization:
         """Return the WorkspaceAuthorization or raise WorkspaceAuthError (fail closed)."""
+        if is_path_permanently_protected(project_path):
+            raise WorkspaceSecurityError("Access to permanently protected folder is denied.")
         try:
             resolved = Path(project_path).expanduser().resolve()
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             raise WorkspaceAuthError(f"Invalid project path: {project_path}") from exc
 
         if is_path_permanently_protected(resolved):

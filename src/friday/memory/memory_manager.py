@@ -8,11 +8,12 @@ Storage layout:
 
 import json
 import os
+import re
+import tempfile
 import threading
 from pathlib import Path
 
 import numpy as np
-import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
@@ -20,6 +21,7 @@ from friday.memory.embedder import embed
 from friday.memory.intelligence import (
     extract_preference_category,
     find_conflicting_memories,
+    parse_memory_command,
     sanitize_memory_text,
     should_store_memory,
 )
@@ -35,8 +37,8 @@ from friday.memory.local import (
     save_local,
     set_preference,
 )
-from friday.memory.supabase import save_cloud
-from friday.memory.sync import is_online, sync
+from friday.runtime_mode import is_private_mode, post_to_local_ollama
+from friday.security.privacy_guard import validate_workspace_path
 
 load_dotenv()
 logger = get_logger("MemoryManager")
@@ -44,8 +46,6 @@ logger = get_logger("MemoryManager")
 # ── Paths anchored to project root ────────────────────────────────────────────
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-# ── Init DB ───────────────────────────────────────────────────────────────────
-init_db()
 
 # ── In-memory embedding cache ─────────────────────────────────────────────────
 memory_store = []
@@ -54,7 +54,7 @@ def reload_memory_store():
     """Reload in-memory cache directly from SQLite."""
     global memory_store
     memory_store = []
-    rows = get_all()
+    rows = get_all() if is_memory_enabled() else []
     for row in rows:
         try:
             row_id = row[0]
@@ -65,9 +65,6 @@ def reload_memory_store():
             continue
     logger.info(f"Reloaded {len(memory_store)} memory entries from DB.")
 
-
-# ── Initial load ─────────────────────────────────────────────────────────────
-reload_memory_store()
 
 # ── Default personality ───────────────────────────────────────────────────────
 DEFAULT_PERSONALITY = {
@@ -82,15 +79,6 @@ DEFAULT_PERSONALITY = {
 # ── Track which rows have been summarized to avoid re-summarizing ─────────────
 _last_summarized_count = 0
 _summarization_lock = threading.Lock()
-
-GEMINI_API_KEY = os.getenv("GEMINI_API")
-GROQ_API_KEY = os.getenv("GROQ_API")
-try:
-    from groq import Groq
-    client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
-except Exception:
-    client = None
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -115,7 +103,7 @@ _private_session = False
 
 def is_memory_enabled() -> bool:
     """Return True if persistent memory writing and storage are enabled."""
-    return _memory_enabled and not _private_session
+    return _memory_enabled and not is_private_session()
 
 
 def set_memory_enabled(enabled: bool):
@@ -127,14 +115,23 @@ def set_memory_enabled(enabled: bool):
 
 def is_private_session() -> bool:
     """Return True if active session is in private/incognito mode (zero persistence)."""
-    return _private_session
+    return _private_session or is_private_mode()
 
 
 def set_private_session(private: bool):
     """Toggle private session mode."""
     global _private_session
     _private_session = bool(private)
+    if private:
+        os.environ["FRIDAY_PRIVATE_SESSION"] = "1"
+    else:
+        os.environ.pop("FRIDAY_PRIVATE_SESSION", None)
     logger.info(f"Private session mode set to: {_private_session}")
+
+
+if is_memory_enabled():
+    init_db()
+    reload_memory_store()
 
 
 def load_personality() -> dict:
@@ -196,7 +193,7 @@ def store_memory(
     if intelligent_filter:
         eligible, reason = should_store_memory(user_clean, bot_text)
         if not eligible:
-            logger.debug(f"Intelligent filter skipped storing turn: reason='{reason}' text='{user_clean[:40]}'")
+            logger.debug(f"Intelligent filter skipped storing turn: reason='{reason}' ")
             return None
 
     embedding = embed(user_clean)
@@ -210,14 +207,14 @@ def store_memory(
     category, pref_val = extract_preference_category(user_clean)
     if category and pref_val:
         set_preference(category, pref_val)
-        logger.info(f"Updated user preference: {category} -> {pref_val}")
+        logger.info("Updated a user preference.")
 
     if intelligent_filter:
         existing_rows = get_all()
         conflicts = find_conflicting_memories(user_clean, existing_rows)
         for conflict in conflicts:
             conflict_id = conflict[0]
-            logger.info(f"Superseding contradictory memory #{conflict_id}: '{conflict[1]}'")
+            logger.info("Superseding a contradictory memory.")
             delete_memory_by_id(conflict_id)
         if conflicts:
             reload_memory_store()
@@ -226,7 +223,7 @@ def store_memory(
     if deduplicate and memory_store:
         for _id, prev_user, prev_emb in reversed(memory_store[-25:]):
             if user_clean.lower() == prev_user.lower():
-                logger.debug(f"Skipping exact duplicate memory: '{user_clean}'")
+                logger.debug("Skipping an exact duplicate memory.")
                 return None
             if emb_arr.shape == prev_emb.shape and cosine_sim(emb_arr, prev_emb) >= sim_threshold:
                 logger.debug(f"Skipping semantically redundant memory (>={sim_threshold}): '{user_clean}'")
@@ -234,17 +231,6 @@ def store_memory(
 
     new_id = save_local(user_clean, bot_text, emb_arr.tolist())
     memory_store.append((new_id, user_clean, emb_arr))
-
-    # Cloud sync prevention: strictly block cloud sync if in offline mode or private session
-    from friday.runtime_mode import is_offline_mode
-    if is_online() and not is_offline_mode() and not is_private_session():
-        try:
-            save_cloud(user_clean, bot_text, emb_arr.tolist())
-        except Exception:
-            pass
-
-    if not is_offline_mode() and not is_private_session():
-        sync()
 
     # Also update full_history in personality for context building
     try:
@@ -264,8 +250,105 @@ def store_memory(
     return new_id
 
 
+
+
+_PROJECT_NAME_FACT = re.compile(
+    r"my (?P<label>(?:[\w-]+ )*project) is (?:now )?(?:called|named) (?P<value>.+)",
+    re.IGNORECASE,
+)
+
+
+def _legacy_project_names(label: str):
+    for row_id, user, *_ in reversed(get_all()):
+        _, target = parse_memory_command(user)
+        match = _PROJECT_NAME_FACT.fullmatch((target or user).strip().rstrip(".?!"))
+        if match and match["label"].casefold() == label.casefold():
+            yield row_id, match["value"].strip()
+
+_PERSONAL_FACT = re.compile(r"my (?P<key>[\w -]{1,70}?) (?:is now|is) (?P<value>.+)", re.IGNORECASE)
+_VOLATILE_FACT = re.compile(
+    r"\b(?:battery|cpu|ram|memory|disk|storage|weather|temperature|location|time|date|ip|"
+    r"password|passcode|secret|token|credential|pin|key)\b", re.IGNORECASE,
+)
+
+
+def handle_explicit_memory(text: str) -> str | None:
+    """Resolve explicit fact requests without injecting conversation history."""
+    cleaned = text.strip().rstrip(".?!")
+    command, target = parse_memory_command(cleaned)
+    remember_project = _PROJECT_NAME_FACT.fullmatch(target or "") if command == "remember" else None
+    recall_project = re.fullmatch(
+        r"(?:what is my (?P<called>(?:[\w-]+ )*project) (?:called|named)|"
+        r"what is (?:the name of )?my (?P<named>(?:[\w-]+ )*project)(?: name)?)",
+        cleaned, flags=re.IGNORECASE,
+    )
+    forget_project = re.fullmatch(
+        r"forget my (?P<label>(?:[\w-]+ )*project) name", cleaned, flags=re.IGNORECASE,
+    )
+    other_fact = _PERSONAL_FACT.fullmatch(target or "") if command == "remember" else None
+    recall_fact = re.fullmatch(r"(?:what is|what's) my ([\w -]{1,70})", cleaned, re.IGNORECASE)
+    if recall_fact and _VOLATILE_FACT.search(recall_fact[1]):
+        recall_fact = None
+    forget_fact = re.fullmatch(r"forget my ([\w -]{1,70})", cleaned, re.IGNORECASE)
+    if not (command or recall_project or recall_fact):
+        return None
+    if not is_memory_enabled():
+        return "Persistent memory is disabled for this session."
+
+    if remember_project:
+        label = remember_project["label"]
+        value = remember_project["value"].strip()
+        if len(value) > 200 or not should_store_memory(value, "Recorded.")[0]:
+            return "I couldn't store that project name."
+        set_preference(f"fact:project:{label.casefold()}", value)
+        return f"I'll remember that your {label} is called {value}."
+    if recall_project:
+        label = recall_project["called"] or recall_project["named"]
+        value = get_user_preferences().get(f"fact:project:{label.casefold()}")
+        if not value:
+            legacy = next(_legacy_project_names(label), None)
+            value = legacy[1] if legacy else None
+        if value:
+            return f"Your {label} is called {value}."
+        return f"I don't know what your {label} is called."
+    if forget_project:
+        label = forget_project["label"]
+        delete_preference(f"fact:project:{label.casefold()}")
+        for row_id, _ in _legacy_project_names(label):
+            delete_memory_by_id(row_id)
+        reload_memory_store()
+        return f"I've forgotten your {label} name."
+    if other_fact:
+        label = " ".join(other_fact["key"].casefold().split())
+        value = other_fact["value"].strip()
+        if _VOLATILE_FACT.search(label) or len(value) > 200 or not should_store_memory(target, "Recorded.")[0]:
+            return "I couldn't store that as a personal fact."
+        set_preference(f"fact:personal:{label}", value)
+        return f"I'll remember that your {label} is {value}."
+    if recall_fact:
+        label = " ".join(recall_fact[1].casefold().split())
+        prefs = get_user_preferences()
+        value = prefs.get(f"fact:personal:{label}") or prefs.get(label.replace(" ", "_"))
+        if value:
+            return f"Your {label} is {value}."
+        return f"I don't know your {label}."
+    if forget_fact:
+        label = " ".join(forget_fact[1].casefold().split())
+        if delete_preference(f"fact:personal:{label}"):
+            return f"I've forgotten your {label}."
+    if command == "remember" and target:
+        response = f"I'll remember that {target}."
+        if store_memory(target, response, deduplicate=False) is not None:
+            return response
+        return "I couldn't store that memory."
+    if command and command.startswith("forget"):
+        return forget_memory(command, target)[1]
+    return None
+
 def search_memory(query: str, min_score: float = 0.25) -> list:
     """Return top-5 most semantically similar stored user messages."""
+    if not is_memory_enabled():
+        return []
     query_embedding = embed(query)
     try:
         query_embedding = np.array(query_embedding)
@@ -291,6 +374,8 @@ def delete_memory(identifier: str) -> bool:
     Parameters:
         identifier: Either a string representation of record ID, preference category, or substring.
     """
+    if not is_memory_enabled():
+        return False
     if not identifier:
         return False
 
@@ -341,6 +426,8 @@ def forget_memory(command_type: str, target: str | None = None, confirmed: bool 
     Returns:
         (success: bool, status_message: str)
     """
+    if not is_memory_enabled():
+        return False, "Persistent memory is disabled for this session."
     if command_type == "forget_all":
         if not confirmed:
             return False, "⚠️ Confirmation required: Deleting all memories is permanent. Please say 'Yes, confirm forget all' or re-run with confirmation."
@@ -377,7 +464,10 @@ def forget_memory(command_type: str, target: str | None = None, confirmed: bool 
 
 def export_memory_json(file_path: str) -> tuple[bool, str]:
     """Export all stored conversations and user preferences to a local JSON file."""
+    if not is_memory_enabled():
+        return False, "Persistent memory is disabled for this session."
     try:
+        target_path = validate_workspace_path(file_path, subfolder="exports")
         data = {
             "version": "1.0",
             "exported_at": str(np.datetime64("now")),
@@ -387,10 +477,12 @@ def export_memory_json(file_path: str) -> tuple[bool, str]:
                 for r in get_all()
             ],
         }
-        target_path = Path(file_path).resolve()
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        with tempfile.TemporaryDirectory(prefix=".memory-", dir=target_path.parent) as staging:
+            backup = Path(staging) / "memory.json"
+            with backup.open("w", encoding="utf-8") as stream:
+                json.dump(data, stream, indent=2)
+            backup.replace(target_path)
         return True, f"Exported {len(data['conversations'])} memories and {len(data['preferences'])} preferences to {target_path}."
     except Exception as e:
         return False, f"Memory export failed: {e}"
@@ -398,8 +490,10 @@ def export_memory_json(file_path: str) -> tuple[bool, str]:
 
 def import_memory_json(file_path: str) -> tuple[bool, str]:
     """Import and restore memories and preferences from a local JSON file."""
+    if not is_memory_enabled():
+        return False, "Persistent memory is disabled for this session."
     try:
-        source_path = Path(file_path).resolve()
+        source_path = validate_workspace_path(file_path, subfolder="exports")
         if not source_path.is_file():
             return False, f"Export file not found: {source_path}"
         with open(source_path, "r", encoding="utf-8") as f:
@@ -414,8 +508,7 @@ def import_memory_json(file_path: str) -> tuple[bool, str]:
         for item in data.get("conversations", []):
             u = item.get("user")
             b = item.get("bot")
-            if u:
-                store_memory(u, b, deduplicate=True)
+            if u and store_memory(u, b, deduplicate=True) is not None:
                 imported_mems += 1
 
         reload_memory_store()
@@ -426,6 +519,8 @@ def import_memory_json(file_path: str) -> tuple[bool, str]:
 
 def prune_retention_policy(retention_days: int) -> int:
     """Automated retention policy: prune conversation records older than retention_days."""
+    if not is_memory_enabled():
+        return 0
     count = prune_memories_older_than(retention_days)
     if count > 0:
         reload_memory_store()
@@ -435,6 +530,8 @@ def prune_retention_policy(retention_days: int) -> int:
 
 def clear_memory() -> int:
     """Clear all memories and refresh cache."""
+    if not is_memory_enabled():
+        return 0
     global memory_store
     cnt = clear_all_memory()
     memory_store = []
@@ -448,6 +545,8 @@ def clear_memory() -> int:
 
 def get_user_preferences() -> dict[str, str]:
     """Return dictionary of persisted user preferences."""
+    if not is_memory_enabled():
+        return {}
     try:
         return get_all_preferences()
     except Exception:
@@ -456,6 +555,8 @@ def get_user_preferences() -> dict[str, str]:
 
 def retrieve_memory(query: str, limit: int = 10, min_similarity: float = 0.0) -> list:
     """Return most relevant (id, user, bot, score) records from SQLite ranked by cosine similarity."""
+    if not is_memory_enabled():
+        return []
     rows = get_all()
     if not rows:
         return []
@@ -506,7 +607,7 @@ def get_rich_context(query: str, n_recent: int = 6, n_semantic: int = 5) -> str:
         parts.append(f"[Recent Conversation]\n{recent_text}")
 
     # Semantic search from SQLite for older relevant turns
-    rows = get_all()
+    rows = get_all() if is_memory_enabled() else []
     if rows and len(rows) > n_recent:
         older_rows = rows[: max(0, len(rows) - n_recent)]
         q_emb = embed(query)
@@ -540,7 +641,7 @@ def summarize_conversation_worker(history_pairs: list):
     Background worker: summarize full_history pairs and persist.
     Strict Local-First & Privacy (Milestone 8.8):
     - Always prefers local Ollama (qwen2.5:3b) for conversation memory summarization.
-    - Cloud summarization (Gemini/Groq) is NEVER invoked automatically or without explicit cloud authorization.
+    - Conversation summarization remains local.
     - Personal memory/conversation history is NEVER transmitted externally without authorization.
     - Falls back to intelligent deterministic local summarization if Ollama is unreachable.
     """
@@ -549,10 +650,8 @@ def summarize_conversation_worker(history_pairs: list):
     if not history_pairs:
         return
 
-    from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode, is_private_mode
-
     # Private mode suppresses persistence entirely
-    if is_private_mode():
+    if not is_memory_enabled():
         logger.info("Private session active: skipping conversation summarization persistence.")
         return
 
@@ -584,7 +683,7 @@ def summarize_conversation_worker(history_pairs: list):
             ],
             "stream": False,
         }
-        resp = requests.post(url, json=payload, timeout=8)
+        resp = post_to_local_ollama(url, json=payload, timeout=8)
         if resp.status_code == 200:
             data = resp.json()
             raw_text = data.get("message", {}).get("content", "").strip()
@@ -593,46 +692,6 @@ def summarize_conversation_worker(history_pairs: list):
                 logger.info(f"Local Ollama summarization succeeded ({ollama_model}).")
     except Exception as e:
         logger.debug(f"Local Ollama summarization unavailable: {e}")
-
-    # 2. Authorized Cloud Providers (ONLY if explicitly enabled and NOT in offline/hybrid mode)
-    if not summary and not is_offline_mode() and cloud_fallback_allowed():
-        providers = []
-        if GEMINI_API_KEY:
-            providers.append(("Gemini", f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key={GEMINI_API_KEY}"))
-        if GROQ_API_KEY:
-            providers.append(("Groq", "groq_client"))
-
-        for provider, endpoint in providers:
-            try:
-                logger.info(f"Summarization attempt with authorized cloud provider: {provider}")
-                if provider == "Gemini":
-                    payload = {"contents": [{"parts": [{"text": system_prompt + "\n\n" + history_text}]}]}
-                    resp = requests.post(endpoint, json=payload, timeout=10)
-                    if resp.status_code == 200:
-                        res_json = resp.json()
-                        candidates = res_json.get("candidates", [])
-                        if candidates:
-                            raw = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                            if raw and len(raw.strip()) >= 20:
-                                summary = raw.strip()
-                                break
-                elif provider == "Groq":
-                    if client:
-                        resp = client.chat.completions.create(
-                            model="llama-3.1-8b-instant",
-                            messages=[
-                                {"role": "system", "content": system_prompt},
-                                {"role": "user", "content": history_text},
-                            ],
-                            max_tokens=200,
-                        )
-                        raw = resp.choices[0].message.content
-                        if raw and len(raw.strip()) >= 20:
-                            summary = raw.strip()
-                            break
-            except Exception as e:
-                logger.debug(f"{provider} summarization failed: {e}")
-                continue
 
     # 3. Deterministic Local Extractive Fallback
     if not summary:
@@ -663,7 +722,7 @@ def summarize_conversation_worker(history_pairs: list):
         _last_summarized_count = len(data.get("history", []))
         save_personality(data)
 
-    logger.info(f"Summarization persisted. Summary: {summary[:80]}...")
+    logger.info("Session summary updated.")
 
 
 def trigger_summarization():

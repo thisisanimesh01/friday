@@ -171,3 +171,106 @@ def test_40_reminder_scheduling_scenarios(tmp_path: Path, scenario_id: int):
         now[0] += timedelta(minutes=2)
         assert len(svc.deliver_due_reminders()) == 1
         assert mgr.store.get_task(t.task_id).status == TaskStatus.COMPLETED
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("कल शाम ६ बजे बैठक", "2026-12-03T18:00:00+05:30"),
+        ("१५ मिनट बाद पानी", "2026-12-02T23:45:00+05:30"),
+        ("medication at 12am", "2026-12-03T00:00:00+05:30"),
+        ("call Kalpana at 11:59 pm", "2026-12-02T23:59:00+05:30"),
+        ("2026-02-30 11:00", None),
+    ],
+)
+def test_parser_timezone_and_multilingual_hours(phrase, expected):
+    now = datetime(2026, 12, 2, 18, tzinfo=timezone.utc)
+    parsed = parse_schedule_text(phrase, now=now, timezone_name="Asia/Kolkata")
+    assert parsed.run_at_iso == expected
+    assert parsed.ambiguous is (expected is None)
+
+
+@pytest.mark.parametrize("phrase", ["tomorrow at 0pm", "25:00", "today at 9am", "in 0 minutes"])
+def test_invalid_or_elapsed_times_request_clarification(phrase):
+    now = datetime(2026, 12, 2, 18, tzinfo=timezone.utc)
+    parsed = parse_schedule_text(phrase, now=now, timezone_name="Asia/Kolkata")
+    assert parsed.ambiguous and parsed.run_at_iso is None
+    assert parsed.timezone_name == "Asia/Kolkata"
+
+
+def test_local_today_and_delivery_do_not_touch_unrelated_tasks(tmp_path):
+    from friday.proactive import TriggerSpec, TriggerType
+
+    now = [datetime(2026, 12, 2, 17, 55, tzinfo=timezone.utc)]
+    manager = ProactiveManager(db_path=tmp_path / "synthetic.db", clock=lambda: now[0])
+    reminders = ReminderService(manager)
+    manager.enable()
+    unrelated = manager.schedule_task(
+        "Unrelated", "other_action",
+        trigger=TriggerSpec(TriggerType.TIME, run_at_iso=now[0].isoformat()),
+    )
+    proposal = reminders.propose_reminder("stretch in 35 minutes", timezone_name="Asia/Kolkata")
+    assert isinstance(proposal, ReminderProposal)
+    task = reminders.confirm_reminder(proposal)
+    assert [item.task_id for item in reminders.list_summary("tomorrow")] == [task.task_id]
+    now[0] += timedelta(minutes=35)
+    assert len(reminders.list_summary("today")) == 1
+    assert len(reminders.deliver_due_reminders()) == 1
+    assert manager.store.get_task(unrelated.task_id).status == TaskStatus.PENDING
+    assert not reminders.complete_reminder(unrelated.task_id)
+
+
+def test_recurring_reminder_skips_missed_dates_and_preserves_month_anchor(tmp_path):
+    now = [datetime(2027, 1, 30, 10, tzinfo=timezone.utc)]
+    manager = ProactiveManager(db_path=tmp_path / "synthetic.db", clock=lambda: now[0])
+    reminders = ReminderService(manager)
+    manager.enable()
+    proposal = reminders.propose_reminder("Pay rent every month on 2027-01-31 09:00", timezone_name="UTC")
+    assert isinstance(proposal, ReminderProposal)
+    reminders.confirm_reminder(proposal)
+    now[0] = datetime(2027, 2, 15, 9, tzinfo=timezone.utc)
+    assert len(reminders.deliver_due_reminders()) == 1
+    assert reminders.deliver_due_reminders() == []
+    assert reminders.list_summary()[0].trigger.run_at_iso == "2027-02-28T09:00:00+00:00"
+    now[0] = datetime(2027, 3, 1, 9, tzinfo=timezone.utc)
+    assert len(reminders.deliver_due_reminders()) == 1
+    assert reminders.list_summary()[0].trigger.run_at_iso == "2027-03-31T09:00:00+00:00"
+
+
+def test_proactive_database_cannot_follow_workspace_link_to_outside(tmp_path, monkeypatch):
+    from friday.security import privacy_guard
+
+    workspace = tmp_path / "workspace"
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace)
+    monkeypatch.delenv("FRIDAY_TEST_MODE", raising=False)
+    monkeypatch.delenv("FRIDAY_PROACTIVE_DB", raising=False)
+    future_db = privacy_guard.get_workspace_path("proactive") / "proactive_tasks.db"
+    outside_db = tmp_path / "outside.db"
+    future_db.symlink_to(outside_db)
+    with pytest.raises(ProactiveSecurityError):
+        ProactiveTaskStore()
+    assert not outside_db.exists()
+
+
+def test_private_and_no_memory_proactive_storage_never_creates_or_reopens_database(tmp_path, monkeypatch):
+    from friday.proactive import store
+
+    existing = ProactiveTaskStore(tmp_path / "existing.db")
+    monkeypatch.setattr(store, "is_memory_enabled", lambda: False)
+    new_db = tmp_path / "new.db"
+    with pytest.raises(ProactiveSecurityError):
+        ProactiveTaskStore(new_db)
+    assert not new_db.exists()
+    with pytest.raises(ProactiveSecurityError):
+        existing.list_tasks()
+
+
+def test_cli_hindi_reminder_is_parsed_in_local_timezone(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Kolkata")
+    result = subprocess.run(
+        [sys.executable, _MAIN_PY, "--parse-reminder", "कल शाम ६ बजे बैठक"],
+        cwd=str(_REPO_ROOT), capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "T18:00:00+05:30 (Asia/Kolkata)" in result.stdout
+    assert "Clarification needed" not in result.stdout

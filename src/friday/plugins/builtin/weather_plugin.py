@@ -73,12 +73,10 @@ class WeatherPlugin(PluginBase):
                 success=True,
                 data={
                     "city": report.city,
-                    "temperature_c": report.temperature_c,
-                    "weather_description": report.weather_description,
-                    "wind_speed_kmh": report.wind_speed_kmh,
-                    "humidity_percent": report.humidity_percent,
-                    "is_day": report.is_day,
-                    "summary": f"{report.city}: {report.temperature_c}°C, {report.weather_description}, wind {report.wind_speed_kmh} km/h.",
+                    "temperature_c": report.temperature_celsius,
+                    "weather_description": report.condition,
+                    "wind_speed_kmh": report.windspeed_kmh,
+                    "summary": f"{report.city}: {report.temperature_celsius}°C, {report.condition}, wind {report.windspeed_kmh} km/h.",
                 },
             )
         except Exception as e:

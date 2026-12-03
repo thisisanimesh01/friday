@@ -311,13 +311,13 @@ def inspect_github_repo(
     token: str | None = None,
 ) -> dict:
     """Inspect a GitHub repository via REST API (fails closed without explicit network_authorized=True)."""
-    if not network_authorized:
-        raise GitSecurityError("Explicit network authorization is required for GitHub API requests.")
-    import requests
+    from friday.runtime_mode import external_network_allowed, legacy_external_get
 
+    if not network_authorized or not external_network_allowed():
+        raise GitSecurityError("Explicit network authorization is required for GitHub API requests.")
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    resp = requests.get(f"https://api.github.com/repos/{owner_repo}", headers=headers, timeout=10)
+    resp = legacy_external_get(f"https://api.github.com/repos/{owner_repo}", headers=headers, timeout=10)
     resp.raise_for_status()
     return resp.json()
