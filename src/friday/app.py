@@ -200,16 +200,45 @@ def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> st
                      for question, answer in ordered)
 
 
+def _topic_label(text: str) -> str:
+    """Reduce a user turn to a short, grounded topic label (no invented content)."""
+    t = re.sub(r"[^\w\s]", " ", text.casefold())
+    t = re.sub(r"\s+", " ", t).strip()
+    filler = re.compile(
+        r"^(?:please\s+|can\s+you\s+|could\s+you\s+|would\s+you\s+|i\s+want\s+to\s+|"
+        r"i\s+need\s+to\s+|i\s+would\s+like\s+to\s+|tell\s+me\s+about\s+|what\s+is\s+|"
+        r"what's\s+|whats\s+|how\s+do\s+i\s+|how\s+do\s+you\s+|do\s+you\s+)"
+    )
+    prev = None
+    while prev != t:
+        prev = t
+        t = filler.sub("", t).strip()
+    words = t.split()[:6]
+    return " ".join(words)
+
+
 def summarize_conversation(history: list[tuple[str, str]]) -> str:
-    """Summarize the actual recorded session, never invented memories."""
+    """Summarize the actual recorded session by topic, never full transcripts."""
     if not history:
         return "We haven't really talked yet today."
-    lines = [f"- You said: {q}\n  I replied: {a}" for q, a in history]
-    return "Here's what we've covered so far today:\n" + "\n".join(lines)
+    topics: list[str] = []
+    seen: set[str] = set()
+    for question, _answer in history:
+        label = _topic_label(question)
+        if label and label not in seen:
+            seen.add(label)
+            topics.append(label)
+    topics = topics[-6:]
+    if not topics:
+        return "We haven't covered much yet today."
+    return "Here's what we've covered today: " + "; ".join(topics) + "."
 
 
-_DO_ANYTHING = ("do anything", "do something", "surprise me", "anything", "entertain me",
-                "say something", "tell me something")
+_DO_ANYTHING = ("do anything", "do something", "do something interesting", "do something fun",
+                "something interesting", "something fun", "surprise me", "anything", "entertain me",
+                "say something", "tell me something", "i'm bored", "i am bored", "im bored")
+
+
 _FAREWELL = ("goodbye", "good bye", "bye", "good night", "goodnight", "alvida", "sayonara",
              "see you", "later friday")
 _CONTRIBUTIONS = [
@@ -339,9 +368,18 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak):
+    from friday.language_config import (
+        active_conversation_language,
+        active_stt_language,
+        is_multilingual_enabled,
+    )
+
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
-    conversation_language = "auto"
+    # English-first: STT and conversation default to English; Hindi/Hinglish stay
+    # available only when multilingual mode is explicitly enabled.
+    stt_language = active_stt_language(language)
+    conversation_language = active_conversation_language(language)
     last_input = None
     wake_deadline = 0.0
     load_plugins()
@@ -397,7 +435,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             if mic is None:
                 return False
             if stt_engine is None:
-                stt = WhisperEngine(language=language)
+                stt = WhisperEngine(language=stt_language)
                 if not stt.is_available():
                     return False
                 stt_engine = stt
@@ -586,10 +624,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 elif not res.error and res.text.strip():
                     transcribed = res.text.strip()
                     if is_unsupported_transcription(transcribed, res.language):
-                        print("\n[I didn't catch that clearly — could you say it again in English or Hindi?]", flush=True)
+                        _clarify = ("I didn't catch that clearly — could you say it again in English?"
+                                    if not is_multilingual_enabled() else
+                                    "I didn't catch that clearly — could you say it again in English or Hindi?")
+                        print(f"\n[{_clarify}]", flush=True)
                         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                         continue
-                    if (res.language or "").casefold() in ("en", "hi"):
+                    if (res.language or "").casefold() in ("en", "hi") and is_multilingual_enabled():
                         conversation_language = res.language.casefold()
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout

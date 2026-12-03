@@ -303,11 +303,19 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
     prompt = sanitize_prompt(prompt)
     system_prompt = build_personality_system_prompt()
 
+    from friday.language_config import is_multilingual_enabled
+
     messages = [{"role": "system", "content": system_prompt}]
+    if is_multilingual_enabled():
+        language_rule = (
+            "Answer in the user's current language unless requested otherwise, and "
+            "understand Roman-script Hindi (Hinglish) such as 'Tum kasi ho' semantically. "
+        )
+    else:
+        language_rule = "Answer in English. "
     guidance = (
-        "Answer in the user's current language unless requested otherwise, and answer "
-        "the current request directly. "
-        "Understand Roman-script Hindi (Hinglish) such as 'Tum kasi ho' semantically. "
+        language_rule
+        + "Answer the current request directly. "
         "Continue the conversation naturally and warmly, with variety; do not append "
         "offers of assistance or ask what the user wants to do next unless it is "
         "genuinely helpful, and do not repeat the same closing question. "

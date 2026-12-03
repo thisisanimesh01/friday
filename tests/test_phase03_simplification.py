@@ -43,9 +43,13 @@ def test_guidance_trimmed_keeps_safety_and_drops_redundant(monkeypatch):
     # Redundant guidance removed (covered by personality prompt + deterministic routers).
     assert "Omit repeated greetings" not in guidance
     assert "For educational questions" not in guidance
-    # Still instructs language + directness.
-    assert "current language" in guidance
+    # English-first default instructs English + directness.
+    assert "Answer in English" in guidance
     assert "directly" in guidance
+    # Multilingual mode (inactive by default) retains the language-flexible rule.
+    monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
+    ml_guidance = _capture_messages(monkeypatch)[1]["content"]
+    assert "current language" in ml_guidance
 
 
 def test_personality_prompt_verbatim(monkeypatch):

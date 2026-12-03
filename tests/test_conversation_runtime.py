@@ -100,7 +100,11 @@ def test_context_includes_most_recent_turn_for_pronouns():
 def test_summary_uses_actual_history_only():
     history = [("Hi", "Hello there."), ("What is 2+2?", "4")]
     summary = summarize_conversation(history)
-    assert "Hello there." in summary and "What is 2+2?" in summary
+    # Concise, grounded topic summary of the actual user turns.
+    assert "hi" in summary.casefold()
+    assert "2 2" in summary
+    # Must not reproduce full transcripts / bot replies verbatim.
+    assert "Hello there." not in summary
     assert "weekend" not in summary.casefold()
 
 

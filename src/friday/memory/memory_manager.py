@@ -37,6 +37,7 @@ from friday.memory.local import (
     save_local,
     set_preference,
 )
+from friday.memory.normalize import canonical_fact_key
 from friday.runtime_mode import is_private_mode, post_to_local_ollama
 from friday.security.privacy_guard import validate_workspace_path
 
@@ -304,12 +305,13 @@ def handle_explicit_memory(text: str) -> str | None:
         value = remember_project["value"].strip()
         if len(value) > 200 or not should_store_memory(value, "Recorded.")[0]:
             return "I couldn't store that project name."
-        if set_preference(f"fact:project:{label.casefold()}", value):
+        key = f"fact:project:{canonical_fact_key(label)}"
+        if set_preference(key, value) and get_user_preferences().get(key) == value:
             return f"I'll remember that your {label} is called {value}."
         return "I couldn't store that project name."
     if recall_project:
         label = recall_project["called"] or recall_project["named"]
-        value = get_user_preferences().get(f"fact:project:{label.casefold()}")
+        value = lookup_preference(get_user_preferences(), f"fact:project:{label}")
         if not value:
             legacy = next(_legacy_project_names(label), None)
             value = legacy[1] if legacy else None
@@ -318,28 +320,29 @@ def handle_explicit_memory(text: str) -> str | None:
         return f"I don't know what your {label} is called."
     if forget_project:
         label = forget_project["label"]
-        delete_preference(f"fact:project:{label.casefold()}")
+        delete_preference(f"fact:project:{canonical_fact_key(label)}")
         for row_id, _ in _legacy_project_names(label):
             delete_memory_by_id(row_id)
         reload_memory_store()
         return f"I've forgotten your {label} name."
     if other_fact:
-        label = " ".join(other_fact["key"].casefold().split())
+        label = canonical_fact_key(other_fact["key"])
         value = other_fact["value"].strip()
         if _VOLATILE_FACT.search(label) or len(value) > 200 or not should_store_memory(fact_target, "Recorded.")[0]:
             return "I couldn't store that as a personal fact."
-        if set_preference(f"fact:personal:{label}", value):
+        key = f"fact:personal:{label}"
+        if set_preference(key, value) and get_user_preferences().get(key) == value:
             return f"I'll remember that your {label} is {value}."
         return "I couldn't store that as a personal fact."
     if recall_fact:
-        label = " ".join(recall_fact[1].casefold().split())
+        label = canonical_fact_key(recall_fact[1])
         prefs = get_user_preferences()
-        value = prefs.get(f"fact:personal:{label}") or prefs.get(label.replace(" ", "_"))
+        value = lookup_preference(prefs, f"fact:personal:{label}") or lookup_preference(prefs, label)
         if value:
             return f"Your {label} is {value}."
         return f"I don't know your {label}."
     if forget_fact:
-        label = " ".join(forget_fact[1].casefold().split())
+        label = canonical_fact_key(forget_fact[1])
         if delete_preference(f"fact:personal:{label}"):
             return f"I've forgotten your {label}."
     if command == "remember" and target:
@@ -557,6 +560,26 @@ def get_user_preferences() -> dict[str, str]:
         return get_all_preferences()
     except Exception:
         return {}
+
+
+def lookup_preference(prefs: dict[str, str], key: str) -> str | None:
+    """Resolve ``key`` against stored preferences, tolerating spelling variants.
+
+    Tries the exact key first, then any stored key whose canonical form matches
+    the canonical form of ``key`` (so a value stored under British spelling is
+    found by an American-spelled query, and vice versa).
+    """
+    if not key:
+        return None
+    if key in prefs:
+        return prefs[key]
+    target = canonical_fact_key(key)
+    if not target:
+        return None
+    for stored_key, value in prefs.items():
+        if canonical_fact_key(stored_key) == target:
+            return value
+    return None
 
 
 def retrieve_memory(query: str, limit: int = 10, min_similarity: float = 0.0) -> list:
