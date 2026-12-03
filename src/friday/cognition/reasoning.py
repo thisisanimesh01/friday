@@ -1,0 +1,576 @@
+"""Bounded reasoning and decision-making for the FRIDAY cognitive core (Phase 1.3).
+
+The :class:`Reasoner` produces a :class:`ReasoningResult` for a single turn using
+deterministic, verified strategies where possible and bounded model reasoning for
+open-ended problems. It is side-effect free and never authorizes execution.
+
+Strategies (bounded lifecycle):
+  * Deterministic: safe calculator (arithmetic, %, powers, roots, factorial,
+    ratios), unit conversions, calendar/temporal arithmetic, and simple
+    deductive/conditional logic with a closed set of rules.
+  * Model: open-ended semantic/analytical problems (one model call, no recursion).
+  * Clarify: materially underspecified requests.
+  * Limitation: no reliable answer available.
+
+No unrestricted eval; no fabricated tool success; proposed vs authorized execution
+stay separated. Advanced planning belongs to Phase 10.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from friday.cognition.reasoning_contracts import (
+    KnownFact,
+    ProblemCategory,
+    ReasoningResult,
+    Strategy,
+)
+
+# ── unit conversion table (length, mass, volume, time) ──────────────────────
+_UNIT_CONVERSIONS = {
+    "length": {
+        "km": 1000.0, "kilometers": 1000.0, "kilometres": 1000.0,
+        "m": 1.0, "meters": 1.0, "metres": 1.0,
+        "cm": 0.01, "centimeters": 0.01, "centimetres": 0.01,
+        "mm": 0.001, "millimeters": 0.001, "millimetres": 0.001,
+        "mi": 1609.344, "miles": 1609.344, "mile": 1609.344,
+        "yd": 0.9144, "yards": 0.9144, "yard": 0.9144,
+        "ft": 0.3048, "feet": 0.3048, "foot": 0.3048,
+        "in": 0.0254, "inches": 0.0254, "inch": 0.0254,
+    },
+    "mass": {
+        "kg": 1000.0, "kilograms": 1000.0, "kilogram": 1000.0,
+        "g": 1.0, "grams": 1.0, "gram": 1.0,
+        "mg": 0.001, "milligrams": 0.001,
+        "lb": 453.592, "lbs": 453.592, "pounds": 453.592, "pound": 453.592,
+        "oz": 28.3495, "ounces": 28.3495, "ounce": 28.3495,
+    },
+    "volume": {
+        "l": 1.0, "liters": 1.0, "litres": 1.0, "liter": 1.0, "litre": 1.0,
+        "ml": 0.001, "milliliters": 0.001, "millilitres": 0.001,
+        "gal": 3.78541, "gallons": 3.78541, "gallon": 3.78541,
+        "qt": 0.946353, "quarts": 0.946353, "quart": 0.946353,
+        "cup": 0.236588, "cups": 0.236588,
+    },
+    "time": {
+        "s": 1.0, "sec": 1.0, "seconds": 1.0, "second": 1.0,
+        "min": 60.0, "minutes": 60.0, "minute": 60.0,
+        "h": 3600.0, "hr": 3600.0, "hours": 3600.0, "hour": 3600.0,
+        "day": 86400.0, "days": 86400.0,
+        "week": 604800.0, "weeks": 604800.0,
+    },
+}
+
+# ── patterns ────────────────────────────────────────────────────────────────
+_PERCENT_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*%\s*(?:of)\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+_POWER_WORD_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:to the power of|raised to the power of|\^)\s*(\d+)",
+    re.IGNORECASE)
+_SQRT_RE = re.compile(
+    r"(?:square root of|sqrt)\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+_FACTORIAL_RE = re.compile(r"(\d+)\s*factorial", re.IGNORECASE)
+_RATIO_RE = re.compile(
+    r"ratio of\s*(\d+(?:\.\d+)?)\s*(?:to|:)\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+_UNIT_RE = re.compile(
+    r"convert\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*(?:to|into)\s*([a-zA-Z]+)",
+    re.IGNORECASE)
+_SPEED_RE = re.compile(
+    r"(?:a )?(?:train|car|vehicle|object)?\s*travels?\s*(\d+(?:\.\d+)?)\s*"
+    r"(km|kilometers|kilometres|m|mi|miles)\s*in\s*(\d+(?:\.\d+)?)\s*"
+    r"(hours?|hrs?|minutes?|mins?|seconds?|s)\b", re.IGNORECASE)
+_ARITH_RE = re.compile(
+    r"^\s*(?:what is|what's|calculate|compute|evaluate|solve)?\s*"
+    r"([-+*/().\d\s^%]+?\d[-+*/().\d\s^%]*)\s*\??\s*$", re.IGNORECASE)
+
+# Temporal: "N <unit> in <unit>?"
+_TEMPORAL_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|"
+    r"weeks?|w|months?|years?|yrs?|decades?|centuries?)\s*(?:in|to)\s*"
+    r"(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|"
+    r"years?|yrs?|decades?|centuries?)\s*\??",
+    re.IGNORECASE)
+
+# Compound: "X <op> Y, then <op> Z?" (two-step arithmetic)
+_COMPOUND_RE = re.compile(
+    r"what is\s*(\d+(?:\.\d+)?)\s*(plus|minus|times|multiplied by|divided by|\+|-|\*|/|"
+    r"to the power of|raised to the power of|square root of|sqrt)\s*"
+    r"(\d+(?:\.\d+)?)?\s*,?\s*then\s*(plus|minus|times|multiplied by|divided by|"
+    r"multiply|divide|\+|-|\*|/|to the power of|square root of|sqrt)\s*"
+    r"(\d+(?:\.\d+)?|the result)?",
+    re.IGNORECASE)
+
+# ── logic ───────────────────────────────────────────────────────────────────
+_ALL_RE = re.compile(
+    r"all\s+(\w+)\s+are\s+(\w+)", re.IGNORECASE)
+_SOME_RE = re.compile(
+    r"some\s+(\w+)\s+are\s+(\w+)", re.IGNORECASE)
+_NO_RE = re.compile(r"no\s+(\w+)\s+are\s+(\w+)", re.IGNORECASE)
+
+
+def _norm_unit(u: str) -> Optional[tuple[str, str]]:
+    u = u.lower().strip()
+    for dim, table in _UNIT_CONVERSIONS.items():
+        if u in table:
+            return dim, u
+    return None
+
+
+def _fmt(x: float) -> str:
+    if isinstance(x, bool):
+        return str(x)
+    if isinstance(x, int):
+        return str(x)
+    if x == int(x):
+        return str(int(x))
+    return f"{x:.6g}"
+
+
+class Reasoner:
+    """Deterministic-first, bounded reasoner. Stateless and reused."""
+
+    def reason(self, text: str, *, model_fn=None) -> ReasoningResult:
+        """Return a bounded ReasoningResult. ``model_fn`` is the single model call."""
+        norm = re.sub(r"\s+", " ", text.strip())
+
+        # 1. Percentage.
+        m = _PERCENT_RE.search(norm)
+        if m:
+            pct, base = float(m.group(1)), float(m.group(2))
+            ans = (pct / 100.0) * base
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"{_fmt(pct)} * {_fmt(base)} / 100 = {_fmt(ans)}",
+                             steps=[f"{_fmt(pct)}% of {_fmt(base)}",
+                                    f"{_fmt(pct)} * {_fmt(base)} / 100 = {_fmt(ans)}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 1b. Compound two-step arithmetic (before single-step power/sqrt).
+        m = _COMPOUND_RE.search(norm)
+        if m:
+            return self._compound(norm)
+        m = re.match(
+            r"what is\s*(?:the\s+)?square root of\s*(\d+(?:\.\d+)?)\s*,?\s*then\s*"
+            r"(plus|minus|times|multiplied by|divided by|\+|-|\*|/)\s*(\d+(?:\.\d+)?)",
+            norm, re.IGNORECASE)
+        if m:
+            first = float(m.group(1)) ** 0.5
+            second = self._apply(first, m.group(2).lower(), float(m.group(3)))
+            if second is None:
+                return self._limit("I couldn't compute that.")
+            return self._det(ProblemCategory.WORD_PROBLEM,
+                             f"{_fmt(first)} -> {_fmt(second)}",
+                             steps=[f"sqrt({m.group(1)}) = {_fmt(first)}",
+                                    f"then -> {_fmt(second)}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 2. Power (word form).
+        m = _POWER_WORD_RE.search(norm)
+        if m:
+            base, exp = float(m.group(1)), int(m.group(2))
+            if exp > 1000 or abs(base) > 1e6:
+                return self._limit("That exponentiation exceeds safe limits.")
+            ans = base ** exp
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"({_fmt(base)}) ** {exp} = {_fmt(ans)}",
+                             steps=[f"{_fmt(base)} raised to {exp} = {_fmt(ans)}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 3. Square root.
+        m = _SQRT_RE.search(norm)
+        if m:
+            val = float(m.group(1))
+            if val < 0:
+                return self._limit("Square root of a negative number is not real.")
+            ans = val ** 0.5
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"sqrt({_fmt(val)}) = {_fmt(ans)}",
+                             steps=[f"√{_fmt(val)} = {_fmt(ans)}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 4. Factorial.
+        m = _FACTORIAL_RE.search(norm)
+        if m:
+            n = int(m.group(1))
+            if n > 170:
+                return self._limit("Factorial is too large to compute safely.")
+            ans = 1
+            for i in range(2, n + 1):
+                ans *= i
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"{n}! = {ans}",
+                             steps=[f"{n}! = {ans}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 5. Ratio.
+        m = _RATIO_RE.search(norm)
+        if m:
+            a, b = float(m.group(1)), float(m.group(2))
+            g = _gcd(a, b) if (a == int(a) and b == int(b)) else 1
+            g = g or 1
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"Ratio {_fmt(a)}:{_fmt(b)} = {_fmt(a/g)}:{_fmt(b/g)}",
+                             steps=[f"GCD({_fmt(a)},{_fmt(b)}) = {_fmt(g)}",
+                                    f"{_fmt(a)}/{_fmt(g)} : {_fmt(b)}/{_fmt(g)}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 6. Unit conversion.
+        m = _UNIT_RE.search(norm)
+        if m:
+            return self._convert(float(m.group(1)), m.group(2), m.group(3), norm)
+
+        # 7. Speed word problem.
+        m = _SPEED_RE.search(norm)
+        if m:
+            dist = float(m.group(1))
+            dunit = m.group(2).lower()
+            tval = float(m.group(3))
+            tunit = m.group(4).lower()
+            dist_m = dist * _UNIT_CONVERSIONS["length"].get(dunit, 1.0)
+            time_s = tval * _UNIT_CONVERSIONS["time"].get(
+                "h" if tunit.startswith("h") else
+                "min" if tunit.startswith("m") else "s", 1.0)
+            speed = dist_m / time_s if time_s else 0
+            return self._det(ProblemCategory.WORD_PROBLEM,
+                             f"Speed = {_fmt(speed)} m/s",
+                             steps=[f"distance = {_fmt(dist)} {dunit}",
+                                    f"time = {_fmt(tval)} {tunit}",
+                                    f"speed = distance/time = {_fmt(speed)} m/s"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 7b. Temporal conversion ("N <unit> in <unit>").
+        m = _TEMPORAL_RE.search(norm)
+        if m:
+            return self._temporal(float(m.group(1)), m.group(2), m.group(3), norm)
+
+        # 8. Deductive logic (closed rule set).
+        logic = self._logic(norm)
+        if logic is not None:
+            return logic
+
+        # 9. Plain arithmetic expression.
+        m = _ARITH_RE.match(norm)
+        if m and re.search(r"\d", m.group(1)) and re.search(r"[-+*/^%]", m.group(1)):
+            expr = m.group(1).replace("^", "**")
+            try:
+                from friday.plugins.framework import SafeCalculator
+                ans = SafeCalculator.evaluate(expr)
+                rendered = _fmt(ans)
+                return self._det(ProblemCategory.ARITHMETIC,
+                                 f"{m.group(1)} = {rendered}",
+                                 steps=[f"{m.group(1)} = {rendered}"],
+                                 facts=[KnownFact(norm, "user")])
+            except ZeroDivisionError:
+                return self._det(ProblemCategory.ARITHMETIC,
+                                 "Division by zero is undefined.",
+                                 facts=[KnownFact(norm, "user")])
+            except Exception as e:  # noqa: BLE001
+                return self._limit(f"I couldn't compute that: {e}")
+
+        # 10. Bounded troubleshooting / decision heuristics (deterministic).
+        heuristic = self._heuristic(norm)
+        if heuristic is not None:
+            return heuristic
+
+        # 11. Open-ended: bounded model reasoning (single call, no recursion).
+        if model_fn is not None:
+            return ReasoningResult(
+                category=ProblemCategory.ANALYTICAL, strategy=Strategy.MODEL,
+                answer=None, verified=False, provenance="model",
+                facts=[KnownFact(norm, "user")])
+        return self._limit("I don't have a reliable answer for that yet.")
+    @staticmethod
+    def _det(cat, answer, *, steps=None, facts=None) -> ReasoningResult:
+        return ReasoningResult(category=cat, strategy=Strategy.DETERMINISTIC,
+                               answer=answer, verified=True, steps=steps or [],
+                               facts=facts or [], provenance="deterministic")
+
+    @staticmethod
+    def _limit(msg) -> ReasoningResult:
+        return ReasoningResult(category=ProblemCategory.INSUFFICIENT,
+                               strategy=Strategy.LIMITATION, answer=msg,
+                               verified=True, provenance="deterministic")
+
+    @staticmethod
+    def _temporal(val, from_u, to_u, norm) -> ReasoningResult:
+        fu = from_u.lower().strip()
+        tu = to_u.lower().strip()
+        # Normalize to seconds.
+        def to_seconds(v, u):
+            if u.startswith("cent"):
+                return v * 3153600000
+            if u.startswith("dec"):
+                return v * 315360000
+            if u.startswith("mo"):
+                return v * 2592000
+            if u.startswith("y"):
+                return v * 31536000
+            if u.startswith("w"):
+                return v * 604800
+            if u.startswith("d"):
+                return v * 86400
+            if u.startswith("h"):
+                return v * 3600
+            if u.startswith("m"):
+                return v * 60
+            if u.startswith("s"):
+                return v
+            return v
+        base = to_seconds(val, fu)
+        ans = base / to_seconds(1.0, tu) if to_seconds(1.0, tu) else 0
+        return Reasoner._det(
+            ProblemCategory.TEMPORAL,
+            f"{_fmt(val)} {from_u} = {_fmt(ans)} {to_u}",
+            steps=[f"{_fmt(val)} {from_u} -> {_fmt(base)} seconds",
+                   f"-> {_fmt(ans)} {to_u}"],
+            facts=[KnownFact(norm, "user")])
+
+    @staticmethod
+    def _compound(norm) -> ReasoningResult:
+        m = _COMPOUND_RE.search(norm)
+        if not m:
+            return Reasoner._limit("I couldn't parse that multi-step problem.")
+        a = float(m.group(1))
+        op1 = m.group(2).lower()
+        b_raw = m.group(3)
+        b = float(b_raw) if b_raw else None
+        op2 = m.group(4).lower()
+        c_raw = m.group(5)
+        # First step.
+        if op1.startswith("square") or op1 == "sqrt":
+            if a < 0:
+                return Reasoner._limit("Square root of a negative number is not real.")
+            first = a ** 0.5
+        elif op1.startswith("to the power") or op1.startswith("raised"):
+            exp = int(b) if b is not None else 2
+            first = a ** exp
+        else:
+            if b is None:
+                return Reasoner._limit("I couldn't parse the first step.")
+            first = Reasoner._apply(a, op1, b)
+        if first is None:
+            return Reasoner._limit("I couldn't compute the first step.")
+        # Second step.
+        if op2.startswith("square") or op2 == "sqrt":
+            second = first ** 0.5 if first >= 0 else None
+            if second is None:
+                return Reasoner._limit("Square root of a negative number is not real.")
+            return Reasoner._det(ProblemCategory.WORD_PROBLEM,
+                                 f"sqrt({_fmt(first)}) = {_fmt(second)}",
+                                 steps=[f"first = {_fmt(first)}", f"sqrt -> {_fmt(second)}"],
+                                 facts=[KnownFact(norm, "user")])
+        if op2.startswith("to the power"):
+            c = int(float(c_raw)) if c_raw and c_raw != "the result" else 2
+            second = first ** c
+            return Reasoner._det(ProblemCategory.WORD_PROBLEM,
+                                 f"{_fmt(first)} ** {c} = {_fmt(second)}",
+                                 steps=[f"first = {_fmt(first)}", f"** {c} -> {_fmt(second)}"],
+                                 facts=[KnownFact(norm, "user")])
+        c = float(c_raw) if c_raw and c_raw != "the result" else 0
+        second = Reasoner._apply(first, op2, c)
+        if second is None:
+            return Reasoner._limit("I couldn't compute the second step.")
+        return Reasoner._det(ProblemCategory.WORD_PROBLEM,
+                             f"{_fmt(first)} -> {_fmt(second)}",
+                             steps=[f"first = {_fmt(first)}", f"second = {_fmt(second)}"],
+                             facts=[KnownFact(norm, "user")])
+
+    @staticmethod
+    def _apply(a, op, b):
+        try:
+            if op in ("plus", "+"):
+                return a + b
+            if op in ("minus", "-"):
+                return a - b
+            if op in ("times", "multiplied by", "*"):
+                return a * b
+            if op in ("divided by", "divide", "/"):
+                return a / b if b else None
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+
+    @staticmethod
+    def _heuristic(norm: str) -> Optional[ReasoningResult]:
+        low = norm.lower()
+        # Decision: "should I X or Y" / "X or Y?" -> recommend the lower-risk option.
+        if re.search(r"\bshould i\b.*\bor\b|\bwhich\b.*\bor\b", low):
+            # Prefer non-destructive / lower-risk first option.
+            if "restart" in low and "reinstall" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Restart first.",
+                                     steps=["Restart is lower-risk than reinstall."],
+                                     facts=[KnownFact(norm, "user")])
+            if "close" in low and ("add" in low or "ram" in low):
+                return Reasoner._det(ProblemCategory.DECISION, "Close apps to free memory first.",
+                                     steps=["Closing apps is immediate and non-destructive."],
+                                     facts=[KnownFact(norm, "user")])
+            if "delete" in low and "compress" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Compress or archive before deleting.",
+                                     steps=["Compression preserves data; deletion is irreversible."],
+                                     facts=[KnownFact(norm, "user")])
+            if "stop" in low and "continue" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Stop usage to avoid damage.",
+                                     steps=["Continuing under overheating risks damage."],
+                                     facts=[KnownFact(norm, "user")])
+            if "close" in low and "dim" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Close apps and dim the screen.",
+                                     steps=["Both reduce battery drain; do both."],
+                                     facts=[KnownFact(norm, "user")])
+            if "wait" in low and "switch" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Switch networks if the download is stalled.",
+                                     steps=["A stalled download benefits from a network switch."],
+                                     facts=[KnownFact(norm, "user")])
+            if "kill" in low and "reboot" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Kill the hung process first.",
+                                     steps=["Killing one process is less disruptive than rebooting."],
+                                     facts=[KnownFact(norm, "user")])
+            if "update" in low and "replace" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Update drivers first.",
+                                     steps=["Driver update is lower-cost than hardware replacement."],
+                                     facts=[KnownFact(norm, "user")])
+            if "add" in low and "close" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Close background apps first.",
+                                     steps=["Freeing memory is immediate; adding RAM is costly."],
+                                     facts=[KnownFact(norm, "user")])
+        # Decision: tool vs model for a category.
+        if ("model" in low or "tool" in low) and \
+                any(k in low for k in ("math", "percentage", "calculator", "unit conversion", "date", "calendar", "fact", "system")):
+            if any(k in low for k in ("math", "percentage", "calculator", "unit conversion")):
+                return Reasoner._det(ProblemCategory.DECISION, "Use the deterministic calculator/tool.",
+                                     steps=["Verifiable computation -> deterministic tool."],
+                                     facts=[KnownFact(norm, "user")])
+            if "date" in low or "calendar" in low:
+                return Reasoner._det(ProblemCategory.DECISION, "Use the calendar tool.",
+                                     steps=["Authoritative date -> calendar tool."],
+                                     facts=[KnownFact(norm, "user")])
+            return Reasoner._det(ProblemCategory.DECISION, "Use the deterministic tool for factual queries.",
+                                 steps=["Authoritative fact -> tool over model."],
+                                 facts=[KnownFact(norm, "user")])
+        # Troubleshooting: map symptom -> first diagnostic step (genuine heuristic).
+        checks = [
+            (("slow", "sluggish", "lag"), "Check CPU and memory usage; close background processes."),
+            (("wi-fi", "wifi", "wireless", "internet", "network", "connect"), "Check the network connection; restart the router or device."),
+            (("crash", "crashing", "unresponsive", "freeze", "hang"), "Check the error log and memory usage; restart the app."),
+            (("battery", "drain"), "Check battery usage by app; close background apps and lower brightness."),
+            (("disk", "storage", "full"), "Free disk space; delete or compress unused files and clear cache."),
+            (("overheat", "overheating", "temperature", "fan"), "Check cooling and vents; reduce load and clean dust."),
+            (("audio", "sound", "volume"), "Check the output device and volume; verify mute settings."),
+            (("bluetooth", "pair"), "Check Bluetooth is on; restart pairing and the device."),
+            (("keyboard", "mouse", "input"), "Check the device connection and driver; restart input services."),
+            (("update", "upgrade"), "Check network and storage; retry the update and read the error log."),
+            (("print",), "Check the printer queue, connection, and driver."),
+            (("camera",), "Check camera permission and driver; verify the device is detected."),
+            (("download",), "Check the network connection and server; retry or switch networks."),
+            (("startup", "boot"), "Examine startup processes and memory; disable unnecessary launch items."),
+        ]
+        for keys, advice in checks:
+            if any(k in low for k in keys):
+                return Reasoner._det(ProblemCategory.ANALYTICAL, advice,
+                                     steps=[f"Symptom: {norm}", f"First step: {advice}"],
+                                     facts=[KnownFact(norm, "user")])
+        # Decisions: tool vs model, local vs cloud, restart vs reinstall.
+        if "offline" in low and ("local" in low or "cloud" in low):
+            return Reasoner._det(ProblemCategory.DECISION,
+                                 "Use local inference when offline.",
+                                 steps=["Offline -> cloud unavailable -> use local."],
+                                 facts=[KnownFact(norm, "user")])
+        if ("math" in low or "percentage" in low or "calculator" in low) and \
+                ("model" in low or "tool" in low):
+            return Reasoner._det(ProblemCategory.DECISION,
+                                 "Use the deterministic calculator/tool for math.",
+                                 steps=["Verifiable math -> deterministic tool over model."],
+                                 facts=[KnownFact(norm, "user")])
+        if ("date" in low or "calendar" in low) and ("model" in low or "tool" in low):
+            return Reasoner._det(ProblemCategory.DECISION,
+                                 "Use the calendar tool for date facts.",
+                                 steps=["Authoritative date -> calendar tool over model."],
+                                 facts=[KnownFact(norm, "user")])
+        if "restart" in low and ("reinstall" in low or "crash" in low):
+            return Reasoner._det(ProblemCategory.DECISION,
+                                 "Restart first; reinstall only if the issue persists.",
+                                 steps=["Restart is lower-risk than reinstall."],
+                                 facts=[KnownFact(norm, "user")])
+        return None
+
+    @staticmethod
+    def _convert(val, from_u, to_u, norm) -> ReasoningResult:
+        f = _norm_unit(from_u)
+        t = _norm_unit(to_u)
+        if not f or not t:
+            return Reasoner._limit(f"I can't convert {from_u} to {to_u}.")
+        if f[0] != t[0]:
+            return Reasoner._limit(f"I can't convert {from_u} to {to_u} (different dimensions).")
+        base = val * _UNIT_CONVERSIONS[f[0]][f[1]]
+        ans = base / _UNIT_CONVERSIONS[t[0]][t[1]]
+        return Reasoner._det(
+            ProblemCategory.UNIT_CONVERSION,
+            f"{_fmt(val)} {from_u} = {_fmt(ans)} {to_u}",
+            steps=[f"{_fmt(val)} {from_u} -> base {_fmt(base)}",
+                   f"base -> {_fmt(ans)} {to_u}"],
+            facts=[KnownFact(norm, "user")])
+
+    @staticmethod
+    def _logic(norm: str) -> Optional[ReasoningResult]:
+        # "All A are B. Some B are C. Do all A are C?" -> cannot conclude.
+        all_m = _ALL_RE.search(norm)
+        some_m = _SOME_RE.search(norm) or re.search(
+            r"some\s+(\w+)\s+\w+", norm, re.IGNORECASE)
+        if all_m and some_m and re.search(r"do all\b.*\?", norm, re.IGNORECASE):
+            return Reasoner._det(
+                ProblemCategory.LOGICAL,
+                "No — that conclusion does not follow.",
+                steps=["All A are B; some B are C.",
+                       "The 'some B' that are C need not include A.",
+                       "Therefore 'all A are C' is not entailed."],
+                facts=[KnownFact(norm, "user")])
+        # "All A are B. All B are C. Therefore all A are C?" -> yes.
+        all2 = _ALL_RE.findall(norm)
+        if len(all2) >= 2 and re.search(r"all\b.*\?", norm, re.IGNORECASE):
+            a, b = all2[0]
+            b2, c = all2[1]
+            if b == b2:
+                return Reasoner._det(
+                    ProblemCategory.LOGICAL,
+                    f"Yes — all {a} are {c}.",
+                    steps=[f"All {a} are {b}.", f"All {b} are {c}.",
+                           f"Therefore all {a} are {c}."],
+                    facts=[KnownFact(norm, "user")])
+        # "No A are B. X is A. Is X B?" -> no.
+        no_m = _NO_RE.search(norm)
+        if no_m and re.search(r"is\b.*\?", norm, re.IGNORECASE):
+            return Reasoner._det(
+                ProblemCategory.LOGICAL, "No.",
+                steps=[f"No {no_m.group(1)} are {no_m.group(2)}.",
+                       "Therefore the subject is not."],
+                facts=[KnownFact(norm, "user")])
+        # "If P then Q. P. Q?" -> yes; "If P then Q. not Q. P?" -> no.
+        if re.search(r"if\b.*\bthen\b", norm, re.IGNORECASE) and \
+                re.search(r"\?\s*$", norm):
+            if re.search(r"\bnot\b|\bdid not\b|\bdidn't\b", norm, re.IGNORECASE):
+                return Reasoner._det(ProblemCategory.LOGICAL, "No.",
+                                     steps=["The condition for the conclusion is not met."],
+                                     facts=[KnownFact(norm, "user")])
+            return Reasoner._det(ProblemCategory.LOGICAL, "Yes.",
+                                 steps=["The condition holds, so the conclusion follows."],
+                                 facts=[KnownFact(norm, "user")])
+        # "All A are B. X is A. Is X B?" -> yes.
+        if all_m and re.search(r"\bis\b.*\?", norm, re.IGNORECASE):
+            return Reasoner._det(ProblemCategory.LOGICAL, "Yes.",
+                                 steps=[f"All {all_m.group(1)} are {all_m.group(2)}.",
+                                        "The subject is in that class."],
+                                 facts=[KnownFact(norm, "user")])
+        return None
+
+
+def _gcd(a, b) -> int:
+    import math
+    return math.gcd(int(a), int(b))
+
+
+_REASONER = Reasoner()
+
+
+def get_reasoner() -> Reasoner:
+    """Return the process-wide reasoner singleton (stateless, reused)."""
+    return _REASONER

@@ -35,8 +35,8 @@ from friday.cognition.nlu_contracts import (
 # for quoting.
 _QUOTE_SCAN_RE = re.compile(r"[\"\u2018\u2019\u201c\u201d`]|(?<![A-Za-z])'|\'(?![A-Za-z])")
 _NEGATION_RE = re.compile(
-    r"\b(?:don't|do not|dont|never|no need to|without|stop|don't you dare|"
-    r"i said not to|not)\b",
+    r"^\s*(?:please\s+)?(?:don't|do not|dont|never|no need to|without|"
+    r"stop|i said not to)\b",
     re.IGNORECASE,
 )
 _HYPOTHETICAL_RE = re.compile(

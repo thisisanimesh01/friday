@@ -25,6 +25,13 @@ from friday.cognition.nlu_contracts import (
     IntentCategory,
     Interpretation,
 )
+from friday.cognition.reasoning import Reasoner, get_reasoner
+from friday.cognition.reasoning_contracts import (
+    KnownFact,
+    ProblemCategory,
+    ReasoningResult,
+    Strategy,
+)
 
 __all__ = [
     "AuthorizationResult",
@@ -35,15 +42,21 @@ __all__ = [
     "ExecutionResult",
     "IntentCategory",
     "Interpretation",
+    "KnownFact",
     "Modality",
     "ModelRequest",
     "NaturalLanguageInterpreter",
+    "ProblemCategory",
     "ProposedAction",
+    "Reasoner",
+    "ReasoningResult",
     "SessionContext",
+    "Strategy",
     "TurnEffects",
     "TurnKind",
     "TurnOutcome",
     "UserInput",
     "get_core",
     "get_interpreter",
+    "get_reasoner",
 ]
