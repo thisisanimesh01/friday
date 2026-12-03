@@ -987,10 +987,27 @@ def format_action_result(action_result: ActionResult) -> str:
         if data.get("cpu_percent") is not None:
             lines.append(f"CPU usage: {data['cpu_percent']}%.")
         if data.get("ram_available_gb") is not None:
-            lines.append(f"Available RAM: {data['ram_available_gb']} GB of {data['ram_total_gb']} GB.")
+            lines.append(f"Available RAM: {data.get('ram_available_gb')} GB of {data.get('ram_total_gb')} GB.")
         if data.get("disk_free_gb") is not None:
-            lines.append(f"Disk: {data['disk_free_gb']} GB free ({data['disk_percent']}% used).")
+            lines.append(f"Disk: {data['disk_free_gb']} GB free ({data.get('disk_percent')}% used).")
         return "\n".join(lines) or "Hardware metrics are unavailable."
+
+    if act == "get_hardware_metrics" and isinstance(data, dict) and data.get("resource"):
+        res = data["resource"]
+        if res == "available_ram" and data.get("ram_available_gb") is not None:
+            return f"Available RAM: {data['ram_available_gb']} GB of {data.get('ram_total_gb')} GB."
+        if res == "ram_total" and data.get("ram_total_gb") is not None:
+            return f"Total installed RAM: {data['ram_total_gb']} GB."
+        if res == "memory_usage" and data.get("ram_available_gb") is not None:
+            used = round((data.get("ram_total_gb", 0) - data["ram_available_gb"]), 2)
+            return (f"Current memory usage: {used} GB used of {data.get('ram_total_gb')} GB "
+                    f"({data['ram_available_gb']} GB available).")
+        if res == "processor":
+            return f"Processor: {data.get('processor') or data.get('architecture', 'unknown')}."
+        if res == "cpu" and data.get("cpu_percent") is not None:
+            return f"CPU usage: {data['cpu_percent']}%."
+        if res == "disk" and data.get("disk_free_gb") is not None:
+            return f"Disk: {data['disk_free_gb']} GB free ({data.get('disk_percent')}% used)."
 
     if act == "get_wifi" and isinstance(data, dict):
         return f"Wi-Fi is {data.get('power')} (Connected SSID: {data.get('ssid', 'N/A')})."
@@ -1202,3 +1219,43 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Public Information Cache cleared ({data.get('cleared_count', 0)} entries removed)."
 
     return str(data)
+
+
+def format_resource_result(data: dict, resource: str) -> str:
+    """Format verified hardware data for a specific requested resource.
+
+    Unlike :func:`format_action_result` (which always leads with the processor),
+    this returns only the requested resource so "How much RAM is available?"
+    answers with RAM, not the processor. ``data`` is verified psutil telemetry.
+    """
+
+    if not isinstance(data, dict):
+        return "System information is unavailable."
+    if resource == "available_ram" and data.get("ram_available_gb") is not None:
+        return f"Available RAM: {data['ram_available_gb']} GB of {data.get('ram_total_gb')} GB."
+    if resource == "ram_total" and data.get("ram_total_gb") is not None:
+        return f"Total installed RAM: {data['ram_total_gb']} GB."
+    if resource == "memory_usage" and data.get("ram_available_gb") is not None:
+        used = round((data.get("ram_total_gb", 0) - data["ram_available_gb"]), 2)
+        return (f"Current memory usage: {used} GB used of {data.get('ram_total_gb')} GB "
+                f"({data['ram_available_gb']} GB available).")
+    if resource == "processor":
+        return f"Processor: {data.get('processor') or data.get('architecture', 'unknown')}."
+    if resource == "cpu" and data.get("cpu_percent") is not None:
+        return f"CPU usage: {data['cpu_percent']}%."
+    if resource == "disk" and data.get("disk_free_gb") is not None:
+        return f"Disk: {data['disk_free_gb']} GB free ({data.get('disk_percent')}% used)."
+    if resource == "battery" and data.get("battery_percent") is not None:
+        plugged = "plugged in" if data.get("power_plugged") else "on battery"
+        return f"Battery: {data['battery_percent']}% ({plugged})."
+    # Fallback: full metrics if the specific field is missing.
+    lines = []
+    if data.get("processor"):
+        lines.append(f"Processor: {data['processor']}.")
+    if data.get("cpu_percent") is not None:
+        lines.append(f"CPU usage: {data['cpu_percent']}%.")
+    if data.get("ram_available_gb") is not None:
+        lines.append(f"Available RAM: {data['ram_available_gb']} GB of {data.get('ram_total_gb')} GB.")
+    if data.get("disk_free_gb") is not None:
+        lines.append(f"Disk: {data['disk_free_gb']} GB free ({data.get('disk_percent')}% used).")
+    return "\n".join(lines) or "Hardware metrics are unavailable."

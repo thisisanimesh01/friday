@@ -28,7 +28,7 @@ from friday.cognition import SessionContext, TurnKind, get_core
 from friday import runtime_mode
 from friday.logger import get_logger
 from friday.macos.registry import default_registry
-from friday.macos.router import format_action_result, route_macos_intent
+from friday.macos.router import format_action_result, format_resource_result, route_macos_intent
 from friday.memory.intelligence import parse_memory_command
 from friday.memory.memory_manager import (
     forget_memory,

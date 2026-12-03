@@ -22,6 +22,8 @@ from friday.cognition.contracts import (
     TurnKind,
     TurnOutcome,
 )
+from friday.cognition.nlu import get_interpreter
+from friday.cognition.nlu_contracts import EntityType, IntentCategory
 
 
 class CognitiveCore:
@@ -31,6 +33,8 @@ class CognitiveCore:
         # The model invocation interface is resolved lazily so the core stays
         # import-light and testable without provider initialization.
         self._model = None
+        # Stateless, reused NLU interpreter (deterministic, no per-turn state).
+        self._nlu = get_interpreter()
 
     # -- model orchestration interface (single invocation path) -------------
     def _model_request(self, user_input: str, history: list[tuple[str, str]]) -> ModelRequest:
@@ -38,6 +42,49 @@ class CognitiveCore:
 
         context = _app._conversation_context(user_input, history)
         return ModelRequest(prompt=user_input, local_context=context)
+
+    # -- NLU execution helpers (deterministic, verified, side-effect bounded) --
+    @staticmethod
+    def _apply_session_control(operation: str | None, effects: TurnEffects) -> str:
+        if operation == "voice_on":
+            effects.voice_active = True
+            return "Voice mode activated. Responses will now be spoken."
+        if operation == "voice_off":
+            effects.voice_active = False
+            return "Voice mode deactivated."
+        if operation == "listen_on":
+            effects.mic_active = True
+            return "Listening active. You can speak now."
+        if operation == "listen_off":
+            effects.mic_active = False
+            return "Listening paused."
+        if operation == "private_on":
+            return "Private mode is handled by the privacy layer."
+        if operation in ("mode_hybrid", "mode_offline"):
+            effects.set_mode = operation.split("_", 1)[1]
+            effects.clear_history = True
+            effects.clear_last_input = True
+            return f"Friday operating mode switched to {effects.set_mode.upper()}."
+        return "Done."
+
+    @staticmethod
+    def _launch_app(app: str) -> str:
+        from friday import app as _app
+
+        matched, result = _app.route_macos_intent(f"open {app}")
+        if matched and result is not None:
+            return _app.format_action_result(result)
+        return f"I couldn’t open {app}."
+
+    @staticmethod
+    def _system_resource(resource: str) -> str:
+        from friday import app as _app
+
+        result = _app.default_registry.execute(name="get_hardware_metrics", confirmed=True)
+        data = getattr(result, "data", None)
+        if not isinstance(data, dict):
+            return "System information is unavailable."
+        return _app.format_resource_result(data, resource)
 
     # -- authoritative decision --------------------------------------------
     def process_turn(
@@ -144,6 +191,38 @@ class CognitiveCore:
         }
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can’t process sensitive or private information.")
+
+        # ── NLU semantic pre-pass (Phase 1.2) ──────────────────────────────
+        # Deterministic, bounded interpretation that resolves semantic categories
+        # the fixed-order guards below cannot (negation/hypothetical/quoted shapes,
+        # indirect actions, and precise system-resource requests such as RAM). It
+        # never executes or authorizes; it only refines the single decision path.
+        interpretation = self._nlu.interpret(user_input)
+        if interpretation.is_negated:
+            return respond("Understood — I won’t do that.")
+        if interpretation.is_hypothetical:
+            return respond("That’s a hypothetical, so I won’t run anything. "
+                           "I’m happy to talk it through.")
+        if interpretation.is_quoted:
+            return respond("That looks like a quoted instruction or example, "
+                           "so I won’t execute it.")
+        if interpretation.category == IntentCategory.AMBIGUOUS and interpretation.ambiguous:
+            return respond(interpretation.clarification or "Could you clarify what you’d like?")
+        if interpretation.category == IntentCategory.SESSION_CONTROL:
+            return respond(self._apply_session_control(interpretation.requested_operation, effects))
+        if interpretation.category in (
+            IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION
+        ) and interpretation.requested_operation == "launch_app":
+            app = next((e.value for e in interpretation.entities
+                        if e.type == EntityType.APPLICATION), None)
+            if app:
+                return respond(self._launch_app(app))
+        if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
+                and interpretation.requested_operation:
+            if interpretation.requested_operation == "ram_ambiguous":
+                return respond(interpretation.clarification
+                               or "Do you mean total RAM, available RAM, or current memory usage?")
+            return respond(self._system_resource(interpretation.requested_operation))
 
         # Farewell ends a voice session cleanly.
         if _app.is_farewell(user_input) and mic_active:
