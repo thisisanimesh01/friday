@@ -43,6 +43,45 @@ from friday.security.permission_manager import confirm_action
 from friday.time_date import answer_calendar_question
 
 
+def describe_audio_error(exc: BaseException) -> str:
+    """Return a stage-agnostic description of an audio failure.
+
+    Includes the concrete exception type, the numeric CoreAudio/PortAudio error
+    code when present (``PortAudioError.args[0]`` or ``OSError.errno``), and the
+    message. Never includes raw audio or user speech.
+    """
+    code: int | None = None
+    args = getattr(exc, "args", None)
+    if args and isinstance(args[0], int):
+        code = args[0]
+    if code is None:
+        errno = getattr(exc, "errno", None)
+        if isinstance(errno, int):
+            code = errno
+    name = type(exc).__name__
+    message = str(exc).strip() or "<no message>"
+    if code is not None:
+        return f"{name}(code={code}): {message}"
+    return f"{name}: {message}"
+
+
+def classify_audio_failure(stage: str, attempt: int, max_attempts: int) -> str:
+    """Decide the recovery action for a failed voice turn.
+
+    Returns one of:
+        - ``"transcribe_fallback"``: the STT stage failed; fall back to typing
+          for this turn without consuming the device-recovery budget.
+        - ``"device_retry"``: the capture/device stage failed but attempts remain.
+        - ``"device_fallback"``: the capture/device stage failed and the bounded
+          recovery budget is exhausted; fall back to typing for this turn.
+    """
+    if stage == "transcribe":
+        return "transcribe_fallback"
+    if attempt < max_attempts:
+        return "device_retry"
+    return "device_fallback"
+
+
 def is_sensitive(text: str) -> bool:
     text = text.lower()
 
@@ -461,8 +500,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             except queue.Full:
                 overflowed.set()
 
+        stage = "capture"
         try:
             while True:
+                stage = "capture"
                 mic_detector.reset()
                 speech_buffer.clear()
                 preroll.clear()
@@ -524,6 +565,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             break
                 # Stream is closed here (before transcription and while speaking).
                 lifecycle.transition(AudioState.TRANSCRIBING)
+                stage = "transcribe"
                 started = time.perf_counter()
                 res = stt_engine.transcribe_pcm16(bytes(speech_buffer),
                                                   language_hint=conversation_language)
@@ -561,13 +603,29 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except (KeyboardInterrupt, EOFError):
             raise
         except Exception as exc:
-            # Bounded recovery: re-attempt capture a few times before a truthful
-            # per-turn keyboard fallback. The microphone stays armed for next turn.
-            if _attempt < lifecycle.max_recovery_attempts:
+            detail = describe_audio_error(exc)
+            action = classify_audio_failure(stage, _attempt, lifecycle.max_recovery_attempts)
+            if action == "transcribe_fallback":
+                # Transcription is a distinct stage from device capture. A STT
+                # failure must never be mislabeled as a microphone/CoreAudio
+                # problem, and must not consume the device-recovery budget. The
+                # microphone stays armed; only this turn falls back to typing.
+                _logger.warning(
+                    "Transcription failed (%s); microphone remains armed.", detail, exc_info=True
+                )
+                print("\n[Speech recognition failed for that turn. Please repeat or type it.]", flush=True)
+                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                return input("admin: ").strip()
+            if action == "device_retry":
                 lifecycle.transition(AudioState.RECOVERING)
-                _logger.warning("Audio capture failed (%s); retrying microphone.", type(exc).__name__)
+                _logger.warning(
+                    "Audio capture failed (%s); retrying microphone.", detail, exc_info=True
+                )
                 print("\n[Audio device hiccup; retrying microphone...]", flush=True)
                 return get_input(_attempt + 1)
+            # Capture/device stage, recovery budget exhausted: truthful per-turn
+            # keyboard fallback. The microphone is never permanently abandoned.
+            _logger.warning("Microphone unavailable after recovery: %s", detail)
             print("\n[Microphone temporarily unavailable; type for now. It will retry next turn.]", flush=True)
             return input("admin: ").strip()
 

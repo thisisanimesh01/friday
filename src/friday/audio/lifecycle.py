@@ -146,12 +146,20 @@ class AudioLifecycle:
                 with self._lock:
                     self._recovery_count += 1
                     self._state = AudioState.RECOVERING
+                code = None
+                if exc.args and isinstance(exc.args[0], int):
+                    code = exc.args[0]
+                elif isinstance(getattr(exc, "errno", None), int):
+                    code = exc.errno
                 logger.warning(
-                    "Audio input open failed (attempt %d/%d): %s",
+                    "Audio input open failed (attempt %d/%d): %s%s",
                     attempt + 1,
                     attempts,
                     type(exc).__name__,
+                    f"(code={code})" if code is not None else "",
+                    exc_info=True,
                 )
+                logger.debug("Audio input open error detail: %s", exc)
                 if attempt < attempts - 1:
                     time.sleep(self.recovery_backoff_s * (attempt + 1))
         assert last_error is not None

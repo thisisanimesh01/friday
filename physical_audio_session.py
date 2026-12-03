@@ -67,12 +67,12 @@ def _install_hooks():
 
     orig_transcribe = WhisperEngine.transcribe_pcm16
 
-    def transcribe(self, pcm, sample_rate=16000):
+    def transcribe(self, pcm, sample_rate=16000, **kwargs):
         global visible_logged
         with lock:
             visible_logged = False
         t0 = time.perf_counter()
-        res = orig_transcribe(self, pcm, sample_rate)
+        res = orig_transcribe(self, pcm, sample_rate, **kwargs)
         _log("transcript_done", text=getattr(res, "text", ""), source="voice",
              dur=round(time.perf_counter() - t0, 3))
         return res
@@ -122,7 +122,14 @@ def _install_hooks():
             _log("mic_open_ok")
             return stream
         except Exception as exc:  # noqa: BLE001
-            _log("mic_open_fail", error=f"{type(exc).__name__}: {exc}")
+            code = None
+            if getattr(exc, "args", None) and isinstance(exc.args[0], int):
+                code = exc.args[0]
+            elif isinstance(getattr(exc, "errno", None), int):
+                code = exc.errno
+            _log("mic_open_fail",
+                 error=f"{type(exc).__name__}: {exc}",
+                 code=code)
             raise
 
     AudioLifecycle._open_stream = open_stream
