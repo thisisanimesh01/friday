@@ -17,13 +17,27 @@ from friday.cognition.contracts import (
     UserInput,
 )
 from friday.cognition.core import CognitiveCore, get_core
+from friday.cognition.nlu import NaturalLanguageInterpreter, get_interpreter
+from friday.cognition.nlu_contracts import (
+    CompoundSegment,
+    Entity,
+    EntityType,
+    IntentCategory,
+    Interpretation,
+)
 
 __all__ = [
     "AuthorizationResult",
     "CognitiveCore",
+    "CompoundSegment",
+    "Entity",
+    "EntityType",
     "ExecutionResult",
+    "IntentCategory",
+    "Interpretation",
     "Modality",
     "ModelRequest",
+    "NaturalLanguageInterpreter",
     "ProposedAction",
     "SessionContext",
     "TurnEffects",
@@ -31,4 +45,5 @@ __all__ = [
     "TurnOutcome",
     "UserInput",
     "get_core",
+    "get_interpreter",
 ]
