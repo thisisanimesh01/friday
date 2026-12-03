@@ -22,10 +22,18 @@ from friday.cognition.contracts import (
     TurnKind,
     TurnOutcome,
 )
-from friday.cognition.nlu import get_interpreter
-from friday.cognition.nlu_contracts import EntityType, IntentCategory
+from friday.cognition.model_selector import ModelSelector, SelectionDecision, SelectionStrategy
+from friday.cognition.nlu import NaturalLanguageInterpreter, get_interpreter
+from friday.cognition.nlu_contracts import (
+    CompoundSegment,
+    Entity,
+    EntityType,
+    IntentCategory,
+    Interpretation,
+)
 from friday.cognition.reasoning import get_reasoner
 from friday.cognition.reasoning_contracts import Strategy
+from friday.runtime_mode import get_mode, is_offline_mode, is_private_mode
 
 
 class CognitiveCore:
@@ -39,6 +47,8 @@ class CognitiveCore:
         self._nlu = get_interpreter()
         # Stateless, reused reasoner (deterministic-first, bounded).
         self._reasoner = get_reasoner()
+        # Unified model selector integrated into the cognitive pipeline (Phase 1.4).
+        self._model_selector = ModelSelector()
 
     # -- model orchestration interface (single invocation path) -------------
     def _model_request(self, user_input: str, history: list[tuple[str, str]]) -> ModelRequest:
@@ -78,7 +88,7 @@ class CognitiveCore:
         matched, result = _app.route_macos_intent(f"open {app}")
         if matched and result is not None:
             return _app.format_action_result(result)
-        return f"I couldn’t open {app}."
+        return f"I couldn't open {app}."
 
     @staticmethod
     def _system_resource(resource: str) -> str:
@@ -194,7 +204,7 @@ class CognitiveCore:
             "go private", "start a private session", "enter private mode", "private mode", "incognito mode",
         }
         if _app.is_sensitive(user_input) and not private_mode_request:
-            return respond("I can’t process sensitive or private information.")
+            return respond("I can't process sensitive or private information.")
 
         # ── NLU semantic pre-pass (Phase 1.2) ──────────────────────────────
         # Deterministic, bounded interpretation that resolves semantic categories
@@ -203,20 +213,57 @@ class CognitiveCore:
         # never executes or authorizes; it only refines the single decision path.
         interpretation = self._nlu.interpret(user_input)
         if interpretation.is_negated:
-            return respond("Understood — I won’t do that.")
+            return respond("Understood — I won't do that.")
         if interpretation.is_hypothetical:
-            return respond("That’s a hypothetical, so I won’t run anything. "
-                           "I’m happy to talk it through.")
+            return respond("That's a hypothetical, so I won't run anything. "
+                           "I'm happy to talk it through.")
         if interpretation.is_quoted:
             return respond("That looks like a quoted instruction or example, "
-                           "so I won’t execute it.")
+                           "so I won't execute it.")
+
+        # ── Unified model selection (Phase 1.4) ────────────────────────────
+        # Single authoritative model-selector component that evaluates deterministic
+        # solvability, privacy classification, connectivity, and resource constraints.
+        # Strategy hierarchy: DETERMINISTIC → LOCAL_OLLAMA → LIMITATION.
+        # Deterministic requests bypass unnecessary model calls; private/sensitive
+        # requests remain local or return truthful limitation.
+        interpretation_category = interpretation.category
+        decision: SelectionDecision = self._model_selector.select(
+            interpretation, user_input,
+        )
+
+        # Execute the selected strategy
+        if decision.strategy == SelectionStrategy.DETERMINISTIC:
+            # Deterministic reasoning succeeded; return the answer without model call
+            # Re-use the existing reasoner for consistency with Phase 1.3 behavior
+            reasoning = self._reasoner.reason(user_input)
+            if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
+                return respond(reasoning.answer)
+            # Fall through if deterministic not answerable despite selector decision
+
+        elif decision.strategy == SelectionStrategy.LOCAL_OLLAMA:
+            # Local Ollama inference - one on-device model call
+            try:
+                from friday.brain import ask_friday_stream
+                response_text = "".join(ask_friday_stream(
+                    interpretation.normalized, local_context=str(history)
+                ))
+                return respond(response_text, speak=False)
+            except Exception:  # noqa: BLE001
+                # Graceful fallback to limitation if local model unavailable
+                return respond("I'm having trouble accessing the local model. "
+                               "Please try again in a moment.")
+
+        elif decision.strategy == SelectionStrategy.LIMITATION:
+            # Truthful limitation response, 0 model calls
+            return respond("I don't have a reliable answer for that yet.")
+
+        # If deterministic was selected but not answerable, continue to below checks
 
         # ── Bounded deterministic reasoning (Phase 1.3) ────────────────────
-        # Deterministic-first reasoning for math, logic, and verifiable problems.
-        # Runs before clarification so a computable request is answered, not
-        # bounced. Only the DETERMINISTIC strategy responds here; open-ended
-        # problems fall through to the single model call (no extra call).
-        if interpretation.category in (
+        # Falls through here if ModelSelector selected DETERMINISTIC but reasoner
+        # found it not answerable; or for categories the selector didn't cover.
+        if interpretation_category in (
             IntentCategory.MATHEMATICAL, IntentCategory.EDUCATIONAL_FACTUAL,
             IntentCategory.ORDINARY_CONVERSATION, IntentCategory.AMBIGUOUS,
         ):
@@ -225,7 +272,7 @@ class CognitiveCore:
                 return respond(reasoning.answer)
 
         if interpretation.category == IntentCategory.AMBIGUOUS and interpretation.ambiguous:
-            return respond(interpretation.clarification or "Could you clarify what you’d like?")
+            return respond(interpretation.clarification or "Could you clarify what you'd like?")
         if interpretation.category == IntentCategory.SESSION_CONTROL:
             return respond(self._apply_session_control(interpretation.requested_operation, effects))
         if interpretation.category in (
