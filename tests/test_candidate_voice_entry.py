@@ -134,7 +134,7 @@ def _run_synthetic_launcher(main_path):
         def supports_stream_audio(self):
             return False
 
-    def transcribe(_, audio):
+    def transcribe(_, audio, **kwargs):
         assert not captured
         assert len(audio) >= 640 * 20
         assert (200).to_bytes(2, "little", signed=True) * 320 in audio[:12800]

@@ -1,7 +1,7 @@
 import os
-from contextlib import closing
 import sqlite3
 import threading
+from contextlib import closing
 
 db_lock = threading.Lock()      # ensure thread safety when accessing the database
 
@@ -73,8 +73,8 @@ def save_local(user, bot, embedding):
         return new_id
 
 
-def set_preference(category: str, value: str):
-    """Upsert a user preference category and value."""
+def set_preference(category: str, value: str) -> bool:
+    """Upsert a user preference category and value. Returns True on success."""
     conn = _connect()
     c = conn.cursor()
     c.execute(
@@ -89,6 +89,7 @@ def set_preference(category: str, value: str):
     )
     conn.commit()
     conn.close()
+    return True
 
 
 def get_all_preferences() -> dict[str, str]:

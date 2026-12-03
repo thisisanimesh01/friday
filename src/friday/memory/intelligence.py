@@ -296,9 +296,9 @@ def sanitize_memory_text(text: str) -> str:
 
 # ── 7. Natural-Language Memory Command Parsing ──────────────────────────────
 REMEMBER_PATTERNS = [
-    re.compile(r"(?i)^(?:friday\s*,?\s*)?remember\s+(?:that\s+)?(.+)$"),
-    re.compile(r"(?i)^(?:friday\s*,?\s*)?please\s+remember\s+(?:that\s+)?(.+)$"),
-    re.compile(r"(?i)^(?:friday\s*,?\s*)?keep\s+in\s+mind\s+(?:that\s+)?(.+)$"),
+    re.compile(r"(?i)^(?:friday\s*,?\s*)?remember\s*,?\s*(?:that\s+)?(.+)$"),
+    re.compile(r"(?i)^(?:friday\s*,?\s*)?please\s+remember\s*,?\s*(?:that\s+)?(.+)$"),
+    re.compile(r"(?i)^(?:friday\s*,?\s*)?keep\s+in\s+mind\s*,?\s*(?:that\s+)?(.+)$"),
 ]
 
 

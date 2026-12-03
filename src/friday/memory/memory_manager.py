@@ -276,7 +276,11 @@ def handle_explicit_memory(text: str) -> str | None:
     """Resolve explicit fact requests without injecting conversation history."""
     cleaned = text.strip().rstrip(".?!")
     command, target = parse_memory_command(cleaned)
-    remember_project = _PROJECT_NAME_FACT.fullmatch(target or "") if command == "remember" else None
+    # Normalize the target so "Remember, my favorite color is black" (leading
+    # comma / filler) still matches the personal-fact patterns.
+    fact_target = re.sub(r"^[\s,;:.]+", "", (target or "").strip())
+    fact_target = re.sub(r"^that\s+", "", fact_target, flags=re.IGNORECASE).strip()
+    remember_project = _PROJECT_NAME_FACT.fullmatch(fact_target) if command == "remember" else None
     recall_project = re.fullmatch(
         r"(?:what is my (?P<called>(?:[\w-]+ )*project) (?:called|named)|"
         r"what is (?:the name of )?my (?P<named>(?:[\w-]+ )*project)(?: name)?)",
@@ -285,7 +289,7 @@ def handle_explicit_memory(text: str) -> str | None:
     forget_project = re.fullmatch(
         r"forget my (?P<label>(?:[\w-]+ )*project) name", cleaned, flags=re.IGNORECASE,
     )
-    other_fact = _PERSONAL_FACT.fullmatch(target or "") if command == "remember" else None
+    other_fact = _PERSONAL_FACT.fullmatch(fact_target) if command == "remember" else None
     recall_fact = re.fullmatch(r"(?:what is|what's) my ([\w -]{1,70})", cleaned, re.IGNORECASE)
     if recall_fact and _VOLATILE_FACT.search(recall_fact[1]):
         recall_fact = None
@@ -300,8 +304,9 @@ def handle_explicit_memory(text: str) -> str | None:
         value = remember_project["value"].strip()
         if len(value) > 200 or not should_store_memory(value, "Recorded.")[0]:
             return "I couldn't store that project name."
-        set_preference(f"fact:project:{label.casefold()}", value)
-        return f"I'll remember that your {label} is called {value}."
+        if set_preference(f"fact:project:{label.casefold()}", value):
+            return f"I'll remember that your {label} is called {value}."
+        return "I couldn't store that project name."
     if recall_project:
         label = recall_project["called"] or recall_project["named"]
         value = get_user_preferences().get(f"fact:project:{label.casefold()}")
@@ -321,10 +326,11 @@ def handle_explicit_memory(text: str) -> str | None:
     if other_fact:
         label = " ".join(other_fact["key"].casefold().split())
         value = other_fact["value"].strip()
-        if _VOLATILE_FACT.search(label) or len(value) > 200 or not should_store_memory(target, "Recorded.")[0]:
+        if _VOLATILE_FACT.search(label) or len(value) > 200 or not should_store_memory(fact_target, "Recorded.")[0]:
             return "I couldn't store that as a personal fact."
-        set_preference(f"fact:personal:{label}", value)
-        return f"I'll remember that your {label} is {value}."
+        if set_preference(f"fact:personal:{label}", value):
+            return f"I'll remember that your {label} is {value}."
+        return "I couldn't store that as a personal fact."
     if recall_fact:
         label = " ".join(recall_fact[1].casefold().split())
         prefs = get_user_preferences()

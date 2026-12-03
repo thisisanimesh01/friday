@@ -302,6 +302,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak):
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
+    conversation_language = "auto"
     last_input = None
     wake_deadline = 0.0
     load_plugins()
@@ -436,7 +437,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline
+        nonlocal mic_active, wake_deadline, conversation_language
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
@@ -524,7 +525,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 # Stream is closed here (before transcription and while speaking).
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 started = time.perf_counter()
-                res = stt_engine.transcribe_pcm16(bytes(speech_buffer))
+                res = stt_engine.transcribe_pcm16(bytes(speech_buffer),
+                                                  language_hint=conversation_language)
                 _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
                               time.perf_counter() - started, len(speech_buffer) / 32000,
                               mic_detector.endpoint_reason)
@@ -536,12 +538,17 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if res.text.strip():
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
+                elif res.error == "low_confidence" and res.text.strip():
+                    print("\n[I'm not sure I heard that clearly — could you repeat it in English or Hindi?]", flush=True)
+                    print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                 elif not res.error and res.text.strip():
                     transcribed = res.text.strip()
                     if is_unsupported_transcription(transcribed, res.language):
                         print("\n[I didn't catch that clearly — could you say it again in English or Hindi?]", flush=True)
                         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                         continue
+                    if (res.language or "").casefold() in ("en", "hi"):
+                        conversation_language = res.language.casefold()
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
@@ -695,8 +702,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             continue
 
         # Session summary is generated from the actual recorded conversation.
-        if re.search(r"\b(summari[sz]e|summary|recap|what did we talk about|what have we discussed)\b",
-                     user_input.casefold()):
+        if re.search(r"\b(?:summari[sz]e|summary|recap)\b.*\b(?:conversation|today|we|our|discussed|talked|so far)\b"
+                     r"|\bwhat (?:did|have) we (?:talk|discuss)", user_input.casefold()):
             display_response(summarize_conversation(conversation_history))
             continue
 

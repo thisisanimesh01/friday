@@ -313,6 +313,9 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
         "genuinely helpful, and do not repeat the same closing question. "
         "Treat casual messages as conversation, not as tasks. "
         "Address the user like a friend rather than with honorifics. "
+        "Never write bracketed placeholders such as '[Calculator shows the result]' "
+        "or claim an app opened or an action ran unless a tool result is present in "
+        "the supplied context. "
         "Never claim to have used tools, inspected the desktop, or checked current "
         "information unless the supplied context contains a result."
     )
@@ -341,6 +344,9 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
             "stream": True,
             "options": {
                 "num_ctx": OLLAMA_NUM_CTX,
+                "temperature": 0.7,
+                "top_p": 0.9,
+                "repeat_penalty": 1.1,
                 "num_predict": int(
                     os.getenv("OLLAMA_NUM_PREDICT")
                     or (512 if any(k in prompt.lower() for k in ("detail", "story", "explain", "code", "python", "write", "list")) else 160)
