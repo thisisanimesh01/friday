@@ -1,27 +1,38 @@
 import os
-import webbrowser
-import subprocess
-from friday.logger import get_logger
-import urllib.parse
-import yt_dlp
-from friday.reminder import set_reminder, send_telegram_to
-from friday.contacts import get_chat_id
 import re
-from friday.news import get_news
-from friday.weather import get_weather
-from friday.time_date import get_time, get_date, get_day
+import urllib.parse
+import webbrowser
+
+import yt_dlp
+
+from friday.browser_manager import (
+    legacy_navigation_allowed,
+    open_or_reuse_tab,
+    search_and_play_spotify,
+)
+from friday.contacts import get_chat_id
+from friday.logger import get_logger
 from friday.maps import get_distance, get_location
-from friday.memory.memory_manager import store_memory, retrieve_memory
-from friday.sandbox.file_manager import create_file, read_file, delete_file, list_files, open_file, restore_file, list_trash, empty_trash
-from friday.sandbox.file_manager import create_folder , delete_folder
+from friday.news import get_news
+from friday.reminder import send_telegram_to, set_reminder
+from friday.sandbox.file_manager import (
+    create_file,
+    create_folder,
+    list_files,
+    list_trash,
+    open_file,
+    read_file,
+    restore_file,
+)
 from friday.security.action_guard import is_dangerous
-from friday.security.permission_manager import require_confirmation, get_browser_for_url
-from friday.browser_manager import legacy_navigation_allowed, open_or_reuse_tab
-from friday.browser_manager import search_and_play_youtube, search_and_play_spotify, open_url
+from friday.security.permission_manager import get_browser_for_url, require_confirmation
+from friday.time_date import get_date, get_day, get_time
+from friday.weather import get_weather
 
 logger = get_logger("Browser")
-from friday.security.path_validator import get_safe_path
 from friday.llm_router import route_command
+from friday.security.path_validator import get_safe_path
+
 
 def extract_filename(command: str):
     match = re.search(
@@ -265,34 +276,31 @@ def execute_command(command, *, deterministic_only=False, confirmed=False):
         query = args.get("query", "").strip()
         if not query:
             return "Which song would you like to play on YouTube?"
-        title_terms = set(re.findall(r"\w+", query.casefold()))
+        from friday.media_relevance import select_media
+
         try:
             with yt_dlp.YoutubeDL({
                 "quiet": True, "extract_flat": True, "socket_timeout": 5, "retries": 0,
             }) as ydl:
-                results = ydl.extract_info(f"ytsearch5:{query}", download=False)
+                results = ydl.extract_info(f"ytsearch10:{query}", download=False)
         except Exception:
             return "I couldn't resolve a matching YouTube video."
 
-        for video in (results or {}).get("entries") or []:
-            if not video:
-                continue
-            video_id = video.get("id", "")
-            title = video.get("title", "")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-                continue
-            if not title_terms or not title_terms.issubset(set(re.findall(r"\w+", title.casefold()))):
-                continue
-            try:
-                playing, status = play_youtube_watch(f"https://www.youtube.com/watch?v={video_id}")
-            except Exception:
-                return f"I couldn't verify YouTube playback for {title}."
-            if playing:
-                return f"Playing {title} on YouTube."
-            if status == "playback_unconfirmed":
-                return f"I opened {title} on YouTube but couldn't confirm playback."
-            return f"I couldn't open {title} for verified playback on YouTube."
-        return "I couldn't resolve a matching YouTube video."
+        entries = (results or {}).get("entries") or []
+        video_id, title, status = select_media(entries, query)
+        if status == "ambiguous":
+            return f"I found several different matches for '{query}'. Which one did you mean?"
+        if status == "none" or not video_id:
+            return f"I couldn't find a clear match for '{query}' on YouTube."
+        try:
+            playing, verified = play_youtube_watch(f"https://www.youtube.com/watch?v={video_id}")
+        except Exception:
+            return f"I couldn't verify YouTube playback for {title}."
+        if playing:
+            return f"Playing {title} on YouTube."
+        if verified == "playback_unconfirmed":
+            return f"I opened {title} on YouTube but couldn't confirm playback."
+        return f"I couldn't open {title} for verified playback on YouTube."
 
     elif intent == "get_time":
         return get_time()

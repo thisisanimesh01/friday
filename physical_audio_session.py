@@ -1,7 +1,8 @@
 """Supervised physical microphone + speaker acceptance harness for FRIDAY.
 
 Runs the REAL voice loop (real microphone, local faster-whisper STT, Kokoro-82M
-ONNX Hinata voice @ 1.14x, live Ollama) and records per-utterance timing:
+ONNX Hinata voice @ 1.14x, live Ollama) in automatic HYBRID mode and records
+per-turn timing:
 
   - speech_end -> transcript_done         (recognition latency)
   - transcript_done -> first visible text (first visible response)
@@ -9,17 +10,19 @@ ONNX Hinata voice @ 1.14x, live Ollama) and records per-utterance timing:
   - audio start -> audio end              (complete playback)
   - audio end -> next capture open        (listening resumption)
 
-The user speaks when prompted. Type 'exit' (or Ctrl-C) to finish and write results.
+Every turn is recorded (voice OR keyboard fallback) with its source, plus
+microphone-open diagnostics so a CoreAudio failure is visible in the results.
 
 Run (supervised, real hardware) -- no PYTHONPATH required:
   cd ~/Desktop/project/friday-development
   .venv/bin/python physical_audio_session.py
 
-Privacy: this harness records only text and monotonic timestamps. It never
-writes raw microphone audio, never touches production memory, and stores its
-results exclusively inside the FRIDAY workspace next to this file.
+Privacy: records only text and monotonic timestamps (never raw audio), never
+touches production memory, and writes results exclusively inside
+``~/Desktop/friday workspace/``.
 """
 
+import builtins
 import json
 import os
 import sys
@@ -31,8 +34,11 @@ _SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
 if os.path.isdir(_SRC) and _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
-RESULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                       "physical_audio_results.json")
+# Normal entry points default to automatic hybrid operation.
+os.environ.setdefault("FRIDAY_MODE", "hybrid")
+
+RESULTS_DIR = os.path.expanduser("~/Desktop/friday workspace")
+RESULTS = os.path.join(RESULTS_DIR, "physical_audio_results.json")
 
 events = []          # list of dicts with monotonic timestamps
 lock = threading.Lock()
@@ -54,6 +60,7 @@ def _mark_visible():
 
 def _install_hooks():
     from friday.audio.engines import neural
+    from friday.audio.lifecycle import AudioLifecycle
     from friday.audio.streaming_tts import StreamingTTSCoordinator
     from friday.audio.stt import WhisperEngine
     from friday.audio.tts import TTSEngine
@@ -66,7 +73,7 @@ def _install_hooks():
             visible_logged = False
         t0 = time.perf_counter()
         res = orig_transcribe(self, pcm, sample_rate)
-        _log("transcript_done", text=getattr(res, "text", ""),
+        _log("transcript_done", text=getattr(res, "text", ""), source="voice",
              dur=round(time.perf_counter() - t0, 3))
         return res
 
@@ -95,7 +102,7 @@ def _install_hooks():
 
         neural.NeuralTTSEngine.play_segment = play
 
-    # Coordinated streaming path: the visible text is released when audio starts.
+    # Coordinated streaming path: visible text is released when audio starts.
     orig_sync = StreamingTTSCoordinator.stream_and_speak_synchronized
 
     def sync(self, token_stream, *a, **k):
@@ -106,15 +113,37 @@ def _install_hooks():
 
     StreamingTTSCoordinator.stream_and_speak_synchronized = sync
 
+    # Microphone-open diagnostics: reveal CoreAudio/PortAudio failures.
+    orig_open = AudioLifecycle._open_stream
+
+    def open_stream(self, mic, callback):
+        try:
+            stream = orig_open(self, mic, callback)
+            _log("mic_open_ok")
+            return stream
+        except Exception as exc:  # noqa: BLE001
+            _log("mic_open_fail", error=f"{type(exc).__name__}: {exc}")
+            raise
+
+    AudioLifecycle._open_stream = open_stream
+
+    # Record keyboard-fallback turns so no turn is lost.
+    orig_input = builtins.input
+
+    def recording_input(prompt=""):
+        line = orig_input(prompt)
+        _log("keyboard_turn", text=line, source="keyboard")
+        return line
+
+    builtins.input = recording_input
+
 
 def _wrap_stdout():
     real = sys.stdout
 
     class Wrapped:
         def write(self, s):
-            if s.startswith("friday:") and not s.startswith("friday: "):
-                _mark_visible()
-            elif s.startswith("friday: "):
+            if s.startswith("friday:"):
                 _mark_visible()
             return real.write(s)
 
@@ -132,9 +161,11 @@ def _summarize():
     pending = None
     for e in events:
         k = e["kind"]
-        if k == "transcript_done":
-            pending = {"transcript": e.get("text", ""), "t_tr": e["t"],
-                       "recog_ms": round(e.get("dur", 0) * 1000, 1)}
+        if k in ("transcript_done", "keyboard_turn"):
+            pending = {"transcript": e.get("text", ""), "source": e.get("source", "voice"),
+                       "t_tr": e["t"]}
+            if k == "transcript_done":
+                pending["recog_ms"] = round(e.get("dur", 0) * 1000, 1)
         elif k == "visible_response" and pending is not None and "t_vis" not in pending:
             pending["t_vis"] = e["t"]
             pending["first_visible_ms"] = round((e["t"] - pending["t_tr"]) * 1000, 1)
@@ -149,6 +180,14 @@ def _summarize():
                 pending["playback_ms"] = round((e["t"] - pending["t_aud"]) * 1000, 1)
             rows.append(pending)
             pending = None
+    if pending is not None:
+        rows.append(pending)
+
+    mic = {
+        "open_ok": sum(1 for e in events if e["kind"] == "mic_open_ok"),
+        "open_fail": sum(1 for e in events if e["kind"] == "mic_open_fail"),
+        "errors": [e["error"] for e in events if e["kind"] == "mic_open_fail"],
+    }
 
     def stats(key):
         vals = [r[key] for r in rows if key in r]
@@ -163,6 +202,8 @@ def _summarize():
     summary = {k: stats(k) for k in
                ("recog_ms", "first_visible_ms", "first_audible_ms",
                 "visible_to_audible_ms", "playback_ms")}
+    summary["mic"] = mic
+    summary["turns_recorded"] = len(rows)
     return rows, summary
 
 
@@ -179,6 +220,7 @@ def main():
         pass
 
     rows, summary = _summarize()
+    os.makedirs(RESULTS_DIR, exist_ok=True)
     with open(RESULTS, "w") as f:
         json.dump({"summary": summary, "turns": rows}, f, indent=2)
     print("\n=== RESULTS ===")

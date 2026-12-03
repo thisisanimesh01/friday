@@ -30,17 +30,18 @@ from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.intelligence import parse_memory_command
 from friday.memory.memory_manager import (
     forget_memory,
-    is_memory_enabled,
     handle_explicit_memory,
+    is_memory_enabled,
     store_memory,
 )
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
 from friday.plugins.framework import SafeCalculator
 from friday.runtime_mode import set_mode
-from friday.time_date import answer_calendar_question
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
+from friday.time_date import answer_calendar_question
+
 
 def is_sensitive(text: str) -> bool:
     text = text.lower()
@@ -201,7 +202,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 speech_end_silence_ms=1200, min_speech_duration_ms=250,
             )
             return True
-        except Exception:
+        except Exception as exc:
+            _logger.warning("Microphone initialization failed: %s", type(exc).__name__)
             return False
 
     if voice_mode:
@@ -371,11 +373,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         except (KeyboardInterrupt, EOFError):
             raise
-        except Exception:
+        except Exception as exc:
             # Bounded recovery: re-attempt capture a few times before a truthful
             # per-turn keyboard fallback. The microphone stays armed for next turn.
             if _attempt < lifecycle.max_recovery_attempts:
                 lifecycle.transition(AudioState.RECOVERING)
+                _logger.warning("Audio capture failed (%s); retrying microphone.", type(exc).__name__)
                 print("\n[Audio device hiccup; retrying microphone...]", flush=True)
                 return get_input(_attempt + 1)
             print("\n[Microphone temporarily unavailable; type for now. It will retry next turn.]", flush=True)
