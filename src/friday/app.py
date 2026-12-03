@@ -42,6 +42,7 @@ from friday.plugins.framework import SafeCalculator
 from friday.runtime_mode import set_mode
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
+from friday.security.privacy_guard import references_protected_location
 from friday.time_date import answer_calendar_question
 
 
@@ -171,35 +172,15 @@ def answer_runtime_state_question(user_input: str) -> str | None:
 
 
 def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
-    """Send recent + relevant successful dialogue so references resolve in context."""
-    query = user_input.casefold().strip().rstrip("?.!")
-    if not history:
-        return ""
-    followup = re.match(r"^(?:why$|continue$|tell me more\b|give (?:me )?another example\b|"
-                        r"(?:how|why|what) (?:does|is|did) (?:that|it)\b|(?:make|explain) (?:that|it)\b)", query)
-    pronoun = re.search(r"\b(it|its|that|this|they|them|those|these|he|she|there)\b", query)
-    if followup or pronoun:
-        selected = history[-2:]
-    else:
-        stop = {"about", "could", "explain", "please", "should", "their", "there", "these",
-                "thing", "those", "using", "would", "which"}
-        tokens = set(re.findall(r"[^\W\d_]{4,}", query)) - stop
-        selected = [
-            (question, answer) for question, answer in history
-            if len(tokens & set(re.findall(r"[^\W\d_]{4,}", question.casefold()))) >= 2
-        ][-2:]
-    # Always keep the most recent turn so continuity is never lost.
-    if history[-1] not in selected:
-        selected = [*selected, history[-1]]
-    seen: set[tuple[str, str]] = set()
-    ordered = []
-    for turn in selected:
-        if turn not in seen:
-            seen.add(turn)
-            ordered.append(turn)
-    ordered = ordered[-3:]
-    return "\n".join(f"Earlier question: {question[:500]}\nEarlier reply: {answer[:1000]}"
-                     for question, answer in ordered)
+    """Format bounded, non-sensitive conversational reference data."""
+    from friday.cognition.contextual_interpretation import select_context
+
+    return "\n".join(
+        f"Earlier question: {question[:500]}\nEarlier reply: {answer[:1000]}"
+        for question, answer in select_context(user_input, history)
+        if not (is_sensitive(question) or is_sensitive(answer)
+                or references_protected_location(question) or references_protected_location(answer))
+    )
 
 
 def _topic_label(text: str) -> str:
@@ -309,35 +290,12 @@ def _try_math(text: str) -> str | None:
     return None
 
 
-def _deterministic_result(text: str) -> str | None:
-    """Return a deterministic answer/action result for a single clause, else None."""
-    math = _try_math(text)
-    if math:
-        return math
-    decision = get_capability_router().route(text)
-    if decision.intent == "calculate" and decision.plan:
-        expr = decision.plan[0].args.get("expression", "")
-        if expr:
-            try:
-                from friday.plugins.framework import SafeCalculator
-                ans = SafeCalculator.evaluate(expr)
-                rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
-                return f"{expr} = {rendered}"
-            except Exception:
-                return None
-    result = execute_command(text)
-    if isinstance(result, dict):
-        return result.get("message")
-    return result or None
-
-
 def handle_compound(user_input: str) -> str | None:
-    """Handle simple 'X and Y' requests so no requested action is silently dropped."""
+    """Evaluate a compound calculation without dispatching action clauses."""
     parts = re.split(r"\s+and\s+", user_input.strip(), maxsplit=1)
     if len(parts) != 2:
         return None
-    first = _deterministic_result(parts[0].strip())
-    second = _deterministic_result(parts[1].strip())
+    first, second = (_try_math(part.strip()) for part in parts)
     if first and second:
         return f"{first}\n{second}"
     return None
@@ -481,7 +439,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     def record_turn(text: str) -> None:
         """Record every response (deterministic, tool, or conversational) in history."""
-        if not text:
+        if (
+            not text or is_sensitive(user_input) or is_sensitive(text)
+            or references_protected_location(user_input) or references_protected_location(text)
+        ):
             return
         conversation_history.append((user_input, text))
         del conversation_history[:-6]

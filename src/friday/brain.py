@@ -378,7 +378,7 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
         finally:
             res.close()
 
-    if LLM_PROVIDER in ("ollama", "auto"):
+    if local_context or LLM_PROVIDER in ("ollama", "auto"):
         emitted = False
         try:
             for chunk in _clean_model_stream(_stream_ollama()):
@@ -392,7 +392,7 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
             if emitted:
                 yield "\n[Response interrupted by the language model.]"
                 return
-            if LLM_PROVIDER == "ollama" or OLLAMA_STRICT_OFFLINE or not cloud_fallback_allowed():
+            if local_context or LLM_PROVIDER == "ollama" or OLLAMA_STRICT_OFFLINE or not cloud_fallback_allowed():
                 yield PROVIDER_UNAVAILABLE
                 return
 

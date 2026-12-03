@@ -143,6 +143,7 @@ python3 -m compileall -q .
 ## Master Roadmap
 
 * **Phase 1 — Engineering Foundation:** Completed (Repository hygiene, packaging, error handling, unit tests, restructured package, CLI).
+  - **Phase 1.5 — Context-aware intention understanding:** [Implementation, acceptance matrix, and handoff](docs/phase_1_5_contextual_intention.md).
 * **Phase 2 — Hybrid AI Intelligence:** Completed (Local Ollama integration, hybrid router, streaming responses, offline privacy).
 * **Phase 3 — Hearing & Voice Input:** Completed (Microphone capture, local Whisper STT, Hey Friday wake word, continuous listening).
 * **Phase 4 — Hinata Voice & Speech Output:** Completed (Local TTS, voice model feasibility, voice profile tuning, streaming speech, hands-free conversation).

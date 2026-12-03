@@ -8,13 +8,12 @@ from __future__ import annotations
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from friday.cognition.model_selector import ModelSelector, SelectionStrategy, SelectionDecision
-from friday.cognition.nlu_contracts import Interpretation, IntentCategory
+from friday.cognition.model_selector import ModelSelector, SelectionDecision, SelectionStrategy
+from friday.cognition.nlu_contracts import IntentCategory, Interpretation
 
 
 def make_interp(category: IntentCategory, user_input: str) -> Interpretation:
@@ -178,7 +177,7 @@ def main():
 
     # ── Summary ─────────────────────────────────────────────────────────
     print(f"\n{'=' * 60}")
-    print(f"Phase 1.4 Verification Summary")
+    print("Phase 1.4 Verification Summary")
     print(f"{'=' * 60}")
     print(f"Total scenarios: {results['total']}")
     print(f"Deterministic bypass pass: {results['deterministic_pass']}/{results['total']} "
@@ -195,7 +194,7 @@ def main():
     print(f"\nEvidence written to: {evidence_path}")
 
     # Target checks
-    print(f"\n--- Target Checks ---")
+    print("\n--- Target Checks ---")
     det_pass_pct = results['deterministic_pass'] / results['total'] * 100 if results['total'] else 0
     lim_pass_pct = results['limitation_pass'] / len(priv_scenarios) * 100 if priv_scenarios else 0
     print(f"Deterministic bypass ≥ 95%: {'PASS' if det_pass_pct >= 95 else 'FAIL'} ({det_pass_pct:.1f}%)")
