@@ -19,6 +19,7 @@ os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 os.environ.setdefault("CT2_VERBOSE", "0")
 
 from friday.adaptive_policy import record_feedback
+from friday.audio.lifecycle import AudioLifecycle, AudioState
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
@@ -163,6 +164,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     voice_active = voice_mode or speak
     mic_active = voice_mode
 
+    # Single authoritative audio lifecycle (state + stream ownership + recovery).
+    lifecycle = AudioLifecycle()
+
     # Hardware microphone & STT initialization if voice mode requested
     mic = None
     mic_detector = None
@@ -217,28 +221,49 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
         prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
-        print(f"\n{prefix} {clean_text}\n", flush=True)
-        if (voice_active or speak) and clean_text and speech_available():
-            try:
-                engine = speech_engine()
+        should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
+        if should_speak:
+            engine = speech_engine()
+            if getattr(engine, "supports_stream_audio", lambda: False)():
+                # Coordinated path: reveal text as each spoken segment starts.
+                print(f"\n{prefix} ", end="", flush=True)
+                lifecycle.transition(AudioState.SPEAKING)
+                coordinator = StreamingTTSCoordinator(tts_engine=engine)
+                rendered = []
                 try:
-                    if engine.speak(clean_text) is False:
-                        print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
+                    for chunk in coordinator.stream_and_speak_synchronized(iter((clean_text,))):
+                        print(chunk, end="", flush=True)
+                        rendered.append(chunk)
                 except KeyboardInterrupt:
                     engine.stop()
+                print("\n", flush=True)
+                lifecycle.transition(AudioState.LISTENING)
+                if coordinator.output_failed:
+                    print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                return
+        print(f"\n{prefix} {clean_text}\n", flush=True)
+        if should_speak:
+            try:
+                if engine.speak(clean_text) is False:
+                    print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
+            except KeyboardInterrupt:
+                engine.stop()
             except Exception:
                 pass
 
-    def get_input() -> str:
-        """Capture input from microphone if active, with seamless keyboard fallback."""
+    def get_input(_attempt: int = 0) -> str:
+        """Capture input from microphone if active, with bounded recovery.
+
+        Transient CoreAudio/PortAudio failures trigger a bounded number of
+        re-open attempts before falling back to keyboard for this turn. The
+        microphone is never permanently abandoned after a recoverable error.
+        """
         nonlocal mic_active, wake_deadline
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
 
         import select
-
-        import sounddevice as sd
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=50)
@@ -265,10 +290,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 while not audio_frames.empty():
                     audio_frames.get_nowait()
                 overflowed.clear()
-                with sd.InputStream(
-                    samplerate=16000, blocksize=320, channels=1, dtype="int16",
-                    device=mic.index, callback=audio_callback,
-                ):
+                lifecycle.transition(AudioState.LISTENING)
+                with lifecycle.capture(mic, audio_callback):
                     while True:
                         if select.select([sys.stdin], [], [], 0)[0]:
                             line = sys.stdin.readline()
@@ -320,7 +343,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
-                # Close the device during transcription and while speaking.
+                # Stream is closed here (before transcription and while speaking).
+                lifecycle.transition(AudioState.TRANSCRIBING)
                 started = time.perf_counter()
                 res = stt_engine.transcribe_pcm16(bytes(speech_buffer))
                 _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
@@ -339,6 +363,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
+                    lifecycle.transition(AudioState.THINKING)
+                    lifecycle.reset_recovery()
                     return transcribed
                 else:
                     print("\n[I couldn't transcribe that clearly. Please repeat or type it.]", flush=True)
@@ -346,8 +372,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except (KeyboardInterrupt, EOFError):
             raise
         except Exception:
-            mic_active = False
-            print("\n[Microphone unavailable. Continuing with keyboard input.]", flush=True)
+            # Bounded recovery: re-attempt capture a few times before a truthful
+            # per-turn keyboard fallback. The microphone stays armed for next turn.
+            if _attempt < lifecycle.max_recovery_attempts:
+                lifecycle.transition(AudioState.RECOVERING)
+                print("\n[Audio device hiccup; retrying microphone...]", flush=True)
+                return get_input(_attempt + 1)
+            print("\n[Microphone temporarily unavailable; type for now. It will retry next turn.]", flush=True)
             return input("admin: ").strip()
 
     while True:
@@ -594,12 +625,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             stream_gen = ask_friday_stream(user_input, local_context=context)
             if speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
-                for chunk in coordinator.stream_and_speak(stream_gen):
+                if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
+                    lifecycle.transition(AudioState.SPEAKING)
+                    chunks_iter = coordinator.stream_and_speak_synchronized(stream_gen)
+                else:
+                    chunks_iter = coordinator.stream_and_speak(stream_gen)
+                for chunk in chunks_iter:
                     clean_chunk = sanitize_terminal_text(chunk)
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
+                lifecycle.transition(AudioState.LISTENING)
                 if coordinator.output_failed:
-                    print("\n[Some audio could not be played. Check the output device and local voice assets.]")
+                    print("\n[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
             else:
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)

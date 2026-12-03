@@ -110,6 +110,142 @@ class StreamingTTSCoordinator:
                 self._output_failed.set()
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
+    def _play_samples(self, samples) -> None:
+        try:
+            if self.tts.play_segment(samples, self._cancelled) is False:
+                self._output_failed.set()
+        except Exception:
+            self._output_failed.set()
+            logger.debug("Streaming speech playback failed.", exc_info=True)
+
+    def stream_and_speak_synchronized(
+        self,
+        token_stream: Iterable[str],
+        explicit_style: str | None = None,
+    ) -> Generator[str, None, None]:
+        """Yield raw text *gated on audible playback* so text and speech advance together.
+
+        The visible text for a segment is released only when that segment's audio
+        begins playing, keeping first visible-to-audible skew small without
+        delaying the audio itself. Falls back to :meth:`stream_and_speak` when the
+        engine cannot overlap synthesis with playback (native / non-stream voice).
+        """
+        if not (isinstance(self.tts, TTSEngine) and self.tts.supports_stream_audio()):
+            yield from self.stream_and_speak(token_stream, explicit_style=explicit_style)
+            return
+
+        source = iter(token_stream)
+        if not self._active.acquire(blocking=False):
+            raise RuntimeError("A speech response is already active.")
+        self._cancelled.clear()
+        self._input_done.clear()
+        self._synthesis_done.clear()
+        self._output_failed.clear()
+        self.segmenter.reset()
+
+        segment_queue: queue.Queue[tuple[str, int, int | None]] = queue.Queue(
+            maxsize=max(1, self._queue.maxsize)
+        )
+        audio_queue: queue.Queue[tuple[object, int]] = queue.Queue(maxsize=2)
+        raw_parts: list[str] = []
+        rate: int | None = None
+        style_probe = ""
+        finished = False
+
+        def producer() -> None:
+            nonlocal rate, style_probe
+            try:
+                for chunk in source:
+                    if self._cancelled.is_set():
+                        break
+                    raw_parts.append(chunk)
+                    if self.profile.primary_voice != "hinata" and len(style_probe) < 20:
+                        style_probe += chunk[: 20 - len(style_probe)]
+                        if len(style_probe) >= 20:
+                            expression = select_expression_for_context(
+                                style_probe, explicit_style=explicit_style
+                            )
+                            rate = int(self.profile.speech_rate * expression.rate_multiplier)
+                    for segment in self.segmenter.add_chunk(chunk):
+                        self._enqueue(segment_queue, (segment, self._raw_len(raw_parts), rate))
+                if not self._cancelled.is_set():
+                    for segment in self.segmenter.flush():
+                        self._enqueue(segment_queue, (segment, self._raw_len(raw_parts), rate))
+            finally:
+                self._input_done.set()
+
+        def synthesizer() -> None:
+            try:
+                for segment, raw_len, seg_rate in self._items(segment_queue, self._input_done):
+                    if seg_rate is not None:
+                        # ``synthesize_segment`` uses the approved voice speed; the
+                        # rate only matters for the non-stream fallback path.
+                        pass
+                    samples = self.tts.synthesize_segment(segment)
+                    if samples is not None:
+                        self._enqueue(audio_queue, (samples, raw_len))
+                    else:
+                        self._output_failed.set()
+            finally:
+                self._synthesis_done.set()
+
+        workers = [
+            threading.Thread(target=producer, daemon=True, name="StreamingTTSProducer"),
+            threading.Thread(target=synthesizer, daemon=True, name="StreamingTTSSynthesis"),
+        ]
+        for worker in workers:
+            worker.start()
+        emitted = 0
+        try:
+            for samples, raw_len in self._items(audio_queue, self._synthesis_done):
+                if self._cancelled.is_set():
+                    break
+                playback = threading.Thread(
+                    target=self._play_samples, args=(samples,), daemon=True,
+                    name="StreamingTTSPlayback",
+                )
+                playback.start()
+                text = self._raw_text(raw_parts)[emitted:raw_len]
+                emitted = raw_len
+                if text:
+                    yield text
+                while playback.is_alive():
+                    playback.join(timeout=0.05)
+            if not self._cancelled.is_set():
+                remaining = self._raw_text(raw_parts)[emitted:]
+                if remaining:
+                    yield remaining
+            finished = True
+        finally:
+            self._input_done.set()
+            try:
+                if not finished or any(worker.is_alive() for worker in workers):
+                    self.cancel()
+                for worker in workers:
+                    while worker.is_alive():
+                        worker.join(timeout=0.05)
+                for pending in (segment_queue, audio_queue):
+                    while True:
+                        try:
+                            pending.get_nowait()
+                        except queue.Empty:
+                            break
+                        pending.task_done()
+                if not finished or self._cancelled.is_set():
+                    close = getattr(source, "close", None)
+                    if close is not None:
+                        close()
+            finally:
+                self._active.release()
+
+    @staticmethod
+    def _raw_len(parts: list[str]) -> int:
+        return sum(len(part) for part in parts)
+
+    @staticmethod
+    def _raw_text(parts: list[str]) -> str:
+        return "".join(parts)
+
     def stream_and_speak(
         self,
         token_stream: Iterable[str],
