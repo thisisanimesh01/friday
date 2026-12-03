@@ -35,6 +35,41 @@ def test_speech_endpoint_detection():
     assert detector.speech_started
 
 
+def test_endpoint_tolerates_mid_utterance_pause():
+    # App config: 1200 ms silence, 250 ms min speech, 20 ms frames (640 B @16k).
+    detector = SpeechEndpointDetector(min_speech_duration_ms=250, speech_end_silence_ms=1200)
+    loud = b"\x50\x20" * 320
+    silence = b"\x00\x00" * 320
+    for _ in range(25):  # ~0.5 s of speech
+        detector.process_chunk(loud)
+    completed = False
+    for _ in range(40):  # ~0.8 s pause must NOT prematurely end the utterance
+        _, completed = detector.process_chunk(silence)
+        if completed:
+            break
+    assert completed is False
+    for _ in range(10):  # ~1.0 s pause ends it
+        _, completed = detector.process_chunk(silence)
+        if completed:
+            break
+    assert completed is True
+    assert detector.endpoint_reason == "silence"
+
+
+def test_short_speech_below_min_duration_not_completed():
+    detector = SpeechEndpointDetector(min_speech_duration_ms=250, speech_end_silence_ms=1200)
+    loud = b"\x50\x20" * 320
+    silence = b"\x00\x00" * 320
+    for _ in range(5):  # ~0.1 s speech (< min 250 ms)
+        detector.process_chunk(loud)
+    completed = False
+    for _ in range(80):
+        _, completed = detector.process_chunk(silence)
+        if completed:
+            break
+    assert completed is False
+
+
 def test_continuous_listener_lifecycle():
     engine = WakeWordEngine()
     listener = ContinuousListener(wake_engine=engine, session_timeout=5.0)

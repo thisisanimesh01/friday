@@ -9,7 +9,7 @@ Covers:
 
 import importlib
 
-from friday.app import is_do_anything, summarize_conversation
+from friday.app import is_do_anything, is_summary_request, summarize_conversation
 from friday.language_config import (
     active_conversation_language,
     active_stt_language,
@@ -60,3 +60,25 @@ def test_bored_and_interesting_route_to_initiative():
     assert is_do_anything("I'm bored") is True
     assert is_do_anything("do something interesting") is True
     assert is_do_anything("What is 2+2?") is False
+
+
+def test_summary_request_natural_variations():
+    for q in [
+        "What we have discussed so far?",
+        "What have we discussed?",
+        "What did we talk about?",
+        "Summarise our conversation so far.",
+        "Recap today.",
+        "Catch me up.",
+        "What did we cover?",
+    ]:
+        assert is_summary_request(q) is True, q
+
+
+def test_summary_request_does_not_hijack_topic_summaries():
+    for q in [
+        "Summarise the theory of relativity simply.",
+        "What is the capital of France?",
+        "Tell me about black holes.",
+    ]:
+        assert is_summary_request(q) is False, q

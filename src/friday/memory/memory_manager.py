@@ -272,6 +272,30 @@ _VOLATILE_FACT = re.compile(
     r"password|passcode|secret|token|credential|pin|key)\b", re.IGNORECASE,
 )
 
+# Natural name assertions / corrections that must update the canonical name fact:
+# "my name is X", "my name is now X", "my new name is X", "call me X",
+# "change my name to X".
+_NAME_ASSERTION = re.compile(
+    r"(?i)^(?:my\s+name\s+is(?:\s+now)?|my\s+new\s+name\s+is|call\s+me|"
+    r"change\s+my\s+name\s+to)\s+(?P<value>.+)$"
+)
+# A fact that trails off with no value ("my favorite color is", "is ...").
+_INCOMPLETE_FACT = re.compile(r"(?i)^my\s+[\w -]{1,70}?\s+is(?:\s+now)?$")
+_INCOMPLETE_PLACEHOLDERS = {
+    "something", "stuff", "thing", "things", "n/a", "na", "none", "nothing",
+    "tbd", "todo", "xxx", "...", "…", "-", "--",
+}
+
+
+def _is_incomplete_value(value: str) -> bool:
+    """Return True if ``value`` is empty, punctuation-only, or a placeholder."""
+    v = (value or "").strip()
+    if not v:
+        return True
+    if re.fullmatch(r"[\s.,?…\-–—_,;:!]+", v):
+        return True
+    return v.casefold() in _INCOMPLETE_PLACEHOLDERS
+
 
 def handle_explicit_memory(text: str) -> str | None:
     """Resolve explicit fact requests without injecting conversation history."""
@@ -291,11 +315,12 @@ def handle_explicit_memory(text: str) -> str | None:
         r"forget my (?P<label>(?:[\w-]+ )*project) name", cleaned, flags=re.IGNORECASE,
     )
     other_fact = _PERSONAL_FACT.fullmatch(fact_target) if command == "remember" else None
+    name_assertion = _NAME_ASSERTION.fullmatch(cleaned) if command is None else None
     recall_fact = re.fullmatch(r"(?:what is|what's) my ([\w -]{1,70})", cleaned, re.IGNORECASE)
     if recall_fact and _VOLATILE_FACT.search(recall_fact[1]):
         recall_fact = None
     forget_fact = re.fullmatch(r"forget my ([\w -]{1,70})", cleaned, re.IGNORECASE)
-    if not (command or recall_project or recall_fact):
+    if not (command or recall_project or recall_fact or name_assertion or forget_fact):
         return None
     if not is_memory_enabled():
         return "Persistent memory is disabled for this session."
@@ -325,9 +350,20 @@ def handle_explicit_memory(text: str) -> str | None:
             delete_memory_by_id(row_id)
         reload_memory_store()
         return f"I've forgotten your {label} name."
+    if name_assertion:
+        value = name_assertion["value"].strip()
+        if _is_incomplete_value(value) or len(value) > 200:
+            return "I didn't catch your name — what should I call you?"
+        key = "fact:personal:name"
+        if set_preference(key, value) and get_user_preferences().get(key) == value:
+            set_preference("name", value)
+            return f"I'll remember that your name is {value}."
+        return "I couldn't update your name."
     if other_fact:
         label = canonical_fact_key(other_fact["key"])
         value = other_fact["value"].strip()
+        if _is_incomplete_value(value):
+            return f"I didn't catch what your {label} is — could you tell me the value?"
         if _VOLATILE_FACT.search(label) or len(value) > 200 or not should_store_memory(fact_target, "Recorded.")[0]:
             return "I couldn't store that as a personal fact."
         key = f"fact:personal:{label}"
@@ -346,6 +382,8 @@ def handle_explicit_memory(text: str) -> str | None:
         if delete_preference(f"fact:personal:{label}"):
             return f"I've forgotten your {label}."
     if command == "remember" and target:
+        if _INCOMPLETE_FACT.fullmatch(target.strip()) or _is_incomplete_value(target):
+            return "I didn't catch the value — what should I remember?"
         response = f"I'll remember that {target}."
         if store_memory(target, response, deduplicate=False) is not None:
             return response

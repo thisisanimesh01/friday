@@ -30,6 +30,7 @@ from friday.app import (  # noqa: E402
     handle_compound,
     is_do_anything,
     is_farewell,
+    is_summary_request,
     spontaneous_contribution,
     summarize_conversation,
 )
@@ -49,6 +50,10 @@ OUT = os.path.expanduser("~/Desktop/friday workspace/english_foundation_benchmar
 # repeated greetings, summary, compound, farewell).
 TURNS = [
     "Hello Friday.",
+    "Remember, my name is animation.",
+    "My name is Animesh.",
+    "Change my name to Animesh.",
+    "What is my name?",
     "Remember, my favourite colour is black.",
     "What is my favorite color?",
     "What is my favourite colour?",
@@ -89,14 +94,11 @@ TURNS = [
     "Remember, my favourite colour is now blue.",
     "What is my favorite color?",
     "Add 6 plus 9 and add 2 plus 3.",
-    "Summarise our conversation so far.",
+    "What we have discussed so far?",
     "What is the capital of France?",
     "I'm feeling a bit down.",
     "Give me another example.",
-    "Let's talk about music.",
     "What mode are you in?",
-    "Are you online right now?",
-    "Do you have internet access?",
     "Goodbye.",
 ]
 
@@ -122,8 +124,7 @@ def production_turn(user_input: str, history: list[tuple[str, str]]):
     if is_do_anything(user_input):
         reply = spontaneous_contribution()
         return reply, (user_input, reply), 0.0, "initiative"
-    if re.search(r"\b(?:summari[sz]e|summary|recap)\b.*\b(?:conversation|today|we|our|discussed|talked|so far)\b"
-                 r"|\bwhat (?:did|have) we (?:talk|discuss)", user_input.casefold()):
+    if is_summary_request(user_input):
         reply = summarize_conversation(history)
         return reply, (user_input, reply), 0.0, "summary"
     compound = handle_compound(user_input)
@@ -156,6 +157,7 @@ def main():
     seen_norm: dict[str, int] = {}
     question_marks = 0
     memory_results = []
+    name_results = []
     farewell = False
 
     for i, prompt in enumerate(TURNS, 1):
@@ -170,6 +172,9 @@ def main():
         if kind == "memory" and ("color" in prompt.casefold() or "colour" in prompt.casefold()):
             memory_results.append({"prompt": prompt, "reply": reply,
                                    "correct": "black" in reply.casefold() or "blue" in reply.casefold()})
+        if kind == "memory" and "name" in prompt.casefold() and prompt.casefold().startswith("what"):
+            name_results.append({"prompt": prompt, "reply": reply,
+                                 "correct": "animesh" in reply.casefold()})
         rows.append({"i": i, "kind": kind, "prompt": prompt, "reply": reply,
                      "latency_s": round(elapsed, 3)})
         print(f"[{i:02d}/{len(TURNS)}] {kind:9} | {prompt[:36]:36} -> {reply[:64]}")
@@ -199,6 +204,11 @@ def main():
             "checks": len(memory_results),
             "correct": sum(1 for m in memory_results if m["correct"]),
             "details": memory_results,
+        },
+        "name_update_accuracy": {
+            "checks": len(name_results),
+            "correct": sum(1 for n in name_results if n["correct"]),
+            "details": name_results,
         },
         "summary_is_concise": bool(summary_req and "\n" not in summary_req["reply"]
                                    and "I replied" not in summary_req["reply"]),

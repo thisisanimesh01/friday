@@ -234,6 +234,23 @@ def summarize_conversation(history: list[tuple[str, str]]) -> str:
     return "Here's what we've covered today: " + "; ".join(topics) + "."
 
 
+_SUMMARY_REQUEST = re.compile(
+    r"\b(?:summari[sz]e|summary|recap)\b.*\b(?:conversation|today|we|our|discussed|talked|so far|session)\b"
+    r"|\bwhat (?:have|did) we (?:been )?(?:talk(?:ed|ing)?|discuss(?:ed|ing)?|chat(?:ted|ting)?|cover(?:ed|ing)?)\b"
+    r"|\bwhat we (?:have|'ve|had) (?:been )?(?:talk(?:ed|ing)?|discuss(?:ed|ing)?|chat(?:ted|ting)?|cover(?:ed|ing)?)\b"
+    r"|\b(?:our|the) (?:conversation|discussion|chat) so far\b"
+    r"|\bwhat (?:did|have) we (?:been )?(?:talking|discussing) about\b"
+    r"|\bcatch me up\b"
+    r"|\bwhat (?:did|have) we cover\b",
+    re.IGNORECASE,
+)
+
+
+def is_summary_request(text: str) -> bool:
+    """Return True for natural session-summary requests (not topic summaries)."""
+    return bool(_SUMMARY_REQUEST.search(text or ""))
+
+
 _DO_ANYTHING = ("do anything", "do something", "do something interesting", "do something fun",
                 "something interesting", "something fun", "surprise me", "anything", "entertain me",
                 "say something", "tell me something", "i'm bored", "i am bored", "im bored")
@@ -619,7 +636,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
                 elif res.error == "low_confidence" and res.text.strip():
-                    print("\n[I'm not sure I heard that clearly — could you repeat it in English or Hindi?]", flush=True)
+                    _repeat = ("I'm not sure I heard that clearly — could you repeat it in English?"
+                               if not is_multilingual_enabled() else
+                               "I'm not sure I heard that clearly — could you repeat it in English or Hindi?")
+                    print(f"\n[{_repeat}]", flush=True)
                     print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                 elif not res.error and res.text.strip():
                     transcribed = res.text.strip()
@@ -801,8 +821,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             continue
 
         # Session summary is generated from the actual recorded conversation.
-        if re.search(r"\b(?:summari[sz]e|summary|recap)\b.*\b(?:conversation|today|we|our|discussed|talked|so far)\b"
-                     r"|\bwhat (?:did|have) we (?:talk|discuss)", user_input.casefold()):
+        if is_summary_request(user_input):
             display_response(summarize_conversation(conversation_history))
             continue
 

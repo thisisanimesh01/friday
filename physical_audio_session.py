@@ -25,6 +25,7 @@ touches production memory, and writes results exclusively inside
 import builtins
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -144,13 +145,30 @@ def _install_hooks():
 
     builtins.input = recording_input
 
+    # Mic-mode typed input is read via sys.stdin.readline (not input()), so wrap
+    # sys.stdin to record those turns too. Delegates fileno/select/isatty.
+    real_stdin = sys.stdin
+
+    class StdinProxy:
+        def readline(self, *a):
+            line = real_stdin.readline(*a)
+            if line:
+                _log("keyboard_turn", text=line.rstrip("\n"), source="keyboard")
+            return line
+
+        def __getattr__(self, name):
+            return getattr(real_stdin, name)
+
+    sys.stdin = StdinProxy()
+
 
 def _wrap_stdout():
     real = sys.stdout
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
 
     class Wrapped:
         def write(self, s):
-            if s.startswith("friday:"):
+            if ansi.sub("", s).lstrip().startswith("friday:"):
                 _mark_visible()
             return real.write(s)
 
