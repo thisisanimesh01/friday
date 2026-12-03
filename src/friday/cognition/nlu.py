@@ -46,8 +46,8 @@ _HYPOTHETICAL_RE = re.compile(
 )
 _EDUCATIONAL_RE = re.compile(
     r"\b(?:how do i|how to|how can i|how would i|steps to|guide to|"
-    r"what does .* mean|what is the difference between|explain|teach me|"
-    r"what happens when|why does|why do)\b",
+    r"what is a |what is an |what are |what was |what is the difference between|"
+    r"explain|teach me|what happens when|why does|why do|what does .* mean)\b",
     re.IGNORECASE,
 )
 
@@ -90,7 +90,7 @@ _EXPLICIT_ACTION_RE = re.compile(
 )
 _INDIRECT_ACTION_RE = re.compile(
     r"^\s*(?:can you|could you|would you|will you|i want you to|i need you to|"
-    r"i'd like you to|i would like you to|go ahead and|let's)\b",
+    r"i'd like you to|i would like you to|go ahead and)\b",
     re.IGNORECASE,
 )
 # Vague imperatives / questions with no concrete target -> ambiguous.
