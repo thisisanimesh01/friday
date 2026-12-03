@@ -102,6 +102,9 @@ def test_hinata_stream_and_direct_voice_keep_default_neural_rate(monkeypatch):
     monkeypatch.delenv("TTS_RATE", raising=False)
     engine = TTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine, "is_available", lambda: True)
+    # Isolate from the installed Kokoro model: force the non-stream speak path so
+    # the default neural rate is asserted deterministically on every host.
+    monkeypatch.setattr(engine, "supports_stream_audio", lambda: False)
     speak = Mock(return_value=True)
     monkeypatch.setattr(engine.voice_manager, "speak", speak)
     coordinator = StreamingTTSCoordinator(tts_engine=engine, min_segment_chars=5)
