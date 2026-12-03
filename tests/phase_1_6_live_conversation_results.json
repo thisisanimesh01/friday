@@ -1,0 +1,254 @@
+{
+  "total_turns": 30,
+  "completed": 30,
+  "model_turns": 21,
+  "respond_turns": 9,
+  "errors": 0,
+  "latencies_ms": [
+    694.0700830018613,
+    0.22495901794172823,
+    0.0837499974295497,
+    0.2550000208429992,
+    0.22045799414627254,
+    0.072750000981614,
+    0.0697089999448508,
+    0.2193329855799675,
+    0.23304202477447689,
+    0.19424999481998384,
+    0.24225001106970012,
+    0.0833340163808316,
+    0.24095800472423434,
+    0.21841700072400272,
+    0.19891702686436474,
+    0.07554100011475384,
+    0.023125001462176442,
+    0.22679197718389332,
+    0.19866699585691094,
+    0.20329200197011232,
+    0.23691699607297778,
+    0.07816698052920401,
+    0.23074998171068728,
+    0.2707499952521175,
+    0.21720799850299954,
+    0.024917011614888906,
+    0.19550000433810055,
+    0.07945799734443426,
+    0.18924998585134745,
+    0.206666998565197
+  ],
+  "turn_details": [
+    {
+      "turn": 1,
+      "text": "Hello there",
+      "kind": "model",
+      "latency_ms": 694.1,
+      "response": ""
+    },
+    {
+      "turn": 2,
+      "text": "How are you today?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 3,
+      "text": "Can you tell me a fun fact?",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like me to do?"
+    },
+    {
+      "turn": 4,
+      "text": "That's interesting, can you elaborate?",
+      "kind": "model",
+      "latency_ms": 0.3,
+      "response": ""
+    },
+    {
+      "turn": 5,
+      "text": "What about something scientific?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 6,
+      "text": "Tell me more about that",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like FRIDAY to refer to?"
+    },
+    {
+      "turn": 7,
+      "text": "Can you give me an example?",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like me to do?"
+    },
+    {
+      "turn": 8,
+      "text": "How does that work in practice?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 9,
+      "text": "What are the real-world applications?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 10,
+      "text": "Are there any limitations?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 11,
+      "text": "What's the opposite of that?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 12,
+      "text": "Can you summarize what we discussed?",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like me to do?"
+    },
+    {
+      "turn": 13,
+      "text": "Let's talk about something different",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 14,
+      "text": "What is your favorite topic?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 15,
+      "text": "Why do you think that is?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 16,
+      "text": "Can you explain it more simply?",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like FRIDAY to refer to?"
+    },
+    {
+      "turn": 17,
+      "text": "What would happen if we changed the appr",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "response": "That's a hypothetical, so I won't run anything. I'"
+    },
+    {
+      "turn": 18,
+      "text": "How do I get started with that?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 19,
+      "text": "What tools would I need?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 20,
+      "text": "Is it beginner-friendly?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 21,
+      "text": "What's the learning curve like?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 22,
+      "text": "Can you recommend a resource?",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like me to do?"
+    },
+    {
+      "turn": 23,
+      "text": "How long does it take to learn?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 24,
+      "text": "What's the most important thing to know?",
+      "kind": "model",
+      "latency_ms": 0.3,
+      "response": ""
+    },
+    {
+      "turn": 25,
+      "text": "Any common mistakes to avoid?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 26,
+      "text": "How do I know if I'm doing it right?",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "response": "That's a hypothetical, so I won't run anything. I'"
+    },
+    {
+      "turn": 27,
+      "text": "What's the next step?",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 28,
+      "text": "Can you give me a quick recap?",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "response": "What would you like me to do?"
+    },
+    {
+      "turn": 29,
+      "text": "Thanks for all the help",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    },
+    {
+      "turn": 30,
+      "text": "Goodbye, have a great day",
+      "kind": "model",
+      "latency_ms": 0.2,
+      "response": ""
+    }
+  ],
+  "latency_median_ms": 0.2,
+  "latency_p95_ms": 0.3,
+  "latency_max_ms": 694.1
+}

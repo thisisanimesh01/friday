@@ -85,6 +85,12 @@ _ARITH_RE = re.compile(
     r"^\s*(?:what is|what's|calculate|compute|evaluate|solve)?\s*"
     r"([-+*/().\d\s^%]+?\d[-+*/().\d\s^%]*)\s*\??\s*$", re.IGNORECASE)
 
+# Single-step word arithmetic: "X divided by Y", "X plus Y", "X minus Y", "X times Y"
+_WORD_ARITH_RE = re.compile(
+    r"^\s*(?:what is|what's|calculate|compute|evaluate|solve)?\s*"
+    r"(\d+(?:\.\d+)?)\s*(plus|minus|times|multiplied by|divided by|\+|-|\*|/)\s*"
+    r"(\d+(?:\.\d+)?)\s*\??\s*$", re.IGNORECASE)
+
 # Temporal: "N <unit> in <unit>?"
 _TEMPORAL_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|"
@@ -97,8 +103,8 @@ _TEMPORAL_RE = re.compile(
 _COMPOUND_RE = re.compile(
     r"what is\s*(\d+(?:\.\d+)?)\s*(plus|minus|times|multiplied by|divided by|\+|-|\*|/|"
     r"to the power of|raised to the power of|square root of|sqrt)\s*"
-    r"(\d+(?:\.\d+)?)?\s*,?\s*then\s*(plus|minus|times|multiplied by|divided by|"
-    r"multiply|divide|\+|-|\*|/|to the power of|square root of|sqrt)\s*"
+    r"(\d+(?:\.\d+)?)?\s*,?\s*then\s*(plus|minus|times|multiplied by|multiply by|multiply|"
+    r"divided by|divide by|divide|\+|-|\*|/|to the power of|square root of|sqrt)\s*"
     r"(\d+(?:\.\d+)?|the result)?",
     re.IGNORECASE)
 
@@ -249,7 +255,27 @@ class Reasoner:
         if logic is not None:
             return logic
 
-        # 9. Plain arithmetic expression.
+        # 9. Single-step word arithmetic ("X divided by Y", "X plus Y", ...).
+        m = _WORD_ARITH_RE.match(norm)
+        if m:
+            a = float(m.group(1))
+            op = m.group(2).lower()
+            b = float(m.group(3))
+            if op in ("divided by", "divide", "/") and b == 0:
+                return self._det(ProblemCategory.ARITHMETIC,
+                                 "Division by zero is undefined.",
+                                 facts=[KnownFact(norm, "user")])
+            ans = self._apply(a, op, b)
+            if ans is None:
+                return self._limit("I couldn't compute that.")
+            sym = {"plus": "+", "minus": "-", "times": "*", "multiplied by": "*",
+                   "multiply": "*", "divided by": "/", "divide": "/"}.get(op, op)
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"{_fmt(a)} {sym} {_fmt(b)} = {_fmt(ans)}",
+                             steps=[f"{_fmt(a)} {sym} {_fmt(b)} = {_fmt(ans)}"],
+                             facts=[KnownFact(norm, "user")])
+
+        # 10. Plain arithmetic expression.
         m = _ARITH_RE.match(norm)
         if m and re.search(r"\d", m.group(1)) and re.search(r"[-+*/^%]", m.group(1)):
             expr = m.group(1).replace("^", "**")
@@ -383,9 +409,9 @@ class Reasoner:
                 return a + b
             if op in ("minus", "-"):
                 return a - b
-            if op in ("times", "multiplied by", "*"):
+            if op in ("times", "multiplied by", "multiply", "multiply by", "*"):
                 return a * b
-            if op in ("divided by", "divide", "/"):
+            if op in ("divided by", "divide", "divide by", "/"):
                 return a / b if b else None
         except Exception:  # noqa: BLE001
             return None
