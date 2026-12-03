@@ -117,9 +117,11 @@ def test_processor_query_maps_to_processor():
 
 
 def test_ambiguous_memory_clarifies():
-    out = _core("What is memory?")
+    # Bare "memory" with no qualifier is ambiguous; "What is memory?" is educational.
+    out = _core("Check system RAM.")
     assert out.kind == TurnKind.RESPOND
     assert "clarify" in out.response.casefold() or "mean" in out.response.casefold()
+    assert _core("What is memory?").kind == TurnKind.MODEL
 
 
 # ── ambiguity ───────────────────────────────────────────────────────────────

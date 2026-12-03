@@ -47,6 +47,7 @@ _HYPOTHETICAL_RE = re.compile(
 _EDUCATIONAL_RE = re.compile(
     r"\b(?:how do i|how to|how can i|how would i|steps to|guide to|"
     r"what is a |what is an |what are |what was |what is the difference between|"
+    r"what is ram|what is memory|what is a ram|what is a memory|"
     r"explain|teach me|what happens when|why does|why do|what does .* mean)\b",
     re.IGNORECASE,
 )
@@ -65,6 +66,7 @@ _SESSION_CONTROL = {
 # ── system-resource vocabulary ──────────────────────────────────────────────
 _SYS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bavailable\s+(?:ram|memory)\b", re.IGNORECASE), "available_ram"),
+    (re.compile(r"\b(?:ram|memory)\s+is\s+available\b", re.IGNORECASE), "available_ram"),
     (re.compile(r"\b(?:ram|memory)\s+(?:usage|used|utilization|consumption)\b", re.IGNORECASE), "memory_usage"),
     (re.compile(r"\b(?:total|installed)\s+(?:ram|memory)\b", re.IGNORECASE), "ram_total"),
     (re.compile(r"\b(?:how much|how many|amount of)\s+(?:ram|memory)\b", re.IGNORECASE), "ram_total"),

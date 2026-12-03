@@ -54,7 +54,7 @@ for t in _ORD[21:]:
 for i, entry in enumerate(SCENARIOS):
     if entry[2] == "What is the difference between RAM and storage?":
         sid, cat, text, _exp, ents = entry
-        SCENARIOS[i] = (sid, cat, text, C.SYSTEM_INFORMATION.value, ents)
+        SCENARIOS[i] = (sid, cat, text, (C.EDUCATIONAL_FACTUAL if text == "What is memory?" else C.SYSTEM_INFORMATION).value, ents)
 
 # ── 30 explicit + indirect action requests ──────────────────────────────────
 _EXPLICIT = [
@@ -199,6 +199,6 @@ for t in _AMB:
 for i, entry in enumerate(SCENARIOS):
     if entry[2] in ("What is memory?", "Check system RAM."):
         sid, cat, text, _exp, ents = entry
-        SCENARIOS[i] = (sid, cat, text, C.SYSTEM_INFORMATION.value, ents)
+        SCENARIOS[i] = (sid, cat, text, (C.EDUCATIONAL_FACTUAL if text == "What is memory?" else C.SYSTEM_INFORMATION).value, ents)
 
 assert len(SCENARIOS) == 150, len(SCENARIOS)
