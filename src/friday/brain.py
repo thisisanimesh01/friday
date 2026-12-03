@@ -305,11 +305,10 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
 
     messages = [{"role": "system", "content": system_prompt}]
     guidance = (
-        "Answer in the user's current language unless requested otherwise. "
-        "Answer the current request directly. Omit repeated greetings, honorifics, "
-        "synthetic role labels and unnecessary follow-up questions. "
-        "For educational questions, explain the concept rather than discussing live device metrics. "
-        "Never claim to have used tools, inspected the desktop, or checked current information unless the supplied context contains a result."
+        "Answer in the user's current language unless requested otherwise, and answer "
+        "the current request directly. "
+        "Never claim to have used tools, inspected the desktop, or checked current "
+        "information unless the supplied context contains a result."
     )
     hints = get_policy_hints(prompt)
     if hints:
