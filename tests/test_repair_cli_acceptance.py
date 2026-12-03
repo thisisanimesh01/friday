@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from friday.macos.router import route_macos_intent
 
 
@@ -228,3 +230,74 @@ def test_candidate_cli_one_hundred_turn_soak(tmp_path):
     lines = [line.split("friday: ", 1)[1] for line in result.stdout.splitlines() if "friday: " in line]
     assert lines[:100] == [expected for _, expected in cases]
     assert len(lines) == 101 and lines[-1].startswith("Alright, see you later")
+
+
+def test_offline_deterministic_facts_without_canned_social(tmp_path):
+    """Offline: deterministic facts resolve locally; social turns are NOT canned.
+
+    Conversational intelligence must come from the model, not predefined replies, so
+    with an unreachable provider the social turns fall back gracefully and never emit
+    hardcoded conversational text.
+    """
+    root = Path(__file__).resolve().parents[1]
+    text = ("Thank you\nYou're welcome\nGood night\nTumhara naam kya hai?\n"
+            "What is 5 plus 3 multiplied by 2?\nIs 2028 a leap year?\n"
+            "What is the current month?\nWhat is the current year?\nWhat is my timezone?\nexit\n")
+    result = subprocess.run(
+        [sys.executable, str(root / "main.py"), "--mode", "offline", "--no-memory"],
+        input=text, capture_output=True, text=True, timeout=15,
+        env={**os.environ, "HOME": str(tmp_path), "TZ": "Asia/Kolkata", "OLLAMA_BASE_URL": "http://127.0.0.1:1"},
+    )
+    assert result.returncode == 0, result.stderr
+    # Deterministic factual helpers still answer offline.
+    for fragment in ("5 + 3 * 2 = 11", "2028 is a leap year.",
+                     "The current month is", "The current year is", "UTC+0530"):
+        assert fragment in result.stdout
+    # No hardcoded conversational replies (the removed anti-pattern).
+    for canned in ("You're welcome.", "I appreciate it.", "Good night. Sleep well.",
+                   "Mera naam Friday hai."):
+        assert canned not in result.stdout
+    # Offline social turns degrade gracefully rather than faking intelligence.
+    assert "language model is unavailable" in result.stdout
+
+
+def test_live_ollama_conversational_intelligence(tmp_path):
+    """Live local Ollama must generate natural, context-aware conversational replies.
+
+    Skips automatically when no local Ollama server is reachable (e.g. CI).
+    """
+    import urllib.request
+
+    base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    try:
+        with urllib.request.urlopen(f"{base}/api/tags", timeout=2) as resp:
+            resp.read()
+    except Exception:
+        pytest.skip("No live local Ollama server available")
+
+    root = Path(__file__).resolve().parents[1]
+    text = ("Hi\nWho are you?\nHow are you?\nThank you!\n"
+            "Tumhara naam kya hai?\nexit\n")
+    result = subprocess.run(
+        [sys.executable, str(root / "main.py"), "--mode", "hybrid", "--no-memory"],
+        input=text, capture_output=True, text=True, timeout=90,
+        env={**os.environ, "HOME": str(tmp_path), "OLLAMA_BASE_URL": base},
+    )
+    assert result.returncode == 0, result.stderr
+    replies = [line.split("friday: ", 1)[1].strip()
+               for line in result.stdout.splitlines() if "friday: " in line]
+    assert len(replies) >= 5, result.stdout
+    # Natural generation, not the removed canned strings.
+    for canned in ("You're welcome.", "I appreciate it.", "Good night. Sleep well."):
+        assert all(canned not in r for r in replies), result.stdout
+    # Identity is conveyed naturally and the Hindi prompt is answered (in any script).
+    joined = " ".join(replies).lower()
+    assert "friday" in joined
+    assert any("friday" in r.lower() or "फ़्राइडे" in r or "फ्राइडे" in r for r in replies)
+
+
+def test_education_is_not_a_live_hardware_command():
+    assert route_macos_intent("What is RAM?", dry_run=True) == (False, None)
+    assert route_macos_intent("What is a battery?", dry_run=True) == (False, None)
+    for text in ("Show system information", "What is my RAM usage?", "How much RAM is available?"):
+        assert route_macos_intent(text, dry_run=True)[1].action_name == "get_hardware_metrics"

@@ -317,7 +317,17 @@ ROUTING_PATTERNS = [
     ),
     # System Monitoring: CPU, RAM, Hardware metrics
     (
-        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+metrics|hardware\s+metrics|system\s+ram|ram|ram\s+kitna\s+hai)[?!.]*$"),
+        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+(?:metrics|information)|hardware\s+metrics|system\s+ram|ram\s+kitna\s+hai)[?!.]*$"),
+        "get_hardware_metrics",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:how much (?:ram|memory) (?:is )?available|(?:show|check) available ram|available ram)[?!.]*$"),
+        "get_hardware_metrics",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:what processor (?:does my mac have|do i have)|what is my processor|(?:show|check) processor information)[?!.]*$"),
         "get_hardware_metrics",
         lambda m, text: {},
     ),
@@ -969,11 +979,18 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Thermal state: {data.get('thermal_state')}{throttled}. {data.get('details')}"
 
     if act == "get_hardware_metrics" and isinstance(data, dict):
-        return (
-            f"Hardware Metrics: CPU: {data.get('cpu_percent')}% | "
-            f"RAM: {data.get('ram_used_gb')}/{data.get('ram_total_gb')} GB ({data.get('ram_percent')}%) | "
-            f"Disk: {data.get('disk_free_gb')} GB free ({data.get('disk_percent')}% used)."
-        )
+        lines = []
+        if data.get("processor"):
+            lines.append(f"Processor: {data['processor']}.")
+        elif data.get("architecture"):
+            lines.append(f"Processor model unavailable. Host architecture: {data['architecture']}.")
+        if data.get("cpu_percent") is not None:
+            lines.append(f"CPU usage: {data['cpu_percent']}%.")
+        if data.get("ram_available_gb") is not None:
+            lines.append(f"Available RAM: {data['ram_available_gb']} GB of {data['ram_total_gb']} GB.")
+        if data.get("disk_free_gb") is not None:
+            lines.append(f"Disk: {data['disk_free_gb']} GB free ({data['disk_percent']}% used).")
+        return "\n".join(lines) or "Hardware metrics are unavailable."
 
     if act == "get_wifi" and isinstance(data, dict):
         return f"Wi-Fi is {data.get('power')} (Connected SSID: {data.get('ssid', 'N/A')})."

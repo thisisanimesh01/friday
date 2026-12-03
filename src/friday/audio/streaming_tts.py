@@ -34,10 +34,15 @@ class StreamingTTSCoordinator:
         self._cancelled = threading.Event()
         self._input_done = threading.Event()
         self._synthesis_done = threading.Event()
+        self._output_failed = threading.Event()
         self._active = threading.Lock()
         self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size))
         self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
         self._worker_thread: threading.Thread | None = None
+
+    @property
+    def output_failed(self) -> bool:
+        return self._output_failed.is_set() and not self._cancelled.is_set()
 
     def cancel(self) -> None:
         """Discard pending speech and ask the backend to stop current playback."""
@@ -70,12 +75,15 @@ class StreamingTTSCoordinator:
         for segment, rate in self._items(self._queue, self._input_done):
             try:
                 if listener is not None:
-                    self.playback.speak(segment, listener=listener, rate=rate)
+                    success = self.playback.speak(segment, listener=listener, rate=rate)
                 elif rate is None:
-                    self.tts.speak(segment)
+                    success = self.tts.speak(segment)
                 else:
-                    self.tts.speak(segment, rate=rate)
+                    success = self.tts.speak(segment, rate=rate)
+                if success is False:
+                    self._output_failed.set()
             except Exception:
+                self._output_failed.set()
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def _synthesize_worker(self) -> None:
@@ -85,7 +93,10 @@ class StreamingTTSCoordinator:
                     samples = self.tts.synthesize_segment(segment)
                     if samples is not None:
                         self._enqueue(self._audio_queue, samples)
+                    else:
+                        self._output_failed.set()
                 except Exception:
+                    self._output_failed.set()
                     logger.debug("Streaming speech synthesis failed.", exc_info=True)
         finally:
             self._synthesis_done.set()
@@ -93,8 +104,10 @@ class StreamingTTSCoordinator:
     def _play_audio_worker(self) -> None:
         for samples in self._items(self._audio_queue, self._synthesis_done):
             try:
-                self.tts.play_segment(samples, self._cancelled)
+                if self.tts.play_segment(samples, self._cancelled) is False:
+                    self._output_failed.set()
             except Exception:
+                self._output_failed.set()
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def stream_and_speak(
@@ -110,6 +123,7 @@ class StreamingTTSCoordinator:
         self._cancelled.clear()
         self._input_done.clear()
         self._synthesis_done.clear()
+        self._output_failed.clear()
         self.segmenter.reset()
         rate = None
         style_probe = ""

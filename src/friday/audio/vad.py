@@ -36,6 +36,7 @@ class VoiceActivityDetector:
         self.engine = engine or os.getenv("VAD_ENGINE", "energy")
         self.min_speech_duration_ms = min_speech_duration_ms
         self.speech_end_silence_ms = speech_end_silence_ms
+        self._noise_floor = 0.0
         self._backend: Optional[object] = None
         self._init_backend()
 
@@ -82,7 +83,10 @@ class VoiceActivityDetector:
         # Dynamic speech energy threshold scaled by sensitivity
         # High sensitivity (1.0) -> threshold 0.005; Low sensitivity (0.0) -> threshold 0.04
         threshold = 0.04 - (self.sensitivity * 0.035)
+        threshold = max(threshold, self._noise_floor * 2.5)
         speech_detected = rms >= threshold
+        if not speech_detected:
+            self._noise_floor += 0.04 * (rms - self._noise_floor)
 
         return VADDecision(
             is_speech=speech_detected,
@@ -111,9 +115,11 @@ class SpeechEndpointDetector:
         self._elapsed_s = 0.0
         self._speech_s = 0.0
         self._silence_s = 0.0
+        self.endpoint_reason: str | None = None
 
     def reset(self) -> None:
         """Reset speech tracking state."""
+        self.endpoint_reason = None
         self.speech_started = False
         self._elapsed_s = 0.0
         self._speech_s = 0.0
@@ -146,6 +152,8 @@ class SpeechEndpointDetector:
             silence_limit_s = min(silence_limit_s, max(0.55, silence_limit_s * 0.55 + self._speech_s * 0.18))
         if self._elapsed_s >= self.max_recording_s or self._silence_s >= silence_limit_s:
             completed = self._speech_s >= self.min_speech_duration_ms / 1000
+            limit_reached = self._elapsed_s >= self.max_recording_s
             self.reset()
+            self.endpoint_reason = "limit" if limit_reached else "silence"
             return False, completed
         return True, False

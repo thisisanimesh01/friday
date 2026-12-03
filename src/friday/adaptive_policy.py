@@ -34,7 +34,7 @@ _FEEDBACK = {
     "concise": r"keep your (?:responses|answers) short|be concise|that answer was too long",
     "detailed": r"give me more detailed explanations|explain in more detail|that answer was too short",
     "simple_language": r"use simple language|use simpler language|explain things simply",
-    "conversational": r"be more conversational|use a conversational tone",
+    "conversational": r"be more conversational|use a conversational tone|talk to me like a friend",
     "less_honorifics": r"(?:don't call me|stop calling me) (?:boss|sir)(?: every time)?",
     "no_followup": r"don't ask unnecessary follow[- ]up(?: questions)?|no follow[- ]up(?: questions)?",
 }

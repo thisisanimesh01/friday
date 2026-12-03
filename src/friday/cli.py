@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         choices=["m"],
         default=None,
-        help="Optional 'm' shortcut to activate interactive/manual mode.",
+        help="Optional 'm' shortcut enables microphone input and local spoken replies.",
     )
     parser.add_argument(
         "--version",
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["offline", "online", "hybrid", "private", "auto"],
         default=None,
-        help="Set operating mode (offline [default], online, hybrid, private).",
+        help="Set operating mode. Interactive text and microphone sessions default to automatic hybrid; standalone commands default to offline.",
     )
     parser.add_argument(
         "--list-mics",
@@ -1006,10 +1006,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["LLM_PROVIDER"] = args.provider
     if args.mode:
         os.environ["FRIDAY_MODE"] = args.mode
-    elif args.activation == "m" or (len(sys.argv) == 1 and argv is None):
-        # Default interactive dry-run / manual activation to automatic hybrid mode
-        if "FRIDAY_MODE" not in os.environ:
-            os.environ["FRIDAY_MODE"] = "hybrid"
     if args.private:
         os.environ["FRIDAY_MODE"] = "private"
     if args.no_memory:
@@ -2375,6 +2371,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             os.environ["TTS_VOICE"] = args.voice
         if args.voice_profile:
             os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
+    if args.list_mics:
         from friday.audio.devices import list_microphones
 
         mics = list_microphones()
@@ -2411,6 +2408,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.voice_input:
         from friday.app import run_friday
 
+        os.environ.setdefault("FRIDAY_MODE", "hybrid")
         run_friday(voice_mode=True, language=args.language)
         return 0
 
@@ -2434,6 +2432,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not 1 <= args.session_timeout <= 600:
             print("Session timeout must be between 1 and 600 seconds.")
             return 1
+        os.environ.setdefault("FRIDAY_MODE", "hybrid")
         run_friday(
             voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
             language=args.language,
@@ -2588,7 +2587,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
-        run_friday(voice_mode=voice_mode)
+        os.environ.setdefault("FRIDAY_MODE", "hybrid")
+        run_friday(voice_mode=voice_mode, **({"speak": True} if args.speak or args.stream_speech else {}))
     except KeyboardInterrupt:
         print("\nShutting down Friday. Goodbye!")
         return 0

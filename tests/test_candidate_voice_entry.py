@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("activation", ["m", "--wake-word", "--hands-free", "--continuous"])
+@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow"])
 def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation):
     root = Path(__file__).resolve().parents[1]
     env = {
@@ -49,10 +49,29 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         output = (observed + remainder).decode()
         assert child.returncode == 0, output
         assert output.count("admin (voice): Explain a rainbow.") == 1, output
-        if activation != "m":
+        if activation == "overflow":
+            assert "Audio input was interrupted" in output
+        if activation in {"--wake-word", "--hands-free", "--continuous"}:
             assert output.index("Wake word detected") < output.index("TRANSCRIBED"), output
         assert output.index("CAPTURE 1 CLOSED") < output.index("TRANSCRIBED") < output.index("PLAYED Rainbows")
         assert output.index("PLAYED Rainbows") < output.index("CAPTURE 2 OPEN")
+
+
+def test_speak_flag_uses_audio_output_without_opening_microphone(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, __file__, str(root / "main.py")],
+        input="How are you?\nDisable voice mode\nHow are you?\nexit\n",
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=12,
+        env={**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(root / "src"),
+             "FRIDAY_SYNTHETIC_ACTIVATION": "--speak"},
+    )
+    assert result.returncode == 0, result.stdout
+    # Conversational turns are model-generated (mocked here); --speak must speak the
+    # generated reply once and never open the microphone.
+    assert result.stdout.count("PLAYED Rainbows") == 1
+    assert result.stdout.count("friday: Rainbows") == 2
+    assert "CAPTURE" not in result.stdout
 
 
 def _run_synthetic_launcher(main_path):
@@ -62,6 +81,9 @@ def _run_synthetic_launcher(main_path):
 
     from friday import brain
     from friday.audio import devices, stt, tts, vad, wake_word
+    from friday.macos import system_settings
+
+    system_settings.get_audio_volume = lambda: {"volume": 50, "muted": False}
 
     sounddevice = ModuleType("sounddevice")
     captures = 0
@@ -80,11 +102,17 @@ def _run_synthetic_launcher(main_path):
             print(f"\nCAPTURE {captures} OPEN", flush=True)
 
             def produce():
-                for amplitude in [3500] * 20 + [0] * 45:
+                samples = [200] * 10 + [3500] * 20 + [0] * 45
+                overflow_at = -1
+                if os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] == "overflow":
+                    overflow_at = 10
+                    samples = [3500] * 30 + [0] * 35 + samples
+                for index, amplitude in enumerate(samples):
                     if self.stop.wait(0.006):
                         break
                     frame = amplitude.to_bytes(2, "little", signed=True) * 320
-                    self.callback(SimpleNamespace(tobytes=lambda: frame), 320, None, None)
+                    status = SimpleNamespace(input_overflow=index == overflow_at)
+                    self.callback(SimpleNamespace(tobytes=lambda: frame), 320, None, status)
 
             self.worker = threading.Thread(target=produce if captures == 1 else lambda: None)
             self.worker.start()
@@ -109,6 +137,8 @@ def _run_synthetic_launcher(main_path):
     def transcribe(_, audio):
         assert not captured
         assert len(audio) >= 640 * 20
+        assert (200).to_bytes(2, "little", signed=True) * 320 in audio[:12800]
+        assert audio[-640:] == bytes(640)
         print("TRANSCRIBED", flush=True)
         return stt.TranscriptionResult("Explain a rainbow.", "en", 1.1)
 
@@ -138,7 +168,8 @@ def _run_synthetic_launcher(main_path):
             return object()
 
     wake_word.WakeWordEngine = SyntheticWakeDetector
-    sys.argv = [main_path, os.environ["FRIDAY_SYNTHETIC_ACTIVATION"], "--mode", "offline", "--no-memory"]
+    activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
+    sys.argv = [main_path, "m" if activation == "overflow" else activation, "--mode", "offline", "--no-memory"]
     runpy.run_path(main_path, run_name="__main__")
 
 

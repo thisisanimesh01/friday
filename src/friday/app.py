@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import warnings
+from collections import deque
 
 warnings.filterwarnings("ignore")
 
@@ -22,6 +23,7 @@ from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.commands import execute_command, extract_filename
 from friday.core.router import get_capability_router
+from friday.logger import get_logger
 from friday.macos.registry import default_registry
 from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.intelligence import parse_memory_command
@@ -35,6 +37,7 @@ from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins
 from friday.plugins.framework import SafeCalculator
 from friday.runtime_mode import set_mode
+from friday.time_date import answer_calendar_question
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
 from friday.security.permission_manager import confirm_action
 
@@ -89,7 +92,10 @@ def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> st
                      for question, answer in selected)
 
 
-def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto"):
+_logger = get_logger("Session")
+
+
+def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False):
     """Run an interactive session using the optional configured wake detector."""
     from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor
 
@@ -119,7 +125,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
     start_connectivity_monitor()
     try:
-        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language)
+        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak)
     finally:
         stop_connectivity_monitor()
         if memory_worker is not None:
@@ -127,7 +133,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
             memory_worker.join()
 
 
-def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language):
+def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak):
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
     last_input = None
@@ -154,7 +160,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     else:
         print("friday is online!\n", flush=True)
 
-    voice_active = voice_mode
+    voice_active = voice_mode or speak
     mic_active = voice_mode
 
     # Hardware microphone & STT initialization if voice mode requested
@@ -163,12 +169,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     stt_engine = None
     tts_engine = None
 
-    if voice_mode:
-        try:
+    def speech_engine():
+        nonlocal tts_engine
+        if tts_engine is None:
             from friday.audio.tts import TTSEngine
+
             tts_engine = TTSEngine()
-        except Exception:
-            tts_engine = None
+        return tts_engine
 
     def initialize_microphone() -> bool:
         nonlocal mic, stt_engine, mic_detector
@@ -185,7 +192,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 if not stt.is_available():
                     return False
                 stt_engine = stt
-                threading.Thread(target=stt_engine._get_faster_whisper_model, daemon=True).start()
+                threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
             mic_detector = SpeechEndpointDetector(
                 speech_end_silence_ms=1200, min_speech_duration_ms=250,
             )
@@ -196,18 +203,27 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     if voice_mode:
         mic_active = initialize_microphone()
 
+    def speech_available() -> bool:
+        if sys.platform != "darwin":
+            return True
+        from friday.macos.system_settings import get_audio_volume
+
+        output = get_audio_volume()
+        if output.get("muted") is True or output.get("volume") == 0:
+            print("[Audio output is muted or at zero volume. Text mode remains available.]", flush=True)
+            return False
+        return True
+
     def display_response(text: str, speak: bool = False):
         clean_text = sanitize_terminal_text(str(text))
         prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
         print(f"\n{prefix} {clean_text}\n", flush=True)
-        if (voice_active or speak) and clean_text:
+        if (voice_active or speak) and clean_text and speech_available():
             try:
-                engine = tts_engine
-                if engine is None:
-                    from friday.audio.tts import TTSEngine
-                    engine = TTSEngine()
+                engine = speech_engine()
                 try:
-                    engine.speak(clean_text)
+                    if engine.speak(clean_text) is False:
+                        print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
                 except KeyboardInterrupt:
                     engine.stop()
             except Exception:
@@ -229,8 +245,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         overflowed = threading.Event()
         speech_buffer = bytearray()
         wake_buffer = bytearray()
+        preroll: deque[bytes] = deque(maxlen=20)
+        recovering = False
+        recovery_silence = 0
 
         def audio_callback(indata, frames, time_info, status):
+            if getattr(status, "input_overflow", False):
+                overflowed.set()
             try:
                 audio_frames.put_nowait(indata.tobytes())
             except queue.Full:
@@ -240,6 +261,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             while True:
                 mic_detector.reset()
                 speech_buffer.clear()
+                preroll.clear()
                 while not audio_frames.empty():
                     audio_frames.get_nowait()
                 overflowed.clear()
@@ -254,14 +276,29 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                                 return line.strip()
                             raise EOFError
                         if overflowed.is_set():
+                            _logger.debug("Microphone frame overflow; resetting partial utterance")
                             while not audio_frames.empty():
                                 audio_frames.get_nowait()
+                            if speech_buffer:
+                                print("\n[Audio input was interrupted. Please repeat the full request.]", flush=True)
                             speech_buffer.clear()
+                            preroll.clear()
+                            wake_buffer.clear()
                             mic_detector.reset()
+                            recovering = True
+                            recovery_silence = 0
                             overflowed.clear()
                         try:
                             chunk = audio_frames.get(timeout=0.02)
                         except queue.Empty:
+                            continue
+                        if recovering:
+                            if mic_detector.vad.is_speech(chunk).is_speech:
+                                recovery_silence = 0
+                            else:
+                                recovery_silence += len(chunk)
+                            if recovery_silence >= 16000:  # Half a second of clean PCM.
+                                recovering = False
                             continue
                         if wake_engine is not None and time.monotonic() >= wake_deadline and not speech_buffer:
                             wake_buffer.extend(chunk)
@@ -274,26 +311,43 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             continue
                         in_progress, completed = mic_detector.process_chunk(chunk)
                         if in_progress or completed:
+                            if not speech_buffer:
+                                speech_buffer.extend(b"".join(preroll))
+                                preroll.clear()
                             speech_buffer.extend(chunk)
                         else:
                             speech_buffer.clear()
+                            preroll.append(chunk)
                         if completed:
                             break
                 # Close the device during transcription and while speaking.
+                started = time.perf_counter()
                 res = stt_engine.transcribe_pcm16(bytes(speech_buffer))
+                _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
+                              time.perf_counter() - started, len(speech_buffer) / 32000,
+                              mic_detector.endpoint_reason)
                 if sys.stdout.isatty():
                     print("\r\033[2K", end="", flush=True)
-                if not res.error and res.text.strip():
+                if mic_detector.endpoint_reason == "limit":
+                    recovering = True
+                    recovery_silence = 0
+                    if res.text.strip():
+                        print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
+                    print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
+                elif not res.error and res.text.strip():
                     transcribed = res.text.strip()
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
                     return transcribed
+                else:
+                    print("\n[I couldn't transcribe that clearly. Please repeat or type it.]", flush=True)
                 print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         except (KeyboardInterrupt, EOFError):
             raise
         except Exception:
             mic_active = False
+            print("\n[Microphone unavailable. Continuing with keyboard input.]", flush=True)
             return input("admin: ").strip()
 
     while True:
@@ -323,7 +377,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response("Voice mode activated. Responses will now be spoken.")
             continue
 
-        if lower_input in ("disable voice", "voice off", "turn off voice"):
+        if lower_input in ("disable voice", "disable voice mode", "voice off", "turn off voice", "turn off voice mode"):
             voice_active = False
             display_response("Voice mode deactivated.")
             continue
@@ -411,16 +465,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             "go private", "start a private session", "enter private mode", "private mode", "incognito mode",
         }
         if is_sensitive(user_input) and not private_mode_request:
-            display_response("Sorry Sir, I won’t process sensitive or private information.")
+            display_response("I can’t process sensitive or private information.")
             continue
 
-        conversational_turn = lower_input.rstrip(".?!")
-        if conversational_turn in {"hey", "hi", "hello", "good morning", "good afternoon", "good evening"}:
-            greeting = conversational_turn.capitalize() if conversational_turn.startswith("good ") else "Hey"
-            display_response(f"{greeting}! How can I help?")
-            continue
-        if conversational_turn in {"who are you", "are you my personal assistant"}:
-            display_response("I'm Friday, your personal AI assistant.")
+        # Conversational turns (greetings, identity, social pleasantries, Hindi/Hinglish)
+        # are generated by the language model so replies stay natural and context-aware.
+        # Only deterministic factual lookups are answered locally.
+        calendar_answer = answer_calendar_question(user_input)
+        if calendar_answer:
+            display_response(calendar_answer)
             continue
 
         if is_memory_enabled() and parse_memory_command(user_input)[0] == "forget_all":
@@ -534,16 +587,19 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         context = _conversation_context(user_input, conversation_history)
         response_chunks = []
         try:
+            speak_turn = voice_active and speech_available()
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
 
             stream_gen = ask_friday_stream(user_input, local_context=context)
-            if voice_active:
-                coordinator = StreamingTTSCoordinator(tts_engine=tts_engine)
+            if speak_turn:
+                coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 for chunk in coordinator.stream_and_speak(stream_gen):
                     clean_chunk = sanitize_terminal_text(chunk)
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
+                if coordinator.output_failed:
+                    print("\n[Some audio could not be played. Check the output device and local voice assets.]")
             else:
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)
