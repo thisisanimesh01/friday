@@ -244,7 +244,10 @@ class CognitiveCore:
             reasoning = self._reasoner.reason(user_input)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
                 return respond(reasoning.answer)
-            return respond(_app.explain_hypothetical(user_input))
+            if _app.is_hypothetical_action(user_input):
+                return respond(_app.explain_hypothetical(user_input))
+            # Harmless hypothetical reasoning the reasoner can't solve: route to
+            # the local model instead of an action-refusal template.
         if interpretation.is_quoted:
             # A request to explain a quoted command is answered; the command is
             # never executed.

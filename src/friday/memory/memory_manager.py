@@ -319,8 +319,13 @@ def handle_explicit_memory(text: str) -> str | None:
     recall_fact = re.fullmatch(r"(?:what is|what's) my ([\w -]{1,70})", cleaned, re.IGNORECASE)
     if recall_fact and _VOLATILE_FACT.search(recall_fact[1]):
         recall_fact = None
+    recall_pref = re.fullmatch(
+        r"what ([\w ]{1,40}?) do i "
+        r"(?:prefer|like|love|use|drink|eat|read|watch|play|listen to)",
+        cleaned, re.IGNORECASE,
+    )
     forget_fact = re.fullmatch(r"forget my ([\w -]{1,70})", cleaned, re.IGNORECASE)
-    if not (command or recall_project or recall_fact or name_assertion or forget_fact):
+    if not (command or recall_project or recall_fact or recall_pref or name_assertion or forget_fact):
         return None
     if not is_memory_enabled():
         return "Persistent memory is disabled for this session."
@@ -381,6 +386,17 @@ def handle_explicit_memory(text: str) -> str | None:
         if value:
             return f"Your {label} is {value}."
         return f"I don't know your {label}."
+    if recall_pref:
+        label = canonical_fact_key(recall_pref[1])
+        prefs = get_user_preferences()
+        value = None
+        for candidate in (label, f"favorite {label}"):
+            value = lookup_preference(prefs, f"fact:personal:{candidate}") or lookup_preference(prefs, candidate)
+            if value:
+                break
+        if value:
+            return f"Your {label} is {value}."
+        return f"I don't know your {label}."
     if forget_fact:
         label = canonical_fact_key(forget_fact[1])
         if delete_preference(f"fact:personal:{label}"):
@@ -399,32 +415,71 @@ def handle_explicit_memory(text: str) -> str | None:
 # ── contextual correction with verified readback ────────────────────────────
 _CORRECTION_TO_RE = re.compile(
     r"^\s*(?:actually\s*[,\-]?\s*)?(?:please\s+)?"
-    r"(?:change|set|switch|update|turn|replace)\s+"
-    r"(?:it|that|this|the\s+[\w-]+|my\s+[\w-]+)\s*(?:to|into)\s+(.+?)\s*[?!.]*$",
+    r"(?:change|set|switch|update|turn|replace|rename)\s+"
+    r"(?:it|that|this|the\s+[\w -]+?|my\s+[\w -]+?)\s*(?:to|into)\s+(.+?)\s*[?!.]*$",
     re.IGNORECASE,
 )
 _CORRECTION_MAKE_RE = re.compile(
     r"^\s*(?:actually\s*[,\-]?\s*)?(?:make|set)\s+(?:it|that|this)\s+(.+?)\s*[?!.]*$",
     re.IGNORECASE,
 )
+_CORRECTION_RENAME_RE = re.compile(
+    r"^\s*(?:actually\s*[,\-]?\s*)?(?:please\s+)?rename\s+"
+    r"(?:it|that|this|the\s+[\w -]+?|my\s+[\w -]+?)\s+(.+?)\s*[?!.]*$",
+    re.IGNORECASE,
+)
+_VALUE_SUFFIX_RE = re.compile(
+    r"(?:\s+(?:instead|please|thanks|thank you|for now|now|actually|okay|ok))+\s*$",
+    re.IGNORECASE,
+)
 
 
-def _correction_target(history: list[tuple[str, str]]) -> str | None:
-    """Find the most recent personal-fact label a correction refers to."""
+def _clean_correction_value(value: str) -> str:
+    """Strip conversational suffixes so "green instead" stores as "green"."""
+    cleaned = _VALUE_SUFFIX_RE.sub("", value.strip()).strip()
+    return cleaned.rstrip(" .!?")
+
+
+def _resolve_fact_key(label: str, prefs: dict[str, str]) -> str | None:
+    """Return the stored preference key whose canonical label matches ``label``."""
+    target = canonical_fact_key(label)
+    if not target:
+        return None
+    for stored_key in prefs:
+        suffix = stored_key.split(":", 2)[2] if stored_key.startswith("fact:") and stored_key.count(":") >= 2 else stored_key
+        if canonical_fact_key(suffix) == target:
+            return stored_key
+    return None
+
+
+def _correction_target(history: list[tuple[str, str]], prefs: dict[str, str]) -> str | None:
+    """Find the stored key of the most recent fact a correction refers to."""
     for question, answer in reversed(history):
         recall = re.match(r"^Your\s+(.+?)\s+is\s+.+?[.!?]?$", answer.strip(), re.IGNORECASE)
         if recall:
-            return recall.group(1).strip()
-        query = re.match(r"^what(?:'s| is)\s+my\s+(.+?)\s*[?!.]*$", question.strip(), re.IGNORECASE)
+            key = _resolve_fact_key(recall.group(1).strip(), prefs)
+            if key:
+                return key
+        query = re.match(
+            r"^what(?:'s| is)\s+my\s+(.+?)\s*(?:called|named)?\s*[?!.]*$",
+            question.strip(), re.IGNORECASE,
+        )
         if query:
-            return query.group(1).strip()
+            key = _resolve_fact_key(query.group(1).strip(), prefs)
+            if key:
+                return key
         command, target = parse_memory_command(question.strip())
         if command == "remember" and target:
             fact = re.sub(r"^[\s,;:.]+", "", target.strip())
             fact = re.sub(r"^that\s+", "", fact, flags=re.IGNORECASE).strip()
-            personal = _PERSONAL_FACT.fullmatch(fact)
-            if personal:
-                return personal["key"].strip()
+            for pattern in (_PERSONAL_FACT, _PROJECT_NAME_FACT):
+                matched = pattern.fullmatch(fact)
+                if matched:
+                    groups = matched.groupdict()
+                    label = (groups.get("key") or groups.get("label") or "").strip()
+                    key = _resolve_fact_key(label, prefs)
+                    if key:
+                        return key
     return None
 
 
@@ -432,35 +487,37 @@ def handle_correction(text: str, history: list[tuple[str, str]]) -> str | None:
     """Apply a contextual fact correction, verified by readback.
 
     A failed update never mutates the stored fact; success is confirmed by
-    reading the value back from persistent storage.
+    reading the value back from persistent storage. Corrections apply to any
+    supported stored fact (personal or project), never to filesystem renames.
     """
     if not history or not is_memory_enabled():
         return None
     stripped = text.strip()
-    new_value = None
+    raw_value = None
     match = _CORRECTION_TO_RE.match(stripped)
     if match:
-        new_value = match.group(1).strip()
+        raw_value = match.group(1)
     else:
         make_match = _CORRECTION_MAKE_RE.match(stripped)
         if make_match:
-            new_value = make_match.group(1).strip()
+            raw_value = make_match.group(1)
+        else:
+            rename_match = _CORRECTION_RENAME_RE.match(stripped)
+            if rename_match:
+                raw_value = rename_match.group(1)
+    if raw_value is None:
+        return None
+    new_value = _clean_correction_value(raw_value)
     if not new_value or _is_incomplete_value(new_value) or len(new_value) > 200:
         return None
-    label = _correction_target(history)
-    if not label:
-        return None
-    canonical = canonical_fact_key(label)
-    key = f"fact:personal:{canonical}"
     prefs = get_user_preferences()
+    key = _correction_target(history, prefs)
+    if not key:
+        return None
+    label = key.split(":", 2)[2] if key.startswith("fact:") and key.count(":") >= 2 else key
     old = lookup_preference(prefs, key)
     if not should_store_memory(new_value, "Recorded.")[0]:
         return f"I couldn't update that, so your {label} is still {old or 'unchanged'}."
-    # Drop a differently-spelled duplicate key so recall is unambiguous.
-    for stored_key in list(prefs):
-        suffix = stored_key[len("fact:personal:"):] if stored_key.startswith("fact:personal:") else stored_key
-        if stored_key != key and canonical_fact_key(suffix) == canonical:
-            delete_preference(stored_key)
     if set_preference(key, new_value) and get_user_preferences().get(key) == new_value:
         return f"Got it — I've updated that. Your {label} is now {new_value}."
     return f"I couldn't update that, so your {label} is still {old or 'unchanged'}."
