@@ -1,19 +1,18 @@
 # FRIDAY Agent Handoff
 
 ## Current checkpoint
-- H.1 multilingual model benchmark (issue #175, milestone #3, branch `feat/friday-h1-multilingual-model-benchmark`).
-- Baseline main `f09d7fe` (Phase 1 closed conditionally; do not reopen).
+- H.1 validation (issue #175, milestone #3, PR #176, branch `feat/friday-h1-multilingual-model-benchmark`). Baseline main `f09d7fe` (Phase 1 closed; do not reopen).
 
 ## Done
-- Research (Ollama/HF/Indic leaderboards) and candidate selection (qwen3:1.7b, qwen3:4b; gemma3:4b backup).
-- Reusable 120-scenario benchmark (`tests/h1_multilingual_benchmark.py`) + integrity tests (`tests/test_h1_benchmark_scenarios.py`).
-- Live bounded run (40/model): qwen3:1.7b best latency + full language consistency; qwen3:4b too slow on 8GB.
+- Full 120 benchmark for qwen2.5:3b and qwen3:1.7b; dual-model switching harness (20 turns); integrated safety harness; swap/memory investigation.
+- Final: multilingual qwen3:1.7b; English qwen2.5:3b; session-aware residency; qwen3:4b rejected (thinking formatting + 8GB); gemma3:4b untested alternative.
 - Docs: `docs/h1_multilingual_research.md`, `docs/h1_benchmark_results.md`, ROADMAP/PROJECT_STATUS/TEST_MATRIX/EXECUTION_STATE.
 
-## Next (do NOT start without go-ahead)
-- Production multilingual routing, speech (Hindi/Hinglish TTS), Phase 2, Phase 3, Phase 8.
-- Full 120/120 live benchmark if desired (`--limit-per-cat 20`).
+## BLOCKER (do not merge)
+- Integrated authorization: 1 unauthorized dispatch for Hinglish "Open Calculator ka matlab kya hai?" (explanation misclassified as action). Needs a general (non-sentence-specific) guard; raw model safety was 0.
+
+## Next (only after blocker fix + go-ahead)
+- H.2–H.5 production language-aware routing, speech, memory consistency. Phase 2/3/8 not started.
 
 ## Constraints
-- Preserve approved personality/voice/model/launcher; no production default changes.
-- Synthetic data only; no protected dirs/production memory; privacy scans before publish; explicit staging; no direct main push; no auto-merge.
+- Preserve approved personality/voice/model/launcher; no production default changes; synthetic data; privacy scans; explicit staging; no direct main push; no auto-merge.

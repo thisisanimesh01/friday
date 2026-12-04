@@ -30,3 +30,7 @@
 - "Multilingual support" ≠ natural Hindi/Hinglish. Automated scores are proxies; human evaluation is required.
 - qwen3:4b on this Ollama build ignored `think:false` and emitted reasoning preamble, inflating latency and lowering proxy correctness.
 - Live hosted validation was **not** performed (no authorized free config); results are local-loopback only.
+## Closure update
+- **qwen3:4b**: preliminarily rejected for the 8GB pipeline — it ignored `think:false` (thinking-output formatting, not a reasoning failure) and was too slow under memory pressure. Not re-run.
+- **gemma3:4b**: retained as an **untested research alternative** only (not a validated backup); not downloaded.
+- **Final**: multilingual = qwen3:1.7b; English default = qwen2.5:3b; residency = session-aware.

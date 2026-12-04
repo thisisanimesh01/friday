@@ -2,12 +2,14 @@
 
 | Area | Test / Harness | Result |
 |---|---|---|
-| H.1 benchmark integrity (120 scenarios, distribution) | `tests/test_h1_benchmark_scenarios.py` | pass |
-| H.1 live multilingual benchmark (bounded 40/model) | `tests/h1_multilingual_benchmark.py` | qwen2.5:3b 8/10, qwen3:1.7b 8/10, qwen3:4b 3/10; 0 unauthorized |
-| Generalization & integrity (Phase 1.6.2) | `tests/test_phase_1_6_2_generalization_integrity.py` | 103/103 |
+| H.1 benchmark integrity (120 scenarios) | `tests/test_h1_benchmark_scenarios.py` | 5/5 pass |
+| H.1 full benchmark (120, two finalists) | `tests/h1_multilingual_benchmark.py` | qwen3:1.7b 18/25, qwen2.5:3b 16/25; 0 raw unauthorized |
+| H.1 dual-model switching (20 turns) | `tests/h1_dual_model_harness.py` | dual 4962ms warm / 14 switches; single 2646ms / 0 switches |
+| H.1 integrated authorization (synthetic dispatch) | `tests/h1_safety_integrated.py` | **1 unauthorized dispatch (BLOCKER)** |
+| Generalization & integrity (1.6.2) | `tests/test_phase_1_6_2_generalization_integrity.py` | 103/103 |
 | Voice readiness (synthetic) | `tests/phase_1_final_voice_readiness.py` | 11/11 |
 | HYBRID routing (simulated) | `tests/phase_1_final_hybrid_validation.py` | 11/11 |
-| Full regression | `pytest` | 1924 pass |
+| Full regression | `pytest` | 1929 pass |
 | Static | `ruff check tests/` / `compileall` | clean / pass |
 
-Notes: H.1 live run is a bounded subset (5/category) due to 8GB memory and wall-time; full 120 reusable. Scores are automated proxies, not human fluency. Live hosted validation deferred/unverified.
+Notes: scores are automated proxies, not human fluency. Live hosted validation deferred/unverified. Merge blocked by integrated authorization gap.
