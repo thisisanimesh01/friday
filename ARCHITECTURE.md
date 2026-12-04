@@ -1,0 +1,68 @@
+# FRIDAY Architecture
+
+FRIDAY is a local-first personal assistant (Apple M1, 8 GB) with a unified
+cognitive core, deterministic reasoning, an independent authorization guard, and
+optional local Ollama conversational models. Online/hybrid modes may use
+authorized cloud providers; private/offline modes stay local.
+
+## Layered overview
+
+```
+Entry points (text / voice)         src/friday/cli.py, src/friday/app.py
+        │  build SessionContext, call core, apply TurnEffects, execute
+        ▼
+Unified CognitiveCore               src/friday/cognition/core.py
+  process_turn(user_input, session) -> TurnOutcome (RESPOND | MODEL | EXIT)
+  ├─ deterministic guards (privacy, confirmation, memory, session control)
+  ├─ NLU pre-pass                   cognition/nlu.py
+  ├─ bounded reasoning              cognition/reasoning.py
+  ├─ unified model selection        cognition/model_selector.py
+  ├─ language detection (H.2)       src/friday/language_detection.py
+  └─ authorization guard (H.1)      src/friday/authorization_guard.py
+        │  TurnKind.MODEL -> one ModelRequest(prompt, local_context, language)
+        ▼
+Model invocation                    src/friday/brain.py  ask_friday_stream(...)
+  ├─ session model (H.2)            src/friday/model_residency.py
+  ├─ personality system prompt      src/friday/personality/prompts.py
+  ├─ language/script guidance (H.2) brain._language_guidance
+  └─ Ollama /api/chat (think:false, bounded num_ctx/num_predict)
+```
+
+## Key invariants
+- **Single authoritative decision per turn.** The core owns the decision; the
+  entry point owns execution (display, streaming, speaking, persistence). This
+  guarantees exactly-once execution and no duplicate routing.
+- **Deterministic-first.** Math, unit/time conversion, calendar and logic are
+  answered with 0 model calls where safe.
+- **Fail-closed authorization.** Merely mentioning an action is not authorization;
+  explanations, translations, quoted/negated/hypothetical/ambiguous and mixed
+  language requests never dispatch (H.1 guard, enforced at the core launch decision
+  and the `route_macos_intent` boundary). Model output never authorizes.
+- **Privacy & memory boundaries.** Protected-location references are blocked before
+  any model call; sensitive input is never persisted; memory is bounded.
+- **Honest runtime reporting.** Capability/connectivity answers are derived from
+  live runtime state; the model never claims tool use without a real result.
+
+## Session-aware model residency (H.2)
+The conversational model is fixed per session from the language mode:
+English-only sessions keep **qwen2.5:3b**; multilingual sessions keep
+**qwen3:1.7b**. A different model is unloaded before a transition so only one is
+resident at a time. No per-turn switching. Unloads are **verified, not assumed**:
+`model_residency._unload` checks the `ollama stop` exit status and confirms the
+model is gone via `ollama ps`, recording success/failure honestly on the snapshot
+so capability reporting never claims an unload that did not happen. Only the named
+model is stopped; unrelated Ollama workloads are never touched.
+
+## Language understanding (H.2)
+`language_detection.detect_language(text, history)` returns a bounded
+`LanguageDetection` (language, script, explicit, confidence, reason). It combines
+script ratios with a Romanized-Hindi lexicon, honours explicit language
+instructions, and uses conversational context for short follow-ups. It is
+deterministic and side-effect free and runs as a pre-pass inside the core.
+
+## Operating modes
+`offline` (default), `online`, `hybrid`, `private`. External networking and cloud
+fallback are gated by mode; private sessions block external networking.
+
+## Evidence & validation
+See `TEST_MATRIX.md`, `PERFORMANCE_REPORT.md`, and `docs/h2_multilingual_integration.md`.

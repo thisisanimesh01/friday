@@ -59,7 +59,13 @@ class CognitiveCore:
         from friday import app as _app
 
         context = _app._conversation_context(user_input, history)
-        return ModelRequest(prompt=user_input, local_context=context)
+        # H.2: bounded, context-aware language interpretation. Deterministic and
+        # side-effect free; it never authorizes or executes, only guides the
+        # single conversational model call that the entry point performs.
+        from friday.language_detection import detect_language
+
+        detection = detect_language(user_input, history)
+        return ModelRequest(prompt=user_input, local_context=context, language=detection)
 
     # -- NLU execution helpers (deterministic, verified, side-effect bounded) --
     @staticmethod

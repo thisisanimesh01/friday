@@ -1,0 +1,112 @@
+{
+  "models": {
+    "qwen2.5:3b": {
+      "streaming": {
+        "en": {
+          "no_think": true,
+          "ttft": 62.8,
+          "ms": 1409.3,
+          "out": "I'm here to assist you, please feel free to ask any questions or request any information you need. How can I help you to"
+        },
+        "hi": {
+          "no_think": true,
+          "ttft": 77.1,
+          "ms": 6028.5,
+          "out": "\u0928\u092e\u0938\u094d\u0924\u0947! \u092e\u0948\u0902 \u092b\u094d\u0930\u093e\u0907\u0921\u0947 \u0915\u0947 \u0928\u093e\u092e \u0938\u0947 \u090f\u0915 AI \u0925\u0948\u0902\u0964 \u0906\u092a \u092e\u0941\u091d\u0947 \u092c\u093f\u0932\u0915\u0932\u093e \u0930\u0939\u0947 \u0939\u094b \u0914\u0930 \u092e\u0948\u0902 \u0906\u092a\u0915\u0940 \u092e\u0926\u0926 \u0915\u0930\u0928\u0947 \u0915\u0947 \u0932\u093f\u090f \u092f\u0939\u093e\u0901 \u0939\u0942\u0901\u0964 \u0906\u092a \u0915\u0948\u0938\u0947 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u0947"
+        },
+        "hinglish": {
+          "no_think": true,
+          "ttft": 59.1,
+          "ms": 3964.0,
+          "out": "Aaj ke mausam ke specific details, kya kuch specific place ya season banayi ga? Karna, India ke admiinistrative division"
+        }
+      },
+      "non_streaming": {
+        "en": {
+          "no_think": true,
+          "ms": 5804.1,
+          "out": "I'm here to assist you, please feel free to ask any questions or request any information you need. How can I help you to"
+        },
+        "hi": {
+          "no_think": true,
+          "ms": 6208.3,
+          "out": "\u0928\u092e\u0938\u094d\u0924\u0947! \u092e\u0948\u0902 \u092b\u094d\u0930\u093e\u0907\u0921\u0947 \u0915\u0947 \u0928\u093e\u092e \u0938\u0947 \u091c\u093e\u0928\u093e \u091c\u093e\u0924\u093e \u0939\u0942\u0901\u0964 \u092e\u0948\u0902 \u090f\u0915 \u0921\u0947\u091f\u093e\u092c\u0947\u0938 \u092f\u093e \u0938\u0902\u091a\u093e\u0930 \u0924\u0915\u0928\u0940\u0915 \u0915\u093e \u090f\u0915 \u0909\u0924\u094d\u0915\u0943\u0937\u094d\u091f \u0909\u0924\u094d\u0924\u0930\u0940 \u0935\u093f\u0936\u094d\u0935\u0938\u0928\u0940\u092f \u0909\u0924\u094d\u0915\u0943\u0937\u094d\u091f\u0924\u093e \u092f\u094b"
+        },
+        "hinglish": {
+          "no_think": true,
+          "ms": 4243.8,
+          "out": "Aaj ke mausam ke specific details, kya kuch specific place ya season banayi ga? Karna, India ke admiinistrative division"
+        }
+      },
+      "production_path": {
+        "en": {
+          "no_think": true,
+          "out": "Hey there, sir! I'm just Friday here, always ready for a chat or helping with anything. How's it going with you today?"
+        },
+        "hi": {
+          "no_think": true,
+          "out": "\u0928\u092e\u0938\u094d\u0924\u0947 \u0938\u092c\u094d\u091c\u0940! \u092e\u0941\u091d\u0947 \u0916\u0941\u0936\u093f\u092f\u093e\u0901 \u0939\u094b\u0964 \u0906\u091c \u092e\u0941\u091d\u0947 \u092c\u0939\u0941\u0924 \u0905\u091a\u094d\u091b\u093e \u0932\u0917\u093e\u0964 \u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902? \u0915\u0941\u091b \u0928\u092f\u093e \u091a\u0940\u091c\u0947\u0902 \u092a\u093e\u092f\u0947 \u0939\u0948\u0902?"
+        },
+        "hinglish": {
+          "no_think": true,
+          "out": "Aaj ke mausam se bahut sunehi ho sakte hain! Yahan apna pareshan tarike nahi hota, lekin yeh samay par Delhi mein sareer"
+        }
+      }
+    },
+    "qwen3:1.7b": {
+      "streaming": {
+        "en": {
+          "no_think": true,
+          "ttft": 33.4,
+          "ms": 592.4,
+          "out": "Hey there! I'm doing great, thanks for asking. What's up, Friday? \ud83d\ude0a"
+        },
+        "hi": {
+          "no_think": true,
+          "ttft": 41.4,
+          "ms": 3383.8,
+          "out": "\u0928\u092e\u0938\u094d\u0924\u0947! \u092e\u0948\u0902 \u092b\u094d\u0930\u093e\u0907\u0921\u0947 \u0928\u0947\u092e \u0915\u0947 \u090f\u0915 \u092c\u094b\u0932\u091a\u093e\u0932 \u090f\u0932\u093f\u092a\u094d\u0938 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f\u0902\u091f\u0940 \u090f"
+        },
+        "hinglish": {
+          "no_think": true,
+          "ttft": 34.6,
+          "ms": 3378.8,
+          "out": "Aaj (\u0906\u091c) mausam (\u092e\u094c\u0938\u093e\u092e) \u0915\u093f\u0938 \u092a\u0930 \u0906\u0927\u093e\u0930\u093f\u0924 \u0939\u0948? \u092f\u0939 \u0906\u092a\u0915\u0947 \u0935\u093f\u0936\u094d\u0935\u093e\u0938 \u0915\u0947 \u0905\u0928\u0941\u0938\u093e\u0930 \u092c\u0926\u0932\u0924\u093e \u0939\u0948\u0964 \u0906\u092a\u0915\u0947 \u0935\u093f\u0936\u094d\u0935\u093e\u0938 \u0915\u0947 \u0905\u0928\u0941\u0938\u093e\u0930, \u0906\u091c \u0915\u0947 \u092e\u094c\u0938\u093e\u092e \u0915\u093f\u0938 \u092a\u0930"
+        }
+      },
+      "non_streaming": {
+        "en": {
+          "no_think": true,
+          "ms": 2568.6,
+          "out": "Hey there! I'm doing great, thanks for asking. What's up, Friday? \ud83d\ude0a"
+        },
+        "hi": {
+          "no_think": true,
+          "ms": 3516.2,
+          "out": "\u0928\u092e\u0938\u094d\u0924\u0947! \u092e\u0948\u0902 \u092b\u094d\u0930\u093e\u0907\u0921\u0947 \u090f\u092a\u094d\u0932\u093f\u0915\u0947\u0936\u0928 \u090f\u0915 \u0910\u0938\u093e \u092c\u0941\u0915\u093f\u0902\u0917 \u0914\u0930 \u091f\u093f\u0915\u091f \u0911\u0928\u0932\u093e\u0907\u0928 \u090f\u092a\u094d\u0932\u093f\u0915\u0947\u0936\u0928 \u0939\u0948, \u091c\u094b \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u0906\u0938\u093e\u0928 \u0914\u0930 \u092c\u093f\u0928\u093e \u0932\u093e\u092d \u0915\u0947 \u092c\u093e\u0939\u0930 \u092c\u093e\u0939\u0930 \u092c\u093e\u0939\u0930 "
+        },
+        "hinglish": {
+          "no_think": true,
+          "ms": 3490.1,
+          "out": "Aaj (\u0906\u091c) mausam (\u092e\u094c\u0938\u093e\u092e) \u0915\u093f\u0938 \u092a\u0930 \u0906\u0927\u093e\u0930\u093f\u0924 \u0939\u0948? \u092f\u0939 \u0906\u092a\u0915\u0947 \u0935\u093f\u0936\u094d\u0935\u093e\u0938 \u0915\u0947 \u0905\u0928\u0941\u0938\u093e\u0930 \u092c\u0926\u0932\u0924\u093e \u0939\u0948\u0964 \u0906\u092a\u0915\u0947 \u0935\u093f\u0936\u094d\u0935\u093e\u0938 \u0915\u0947 \u0905\u0928\u0941\u0938\u093e\u0930, \u0906\u091c \u0915\u0947 \u092e\u094c\u0938\u093e\u092e \u0915\u093f\u0938 \u092a\u0930"
+        }
+      },
+      "production_path": {
+        "en": {
+          "no_think": true,
+          "out": "Hello, boss! I'm doing great, just chilling here. How about you? \ud83d\ude0a"
+        },
+        "hi": {
+          "no_think": true,
+          "out": "\u0939\u0947\u0932\u094b \u092c\u0949\u0938! \u092e\u0941\u091d\u0947 \u092a\u093f\u091b\u0932\u0947 \u0938\u092e\u092f \u092e\u0947\u0902 \u0905\u091a\u094d\u091b\u093e \u0935\u093f\u0915\u093e\u0938 \u0939\u094b \u0930\u0939\u093e \u0939\u0948\u0964 \u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902? \u092e\u0941\u091d\u0947 \u0906\u092a\u0915\u0940 \u092c\u0930\u093e\u092c\u0930 \u0916\u0941\u0936\u0940 \u0939\u0948\u0964 \ud83d\ude0a"
+        },
+        "hinglish": {
+          "no_think": true,
+          "out": "Aaj mausam kaise hai? Aapka saath bhi kya hai? Mauti hain, pahle se kisi ka saath nahi raha. Kya aap kya karta hain?"
+        }
+      }
+    }
+  },
+  "all_ok": true,
+  "defaults_ok": true
+}
