@@ -668,12 +668,14 @@ def route_macos_intent(
 
     cleaned = user_input.strip()
 
-    # H.1 authorization guard (defense in depth at the dispatch boundary):
-    # a non-executable phrasing that merely mentions an app launch must not
-    # dispatch, including legacy fallback paths that pass raw user text.
-    from friday.authorization_guard import blocks_launch
+    # H.1/H.3 authorization guard (defense in depth at the dispatch boundary):
+    # a non-executable phrasing that merely mentions an action in *any* category
+    # (app/window control, settings, files, terminal, browser/network, plugins,
+    # media, reminders, memory, camera/screenshot) must not dispatch, including
+    # legacy fallback paths that pass raw user text.
+    from friday.authorization_guard import blocks_dispatch
 
-    if blocks_launch(cleaned):
+    if blocks_dispatch(cleaned):
         return False, None
 
     # Milestone 8.5: Plugin framework intents (high precedence before generic app launch/quit)

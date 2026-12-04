@@ -22,8 +22,17 @@
 - **Closure**: think:false verified on both models (streaming/non-streaming, 0 traces); residency unload verified via `ollama ps` (0 failures, honest failure recording); focused 40-turn held-out **1.0** language consistency, 0 unauthorized/fabricated/thinking, 0 unnecessary switching; denominator reconciled (176/180 = 0.978; 3 model script misses + 1 label artifact); regression pytest 2056, ruff/compileall clean, auth 105/105. Issue #177, PR #178.
 - Not started here (H.3+): cross-language memory normalization, advanced multilingual actions, multilingual speech, Phase 2. Limitations assigned: Phase 2 (grammar/honorifics), H.3 (memory/auth/reasoning), H.5 (script), Phase 13 (swap).
 
-## H.3–H.5 — Multilingual integration checkpoint (planned, not started)
-- Cross-language memory consistency, multilingual speech, advanced multilingual action support. Phase 2/3/8 not started.
+## H.3 — Cross-language Context, Memory and Safety (completed)
+- One continuous conversation across English/Hindi/Hinglish; cross-language follow-ups, pronoun/entity resolution, corrections, topic changes, references; stale-context prevention (`src/friday/cognition/contextual_interpretation.py`).
+- **Language-independent memory** (`src/friday/memory/normalize.py`, new `src/friday/memory/multilingual.py`): bounded multilingual label normalization → canonical keys; assert/recall/correct/forget across languages; verified DB readback; incomplete-statement clarification (incl. English "my favourite colour is"); failed-update preservation; private-session zero persistence; restart persistence.
+- **Multilingual reasoning** (`src/friday/cognition/reasoning.py`): Hindi/Hinglish arithmetic, mult/div, daily rates/durations, unit conversions, temporal, contextual numerical follow-ups (900 → spend 200 = **700**), Devanagari/Arabic numerals; English unchanged.
+- **Multilingual authorization** (`src/friday/authorization_guard.py`): extended to every dispatch category (app/window, settings, file/workspace, terminal/dev, browser/network, plugins, media, reminders, memory, camera/screenshot); applied at `route_macos_intent` + legacy `execute_command`; original input is the only authorization source.
+- Validation: 200 scenarios (57 held-out) production path lang **0.965** (context 0.975, held-out context **1.0**), reasoning **30/30**, memory **40/40**, private **15/15**, **0** unauthorized, **0** fabricated, **0** dispatch, 62/200 model calls; continuous 30-turn lang 0.867, 0 unauth/fab; restart persistence OK, private blocked.
+- Regression: pytest **2128**, ruff/compileall clean. Milestone #3; issue #179; branch `feat/friday-h3-cross-language-memory-and-safety`. Docs: `docs/h3_cross_language_memory_and_safety.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`.
+- Not started here (H.4+): multilingual speech, Phase 2 personality, advanced Phase 3 memory. Limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 13 (swap).
+
+## H.4–H.5 — Multilingual speech & integration checkpoint (planned, not started)
+- Multilingual speech (H.4), advanced multilingual action support and memory consistency (H.5). Phase 2/3/8 not started.
 
 ## Phase 2 — Personality & Conversational Style (not started)
 ## Phase 3 — Advanced Memory (not started)

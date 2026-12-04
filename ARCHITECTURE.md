@@ -64,5 +64,35 @@ deterministic and side-effect free and runs as a pre-pass inside the core.
 `offline` (default), `online`, `hybrid`, `private`. External networking and cloud
 fallback are gated by mode; private sessions block external networking.
 
+## H.3 — Cross-language context, memory and safety
+- **Cross-language context** (`cognition/contextual_interpretation.py`): the
+  bounded context selector recognises follow-ups, pronoun/entity references,
+  corrections and topic changes in English, Hindi (Devanagari) and Romanized
+  Hinglish. Only the immediate prior exchange is selected and a topic change
+  clears it, preventing stale cross-topic context. No per-language pipeline.
+- **Language-independent memory** (`memory/normalize.py` bounded multilingual
+  label lexicon + `memory/multilingual.py`): equivalent facts in English /
+  Hinglish / Hindi resolve to one canonical *label* key while the stored *value*
+  is preserved verbatim (no transliteration / entity merging). The multilingual
+  handler performs verified DB readback before acknowledging writes/updates/
+  deletes, requests clarification for incomplete statements (no malformed
+  records), preserves the previous value on failed updates, and respects
+  disabled/private memory. English incomplete facts ("my favourite colour is")
+  also clarify; corrections resolve the target from the store acknowledgement.
+- **Multilingual reasoning** (`cognition/reasoning.py`): general Hindi/Hinglish
+  preprocessing (Devanagari/Arabic numerals, operator/unit words) plus rate,
+  percent, temporal and unit patterns; contextual numerical follow-ups resolve a
+  spend/subtract reference against the previous amount (900 → spend 200 = 700).
+  English deterministic behaviour is unchanged.
+- **Multilingual authorization** (`authorization_guard.py`): one deterministic
+  guard covers every executable category (app/window, settings, file/workspace,
+  terminal/dev, browser/network, plugins, media, reminders, memory, camera/
+  screenshot). Explanations, translations, quotes, negations, hypotheticals,
+  reported/embedded speech and ambiguous references never dispatch. It is applied
+  at the dispatch boundaries (`macos/router.py` and the legacy `execute_command`
+  fallback in `cognition/core.py`); the original user input is the only
+  authorization source and model output never grants authorization.
+
 ## Evidence & validation
-See `TEST_MATRIX.md`, `PERFORMANCE_REPORT.md`, and `docs/h2_multilingual_integration.md`.
+See `TEST_MATRIX.md`, `PERFORMANCE_REPORT.md`, `docs/h2_multilingual_integration.md`,
+and `docs/h3_cross_language_memory_and_safety.md`.

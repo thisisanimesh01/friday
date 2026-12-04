@@ -1,5 +1,20 @@
 # FRIDAY Bug Tracker
 
+## H.3 Closure — Cross-language Context, Memory and Safety (completed)
+- [x] Cross-language context — multilingual follow-ups, pronoun/entity references, corrections and topic changes in `cognition/contextual_interpretation.py`; immediate-exchange-only selection with stale-context prevention; 200-scenario production path context language consistency 0.975 (held-out context **1.0**).
+- [x] Language-independent memory — bounded multilingual label normalization (`memory/normalize.py`) + `memory/multilingual.py`; canonical keys across EN/HI/Hinglish; verified DB readback; incomplete-statement clarification (incl. English "my favourite colour is" — the previously observed incomplete favourite-colour acknowledgement); failed-update preservation; private-session zero persistence; restart persistence; memory correctness **40/40**.
+- [x] Multilingual reasoning — Hindi/Hinglish arithmetic, mult/div, daily rates/durations, unit conversions, temporal, contextual numerical follow-ups and Devanagari/Arabic numerals; **contextual defect fixed** (900 then spend 200 = **700**); reasoning accuracy **30/30**; English unchanged.
+- [x] Multilingual authorization — guard extended to every dispatch category and applied at `route_macos_intent` + legacy `execute_command`; original input is the only authorization source; **0 unauthorized dispatch**, **0 fabricated claims**, **0 dispatch** across 60 safety scenarios.
+- [x] Validation — 200 scenarios (57 held-out), continuous 30-turn multilingual (lang 0.867, 0 unauth/fab), isolated restart (ok, private blocked), 62/200 model calls, cold 5196 ms / warm 743 ms / TTFT 304 ms; regression pytest **2128**, ruff/compileall clean.
+- Evidence: `src/friday/cognition/contextual_interpretation.py`, `src/friday/memory/normalize.py`, `src/friday/memory/multilingual.py`, `src/friday/cognition/reasoning.py`, `src/friday/authorization_guard.py`, `tests/h3_scenarios.py`, `tests/h3_production_path.py`, `tests/test_h3_cross_language_safety.py`, `docs/h3_cross_language_memory_and_safety.md`.
+
+### Remaining limitations (assigned)
+- [ ] qwen3:1.7b occasionally ignores an explicit script request (model-side) → **H.5** acceptance tracking.
+- [ ] Guard clarification text is English (safety-first); blocked Hindi safety turns score lower on Devanagari script consistency (not a safety gate).
+- [ ] Awkward Hindi/Hinglish grammar, honorifics, gender assumptions → **Phase 2** (not started).
+- [ ] Advanced Phase 3 memory architecture → **Phase 3** (not started).
+- [ ] High system-wide swap pressure (8 GB M1) → **Phase 13**, monitored throughout.
+
 ## H.2 Closure — Final Validation (completed)
 - [x] `think:false` compatibility verified with real Ollama for **qwen2.5:3b and qwen3:1.7b** — streaming, non-streaming and production `brain` path all work; **0 thinking traces**; English default qwen2.5:3b and opt-in multilingual unchanged (`tests/h2_compat_check.py`, `tests/h2_compat_results.json`).
 - [x] Session residency safety verified with real Ollama — English session keeps qwen2.5:3b resident; transition unloads it (verified via `ollama ps`) and keeps only qwen3:1.7b; unload recorded honestly (ok + verified_gone); **0 unload failures**; no unrelated workloads touched; clean shutdown (`tests/h2_residency_check.py`, `tests/h2_residency_results.json`).

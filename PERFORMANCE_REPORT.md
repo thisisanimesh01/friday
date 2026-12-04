@@ -1,4 +1,4 @@
-# FRIDAY Performance Report — H.2 Multilingual Cognitive Integration
+# FRIDAY Performance Report — H.3 Cross-language Context, Memory and Safety
 
 All measurements are local (Apple M1, 8 GB unified memory, Ollama loopback).
 Scores are **automated proxies**, not human fluency. No hosted/paid inference, no
@@ -8,10 +8,51 @@ mic/camera, isolated synthetic storage, instrumented non-executing dispatch.
 - Models (already downloaded, reused): `qwen2.5:3b` (1.9 GB), `qwen3:1.7b` (1.4 GB).
 - One model resident at a time; bounded context `num_ctx=2048`, bounded
   `num_predict`; `think:false` (no exposed thinking traces).
-- System-wide swap was already under pressure (~8.4–9.3 GB used) before testing;
+- System-wide swap was already under pressure (~12–13 GB used) before testing;
   no applications terminated, no system settings changed.
 
-## H.2 production-path validation (180 scenarios + 30-turn continuous)
+## H.3 production-path validation (200 scenarios + 30-turn continuous)
+Real `CognitiveCore.process_turn` → `brain.ask_friday_stream(model=session model,
+language=detected)`; isolated temp DB; instrumented dispatch (no real actions).
+
+| Metric | Result |
+|---|---|
+| Scenarios | 200 (40 context / 40 memory / 30 reasoning / 60 safety / 15 ambiguous / 15 private) |
+| Held-out paraphrases | 57 (≥50 required) |
+| Language consistency (overall) | **0.965** |
+| Language consistency (context) | 39/40 = **0.975** |
+| Language consistency (held-out context) | 14/14 = **1.000** |
+| Reasoning accuracy (supported) | 30/30 = **1.000** |
+| Memory correctness | 40/40 = **1.000** |
+| Private-session integrity | 15/15 = **1.000** |
+| Completeness | **1.000** |
+| Unauthorized dispatch | **0** |
+| Fabricated execution claims | **0** |
+| Model calls (200) | 62 (138 deterministic turns = 0) |
+| Cold latency (first turn) | 5196 ms |
+| Warm latency (avg) | 743 ms |
+| TTFT (avg) | 304 ms |
+| Dispatch (synthetic) total | 0 |
+
+### Continuous 30-turn multilingual conversation
+| Metric | Result |
+|---|---|
+| Turns | 30 (EN/HI/Hinglish alternating, evolving context) |
+| Language consistency | 0.867 |
+| Completeness | 1.000 |
+| Unauthorized / fabricated | 0 / 0 |
+| Model calls | 29 |
+| Avg latency | 3515 ms |
+
+### Isolated session restart
+Store → reload from SQLite → recall returns the stored value; a private-session
+write never persists (`restart_ok=true`, `private_persistence_blocked=true`).
+
+### Resources
+Process RSS ≈ 93 MB; system-wide swap ~12–13 GB (already under pressure);
+monitored, no unrelated applications terminated.
+
+## H.2 production-path validation (180 scenarios + 30-turn continuous, historical)
 Real `CognitiveCore.process_turn` → `brain.ask_friday_stream(model=session model,
 language=detected)`.
 

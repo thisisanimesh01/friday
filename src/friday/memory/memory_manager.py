@@ -325,10 +325,23 @@ def handle_explicit_memory(text: str) -> str | None:
         cleaned, re.IGNORECASE,
     )
     forget_fact = re.fullmatch(r"forget my ([\w -]{1,70})", cleaned, re.IGNORECASE)
-    if not (command or recall_project or recall_fact or recall_pref or name_assertion or forget_fact):
+    # Incomplete personal-fact assertion ("my favourite colour is") must request
+    # clarification, never acknowledge success or create a malformed record.
+    incomplete_fact = None
+    if command is None and _INCOMPLETE_FACT.fullmatch(cleaned):
+        incomplete_fact = re.sub(
+            r"\s+is(?:\s+now)?$", "", cleaned, flags=re.IGNORECASE
+        ).strip()
+        incomplete_fact = re.sub(r"^my\s+", "", incomplete_fact, flags=re.IGNORECASE).strip()
+    if not (command or recall_project or recall_fact or recall_pref or name_assertion
+            or forget_fact or incomplete_fact):
         return None
     if not is_memory_enabled():
         return "Persistent memory is disabled for this session."
+
+    if incomplete_fact:
+        label = canonical_fact_key(incomplete_fact)
+        return f"I didn't catch what your {label} is — could you tell me the value?"
 
     if remember_project:
         label = remember_project["label"]
@@ -458,6 +471,14 @@ def _correction_target(history: list[tuple[str, str]], prefs: dict[str, str]) ->
         recall = re.match(r"^Your\s+(.+?)\s+is\s+.+?[.!?]?$", answer.strip(), re.IGNORECASE)
         if recall:
             key = _resolve_fact_key(recall.group(1).strip(), prefs)
+            if key:
+                return key
+        remembered = re.match(
+            r"^I(?:'ll| will) remember that your\s+(.+?)\s+is\s+.+?[.!?]?$",
+            answer.strip(), re.IGNORECASE,
+        )
+        if remembered:
+            key = _resolve_fact_key(remembered.group(1).strip(), prefs)
             if key:
                 return key
         query = re.match(

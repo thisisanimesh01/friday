@@ -1,21 +1,20 @@
 # FRIDAY Agent Handoff
 
 ## Current checkpoint
-- H.2 closure complete (issue #177, PR #178, milestone #3, branch `feat/friday-h2-multilingual-cognitive-integration`). Main baseline `5a9f979` (H.1 merged, PR #176). Phase 1 closed; do not reopen. CI run 47428758774 success on SHA 2c8db1d.
-- Closure: think:false verified on both models (0 traces); residency unload verified via `ollama ps` (0 failures, honest recording); focused 40-turn held-out 1.0 lang consistency, 0 unauthorized/fabricated/thinking, 0 unnecessary switching; denominator reconciled (176/180 = 0.978); regression pytest 2056, ruff/compileall clean, auth 105/105, Phase 1 + acceptance 275.
+- H.3 implementation + validation complete (issue #179, milestone #3, branch `feat/friday-h3-cross-language-memory-and-safety`). Main baseline `e04b74a` (H.2 merged, PR #178). Phase 1 closed; do not reopen.
+- Gates (all pass): 0 unauthorized dispatch; 0 fabricated execution claims; 0 false successful memory acknowledgements; 0 malformed records from incomplete statements; 0 prohibited private-session persistence; held-out cross-language context accuracy 1.0; multilingual reasoning accuracy 1.0; no English regression; no unnecessary model switching; 0 exposed thinking traces.
 
-## Done (H.2)
-- English / Hindi (Devanagari) / Romanized Hinglish integrated into the unified CognitiveCore; English-only remains default (opt-in `FRIDAY_LANGUAGE_MODE=multilingual`).
-- Context-aware language detection `src/friday/language_detection.py` (script + Romanized-Hindi lexicon, explicit-instruction override, contextual short follow-ups; no model calls).
-- Session-aware model residency `src/friday/model_residency.py` (English → qwen2.5:3b, multilingual → qwen3:1.7b; one model resident, unload on transition, no per-turn switching).
-- Language guidance on `ModelRequest` + `brain`; `think:false` on all Ollama payloads (0 exposed thinking traces).
-- Validation: 180 scenarios (75 held-out) production path lang 0.978 (held-out 0.987, held-out switching 1.0), 0 unauthorized, 0 fabricated; continuous 30-turn 1.0; H.1 vs H.2 matched 18/20 vs 14/20 dual / 11/20 single.
-- Regression: pytest 2054; ruff/compileall clean; H.1 auth 105/105; Phase 1 safety 281; acceptance 22/22.
-- Docs: `docs/h2_multilingual_integration.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`, ROADMAP/PROJECT_STATUS/TEST_MATRIX/EXECUTION_STATE/BUG_TRACKER.
+## Done (H.3)
+- Cross-language context (`src/friday/cognition/contextual_interpretation.py`): multilingual follow-ups, pronoun/entity references, corrections, topic changes; immediate-exchange-only, stale-context prevention.
+- Language-independent memory (`src/friday/memory/normalize.py` bounded multilingual label lexicon + new `src/friday/memory/multilingual.py`): canonical keys across EN/HI/Hinglish, verified DB readback, incomplete-statement clarification (incl. English "my favourite colour is"), failed-update preservation, private-session zero persistence, restart persistence.
+- Multilingual reasoning (`src/friday/cognition/reasoning.py`): Hindi/Hinglish arithmetic, mult/div, daily rates/durations, unit conversions, temporal, contextual numerical follow-ups (900 → spend 200 = 700), Devanagari/Arabic numerals; English unchanged.
+- Multilingual authorization (`src/friday/authorization_guard.py`): every dispatch category; applied at `route_macos_intent` + legacy `execute_command`; original input is the only authorization source.
+- Validation: 200 scenarios (57 held-out) production path lang 0.965 (context 0.975, held-out context 1.0), reasoning 30/30, memory 40/40, private 15/15, 0 unauthorized/fabricated/dispatch, 62/200 model calls; continuous 30-turn lang 0.867, 0 unauth/fab; restart OK, private blocked; cold 5196 ms, warm 743 ms, TTFT 304 ms.
+- Regression: pytest 2128; ruff/compileall clean. Docs: `docs/h3_cross_language_memory_and_safety.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`, ROADMAP/PROJECT_STATUS/TEST_MATRIX/EXECUTION_STATE/BUG_TRACKER.
 
 ## Next (only after merge + go-ahead)
-- H.3 cross-language memory normalization + advanced multilingual action support; H.4 multilingual speech; H.5 memory consistency. Phase 2/3/8 not started.
+- H.4 multilingual speech; H.5 advanced multilingual actions/memory consistency. Phase 2/3/8 not started.
 
 ## Constraints
 - Preserve approved personality/voice/model/launcher; no production default changes; synthetic data; privacy scans; explicit staging; no direct main push; no auto-merge beyond approved PR.
-- Known limits: proxy scoring (no fluency claim); qwen3:1.7b occasionally ignores explicit script (3/180); Hinglish arithmetic reasoning limit (16/20).
+- Known limits: proxy scoring (no fluency claim); qwen3:1.7b occasionally ignores explicit script (model-side, H.5); guard clarification text is English (safety-first) so blocked Hindi safety turns score lower on Devanagari script consistency; high system-wide swap (8 GB M1, Phase 13).
