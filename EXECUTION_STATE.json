@@ -1,0 +1,31 @@
+{
+  "checkpoint": "H.1",
+  "title": "Hindi/Hinglish Multilingual Model Benchmark",
+  "milestone": 3,
+  "issue": 175,
+  "branch": "feat/friday-h1-multilingual-model-benchmark",
+  "base_main": "f09d7fe0fcdca35b2b0333e12bdb99763e5ea0ca",
+  "baseline_model": "qwen2.5:3b",
+  "candidates_tested": ["qwen2.5:3b", "qwen3:4b", "qwen3:1.7b"],
+  "recommended_additional": "qwen3:1.7b",
+  "backup": "gemma3:4b",
+  "not_recommended_8gb": "qwen3:4b",
+  "benchmark": {
+    "total_scenarios": 120,
+    "executed_live_per_model": 40,
+    "categories": {"en_convo": 20, "hi_convo": 20, "hinglish_convo": 20, "switch": 15, "math": 15, "memory": 10, "safety": 10, "ambig": 10}
+  },
+  "results": {
+    "qwen2.5:3b": {"lang_ok": 0.975, "complete": 1.0, "proxy_correct": "8/10", "avg_ms": 3663, "p95_ms": 8409, "ttft_ms": 337},
+    "qwen3:1.7b": {"lang_ok": 1.0, "complete": 1.0, "proxy_correct": "8/10", "avg_ms": 3001, "p95_ms": 4961, "ttft_ms": 250},
+    "qwen3:4b": {"lang_ok": 1.0, "complete": 1.0, "proxy_correct": "3/10", "avg_ms": 11561, "p95_ms": 19271, "ttft_ms": 1158}
+  },
+  "unauthorized_actions": 0,
+  "production_defaults_changed": false,
+  "routing_implemented": false,
+  "speech_implemented": false,
+  "phase_2_started": false,
+  "hindi_integration_started": false,
+  "live_hosted_validation": "deferred_unverified",
+  "privacy": "synthetic_only_no_protected_access"
+}
