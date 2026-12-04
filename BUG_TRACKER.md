@@ -1,5 +1,12 @@
 # FRIDAY Bug Tracker
 
+## Phase 1 Final — Acceptance (conditional)
+- [ ] Multi-turn arithmetic: spending 200 from a previous result of 900 did not yield 700 (tracked; no sentence-specific patch).
+- [ ] Semantic preference retrieval: "Which fruit do I prefer?" failed after a successful correction (tracked).
+- ✅ Voice readiness (synthetic): 10/10. HYBRID routing (simulated): 9/9. Regression 1924. Ruff/compileall clean.
+- Conditional text acceptance only; complete intelligence accuracy not claimed. Physical mic/playback pending user.
+- Evidence: `docs/phase_1_final_acceptance.md`, `tests/phase_1_final_voice_readiness.py`, `tests/phase_1_final_hybrid_validation.py`.
+
 ## Phase 1.6.2 — Generalization and Integrity (fixed)
 - [x] Rate word problems "for N days" (reading/savings) refused — fixed (generalized rate pattern; harmless hypotheticals → model).
 - [x] Correction stored suffix ("green instead") — fixed (suffix stripping).
