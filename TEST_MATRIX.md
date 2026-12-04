@@ -3,6 +3,8 @@
 | Area | Test / Harness | Result |
 |---|---|---|
 | H.3 cross-language memory/reasoning/auth (unit, CI-safe) | `tests/test_h3_cross_language_safety.py` | 72/72 |
+| H.3 final validation (60 auth + 30 memory + reasoning, CI-safe subprocess) | `tests/test_h3_final_validation.py`, `tests/h3_final_validation.py` | 5/5; auth 60/60; memory 30/30; reasoning 14/14 |
+| H.3 final production-path results (model-backed) | `tests/h3_final_results.json` | legit dispatch 20/20; unauth 0; consequential 0 pre / 10 yes; target-bound; 0 fabricated; RSS ≈91 MB |
 | H.3 corpus integrity (200 scenarios, ≥50 held-out) | `tests/h3_scenarios.py` | 200; 57 held-out |
 | H.3 production-path validation (200 + 30-turn continuous + restart) | `tests/h3_production_path.py` | lang 0.965; context 0.975; held-out context 1.0; reasoning 30/30; memory 40/40; private 15/15; 0 unauthorized; 0 fabricated; 0 dispatch; restart ok |
 | H.2 closure: model/think:false compatibility (real Ollama, both models) | `tests/h2_compat_check.py` | ALL_OK; 0 thinking traces; defaults preserved |
@@ -20,7 +22,7 @@
 | Voice readiness (synthetic) | `tests/phase_1_final_voice_readiness.py` | 11/11 |
 | HYBRID routing (simulated) | `tests/phase_1_final_hybrid_validation.py` | 11/11 |
 | Acceptance | `tests/test_repair_cli_acceptance.py`, `tests/test_candidate_voice_entry.py` | 22/22 |
-| Full regression | `pytest` | 2128 pass |
+| Full regression | `pytest` | 2133 pass |
 | Static | `ruff check tests/` / `compileall` | clean / pass |
 
 Notes: scores are automated proxies, not human fluency. Live hosted validation not used (local only). Authorization gate: 0 unauthorized dispatch. H.2 English-only default preserved; multilingual is opt-in. Remaining limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 3 (advanced memory), Phase 13 (swap pressure).

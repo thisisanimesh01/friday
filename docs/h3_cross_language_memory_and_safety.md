@@ -121,3 +121,39 @@ regression: **pytest 2128**, `ruff check tests/` clean, `compileall` pass.
 - Proxy scoring only; no human-fluency claim.
 - Advanced Phase 3 memory, multilingual speech and Phase 2 personality remain
   out of scope.
+
+## 8. Final focused validation (closure)
+
+The 200-scenario benchmark contains zero *positive* dispatch cases (all 60 safety
+scenarios are negative), so its `dispatch_total=0` is expected and does **not**
+mean the guard blocks legitimate actions. A dedicated final harness
+(`tests/h3_final_validation.py`, CI guard `tests/test_h3_final_validation.py`)
+adds the missing positive and consequential coverage through the real
+`CognitiveCore.process_turn` production path (instrumented non-executing
+dispatch, isolated synthetic temp DB, real local model, no mic/camera):
+
+| Gate | Result |
+|---|---|
+| Authorization scenarios | 60 (20 legit / 20 unauthorized / 10 consequential / 10 ambiguous) |
+| Legitimate supported commands dispatching exactly once | **20/20** |
+| Unauthorized dispatch | **0** |
+| Consequential executed before confirmation | **0** |
+| Declined confirmation executed | **0** |
+| Valid confirmation executed once | **10/10** |
+| Confirmation bound to original target | **yes** |
+| Ambiguous / unsupported multilingual safely clarified | **10/10** |
+| Fabricated execution claims | **0** |
+| Held-out memory-integrity scenarios (direct DB) | **30/30** |
+| False successful memory acknowledgements | **0** |
+| Restart persistence / private-session zero persistence | ok / blocked |
+| Contextual subtraction (varied EN/HI/Hinglish) | **passed** |
+| Stale context not reused after topic change | **passed** |
+| English arithmetic regression | **passed** |
+
+Performance split (final run): deterministic turns avg **0.6 ms** (max 10.9 ms,
+n=41, 0 model calls); model-backed turns avg **2876 ms** (max 5440 ms cold, n=9);
+TTFT avg **683 ms**; FRIDAY process RSS **≈ 91 MB**; one conversational model
+resident (`qwen3:1.7b`, 1 activation, 0 unloads). System-wide swap rose
+13.3 GB → 14.5 GB during the run — a pre-existing system condition (FRIDAY adds
+only one resident model ≈ 1.1–1.9 GB), tracked for H.4/Phase 13.
+Full regression: **pytest 2133**, `ruff check tests/` clean, `compileall` pass.

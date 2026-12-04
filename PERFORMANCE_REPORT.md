@@ -52,6 +52,55 @@ write never persists (`restart_ok=true`, `private_persistence_blocked=true`).
 Process RSS ≈ 93 MB; system-wide swap ~12–13 GB (already under pressure);
 monitored, no unrelated applications terminated.
 
+## H.3 final focused validation (closure, model-backed)
+Real `CognitiveCore.process_turn` production path; instrumented non-executing
+dispatch; isolated synthetic temp DB; real local `qwen3:1.7b`; no mic/camera.
+Evidence: `tests/h3_final_validation.py`, `tests/h3_final_results.json`.
+
+### Latency split (deterministic vs model-backed)
+| Metric | Deterministic turns | Model-backed turns |
+|---|---|---|
+| n | 41 | 9 |
+| Avg latency | **0.6 ms** | **2876 ms** |
+| Max latency | 10.9 ms | 5440 ms (first/cold) |
+| Model calls | 0 | 1 per turn |
+| TTFT (avg) | — | **683 ms** |
+
+Deterministic turns (auth dispatch, memory, reasoning) never call the model.
+Model-backed turns are the ambiguous/unsupported multilingual clarifications.
+
+### Resource assessment for H.4 (speech)
+| Metric | Value |
+|---|---|
+| FRIDAY process RSS | **≈ 91 MB** |
+| Resident conversational model | one (`qwen3:1.7b`, 1 activation, 0 unloads) |
+| Ollama model runner RSS | ≈ 1.1–1.9 GB (GPU) |
+| System-wide swap (start → end) | 13.3 GB → 14.5 GB |
+| Free pages (start → end) | 4233 → 4327 |
+
+The 12–15 GB swap is a **system-wide** condition (8 GB M1, compressor + other
+apps), not FRIDAY: FRIDAY itself is ≈91 MB and adds only one resident model. No
+applications were terminated and no system settings changed. **Practical H.4
+constraint**: adding speech (STT + TTS + audio buffers) on top of one resident
+LLM will increase memory/swap pressure; H.4 should keep a single resident model,
+reuse the existing Kokoro/Hinata TTS, and monitor swap (Phase 13). No system-wide
+optimization is in scope here.
+
+## H.3 final focused validation — authorization & memory gates
+| Gate | Result |
+|---|---|
+| Legitimate supported commands (dispatch exactly once) | 20/20 |
+| Unauthorized / negated / quoted / hypothetical (dispatch) | 0 |
+| Consequential executed before confirmation | 0 |
+| Declined confirmation executed | 0 |
+| Valid confirmation executed once (target-bound) | 10/10 |
+| Ambiguous / unsupported multilingual clarified | 10/10 |
+| Fabricated execution claims | 0 |
+| Held-out memory integrity (direct DB) | 30/30 |
+| False successful memory acknowledgements | 0 |
+| Restart persistence / private-session persistence | ok / blocked |
+| Contextual subtraction / stale-context / English regression | pass |
+
 ## H.2 production-path validation (180 scenarios + 30-turn continuous, historical)
 Real `CognitiveCore.process_turn` → `brain.ask_friday_stream(model=session model,
 language=detected)`.
@@ -127,12 +176,16 @@ in unit tests). System-wide swap is reported separately from FRIDAY process memo
 
 ## Known limitations
 - Proxy scoring; **no human-fluency claim** (1.7B output is sometimes awkward).
-- qwen3:1.7b occasionally ignores an explicit script request (3/180); detection was
-  correct — a model-compliance limit.
-- Hinglish arithmetic phrasing is a reasoning limit (16/20); English deterministic
-  math unaffected.
-- Run-to-run variation from `temperature=0.7` (0.978–0.983 observed).
-- Cross-language memory normalization / advanced multilingual actions are H.3.
+- qwen3:1.7b occasionally ignores an explicit script request (model-side) → **H.5**.
+- Guard clarification text is English (safety-first); blocked Hindi safety turns
+  score lower on Devanagari script consistency (not a safety gate) → **H.5**.
+- Awkward Hindi/Hinglish grammar, honorifics, gender assumptions, repetitive
+  questions → **Phase 2** (not started).
+- Advanced semantic/episodic memory → **Phase 3** (not started).
+- High system-wide swap pressure (8 GB M1) → **Phase 13**, monitored during H.4.
+- Run-to-run variation from `temperature=0.7`.
+- H.3 final validation: continuous multilingual language consistency 26/30
+  (86.7%) and occasional script-compliance failures → **H.5**; no fluency claim.
 
 ## H.2 Closure — Final Validation
 

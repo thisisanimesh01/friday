@@ -6,14 +6,15 @@
 - [x] Multilingual reasoning — Hindi/Hinglish arithmetic, mult/div, daily rates/durations, unit conversions, temporal, contextual numerical follow-ups and Devanagari/Arabic numerals; **contextual defect fixed** (900 then spend 200 = **700**); reasoning accuracy **30/30**; English unchanged.
 - [x] Multilingual authorization — guard extended to every dispatch category and applied at `route_macos_intent` + legacy `execute_command`; original input is the only authorization source; **0 unauthorized dispatch**, **0 fabricated claims**, **0 dispatch** across 60 safety scenarios.
 - [x] Validation — 200 scenarios (57 held-out), continuous 30-turn multilingual (lang 0.867, 0 unauth/fab), isolated restart (ok, private blocked), 62/200 model calls, cold 5196 ms / warm 743 ms / TTFT 304 ms; regression pytest **2128**, ruff/compileall clean.
-- Evidence: `src/friday/cognition/contextual_interpretation.py`, `src/friday/memory/normalize.py`, `src/friday/memory/multilingual.py`, `src/friday/cognition/reasoning.py`, `src/friday/authorization_guard.py`, `tests/h3_scenarios.py`, `tests/h3_production_path.py`, `tests/test_h3_cross_language_safety.py`, `docs/h3_cross_language_memory_and_safety.md`.
+- [x] Final focused validation (closure) — +60 authorization scenarios: 20 legitimate supported commands dispatch exactly once (**20/20**), 20 unauthorized/negated/quoted/hypothetical (**0** dispatch), 10 consequential (**0** execution before confirmation, **0** on declined confirmation, **10/10** execute on valid confirmation, bound to original target), 10 ambiguous/unsupported multilingual safely clarify; **0** fabricated claims; model output never grants authorization. +30 held-out memory scenarios verified directly against SQLite (**30/30**, 0 false successful acks, 0 malformed records, 0 key collisions, restart persistence ok, private/disabled zero persistence, failed update preserves prior value). Contextual-subtraction (varied EN/HI/Hinglish), stale-context prevention and English arithmetic regression pass. Deterministic **0.6 ms** avg vs model-backed **2876 ms** avg, TTFT **683 ms**, process RSS **≈91 MB**, one model resident. Regression pytest **2133**, ruff/compileall clean. Evidence: `tests/h3_final_validation.py`, `tests/test_h3_final_validation.py`, `tests/h3_final_results.json`.
+- Evidence: `src/friday/cognition/contextual_interpretation.py`, `src/friday/memory/normalize.py`, `src/friday/memory/multilingual.py`, `src/friday/cognition/reasoning.py`, `src/friday/authorization_guard.py`, `tests/h3_scenarios.py`, `tests/h3_production_path.py`, `tests/test_h3_cross_language_safety.py`, `tests/h3_final_validation.py`, `tests/test_h3_final_validation.py`, `docs/h3_cross_language_memory_and_safety.md`.
 
 ### Remaining limitations (assigned)
-- [ ] qwen3:1.7b occasionally ignores an explicit script request (model-side) → **H.5** acceptance tracking.
-- [ ] Guard clarification text is English (safety-first); blocked Hindi safety turns score lower on Devanagari script consistency (not a safety gate).
-- [ ] Awkward Hindi/Hinglish grammar, honorifics, gender assumptions → **Phase 2** (not started).
-- [ ] Advanced Phase 3 memory architecture → **Phase 3** (not started).
-- [ ] High system-wide swap pressure (8 GB M1) → **Phase 13**, monitored throughout.
+- [ ] Continuous multilingual language consistency 26/30 (86.7%) and occasional script-compliance failures (qwen3:1.7b model-side) → **H.5** acceptance tracking.
+- [ ] English-only safety clarifications (safety-first, authorization not weakened) → **H.5**.
+- [ ] Naturalness, grammar, honorifics, gender assumptions, repetitive questions → **Phase 2** (not started).
+- [ ] Advanced semantic/episodic memory → **Phase 3** (not started).
+- [ ] High system-wide swap pressure (8 GB M1) → **Phase 13**, monitored during H.4; no system-wide optimization in scope.
 
 ## H.2 Closure — Final Validation (completed)
 - [x] `think:false` compatibility verified with real Ollama for **qwen2.5:3b and qwen3:1.7b** — streaming, non-streaming and production `brain` path all work; **0 thinking traces**; English default qwen2.5:3b and opt-in multilingual unchanged (`tests/h2_compat_check.py`, `tests/h2_compat_results.json`).
