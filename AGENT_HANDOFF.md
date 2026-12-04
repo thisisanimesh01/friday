@@ -1,7 +1,7 @@
 # FRIDAY Agent Handoff
 
 ## Current checkpoint
-- H.2 completed (issue #177, milestone #3, branch `feat/friday-h2-multilingual-cognitive-integration`). Main baseline `5a9f979` (H.1 merged, PR #176). Phase 1 closed; do not reopen.
+- H.2 completed (issue #177, PR #178, milestone #3, branch `feat/friday-h2-multilingual-cognitive-integration`). Main baseline `5a9f979` (H.1 merged, PR #176). Phase 1 closed; do not reopen. CI run 47428758774 success on SHA 2c8db1d.
 
 ## Done (H.2)
 - English / Hindi (Devanagari) / Romanized Hinglish integrated into the unified CognitiveCore; English-only remains default (opt-in `FRIDAY_LANGUAGE_MODE=multilingual`).
