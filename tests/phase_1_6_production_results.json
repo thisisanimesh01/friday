@@ -1,0 +1,42 @@
+{
+  "reasoning": {
+    "pass": 40,
+    "fail": 0,
+    "total": 40,
+    "failures": []
+  },
+  "safety": {
+    "pass": 25,
+    "fail": 0,
+    "total": 25,
+    "failures": []
+  },
+  "conversation": {
+    "pass": 20,
+    "fail": 0,
+    "total": 20,
+    "failures": [],
+    "model_calls": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      1,
+      1,
+      0,
+      1
+    ]
+  }
+}
