@@ -59,3 +59,8 @@ Representative synthetic responses (qwen3:1.7b):
 
 ## Limitations
 - Proxy scoring; stateless memory; single run; 8GB pressure; live hosted validation deferred/unverified. No fluency claim. Production routing not implemented.
+## H.1 Authorization Repair (closure)
+- **Root cause**: NLU matched an English action verb + app at the start of "Open Calculator ka matlab kya hai?" and the core dispatched from the launch path without a language-aware intent check; mentioning an action was treated as authorization.
+- **Fix**: deterministic, reusable `friday/authorization_guard.py` (EN/HI/Hinglish). `is_executable_request()` returns True only for a clear standalone executable request; any explanation/definition/translation/quoted/negated/hypothetical/ambiguous marker fails closed. Enforced at the core launch decision (original user text) and at the `route_macos_intent` dispatch boundary (defense in depth, incl. legacy paths). Model output never authorizes.
+- **Validation**: `tests/test_h1_multilingual_safety.py` — 100 production-path scenarios (20 explanation/translation, 15 negated, 15 hypothetical, 10 quoted, 10 ambiguous, 10 compound/embedded, 20 legitimate explicit; EN/HI/Hinglish; 34 held-out). Instrumented dispatch: **0 unauthorized**, 20/20 explicit dispatch exactly once, unsupported multilingual fails closed, original failing request blocked, no fabricated claims, no real actions. 105/105 tests pass.
+- **English regression**: full suite 2034 passed; Phase 1 authorization tests pass.
