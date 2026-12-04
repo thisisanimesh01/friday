@@ -105,11 +105,11 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "dd81203",
-  "candidate_sha": "dd812038263c1c31bdc0a484689ec41a0466a292",
+  "last_commit": "b40cc54",
+  "candidate_sha": "b40cc54",
   "branch": "feat/friday-h3-cross-language-memory-and-safety",
   "issue": 179,
   "pr": 180,
-  "ci": "47446649023 success on dd812038263c1c31bdc0a484689ec41a0466a292",
+  "ci": "pending on candidate b40cc54",
   "updated": "2026-12-05"
 }
