@@ -121,19 +121,73 @@ fabricated execution claims across 50 live turns.
   models or GitHub. No `git add .`; only reviewed files staged.
 
 ## Issue / PR / Candidate / CI
-- Issue: #169 (milestone #2, reopened).
-- Branch: `fix/friday-phase-1.6.1-real-world-intelligence`.
-- PR: linked to issue #169, milestone #2; exact candidate SHA and CI run in the PR body.
-- Not pushed to main; not merged without explicit approval.
+- Issue: #169 (milestone #2, reopened) — closed after post-merge verification.
+- PR: #170 (base `main`, milestone #2) — merged via GitHub merge commit.
+- Implementation candidate: `4fc0425d3c95f381bd4ab41558aef790bc726927`
+  (exact-SHA CI run 47354326568: Ruff / Syntax / Pytest all passed).
+- Final merge commit SHA and post-merge CI run: recorded on `main` history and in the
+  final acceptance report to the user.
+- Not pushed directly to main; merged only through GitHub.
+
+## Final Merge & Acceptance Preparation
+- Verified candidate `4fc0425` is the committed implementation (13 reviewed files).
+- Bounded streaming: exactly 1 model invocation for ordinary completed responses;
+  exactly 2 (one + one continuation) for confirmed truncation; no duplicate actions;
+  cancellation yields an interruption marker; unreachable/timeout yields a truthful
+  provider-unavailable message.
+- Memory: failed updates preserve the prior fact (verified by readback); successful
+  updates are confirmed by readback.
+- Dry-run isolation: secure `mkdtemp` root (mode 0700) with memory DB, log file and
+  adaptive policy redirected into it; production `memory.db`/`friday.log` mtimes
+  unchanged; offline, English-only, text-only (no microphone/camera).
+- Privacy scan of the committed tree and evidence: clean (no secrets, identifiers,
+  private/temp paths or production memory references).
+
+## Project Status & Agent Handoff
+- Status: Phase 1.6.1 corrective repairs merged to `main`; awaiting user manual
+  dry-run acceptance. Milestone #2 remains **open** until that acceptance.
+- Next action (user): run the isolated dry-run command below and report feedback.
+- Deferred (unchanged): Hindi/Hinglish paused; Phase 2 (personality/humour) and
+  Phase 3 (advanced memory) not started.
+- Stable installation and approved FRIDAY configuration preserved; no model/voice/
+  launcher changes.
 
 ## Isolated Manual Dry-Run (verified compatible env)
+Offline, English-only, text-only (no microphone/camera). Uses a secure `mkdtemp`
+root (mode 0700) and redirects memory, logs and adaptive policy into it; production
+data is never read or written. Verified interpreter: `.venv/bin/python` → Python 3.11.13.
+
 ```bash
 cd ~/Desktop/project/friday-development
-.venv/bin/python -c "import sys,tempfile; sys.path.insert(0,'src'); \
-import friday.memory.local as l; l.DB=tempfile.mktemp(suffix='.db'); l.init_db(); \
-from friday.cli import main; sys.argv=['main.py','--quiet']; raise SystemExit(main())"
+WRAP="$(mktemp -t friday_dryrun.XXXXXX).py"
+cat > "$WRAP" <<'PY'
+import os, sys, tempfile, logging
+root = tempfile.mkdtemp(prefix="friday-dryrun-"); os.chmod(root, 0o700)
+os.environ.update({
+    "FRIDAY_MODE": "offline", "FRIDAY_LANGUAGE_MODE": "english", "FRIDAY_LANGUAGE": "en",
+    "LLM_PROVIDER": "ollama", "OLLAMA_MODEL": "qwen2.5:3b", "FRIDAY_MEMORY_ENABLED": "true",
+    "FRIDAY_STARTUP_GREETING": "false", "FRIDAY_TERMINAL_COLOR": "false", "NO_COLOR": "1",
+    "HOME": root, "TMPDIR": root,
+})
+sys.path.insert(0, "src")
+import friday.memory.local as local
+local.DB = os.path.join(root, "memory.db"); local.init_db()
+import friday.logger as lg
+for h in list(logging.getLogger().handlers):
+    if isinstance(h, lg._PrivateModeFileHandler):
+        logging.getLogger().removeHandler(h); h.close()
+fh = lg._PrivateModeFileHandler(os.path.join(root, "friday.log"), maxBytes=5*1024*1024, backupCount=3, encoding="utf-8")
+fh.setLevel(logging.DEBUG); fh.setFormatter(lg.formatter); logging.getLogger().addHandler(fh)
+import friday.adaptive_policy as ap
+from pathlib import Path
+ap._policy_path = lambda: Path(root) / "adaptive_policy.json"
+print("[dryrun] isolated root:", root, file=sys.stderr)
+from friday.cli import main
+sys.argv = ["main.py", "--quiet"]
+raise SystemExit(main())
+PY
+.venv/bin/python "$WRAP"
 ```
-(Verified interpreter: `.venv/bin/python` → Python 3.11.13.)
 
 ## Remaining Limitations (deferred, not essential failures)
 - Hypothetical/quoted explanations are deterministic templates, not model prose.

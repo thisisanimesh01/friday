@@ -11,6 +11,8 @@
 - [x] "What are your current limitations?" returned generic limitation — fixed (runtime-grounded).
 - Evidence: `docs/phase_1_6_1_real_world_intelligence_acceptance.md`,
   `tests/test_phase_1_6_1_real_world_intelligence.py`, `tests/phase_1_6_1_live_results.json`.
+- Merge: PR #170 merged to `main` via GitHub merge commit; issue #169 closed after post-merge
+  verification; milestone #2 kept open pending user manual dry-run acceptance.
 
 ## Phase 1.4 Deferred Issues
 

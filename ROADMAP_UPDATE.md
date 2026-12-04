@@ -9,8 +9,10 @@
 - ✅ 60 regression tests (each failure + 40 held-out); 50 live turns: 50/50 correct, 50/50 complete,
      17 model invocations, 0 unauthorized actions, 0 fabricated claims.
 - ✅ Full suite 1821 passed; ruff clean; compileall pass.
-- 🔗 Issue #169 (milestone #2 reopened); branch `fix/friday-phase-1.6.1-real-world-intelligence`.
-- ⛔ Do not push to main; do not merge without explicit approval.
+- 🔗 Issue #169 (milestone #2 reopened); PR #170 merged via GitHub merge commit (not pushed to main).
+- ✅ Exact-SHA CI (4fc0425): Ruff / Syntax / Pytest pass; post-merge main CI verified.
+- ⏳ Awaiting user manual dry-run acceptance; milestone #2 stays open until then.
+- ⛔ No direct pushes to main; no merge without explicit approval (PR #170 authorized).
 
 ## Phase 1.4 Roadmap Update
 
