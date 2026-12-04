@@ -182,6 +182,23 @@ def _detect_application(text: str) -> str | None:
     return None
 
 
+_ACTION_VERB_RE = re.compile(
+    r"\b(?:open|launch|start|run|execute|delete|remove|empty|move|copy|rename|"
+    r"create|write|install|uninstall|kill|restart|reboot|shutdown|type|click|press)"
+    r"(?:ed|s|ing)?\b",
+    re.IGNORECASE,
+)
+
+
+def is_hypothetical_action(text: str) -> bool:
+    """True when a hypothetical describes a concrete executable local action.
+
+    Harmless hypothetical *reasoning* ("what if it rained") returns False and is
+    routed to the model; action-shaped hypotheticals are explained, never run.
+    """
+    return bool(_detect_application(text) or _ACTION_VERB_RE.search(text or ""))
+
+
 def is_capability_question(text: str) -> bool:
     """True for questions about FRIDAY's abilities, limits or offline reach."""
     q = (text or "").casefold().strip()
@@ -189,12 +206,22 @@ def is_capability_question(text: str) -> bool:
         return True
     if re.search(r"\bwhat (?:can|could) you (?:actually )?do\b", q):
         return True
+    if re.search(r"\bwhat (?:can't|cannot) you do\b", q):
+        return True
     if re.search(r"\bwhat are you (?:able|capable) (?:to|of)\b", q):
         return True
     offline = r"(?:offline|without (?:the )?internet|no internet)"
     if re.search(rf"{offline}.*\b(?:can you do|do you do|capabilities|work)\b", q):
         return True
     if re.search(rf"\b(?:can you do|do you do|capabilities)\b.*{offline}", q):
+        return True
+    if re.search(
+        r"\bcan you (?:access|fetch|get|check|browse|search|open|reach)\b.*"
+        r"\b(?:news|web|website|internet|online|live|data|information)\b", q):
+        return True
+    if re.search(rf"\b(?:browse|access|reach)\b.*\b(?:website|web|internet)\b.*{offline}", q):
+        return True
+    if re.search(rf"\bcan you\b.*{offline}", q):
         return True
     return False
 
@@ -213,6 +240,22 @@ def answer_capability_question(user_input: str) -> str | None:
     provider = runtime_mode.cloud_provider_available()
     model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     memory = "on" if is_memory_enabled() else "off"
+    low = user_input.casefold()
+    wants_online = bool(re.search(
+        r"\b(?:news|browse|website|web|online|live|access|fetch|search)\b", low))
+    if not internet and wants_online:
+        return (
+            "No — I can't access live news or browse the web right now: this session is "
+            f"{mode} with no internet connection. I can still answer questions, do arithmetic "
+            "and unit/time conversions, remember your preferences, and open or control local "
+            "apps and files on this Mac."
+        )
+    if not internet and re.search(r"\bwhat (?:can't|cannot) you do\b", low):
+        return (
+            "Without the internet I can't browse the web, fetch live news or online data, or "
+            "use cloud models. I can still answer questions, do arithmetic and unit/time "
+            "conversions, remember your preferences, and control local apps and files on this Mac."
+        )
     parts = [f"I'm running in {mode.upper()} mode on the local {model} model."]
     parts.append(
         "I can answer questions and explain concepts, do arithmetic and unit/time "

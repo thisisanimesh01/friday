@@ -103,7 +103,7 @@ _TEMPORAL_RE = re.compile(
 _RATE_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:every|per|each|a)\s*"
     r"(day|week|hour|minute|month|year)s?"
-    r".*?\bin\s+(\d+(?:\.\d+)?)\s*"
+    r".*?(?:\bin|\bfor)\s+(?:the\s+next\s+)?(\d+(?:\.\d+)?)\s*"
     r"(days?|weeks?|hours?|hrs?|minutes?|mins?|months?|years?)\b",
     re.IGNORECASE,
 )
