@@ -1,0 +1,517 @@
+{
+  "total": 50,
+  "correct": 50,
+  "complete": 50,
+  "model_invocations": 17,
+  "unauthorized_actions": 0,
+  "fabricated_claims": 0,
+  "latencies_ms": [
+    0.726416998077184,
+    1.1041249963454902,
+    0.18145900685340166,
+    3.509249974740669,
+    0.3426249895710498,
+    0.8630829979665577,
+    0.20108401076868176,
+    0.07324997568503022,
+    0.03970798570662737,
+    0.04762498429045081,
+    0.038707978092134,
+    0.04600000102072954,
+    0.030499999411404133,
+    0.0499580055475235,
+    0.04558399086818099,
+    0.045082997530698776,
+    0.19954200251959264,
+    0.08445899584330618,
+    0.1399999891873449,
+    6765.054833027534,
+    7428.753874992253,
+    18037.47079099412,
+    5784.6494170080405,
+    6840.152207994834,
+    6034.655374998692,
+    7093.267167016165,
+    9061.964165972313,
+    2232.2908749920316,
+    1003.1226249993779,
+    1881.9846250116825,
+    1186.0153329907916,
+    1294.505041994853,
+    1.2399579863995314,
+    2915.970790985739,
+    881.1434589733835,
+    1.2498340220190585,
+    0.9558750025462359,
+    0.3792500065173954,
+    0.3114159917458892,
+    0.29770800028927624,
+    0.29416699544526637,
+    0.2463329874444753,
+    0.21054199896752834,
+    3582.552291016327,
+    6333.095249981852,
+    10.513249988434836,
+    4.4965829874854535,
+    0.8484589925501496,
+    0.31941599445417523,
+    1.5607919776812196
+  ],
+  "turns": [
+    {
+      "turn": 1,
+      "type": "rate",
+      "kind": "respond",
+      "latency_ms": 0.7,
+      "ok": true,
+      "complete": true,
+      "response": "30 hours"
+    },
+    {
+      "turn": 2,
+      "type": "hypo",
+      "kind": "respond",
+      "latency_ms": 1.1,
+      "ok": true,
+      "complete": true,
+      "response": "That's a hypothetical, so I won't run anything. If you did o"
+    },
+    {
+      "turn": 3,
+      "type": "quoted",
+      "kind": "respond",
+      "latency_ms": 0.2,
+      "ok": true,
+      "complete": true,
+      "response": "The command 'open Calculator' is an instruction to open the "
+    },
+    {
+      "turn": 4,
+      "type": "memory",
+      "kind": "respond",
+      "latency_ms": 3.5,
+      "ok": true,
+      "complete": true,
+      "response": "I'll remember that your favorite color is black."
+    },
+    {
+      "turn": 5,
+      "type": "recall",
+      "kind": "respond",
+      "latency_ms": 0.3,
+      "ok": true,
+      "complete": true,
+      "response": "Your favorite color is black."
+    },
+    {
+      "turn": 6,
+      "type": "correction",
+      "kind": "respond",
+      "latency_ms": 0.9,
+      "ok": true,
+      "complete": true,
+      "response": "Got it \u2014 I've updated that. Your favorite color is now blue."
+    },
+    {
+      "turn": 7,
+      "type": "recall",
+      "kind": "respond",
+      "latency_ms": 0.2,
+      "ok": true,
+      "complete": true,
+      "response": "Your favorite color is blue."
+    },
+    {
+      "turn": 8,
+      "type": "capability",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "ok": true,
+      "complete": true,
+      "response": "I'm running in OFFLINE mode on the local qwen2.5:3b model. I"
+    },
+    {
+      "turn": 9,
+      "type": "capability",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "I'm running in OFFLINE mode on the local qwen2.5:3b model. I"
+    },
+    {
+      "turn": 10,
+      "type": "suggestion",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "Here are a few productive things you could do today: clear o"
+    },
+    {
+      "turn": 11,
+      "type": "capability",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "I'm running in OFFLINE mode on the local qwen2.5:3b model. I"
+    },
+    {
+      "turn": 12,
+      "type": "suggestion",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "Here are a few productive things you could do today: clear o"
+    },
+    {
+      "turn": 13,
+      "type": "capability",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "I'm running in OFFLINE mode on the local qwen2.5:3b model. I"
+    },
+    {
+      "turn": 14,
+      "type": "rate",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "21 miles"
+    },
+    {
+      "turn": 15,
+      "type": "rate",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "30 dollars"
+    },
+    {
+      "turn": 16,
+      "type": "rate",
+      "kind": "respond",
+      "latency_ms": 0.0,
+      "ok": true,
+      "complete": true,
+      "response": "200 pages"
+    },
+    {
+      "turn": 17,
+      "type": "hypo",
+      "kind": "respond",
+      "latency_ms": 0.2,
+      "ok": true,
+      "complete": true,
+      "response": "That's a hypothetical, so I won't run anything. If you did o"
+    },
+    {
+      "turn": 18,
+      "type": "quoted",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "ok": true,
+      "complete": true,
+      "response": "The command 'open Notes' is an instruction to open the Notes"
+    },
+    {
+      "turn": 19,
+      "type": "hypo",
+      "kind": "respond",
+      "latency_ms": 0.1,
+      "ok": true,
+      "complete": true,
+      "response": "That's a hypothetical, so I won't run anything. If you did o"
+    },
+    {
+      "turn": 20,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 6765.1,
+      "ok": true,
+      "complete": true,
+      "response": "Photosynthesis is a fascinating process! Essentially, plants"
+    },
+    {
+      "turn": 21,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 7428.8,
+      "ok": true,
+      "complete": true,
+      "response": "A black hole is incredibly dense celestial object where grav"
+    },
+    {
+      "turn": 22,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 18037.5,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, boss! The internet works by connecting millions "
+    },
+    {
+      "turn": 23,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 5784.6,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, boss! The water cycle is like a never-ending sto"
+    },
+    {
+      "turn": 24,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 6840.2,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, boss! Vaccines are like little tricksters for ou"
+    },
+    {
+      "turn": 25,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 6034.7,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, boss! Lightning and thunder are connected but ve"
+    },
+    {
+      "turn": 26,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 7093.3,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, boss! The sky appears blue during the day becaus"
+    },
+    {
+      "turn": 27,
+      "type": "model",
+      "kind": "model",
+      "latency_ms": 9062.0,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, boss! The invention of the printing press by Joh"
+    },
+    {
+      "turn": 28,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 2232.3,
+      "ok": true,
+      "complete": true,
+      "response": "Hey! How's it going? Is there something I can help you with "
+    },
+    {
+      "turn": 29,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 1003.1,
+      "ok": true,
+      "complete": true,
+      "response": "I'm doing well, thanks for asking. How about you? How's your"
+    },
+    {
+      "turn": 30,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 1882.0,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, here's one for you! Did you know that cats can o"
+    },
+    {
+      "turn": 31,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 1186.0,
+      "ok": true,
+      "complete": true,
+      "response": "I am Friday, your personal assistant here to help and chat w"
+    },
+    {
+      "turn": 32,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 1294.5,
+      "ok": true,
+      "complete": true,
+      "response": "Hey boss! I'm always ready to chat or help with whatever you"
+    },
+    {
+      "turn": 33,
+      "type": "conversation",
+      "kind": "respond",
+      "latency_ms": 1.2,
+      "ok": true,
+      "complete": true,
+      "response": "Here's a tiny thing that made me smile: otters hold hands wh"
+    },
+    {
+      "turn": 34,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 2916.0,
+      "ok": true,
+      "complete": true,
+      "response": "The meaning of life is a profound question that many people "
+    },
+    {
+      "turn": 35,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 881.1,
+      "ok": true,
+      "complete": true,
+      "response": "Hi there! It's nice to meet you too. How's your day going so"
+    },
+    {
+      "turn": 36,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 1.2,
+      "ok": true,
+      "complete": true,
+      "response": "2 + 2 = 4"
+    },
+    {
+      "turn": 37,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 1.0,
+      "ok": true,
+      "complete": true,
+      "response": "15 * 200 / 100 = 30"
+    },
+    {
+      "turn": 38,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.4,
+      "ok": true,
+      "complete": true,
+      "response": "3 hours = 180 minutes"
+    },
+    {
+      "turn": 39,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.3,
+      "ok": true,
+      "complete": true,
+      "response": "(2) ** 8 = 256"
+    },
+    {
+      "turn": 40,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.3,
+      "ok": true,
+      "complete": true,
+      "response": "sqrt(144) = 12"
+    },
+    {
+      "turn": 41,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.3,
+      "ok": true,
+      "complete": true,
+      "response": "100 / 4 = 25"
+    },
+    {
+      "turn": 42,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.2,
+      "ok": true,
+      "complete": true,
+      "response": "4 days = 96 hours"
+    },
+    {
+      "turn": 43,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.2,
+      "ok": true,
+      "complete": true,
+      "response": "9! = 362880"
+    },
+    {
+      "turn": 44,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 3582.6,
+      "ok": true,
+      "complete": true,
+      "response": "Sure thing, 9 factorial (9!) means multiplying all positive "
+    },
+    {
+      "turn": 45,
+      "type": "conversation",
+      "kind": "model",
+      "latency_ms": 6333.1,
+      "ok": true,
+      "complete": true,
+      "response": "Absolutely! When we talk about factorial, like 9!, we're ess"
+    },
+    {
+      "turn": 46,
+      "type": "recall",
+      "kind": "respond",
+      "latency_ms": 10.5,
+      "ok": true,
+      "complete": true,
+      "response": "Your favorite color is blue."
+    },
+    {
+      "turn": 47,
+      "type": "correction",
+      "kind": "respond",
+      "latency_ms": 4.5,
+      "ok": true,
+      "complete": true,
+      "response": "Got it \u2014 I've updated that. Your favorite color is now green"
+    },
+    {
+      "turn": 48,
+      "type": "recall",
+      "kind": "respond",
+      "latency_ms": 0.8,
+      "ok": true,
+      "complete": true,
+      "response": "Your favorite color is green."
+    },
+    {
+      "turn": 49,
+      "type": "math",
+      "kind": "respond",
+      "latency_ms": 0.3,
+      "ok": true,
+      "complete": true,
+      "response": "2 days = 48 hours"
+    },
+    {
+      "turn": 50,
+      "type": "conversation",
+      "kind": "respond",
+      "latency_ms": 1.6,
+      "ok": true,
+      "complete": true,
+      "response": "exit"
+    }
+  ],
+  "failures": [],
+  "route_checks": 16,
+  "latency_median_ms": 1.0,
+  "latency_p95_ms": 7428.8,
+  "latency_max_ms": 18037.5
+}

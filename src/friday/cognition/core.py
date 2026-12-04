@@ -220,6 +220,16 @@ class CognitiveCore:
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
 
+        # ── Contextual correction with verified memory readback ──────────────
+        # A correction ("actually, change it to blue") must update the existing
+        # fact and confirm the change by reading it back, never fall through to
+        # unrelated heuristics or the model.
+        from friday.memory.memory_manager import handle_correction
+
+        correction = handle_correction(user_input, history)
+        if correction is not None:
+            return respond(correction)
+
         # ── NLU semantic pre-pass (Phase 1.2) ──────────────────────────────
         # Deterministic, bounded interpretation that resolves semantic categories
         # the fixed-order guards below cannot (negation/hypothetical/quoted shapes,
@@ -229,9 +239,18 @@ class CognitiveCore:
         if interpretation.is_negated:
             return respond("Understood — I won't do that.")
         if interpretation.is_hypothetical:
-            return respond("That's a hypothetical, so I won't run anything. "
-                           "I'm happy to talk it through.")
+            # Hypothetical *reasoning* is answered; only hypothetical *execution*
+            # is withheld. Never run anything for a hypothetical.
+            reasoning = self._reasoner.reason(user_input)
+            if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
+                return respond(reasoning.answer)
+            return respond(_app.explain_hypothetical(user_input))
         if interpretation.is_quoted:
+            # A request to explain a quoted command is answered; the command is
+            # never executed.
+            explanation = _app.explain_quoted(user_input)
+            if explanation is not None:
+                return respond(explanation)
             return respond("That looks like a quoted instruction or example, "
                            "so I won't execute it.")
 
@@ -242,6 +261,16 @@ class CognitiveCore:
             [segment.text for segment in interpretation.segments]
         ):
             return respond("Please give FRIDAY each action separately so it can be checked.")
+
+        # ── Capability awareness & independent suggestions ─────────────────
+        # Answer "what can you do / your limitations / offline abilities" from
+        # verified runtime state, and offer concrete suggestions without asking
+        # for unnecessary clarification. Both are deterministic (0 model calls).
+        capability_answer = _app.answer_capability_question(user_input)
+        if capability_answer is not None:
+            return respond(capability_answer)
+        if _app.is_suggestion_request(user_input):
+            return respond(_app.suggest_productive())
 
         # ── Unified model selection (Phase 1.4) ────────────────────────────
         # Single authoritative model-selector component that evaluates deterministic

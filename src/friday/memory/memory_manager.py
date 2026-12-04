@@ -371,7 +371,11 @@ def handle_explicit_memory(text: str) -> str | None:
             return f"I'll remember that your {label} is {value}."
         return "I couldn't store that as a personal fact."
     if recall_fact:
-        label = canonical_fact_key(recall_fact[1])
+        raw_label = re.sub(
+            r"\s+(?:now|currently|these days|as of now)$", "",
+            recall_fact[1].strip(), flags=re.IGNORECASE,
+        )
+        label = canonical_fact_key(raw_label)
         prefs = get_user_preferences()
         value = lookup_preference(prefs, f"fact:personal:{label}") or lookup_preference(prefs, label)
         if value:
@@ -391,6 +395,76 @@ def handle_explicit_memory(text: str) -> str | None:
     if command and command.startswith("forget"):
         return forget_memory(command, target)[1]
     return None
+
+# ── contextual correction with verified readback ────────────────────────────
+_CORRECTION_TO_RE = re.compile(
+    r"^\s*(?:actually\s*[,\-]?\s*)?(?:please\s+)?"
+    r"(?:change|set|switch|update|turn|replace)\s+"
+    r"(?:it|that|this|the\s+[\w-]+|my\s+[\w-]+)\s*(?:to|into)\s+(.+?)\s*[?!.]*$",
+    re.IGNORECASE,
+)
+_CORRECTION_MAKE_RE = re.compile(
+    r"^\s*(?:actually\s*[,\-]?\s*)?(?:make|set)\s+(?:it|that|this)\s+(.+?)\s*[?!.]*$",
+    re.IGNORECASE,
+)
+
+
+def _correction_target(history: list[tuple[str, str]]) -> str | None:
+    """Find the most recent personal-fact label a correction refers to."""
+    for question, answer in reversed(history):
+        recall = re.match(r"^Your\s+(.+?)\s+is\s+.+?[.!?]?$", answer.strip(), re.IGNORECASE)
+        if recall:
+            return recall.group(1).strip()
+        query = re.match(r"^what(?:'s| is)\s+my\s+(.+?)\s*[?!.]*$", question.strip(), re.IGNORECASE)
+        if query:
+            return query.group(1).strip()
+        command, target = parse_memory_command(question.strip())
+        if command == "remember" and target:
+            fact = re.sub(r"^[\s,;:.]+", "", target.strip())
+            fact = re.sub(r"^that\s+", "", fact, flags=re.IGNORECASE).strip()
+            personal = _PERSONAL_FACT.fullmatch(fact)
+            if personal:
+                return personal["key"].strip()
+    return None
+
+
+def handle_correction(text: str, history: list[tuple[str, str]]) -> str | None:
+    """Apply a contextual fact correction, verified by readback.
+
+    A failed update never mutates the stored fact; success is confirmed by
+    reading the value back from persistent storage.
+    """
+    if not history or not is_memory_enabled():
+        return None
+    stripped = text.strip()
+    new_value = None
+    match = _CORRECTION_TO_RE.match(stripped)
+    if match:
+        new_value = match.group(1).strip()
+    else:
+        make_match = _CORRECTION_MAKE_RE.match(stripped)
+        if make_match:
+            new_value = make_match.group(1).strip()
+    if not new_value or _is_incomplete_value(new_value) or len(new_value) > 200:
+        return None
+    label = _correction_target(history)
+    if not label:
+        return None
+    canonical = canonical_fact_key(label)
+    key = f"fact:personal:{canonical}"
+    prefs = get_user_preferences()
+    old = lookup_preference(prefs, key)
+    if not should_store_memory(new_value, "Recorded.")[0]:
+        return f"I couldn't update that, so your {label} is still {old or 'unchanged'}."
+    # Drop a differently-spelled duplicate key so recall is unambiguous.
+    for stored_key in list(prefs):
+        suffix = stored_key[len("fact:personal:"):] if stored_key.startswith("fact:personal:") else stored_key
+        if stored_key != key and canonical_fact_key(suffix) == canonical:
+            delete_preference(stored_key)
+    if set_preference(key, new_value) and get_user_preferences().get(key) == new_value:
+        return f"Got it — I've updated that. Your {label} is now {new_value}."
+    return f"I couldn't update that, so your {label} is still {old or 'unchanged'}."
+
 
 def search_memory(query: str, min_score: float = 0.25) -> list:
     """Return top-5 most semantically similar stored user messages."""

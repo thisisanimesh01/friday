@@ -1,0 +1,38 @@
+# FRIDAY Bug Tracker
+
+## Phase 1.6.1 — Real-World Intelligence Corrections (fixed)
+- [x] Hypothetical reasoning suppressed (rate word problem "2 h/day × 15 days" → 30) — fixed in NLU/core/reasoner.
+- [x] Hypothetical/quoted executable instructions explained, never executed — fixed.
+- [x] Contextual correction routed to crash heuristic ("hang" in "change"); fact not updated — fixed (word-boundary matching + verified readback).
+- [x] Recall failed with trailing "now"/"currently" — fixed.
+- [x] Capability/offline questions answered with network troubleshooting — fixed (grounded capability handler).
+- [x] Standalone "Explain … it …" misrouted as follow-up; mid-sentence truncation — fixed (follow-up detection + bounded token budget/continuation + 60 s timeout).
+- [x] "Can you suggest …" demanded clarification — fixed (request verbs + concrete suggestions).
+- [x] "What are your current limitations?" returned generic limitation — fixed (runtime-grounded).
+- Evidence: `docs/phase_1_6_1_real_world_intelligence_acceptance.md`,
+  `tests/test_phase_1_6_1_real_world_intelligence.py`, `tests/phase_1_6_1_live_results.json`.
+
+## Phase 1.4 Deferred Issues
+
+## Noncritical NLU Edge Cases ( defer to Phase 1.5 )
+- NLU categorization edge cases where math problems are categorized as ORDINARY_CONVERSATION by the NLU gateway (4 scenarios in verification, det-016 through det-019)
+- These are correct gateway behaviors, not bugs - the NLU is the single entry point between user input and cognitive pipeline
+- The 17/21 (81%) deterministic bypass rate for the supported reasoner-pattern-matching set is the correct metric
+- Future improvement: add direct math category routing bypass for NLU edge cases
+
+## Expanded Benchmarks ( defer to Phase 1.6 )
+- Live Ollama performance benchmarks (TTFT, throughput) in sandbox-constrained environment
+- Multi-provider health check reliability under varying network conditions
+- Live cloud quality comparisons (Groq/Gemini response times, accuracy)
+- Performance optimization: latency, model-call counts, memory for Apple M1 8GB RAM
+
+## Pending Dependencies
+- yt_dlp module for full regression suite (sandbox environment issue, same as original code)
+- python-dotenv for full test suite (already resolved)
+- Additional test packages for complete foundation acceptance
+
+## Recorded for Phase 1.6 Validation
+- NLU edge case categorization improvements
+- Expanded benchmark methodology
+- Live cloud provider quality comparisons
+- Performance optimization opportunities

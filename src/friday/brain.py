@@ -43,7 +43,7 @@ logger = get_logger("Brain")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
-OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "20"))
+OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "60"))
 OLLAMA_STRICT_OFFLINE = os.getenv("OLLAMA_STRICT_OFFLINE", "false").lower() in ("1", "true", "yes")
 OLLAMA_STREAM = os.getenv("OLLAMA_STREAM", "true").lower() in ("1", "true", "yes")
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "2048"))
@@ -295,6 +295,24 @@ def _clean_model_stream(chunks: Generator[str, None, None]) -> Generator[str, No
         chunks.close()
 
 
+_EXTENDED_PREDICT = (
+    "detail", "story", "explain", "code", "python", "write", "list", "how",
+    "why", "what", "describe", "compare", "summary", "summarize", "suggest",
+)
+
+
+def _num_predict(prompt: str) -> int:
+    """Bounded generation budget: larger for explanatory asks, capped overall."""
+    env = os.getenv("OLLAMA_NUM_PREDICT")
+    if env:
+        try:
+            return max(64, min(1200, int(env)))
+        except ValueError:
+            pass
+    low = (prompt or "").lower()
+    return 900 if any(k in low for k in _EXTENDED_PREDICT) else 512
+
+
 def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str, None, None]:
     """Stream response tokens progressively. Yields string chunks.
 
@@ -344,7 +362,7 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
     messages.append({"role": "system", "content": guidance})
     messages.append({"role": "user", "content": local_prompt})
 
-    def _stream_ollama() -> Generator[str, None, None]:
+    def _stream_ollama(messages, num_predict, state, repeat_penalty=1.1) -> Generator[str, None, None]:
         url = f"{OLLAMA_BASE_URL}/api/chat"
         data = {
             "model": OLLAMA_MODEL,
@@ -354,11 +372,8 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
                 "num_ctx": OLLAMA_NUM_CTX,
                 "temperature": 0.7,
                 "top_p": 0.9,
-                "repeat_penalty": 1.1,
-                "num_predict": int(
-                    os.getenv("OLLAMA_NUM_PREDICT")
-                    or (512 if any(k in prompt.lower() for k in ("detail", "story", "explain", "code", "python", "write", "list")) else 160)
-                ),
+                "repeat_penalty": repeat_penalty,
+                "num_predict": num_predict,
             },
             "keep_alive": OLLAMA_KEEP_ALIVE,
         }
@@ -374,18 +389,40 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
                 if content:
                     yield content
                 if chunk.get("done", False):
+                    state["done_reason"] = chunk.get("done_reason", "stop")
                     break
         finally:
             res.close()
 
     if local_context or LLM_PROVIDER in ("ollama", "auto"):
         emitted = False
+        state: dict[str, str] = {}
+        partial: list[str] = []
         try:
-            for chunk in _clean_model_stream(_stream_ollama()):
+            for chunk in _clean_model_stream(
+                _stream_ollama(messages, _num_predict(prompt), state)
+            ):
                 emitted = True
+                partial.append(chunk)
                 yield chunk
             if not emitted:
                 yield PROVIDER_UNAVAILABLE
+                return
+            # A length-limited generation is completed with exactly one bounded
+            # continuation, so answers end naturally instead of mid-sentence.
+            if state.get("done_reason") == "length" and "".join(partial).rstrip()[-1:] not in ".!?":
+                continuation = _stream_ollama(
+                    messages
+                    + [{"role": "assistant", "content": "".join(partial)},
+                       {"role": "user",
+                        "content": "Continue seamlessly from the exact point where the "
+                                   "previous message stopped. Output only the remaining "
+                                   "text. Do not repeat, restart, or paraphrase earlier "
+                                   "sentences."}],
+                    _num_predict(prompt), {}, repeat_penalty=1.3,
+                )
+                for chunk in _clean_model_stream(continuation):
+                    yield chunk
             return
         except Exception as exc:
             logger.warning("Ollama stream failed (%s).", type(exc).__name__)

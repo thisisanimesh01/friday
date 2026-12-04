@@ -8,6 +8,17 @@ _FOLLOW_UP = re.compile(
     r"^(?:why[?!.]*$|how so[?!.]*$|continue|go on|what else|another example|"
     r"tell me more|give (?:me )?another example|can you elaborate)\b"
 )
+# A follow-up only when the *object* of the request is itself a reference
+# ("explain it", "describe that more simply"). A real subject such as
+# "explain photosynthesis ... why it matters" is a standalone question.
+_FOLLOWUP_OBJECT = re.compile(
+    r"^(?:(?:can|could|would) you\s+)?(?:compare|describe|explain|"
+    r"tell me more about|elaborate on)\s+"
+    r"(?:it|that|this|them|those|these|the former|the latter|"
+    r"the first one|the second one|the previous answer)\b"
+    r"(?:\s+(?:more|simply|again|better|fully|further|in detail|once more))?",
+    re.IGNORECASE,
+)
 _CORRECTION = re.compile(
     r"^(?:actually[ ,]+|sorry[ ,]+i meant\b|i meant\b|no[ ,]+i meant\b|"
     r"correction\b|make that\b|instead[ ,])"
@@ -52,11 +63,7 @@ def select_context(text: str, history: list[tuple[str, str]]) -> list[tuple[str,
 def is_conversational_followup(text: str) -> bool:
     """Recognize language-only follow-ups that may otherwise look ambiguous."""
     query = text.casefold().strip()
-    return bool(
-        _FOLLOW_UP.match(query)
-        or re.match(r"^(?:(?:can|could|would) you )?(?:compare|describe|explain)\s", query)
-        and _REFERENCE.search(query)
-    )
+    return bool(_FOLLOW_UP.match(query) or _FOLLOWUP_OBJECT.match(query))
 
 
 _ACTION_CLAUSE = re.compile(
