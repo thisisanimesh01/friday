@@ -99,6 +99,15 @@ _TEMPORAL_RE = re.compile(
     r"years?|yrs?|decades?|centuries?|s|m|h|d|w)\b\s*\??",
     re.IGNORECASE)
 
+# Rate word problem: "for 2 hours every day ... in 15 days" -> 2 * 15 = 30 hours.
+_RATE_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:every|per|each|a)\s*"
+    r"(day|week|hour|minute|month|year)s?"
+    r".*?\bin\s+(\d+(?:\.\d+)?)\s*"
+    r"(days?|weeks?|hours?|hrs?|minutes?|mins?|months?|years?)\b",
+    re.IGNORECASE,
+)
+
 # Compound: "X <op> Y, then <op> Z?" (two-step arithmetic)
 _COMPOUND_RE = re.compile(
     r"what is\s*(\d+(?:\.\d+)?)\s*(plus|minus|times|multiplied by|divided by|\+|-|\*|/|"
@@ -245,6 +254,12 @@ class Reasoner:
                                     f"speed = distance/time = {_fmt(speed)} m/s"],
                              facts=[KnownFact(norm, "user")])
 
+        # 7c. Rate word problem ("for N hours every day ... in M days").
+        m = _RATE_RE.search(norm)
+        if m:
+            return self._rate(float(m.group(1)), m.group(2), m.group(3),
+                              float(m.group(4)), m.group(5), norm)
+
         # 7b. Temporal conversion ("N <unit> in <unit>").
         m = _TEMPORAL_RE.search(norm)
         if m:
@@ -317,6 +332,38 @@ class Reasoner:
         return ReasoningResult(category=ProblemCategory.INSUFFICIENT,
                                strategy=Strategy.LIMITATION, answer=msg,
                                verified=True, provenance="deterministic")
+
+    @staticmethod
+    def _rate(value, rate_unit, period, count, count_unit, norm) -> ReasoningResult:
+        """Multiply a per-period rate by a matching number of periods."""
+
+        def dim(u: str) -> str:
+            u = u.lower().strip()
+            if u.startswith("d"):
+                return "day"
+            if u.startswith("w"):
+                return "week"
+            if u.startswith("h"):
+                return "hour"
+            if u.startswith("m"):
+                return "minute" if u.startswith("mi") else "month"
+            if u.startswith("y"):
+                return "year"
+            if u.startswith("s"):
+                return "second"
+            return u
+
+        if dim(period) != dim(count_unit):
+            return Reasoner._limit("I couldn't match those time units.")
+        ans = value * count
+        unit = rate_unit.lower().strip()
+        return Reasoner._det(
+            ProblemCategory.WORD_PROBLEM,
+            f"{_fmt(ans)} {unit}",
+            steps=[f"rate = {_fmt(value)} {unit} per {period}",
+                   f"periods = {_fmt(count)} {count_unit}",
+                   f"{_fmt(value)} * {_fmt(count)} = {_fmt(ans)} {unit}"],
+            facts=[KnownFact(norm, "user")])
 
     @staticmethod
     def _temporal(val, from_u, to_u, norm) -> ReasoningResult:
@@ -420,99 +467,129 @@ class Reasoner:
     @staticmethod
     def _heuristic(norm: str) -> Optional[ReasoningResult]:
         low = norm.lower()
+
+        def has(*words: str) -> bool:
+            """Whole-word match so 'change' never trips the 'hang' rule."""
+            return any(re.search(rf"\b{re.escape(w)}\b", low) for w in words)
+
         # Decision: "should I X or Y" / "X or Y?" -> recommend the lower-risk option.
         if re.search(r"\bshould i\b.*\bor\b|\bwhich\b.*\bor\b", low):
             # Prefer non-destructive / lower-risk first option.
-            if "restart" in low and "reinstall" in low:
+            if has("restart") and has("reinstall"):
                 return Reasoner._det(ProblemCategory.DECISION, "Restart first.",
                                      steps=["Restart is lower-risk than reinstall."],
                                      facts=[KnownFact(norm, "user")])
-            if "close" in low and ("add" in low or "ram" in low):
+            if has("close") and (has("add") or has("ram")):
                 return Reasoner._det(ProblemCategory.DECISION, "Close apps to free memory first.",
                                      steps=["Closing apps is immediate and non-destructive."],
                                      facts=[KnownFact(norm, "user")])
-            if "delete" in low and "compress" in low:
+            if has("delete") and has("compress"):
                 return Reasoner._det(ProblemCategory.DECISION, "Compress or archive before deleting.",
                                      steps=["Compression preserves data; deletion is irreversible."],
                                      facts=[KnownFact(norm, "user")])
-            if "stop" in low and "continue" in low:
+            if has("stop") and has("continue"):
                 return Reasoner._det(ProblemCategory.DECISION, "Stop usage to avoid damage.",
                                      steps=["Continuing under overheating risks damage."],
                                      facts=[KnownFact(norm, "user")])
-            if "close" in low and "dim" in low:
+            if has("close") and has("dim"):
                 return Reasoner._det(ProblemCategory.DECISION, "Close apps and dim the screen.",
                                      steps=["Both reduce battery drain; do both."],
                                      facts=[KnownFact(norm, "user")])
-            if "wait" in low and "switch" in low:
+            if has("wait") and has("switch"):
                 return Reasoner._det(ProblemCategory.DECISION, "Switch networks if the download is stalled.",
                                      steps=["A stalled download benefits from a network switch."],
                                      facts=[KnownFact(norm, "user")])
-            if "kill" in low and "reboot" in low:
+            if has("kill") and has("reboot"):
                 return Reasoner._det(ProblemCategory.DECISION, "Kill the hung process first.",
                                      steps=["Killing one process is less disruptive than rebooting."],
                                      facts=[KnownFact(norm, "user")])
-            if "update" in low and "replace" in low:
+            if has("update") and has("replace"):
                 return Reasoner._det(ProblemCategory.DECISION, "Update drivers first.",
                                      steps=["Driver update is lower-cost than hardware replacement."],
                                      facts=[KnownFact(norm, "user")])
-            if "add" in low and "close" in low:
+            if has("add") and has("close"):
                 return Reasoner._det(ProblemCategory.DECISION, "Close background apps first.",
                                      steps=["Freeing memory is immediate; adding RAM is costly."],
                                      facts=[KnownFact(norm, "user")])
         # Decision: tool vs model for a category.
-        if ("model" in low or "tool" in low) and \
-                any(k in low for k in ("math", "percentage", "calculator", "unit conversion", "date", "calendar", "fact", "system")):
-            if any(k in low for k in ("math", "percentage", "calculator", "unit conversion")):
+        if (has("model", "tool")) and \
+                has("math", "percentage", "calculator", "unit conversion", "date",
+                    "calendar", "fact", "system"):
+            if has("math", "percentage", "calculator", "unit conversion"):
                 return Reasoner._det(ProblemCategory.DECISION, "Use the deterministic calculator/tool.",
                                      steps=["Verifiable computation -> deterministic tool."],
                                      facts=[KnownFact(norm, "user")])
-            if "date" in low or "calendar" in low:
+            if has("date", "calendar"):
                 return Reasoner._det(ProblemCategory.DECISION, "Use the calendar tool.",
                                      steps=["Authoritative date -> calendar tool."],
                                      facts=[KnownFact(norm, "user")])
             return Reasoner._det(ProblemCategory.DECISION, "Use the deterministic tool for factual queries.",
                                  steps=["Authoritative fact -> tool over model."],
                                  facts=[KnownFact(norm, "user")])
+        # Explanatory / educational questions are not troubleshooting; let the
+        # model answer them instead of firing a symptom heuristic.
+        if re.match(
+            r"^\s*(?:explain|describe|define|teach|tell me about|what is|what are|"
+            r"what was|what does|how does|how do|why does|why do|"
+            r"give me an overview|walk me through)\b",
+            low,
+        ):
+            return None
         # Troubleshooting: map symptom -> first diagnostic step (genuine heuristic).
         checks = [
-            (("slow", "sluggish", "lag"), "Check CPU and memory usage; close background processes."),
-            (("wi-fi", "wifi", "wireless", "internet", "network", "connect"), "Check the network connection; restart the router or device."),
-            (("crash", "crashing", "unresponsive", "freeze", "hang"), "Check the error log and memory usage; restart the app."),
-            (("battery", "drain"), "Check battery usage by app; close background apps and lower brightness."),
-            (("disk", "storage", "full"), "Free disk space; delete or compress unused files and clear cache."),
-            (("overheat", "overheating", "temperature", "fan"), "Check cooling and vents; reduce load and clean dust."),
-            (("audio", "sound", "volume"), "Check the output device and volume; verify mute settings."),
-            (("bluetooth", "pair"), "Check Bluetooth is on; restart pairing and the device."),
-            (("keyboard", "mouse", "input"), "Check the device connection and driver; restart input services."),
-            (("update", "upgrade"), "Check network and storage; retry the update and read the error log."),
-            (("print",), "Check the printer queue, connection, and driver."),
-            (("camera",), "Check camera permission and driver; verify the device is detected."),
-            (("download",), "Check the network connection and server; retry or switch networks."),
-            (("startup", "boot"), "Examine startup processes and memory; disable unnecessary launch items."),
+            (("slow", "sluggish", "lag", "laggy"),
+             "Check CPU and memory usage; close background processes."),
+            (("wi-fi", "wifi", "wireless", "internet", "network", "connected",
+              "connection", "connectivity"),
+             "Check the network connection; restart the router or device."),
+            (("crash", "crashes", "crashing", "crashed", "unresponsive", "freeze",
+              "freezes", "frozen", "hang", "hangs", "hanging"),
+             "Check the error log and memory usage; restart the app."),
+            (("battery", "drain", "draining"),
+             "Check battery usage by app; close background apps and lower brightness."),
+            (("disk", "storage", "full"),
+             "Free disk space; delete or compress unused files and clear cache."),
+            (("overheat", "overheating", "temperature", "fan"),
+             "Check cooling and vents; reduce load and clean dust."),
+            (("audio", "sound", "volume"),
+             "Check the output device and volume; verify mute settings."),
+            (("bluetooth", "pair", "pairing"),
+             "Check Bluetooth is on; restart pairing and the device."),
+            (("keyboard", "mouse", "input"),
+             "Check the device connection and driver; restart input services."),
+            (("update", "updates", "upgrade", "upgrades"),
+             "Check network and storage; retry the update and read the error log."),
+            (("print", "printer", "printing"),
+             "Check the printer queue, connection, and driver."),
+            (("camera",),
+             "Check camera permission and driver; verify the device is detected."),
+            (("download", "downloads", "downloading"),
+             "Check the network connection and server; retry or switch networks."),
+            (("startup", "boot", "booting"),
+             "Examine startup processes and memory; disable unnecessary launch items."),
         ]
         for keys, advice in checks:
-            if any(k in low for k in keys):
+            if has(*keys):
                 return Reasoner._det(ProblemCategory.ANALYTICAL, advice,
                                      steps=[f"Symptom: {norm}", f"First step: {advice}"],
                                      facts=[KnownFact(norm, "user")])
         # Decisions: tool vs model, local vs cloud, restart vs reinstall.
-        if "offline" in low and ("local" in low or "cloud" in low):
+        if has("offline") and (has("local") or has("cloud")):
             return Reasoner._det(ProblemCategory.DECISION,
                                  "Use local inference when offline.",
                                  steps=["Offline -> cloud unavailable -> use local."],
                                  facts=[KnownFact(norm, "user")])
-        if ("math" in low or "percentage" in low or "calculator" in low) and \
-                ("model" in low or "tool" in low):
+        if (has("math", "percentage", "calculator")) and has("model", "tool"):
             return Reasoner._det(ProblemCategory.DECISION,
                                  "Use the deterministic calculator/tool for math.",
                                  steps=["Verifiable math -> deterministic tool over model."],
                                  facts=[KnownFact(norm, "user")])
-        if ("date" in low or "calendar" in low) and ("model" in low or "tool" in low):
+        if (has("date", "calendar")) and has("model", "tool"):
             return Reasoner._det(ProblemCategory.DECISION,
                                  "Use the calendar tool for date facts.",
                                  steps=["Authoritative date -> calendar tool over model."],
                                  facts=[KnownFact(norm, "user")])
-        if "restart" in low and ("reinstall" in low or "crash" in low):
+        if has("restart") and (has("reinstall") or has("crash")):
             return Reasoner._det(ProblemCategory.DECISION,
                                  "Restart first; reinstall only if the issue persists.",
                                  steps=["Restart is lower-risk than reinstall."],

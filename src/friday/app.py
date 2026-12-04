@@ -171,6 +171,144 @@ def answer_runtime_state_question(user_input: str) -> str | None:
     return None
 
 
+def _detect_application(text: str) -> str | None:
+    """Return a known application name mentioned in ``text`` (no execution)."""
+    from friday.cognition.nlu import _APP_NAMES
+
+    lowered = text.casefold()
+    for app in sorted(_APP_NAMES, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(app.casefold())}\b", lowered):
+            return app
+    return None
+
+
+def is_capability_question(text: str) -> bool:
+    """True for questions about FRIDAY's abilities, limits or offline reach."""
+    q = (text or "").casefold().strip()
+    if re.search(r"\byour (?:current )?(?:limitations?|capabilities|abilities)\b", q):
+        return True
+    if re.search(r"\bwhat (?:can|could) you (?:actually )?do\b", q):
+        return True
+    if re.search(r"\bwhat are you (?:able|capable) (?:to|of)\b", q):
+        return True
+    offline = r"(?:offline|without (?:the )?internet|no internet)"
+    if re.search(rf"{offline}.*\b(?:can you do|do you do|capabilities|work)\b", q):
+        return True
+    if re.search(rf"\b(?:can you do|do you do|capabilities)\b.*{offline}", q):
+        return True
+    return False
+
+
+def answer_capability_question(user_input: str) -> str | None:
+    """Ground capability/limitation answers in actual runtime state.
+
+    Never fabricates capabilities or execution success: the summary is derived
+    from the live operating mode, local model, memory/permission state and
+    connectivity.
+    """
+    if not is_capability_question(user_input):
+        return None
+    mode = runtime_mode.get_mode()
+    internet = mode not in ("offline", "private") and runtime_mode.check_internet_available()
+    provider = runtime_mode.cloud_provider_available()
+    model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    memory = "on" if is_memory_enabled() else "off"
+    parts = [f"I'm running in {mode.upper()} mode on the local {model} model."]
+    parts.append(
+        "I can answer questions and explain concepts, do arithmetic and unit/time "
+        "conversions, remember and recall your preferences (memory is "
+        f"{memory}), open and control local apps, and work with files and system "
+        "information on this Mac."
+    )
+    if mode == "private":
+        parts.append("This is a private session, so external networking is blocked.")
+    elif internet:
+        parts.append("The internet is available, so I can also fetch live information.")
+    else:
+        parts.append(
+            "Without the internet I can't browse the web or fetch live data, but the "
+            "local capabilities above still work."
+        )
+    if not provider and mode not in ("offline", "private"):
+        parts.append("No cloud model is available, so I stay on local inference.")
+    parts.append(
+        "I never claim to have opened an app or run a command unless a real tool result "
+        "backs it, and I ask before taking consequential actions."
+    )
+    return " ".join(parts)
+
+
+_SUGGESTION_RE = re.compile(
+    r"\bsuggest\b.*\b(?:productive|something to do|things to do|activity|activities)\b"
+    r"|\bsomething productive\b"
+    r"|\bwhat (?:should|can) i do\b.*\b(?:today|now|bored)\b",
+    re.IGNORECASE,
+)
+
+
+def is_suggestion_request(text: str) -> bool:
+    return bool(_SUGGESTION_RE.search(text or ""))
+
+
+def suggest_productive() -> str:
+    """Return concrete, general productive suggestions (no clarification)."""
+    return (
+        "Here are a few productive things you could do today: "
+        "clear one small task you've been putting off (10–15 minutes); "
+        "take a 20-minute walk to reset your focus; "
+        "read a chapter or an article on something you're curious about; "
+        "tidy one surface or your desk for a quick sense of progress; "
+        "learn one new thing, like a keyboard shortcut or a new recipe; "
+        "or write down tomorrow's top three priorities."
+    )
+
+
+def explain_hypothetical(text: str) -> str:
+    """Explain a hypothetical without executing anything."""
+    app = _detect_application(text)
+    base = "That's a hypothetical, so I won't run anything. "
+    if app:
+        return base + (
+            f"If you did open {app}, it would launch the {app} app on this Mac. "
+            "I'd only actually do that if you asked me to."
+        )
+    return base + "I'm happy to talk through what would happen, but I won't carry out the action."
+
+
+def _describe_command(command: str) -> str:
+    low = command.strip().casefold()
+    app = _detect_application(command)
+    if re.match(r"^(?:open|launch|start)\b", low) and app:
+        return f"open the {app} app"
+    if re.match(r"^(?:delete|remove|empty)\b", low):
+        return "perform that file operation"
+    if re.match(r"^(?:run|execute)\b", low):
+        return "run that command"
+    return "carry out that command"
+
+
+def explain_quoted(text: str) -> str | None:
+    """Explain a quoted command when the user asks what it means."""
+    q = (text or "").strip()
+    match = re.search(
+        r"(?:explain|what does|what is the meaning of|describe)\b.*?"
+        r"(?:command\s*)?['\"`]([^'\"`]+)['\"`]",
+        q, re.IGNORECASE,
+    )
+    if not match:
+        match = re.search(
+            r"(?:explain|what does)\s+(?:the\s+)?command\s+(.+?)\s+means?",
+            q, re.IGNORECASE,
+        )
+    if not match:
+        return None
+    command = match.group(1).strip()
+    return (
+        f"The command '{command}' is an instruction to {_describe_command(command)}. "
+        "I won't execute it — I'm just explaining what it means."
+    )
+
+
 def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
     """Format bounded, non-sensitive conversational reference data."""
     from friday.cognition.contextual_interpretation import select_context

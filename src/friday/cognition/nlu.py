@@ -95,6 +95,15 @@ _INDIRECT_ACTION_RE = re.compile(
     r"i'd like you to|i would like you to|go ahead and)\b",
     re.IGNORECASE,
 )
+# Polite requests that ask for information/suggestions rather than an action.
+# These are ordinary conversation, never a targetless action. "help" is
+# deliberately excluded so a bare "can you help me?" stays ambiguous.
+_REQUEST_VERB_RE = re.compile(
+    r"^\s*(?:suggest|explain|describe|tell|recommend|give|list|show|define|"
+    r"summari[sz]e|compare|name|state|provide|share|recite|translate|"
+    r"remind|elaborate|clarify|confirm)\b",
+    re.IGNORECASE,
+)
 # Vague imperatives / questions with no concrete target -> ambiguous.
 _VAGUE_IMPERATIVE_RE = re.compile(
     r"^\s*(?:"
@@ -251,6 +260,11 @@ class NaturalLanguageInterpreter:
                                            offset + m_app.start("app"), offset + m_app.end("app"))],
                     provenance="semantic", confidence=0.7,
                 )
+            # A polite request for information/suggestions is ordinary
+            # conversation, not a targetless action.
+            if _REQUEST_VERB_RE.match(normalized[offset:]):
+                return self._make(original, normalized, IntentCategory.ORDINARY_CONVERSATION,
+                                  provenance="semantic", confidence=0.5)
             # Polite request without a concrete target is ambiguous.
             return self._make(original, normalized, IntentCategory.AMBIGUOUS,
                               ambiguous=True,
