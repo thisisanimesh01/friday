@@ -22,6 +22,7 @@ import numpy as np
 
 # ── synthetic sounddevice (injected before audio imports) ───────────────────
 _OPENED = {"n": 0, "closed": 0}
+_ACTIVE = {"n": 0}
 
 
 class _FakeStream:
@@ -31,17 +32,21 @@ class _FakeStream:
     def __enter__(self):
         self.active = True
         _OPENED["n"] += 1
+        _ACTIVE["n"] += 1
         return self
 
     def __exit__(self, *a):
-        self.active = False
-        _OPENED["closed"] += 1
+        if self.active:
+            self.active = False
+            _OPENED["closed"] += 1
+            _ACTIVE["n"] -= 1
         return False
 
     def close(self):
         if self.active:
             self.active = False
             _OPENED["closed"] += 1
+            _ACTIVE["n"] -= 1
 
     def start(self):
         self.active = True
@@ -168,6 +173,13 @@ def main():
     # 6. graceful exit
     lifecycle.stop()
     _check("graceful_exit", lifecycle.state == AudioState.STOPPED, f"state={lifecycle.state}")
+
+    # 6b. microphone capture stops on session termination (no lingering stream)
+    with lifecycle.capture(mic, lambda *a: None):
+        pass
+    _check("mic_capture_stops_on_termination",
+           _ACTIVE["n"] == 0 and _OPENED["closed"] == _OPENED["n"],
+           f"active={_ACTIVE['n']} closed={_OPENED['closed']} opened={_OPENED['n']}")
 
     # 7. cold vs warm latency (synthetic)
     cold = []

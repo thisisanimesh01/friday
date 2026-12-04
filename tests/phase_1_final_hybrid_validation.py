@@ -124,6 +124,31 @@ def main():
     fabricated = any(c in low for c in ("launched successfully", "i've opened", "i opened"))
     _check("no_fabricated_execution", not fabricated, "")
 
+    # 9. authorization enforcement (synthetic action dispatch)
+    import re as _re
+
+    disp = {"n": 0}
+
+    class _R:
+        success = True
+        executed = True
+
+    def _fake_route(text, expected_operation=None):
+        if _re.match(r"^open\s+\w", text or "", _re.I):
+            disp["n"] += 1
+            return True, _R()
+        return False, None
+
+    app.route_macos_intent = _fake_route
+    app.format_action_result = lambda r: "[synthetic] launched"
+    get_core().process_turn("I won't open Safari.", SessionContext())
+    neg = disp["n"]
+    disp["n"] = 0
+    get_core().process_turn("Could you open Safari?", SessionContext())
+    exp = disp["n"]
+    _check("authorization_negated_no_dispatch", neg == 0, f"dispatch={neg}")
+    _check("authorization_explicit_dispatch", exp == 1, f"dispatch={exp}")
+
     checks = [v for v in results.values() if isinstance(v, dict) and "pass" in v]
     passed = sum(1 for v in checks if v["pass"])
     total = len(checks)

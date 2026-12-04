@@ -1,12 +1,13 @@
 # FRIDAY Roadmap Update
 
-## Phase 1 Final — Voice and HYBRID Acceptance (current)
+## Phase 1 Final — Voice and HYBRID Acceptance (closure)
 - ✅ Conditional English text acceptance: 13/15 dry-run, 1924 regression, safety/authorization pass, PR #172 merged.
-- ✅ Voice readiness (synthetic fixtures): 10/10 — mic init, STT, endpointing, TTS 1.14x, playback, recovery, self-listening prevention, cancellation, cleanup.
-- ✅ HYBRID routing (simulated providers): 9/9 — deterministic/local/cloud-when-authorized/private-never-cloud/graceful-offline/no-duplicate/no-fabrication.
-- ⚠️ Unresolved (tracked, no sentence-specific patches): multi-turn arithmetic (900−200≠700); "Which fruit do I prefer?" recall.
-- 🔗 Issue #173 (milestone #2); branch `test/friday-phase-1-final-acceptance`; PR with exact-SHA CI.
-- ⏳ Awaiting user physical mic/playback acceptance; milestone #2 stays open. No merge without approval.
+- ✅ Physical voice acceptance (user): avg **6.67/10** — sustained mic conversation, recovery, arithmetic, memory, negation, playback; STT/naturalness need hardening.
+- ✅ Voice readiness (synthetic): 11/11 (incl. mic capture stops on termination).
+- ✅ HYBRID routing (simulated): 11/11 (incl. authorization dispatch); live hosted validation deferred/unverified.
+- ⚠️ Unresolved assigned: multi-turn arithmetic → Phase 1 reasoning; "which … prefer" recall → Phase 3; honorifics/questions → Phase 2; factual accuracy → Phase 8; STT/utterance/goodbye/capability → Phase 1 hardening.
+- 🔗 Issue #173 / PR #174 (milestone #2); exact-SHA CI verified; merge only if gates pass.
+- ⏳ Closure pending merge + post-merge CI; milestone #2 closes with conditional acceptance. Hindi/Phase 2 not started.
 
 ## Phase 1.6.2 — Generalization and Integrity (current)
 - ✅ Generalized rate reasoning ("for N days" / "in N days", varied units/quantities); harmless hypotheticals route to the local model.

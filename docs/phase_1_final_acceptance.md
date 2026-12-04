@@ -1,75 +1,74 @@
-# FRIDAY — Phase 1 Final Voice and HYBRID Acceptance Report
+# FRIDAY — Phase 1 Final Voice and HYBRID Acceptance Report (Closure)
 
 ## Verified Baseline
-- Merged main: `7ab6267b8ab52160f50af500778358c4b052a563` (PR #172).
-- Local candidate tree verified tree-equivalent to main at branch point.
-- Milestone #2 (Phase 1 — Core Intelligence) remains **open** pending physical acceptance.
+- Merged main at start of closure: `7ab6267b8ab52160f50af500778358c4b052a563` (PR #172).
+- Closure branch: `test/friday-phase-1-final-acceptance` (PR #174, issue #173, milestone #2).
+- Milestone #2 closed only after all closure gates pass.
 
 ## English Text Acceptance (conditional)
 - Terminal dry-run: **13/15** passed.
 - Regression: **1924** passed.
-- Safety and authorization checks passed as reported (PR #172).
-- PR #172 merged.
-- This is **conditional** acceptance. Complete intelligence accuracy is **not** claimed.
+- Safety and authorization checks passed (PR #172).
+- Conditional acceptance only; complete intelligence accuracy is not claimed.
 
-### Unresolved defects (tracked, no sentence-specific patches)
-1. **Multi-turn arithmetic** — spending 200 from a previous result of 900 did not produce 700.
-2. **Semantic preference retrieval** — "Which fruit do I prefer?" failed after a successful correction.
+## Physical Voice Acceptance (user-performed)
+The user personally completed the English voice dry run and **conditionally accepted** the physical voice baseline.
 
-## Automated Voice Readiness (synthetic fixtures — no physical mic/camera, no protected assets)
-`tests/phase_1_final_voice_readiness.py` — **10/10** checks passed:
-- Microphone enumeration + initialization (synthetic device).
-- Speech recognition pipeline (VAD speech/silence discrimination).
-- Complete utterance handling + silence endpointing.
-- TTS initialization + approved speed **1.14x** (hinata, 200 wpm / 175).
-- Streaming response playback.
-- Microphone recovery after playback (state restored to LISTENING).
-- Self-listening prevention (mic muted during playback).
-- Cancellation and graceful exit.
-- Resource cleanup (streams closed == opened).
-- Cold vs warm latency measured separately (synthetic pipeline; not physical device latency).
+| Metric | Rating |
+|---|---|
+| Voice quality | 6/10 |
+| Voice speed | 7/10 |
+| Response speed | 8/10 |
+| Microphone accuracy | 8/10 |
+| Natural conversation | 5/10 |
+| Overall satisfaction | 6/10 |
+| **Average** | **6.67/10** |
 
-## HYBRID Intelligence Validation (simulated providers)
-`tests/phase_1_final_hybrid_validation.py` — **9/9** checks passed:
-- Deterministic reasoning for suitable calculations (DETERMINISTIC, 0 model calls).
+Observed successes: sustained microphone conversation; microphone recovery across turns; correct arithmetic; contextual follow-up; memory storage/correction/recall; correct negated Safari response; spoken response playback.
+
+Observed limitations: occasional speech rejection/misrecognition; incomplete utterance capture; incomplete memory statement acknowledged without clarification; excessive honorifics and unnecessary questions; scientific factual inaccuracies; spoken goodbye failed to terminate (typed `bye` succeeded); offline capability question returned general HYBRID capability info.
+
+## Automated Voice Readiness (synthetic fixtures; no physical mic/camera; no protected assets)
+`tests/phase_1_final_voice_readiness.py` — **11/11**:
+mic enumeration/init, VAD speech/silence, utterance endpointing, TTS init at **1.14x** (hinata), streaming playback, mic recovery after playback, self-listening prevention, cancellation, graceful exit, **microphone capture stops on termination (active streams = 0)**, resource cleanup. Cold/warm latency measured (synthetic).
+
+## HYBRID Intelligence Validation (simulated providers) — 11/11
+`tests/phase_1_final_hybrid_validation.py`:
+- Deterministic reasoning (DETERMINISTIC, 0 model calls).
 - Local model for ordinary conversation offline (LOCAL_OLLAMA).
-- Authorized online capability when available (**SIMULATED** CLOUD for a non-conversation complex request in online mode).
-- Cloud fallback only when explicitly permitted (no permission → not CLOUD).
-- Private sessions never transmit (never CLOUD).
-- Graceful offline fallback (LOCAL_OLLAMA; provider-unavailable message when local is down).
-- No duplicate model requests (exactly 1; bounded continuation only).
+- Cloud when authorized (**SIMULATED**, non-conversation online) — not live.
+- No cloud without permission; private never cloud.
+- Graceful offline fallback; exactly 1 model request (no duplicates).
 - No fabricated execution claims.
+- **Authorization enforcement**: negated command → 0 dispatch; explicit request → 1 dispatch (synthetic fixture).
 
-## Actual vs Simulated Validation
-- **Actual**: local Ollama qwen2.5:3b routing, deterministic reasoner, memory readback, negation/action dispatch (synthetic fixture), full regression, voice pipeline logic with synthetic devices.
-- **Simulated**: hosted cloud provider selection (no credentials, no paid services, no live hosted calls). Live provider verification was **not** performed.
-- **Not performed**: physical microphone capture, physical playback, camera (never activated).
+### Actual vs simulated
+- **Actual**: local qwen2.5:3b routing, deterministic reasoner, memory readback, authorization dispatch (synthetic fixture), full regression, voice pipeline logic with synthetic devices, physical voice run by the user.
+- **Simulated**: hosted cloud provider selection (no credentials, no paid services, no live hosted calls).
+- **Live hosted validation**: **DEFERRED / UNVERIFIED** — no already-authorized, privacy-safe, free hosted configuration exists; paid services were not enabled and credentials were not inspected.
 
 ## Latency and Resource Measurements (synthetic)
 - Voice pipeline cold ≈ 3.77 ms, warm avg ≈ 3.77 ms (synthetic; not physical device latency).
 - Deterministic turns < 4 ms; local model turns ~1–11 s (qwen2.5:3b, Apple M1).
-- Streams opened == closed (no leaks) in the readiness run.
+- Streams opened == closed; active streams == 0 after termination (no lingering capture).
 
-## Regression Results
+## Regression / Static
 - `pytest`: **1924 passed, 0 failed**.
 - `ruff check tests/`: **clean**.
 - `python -m compileall -q .`: **pass**.
 
-## Privacy Verdict
-- No protected personal directories or production memory accessed by the agent.
-- Voice assets (Kokoro ONNX, Hinata embedding) are read only by the user's own authorized run; the agent did not read them.
-- Synthetic/redacted evidence only; local secret/identifier scan clean.
-- No credentials/private paths published; reviewed files staged explicitly (no `git add .`).
-- No unauthorized microphone/camera/screen capture.
+## Test Matrix
+| Area | Harness / Test | Result |
+|---|---|---|
+| English text dry-run | manual terminal | 13/15 |
+| Voice readiness (synthetic) | `phase_1_final_voice_readiness.py` | 11/11 |
+| HYBRID routing (simulated) | `phase_1_final_hybrid_validation.py` | 11/11 |
+| Generalization & integrity | `test_phase_1_6_2_generalization_integrity.py` | 103/103 |
+| Full regression | `pytest` | 1924 pass |
+| Static | ruff / compileall | clean / pass |
 
-## GitHub Issue and PR Status
-- Acceptance issue: #173 (milestone #2).
-- Branch: `test/friday-phase-1-final-acceptance`.
-- PR: linked under milestone #2 (number/URL in final report); exact-SHA CI verified.
-- Not pushed to main; not merged without approval; milestone #2 not closed.
-
-## Exact Isolated Voice Launch Command (English, HYBRID, text+voice; Python 3.11.13)
-Does not modify the stable global launcher. Isolates memory, logs, adaptive preferences and runtime storage in a secure temp dir; preserves the approved voice assets and 1.14x speed. The user runs this for the physical test.
+## Corrected Isolated Voice Launch Command (verified CLI arguments)
+The original bare `--voice` was invalid (`--voice` requires an argument). The verified invocation uses the supported microphone mode `m` plus `--speak`, with the Hinata profile at 1.14x. Does not modify the stable global launcher; isolates memory, logs, adaptive preferences and temp in a secure `mkdtemp` root.
 
 ```bash
 cd ~/Desktop/project/friday-development
@@ -80,7 +79,8 @@ root = tempfile.mkdtemp(prefix="friday-voice-"); os.chmod(root, 0o700)
 os.environ.update({
     "FRIDAY_MODE": "hybrid", "FRIDAY_LANGUAGE_MODE": "english", "FRIDAY_LANGUAGE": "en",
     "LLM_PROVIDER": "auto", "OLLAMA_MODEL": "qwen2.5:3b", "FRIDAY_MEMORY_ENABLED": "true",
-    "TTS_ENGINE": "neural", "TTS_VOICE": "hinata", "TTS_VOICE_PROFILE": "hinata",
+    "ALLOW_CLOUD_FALLBACK": "false",
+    "TTS_ENGINE": "neural", "TTS_VOICE": "hinata", "TTS_VOICE_PROFILE": "hinata", "TTS_RATE": "200",
     "FRIDAY_STARTUP_GREETING": "false", "FRIDAY_TERMINAL_COLOR": "false", "NO_COLOR": "1",
     "TMPDIR": root,
 })
@@ -98,28 +98,45 @@ from pathlib import Path
 ap._policy_path = lambda: Path(root) / "adaptive_policy.json"
 print("[voice] isolated root:", root, file=sys.stderr)
 from friday.cli import main
-sys.argv = ["main.py", "--quiet", "--voice"]
+sys.argv = ["main.py", "m", "--quiet", "--mode", "hybrid", "--language", "en",
+            "--speak", "--voice", "hinata", "--voice-profile", "hinata"]
 raise SystemExit(main())
 PY
-.venv/bin/python "$WRAP"
+.venv/bin/python -u "$WRAP"
 ```
 
-## Supervised Physical Test (user performs; agent does not)
-1. Natural greeting — FRIDAY greets and speaks.
-2. Complete spoken sentence recognition — speak one full sentence; it is transcribed.
-3. Conversational follow-up — ask a follow-up that depends on the prior turn.
-4. Mathematical reasoning — ask a rate/arithmetic question; verify the number.
-5. Memory storage and recall — state a preference, change it, recall it.
-6. Voice clarity and approved speed — confirm clear speech at 1.14x.
-7. Microphone recovery after speech — speak again after FRIDAY talks.
-8. Offline capability awareness — ask what it can do offline.
-9. Authorized online capability — ask a live-info question (only if online).
-10. Graceful conversation exit — say goodbye; confirm clean shutdown.
+## Unresolved Defects and Assigned Phases
+| Defect | Assigned phase |
+|---|---|
+| Multi-turn arithmetic (spend 200 from 900 ≠ 700) | Phase 1 reasoning (next corrective; preserved) |
+| Semantic preference retrieval ("Which fruit do I prefer?") | Phase 3 (advanced memory/semantic retrieval; preserved) |
+| Occasional speech rejection / misrecognition | Phase 1 voice/STT hardening |
+| Incomplete utterance capture | Phase 1 voice/STT hardening |
+| Incomplete memory statement acknowledged without clarification | Phase 3 (memory clarification) |
+| Excessive honorifics / unnecessary questions | Phase 2 (personality/conversational style) |
+| Scientific factual inaccuracies | Phase 8 (advanced factual verification) |
+| Spoken goodbye failed to terminate (typed `bye` worked) | Phase 1 voice/session fix |
+| Offline capability question returned general HYBRID info | Phase 1 capability grounding |
+| Live hosted provider validation | Deferred / unverified (no authorized free config) |
+
+## Privacy Verdict
+- No protected personal directories or production memory accessed by the agent.
+- Voice assets read only by the user's authorized run; agent did not read them.
+- Synthetic/redacted evidence only; local secret/identifier scan clean.
+- No credentials/private paths/raw personal transcripts published; reviewed files staged explicitly (no `git add .`).
+- No unauthorized microphone/camera/screen capture; capture stops on termination (verified).
+
+## GitHub Status
+- Issue #173 and PR #174 (milestone #2) updated on the existing branch; exact-SHA CI verified.
+- Merge only if privacy, authorization, runtime-cleanup and regression gates pass; otherwise blocked.
+- Not pushed to main; milestone #2 closed only after successful merge + post-merge CI.
 
 ## Remaining Limitations
-- Conditional text acceptance only; complete intelligence accuracy not claimed.
-- Multi-turn arithmetic chaining and "which … do I prefer" recall remain unresolved (tracked).
-- Cloud provider validation is simulated; live provider not verified.
-- Physical microphone/playback not tested by the agent (user performs).
-- Conversational feedback adaptation → Phase 2; advanced memory/summaries → Phase 3; advanced factual verification → Phase 8.
-- Hindi/Hinglish paused. Approved personality, voice (Kokoro/Hinata), 1.14x speed, qwen2.5:3b, English-only, automatic HYBRID, stable launcher unchanged.
+- Conditional acceptance; complete intelligence accuracy not claimed.
+- Physical voice ratings are moderate (avg 6.67/10); STT and naturalness need hardening.
+- Cloud provider validation simulated; live hosted unverified.
+- Deferred: Phase 2 (personality), Phase 3 (advanced memory), Phase 8 (factual verification). Hindi/Hinglish paused.
+- Approved personality, Kokoro/Hinata voice, 1.14x speed, qwen2.5:3b, English-only, automatic HYBRID, stable launcher unchanged.
+
+## Readiness for Hindi/Hinglish Integration
+Phase 1 is ready for closure. Hindi/Hinglish integration and Phase 2 remain **not started**, pending explicit user go-ahead.

@@ -1,10 +1,16 @@
 # FRIDAY Bug Tracker
 
-## Phase 1 Final — Acceptance (conditional)
-- [ ] Multi-turn arithmetic: spending 200 from a previous result of 900 did not yield 700 (tracked; no sentence-specific patch).
-- [ ] Semantic preference retrieval: "Which fruit do I prefer?" failed after a successful correction (tracked).
-- ✅ Voice readiness (synthetic): 10/10. HYBRID routing (simulated): 9/9. Regression 1924. Ruff/compileall clean.
-- Conditional text acceptance only; complete intelligence accuracy not claimed. Physical mic/playback pending user.
+## Phase 1 Final — Acceptance (physical, conditional)
+- [ ] Multi-turn arithmetic: spending 200 from 900 did not yield 700 → Phase 1 reasoning (preserved).
+- [ ] Semantic preference retrieval: "Which fruit do I prefer?" failed → Phase 3 (preserved).
+- [ ] Occasional speech rejection/misrecognition; incomplete utterance capture → Phase 1 voice/STT hardening.
+- [ ] Incomplete memory statement acknowledged without clarification → Phase 3 memory.
+- [ ] Excessive honorifics/unnecessary questions → Phase 2 personality.
+- [ ] Scientific factual inaccuracies → Phase 8 factual verification.
+- [ ] Spoken goodbye failed to terminate (typed `bye` worked) → Phase 1 voice/session.
+- [ ] Offline capability question returned general HYBRID info → Phase 1 capability.
+- [ ] Live hosted provider validation → deferred/unverified (no authorized free config).
+- ✅ Physical voice baseline conditionally accepted (avg 6.67/10). Voice readiness 11/11; HYBRID 11/11; regression 1924; ruff/compileall clean.
 - Evidence: `docs/phase_1_final_acceptance.md`, `tests/phase_1_final_voice_readiness.py`, `tests/phase_1_final_hybrid_validation.py`.
 
 ## Phase 1.6.2 — Generalization and Integrity (fixed)
