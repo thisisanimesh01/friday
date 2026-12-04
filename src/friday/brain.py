@@ -313,26 +313,71 @@ def _num_predict(prompt: str) -> int:
     return 900 if any(k in low for k in _EXTENDED_PREDICT) else 512
 
 
-def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str, None, None]:
-    """Stream response tokens progressively. Yields string chunks.
+def _language_guidance(language) -> str:
+    """Return the H.2 language rule for a turn's detected language.
 
-    Handles KeyboardInterrupt / cancellation cleanly without losing state.
+    ``language`` is a :class:`friday.language_detection.LanguageDetection` (or
+    ``None``). When ``None`` the session default applies (English-only unless
+    multilingual mode is explicitly enabled). The rule preserves the user's
+    requested language and script and avoids unwanted script mixing.
     """
-    prompt = sanitize_prompt(prompt)
-    system_prompt = build_personality_system_prompt()
-
     from friday.language_config import is_multilingual_enabled
+    from friday.language_detection import Language
 
-    messages = [{"role": "system", "content": system_prompt}]
-    if is_multilingual_enabled():
-        language_rule = (
+    if not is_multilingual_enabled():
+        return "Answer in English. "
+
+    if language is None:
+        return (
             "Answer in the user's current language unless requested otherwise, and "
             "understand Roman-script Hindi (Hinglish) such as 'Tum kasi ho' semantically. "
         )
-    else:
-        language_rule = "Answer in English. "
+
+    lang = getattr(language, "language", None)
+    explicit = bool(getattr(language, "explicit", False))
+    prefix = "The user explicitly requested this language; honour it. " if explicit else ""
+
+    if lang == Language.HINDI:
+        return prefix + (
+            "Respond in Hindi using the Devanagari script only. "
+            "Do not switch to Latin script or English, and never use any other "
+            "writing system such as Bengali, Gujarati or Tamil. "
+        )
+    if lang == Language.HINGLISH:
+        return prefix + (
+            "Respond in Romanized Hindi (Hinglish) using the Latin script only. "
+            "Do not use Devanagari or any other script; write plain Latin letters. "
+        )
+    if lang == Language.MIXED:
+        return prefix + (
+            "The user mixed languages or scripts in one message. "
+            "Respond in the dominant language of their message and keep a single "
+            "consistent script throughout your reply; never use a third script. "
+        )
+    return prefix + "Answer in English using the Latin script only. "
+
+
+def ask_friday_stream(
+    prompt: str,
+    *,
+    local_context: str = "",
+    model: str | None = None,
+    language=None,
+) -> Generator[str, None, None]:
+    """Stream response tokens progressively. Yields string chunks.
+
+    ``model`` selects the session-resident conversational model (H.2 session-aware
+    residency); ``language`` is the bounded per-turn language interpretation that
+    guides the response language/script. Handles KeyboardInterrupt / cancellation
+    cleanly without losing state.
+    """
+    prompt = sanitize_prompt(prompt)
+    system_prompt = build_personality_system_prompt()
+    model = model or OLLAMA_MODEL
+
+    messages = [{"role": "system", "content": system_prompt}]
     guidance = (
-        language_rule
+        _language_guidance(language)
         + "Answer the current request directly. "
         "Continue the conversation naturally and warmly, with variety; do not append "
         "offers of assistance or ask what the user wants to do next unless it is "
@@ -365,9 +410,10 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
     def _stream_ollama(messages, num_predict, state, repeat_penalty=1.1) -> Generator[str, None, None]:
         url = f"{OLLAMA_BASE_URL}/api/chat"
         data = {
-            "model": OLLAMA_MODEL,
+            "model": model,
             "messages": messages,
             "stream": True,
+            "think": False,
             "options": {
                 "num_ctx": OLLAMA_NUM_CTX,
                 "temperature": 0.7,
@@ -436,19 +482,21 @@ def ask_friday_stream(prompt: str, *, local_context: str = "") -> Generator[str,
     yield _ask_cloud(prompt, system_prompt)
 
 
-def ask_friday(prompt):
+def ask_friday(prompt, model: str | None = None):
     prompt = sanitize_prompt(prompt)
+    model = model or OLLAMA_MODEL
     if LLM_PROVIDER in ("ollama", "auto"):
         try:
             with post_to_local_ollama(
                 f"{OLLAMA_BASE_URL}/api/chat",
                 json={
-                    "model": OLLAMA_MODEL,
+                    "model": model,
                     "messages": [
                         {"role": "system", "content": build_personality_system_prompt()},
                         {"role": "user", "content": prompt},
                     ],
                     "stream": False,
+                    "think": False,
                 },
                 timeout=OLLAMA_TIMEOUT,
             ) as response:

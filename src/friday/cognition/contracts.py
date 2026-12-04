@@ -54,6 +54,10 @@ class ModelRequest:
 
     prompt: str
     local_context: str = ""
+    # Bounded language interpretation for this turn (H.2). ``None`` means the
+    # entry point should apply the session default (English-only unless the
+    # multilingual mode is explicitly enabled).
+    language: Optional["object"] = None
 
 
 @dataclass

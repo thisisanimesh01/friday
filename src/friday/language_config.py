@@ -51,3 +51,28 @@ def active_conversation_language(preferred: str | None = None) -> str:
     if not is_multilingual_enabled():
         return "en"
     return (preferred or "auto").strip() or "auto"
+
+
+def english_model() -> str:
+    """Return the English-only conversational model (approved default)."""
+    from friday.model_residency import ENGLISH_MODEL
+
+    return ENGLISH_MODEL
+
+
+def multilingual_model() -> str:
+    """Return the multilingual conversational model (Hindi/Hinglish/English)."""
+    from friday.model_residency import MULTILINGUAL_MODEL
+
+    return MULTILINGUAL_MODEL
+
+
+def session_model_name(multilingual: bool | None = None) -> str:
+    """Return the model a session should keep resident.
+
+    ``multilingual`` defaults to the active language mode. English-only sessions
+    use the approved ``qwen2.5:3b``; multilingual sessions use ``qwen3:1.7b``.
+    """
+    if multilingual is None:
+        multilingual = is_multilingual_enabled()
+    return multilingual_model() if multilingual else english_model()

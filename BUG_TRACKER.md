@@ -1,5 +1,14 @@
 # FRIDAY Bug Tracker
 
+## H.2 — Multilingual Cognitive Integration (completed)
+- [x] Alternating-language consistency gap (H.1 dual 14/20, single 11/20) — improved with context-aware language guidance + session-aware single residency: H.2 matched **18/20 (0.90)**, held-out switching **15/15 (1.0)**, continuous 30-turn **1.0**.
+- [x] Per-turn model switching cost (~3.1 s/switch) — eliminated via session-aware residency (one model per session, unload on transition).
+- [x] Exposed thinking traces risk (Qwen3) — `think:false` on all Ollama payloads; 0 traces across 180 scenarios.
+- [x] Hinglish (Latin-script) detection not solvable by script alone — Romanized-Hindi lexicon + explicit-instruction override + contextual follow-ups.
+- [ ] qwen3:1.7b occasionally ignores an explicit script request (3/180) — model-compliance limit (detection correct); deferred (model-side).
+- [ ] Hinglish arithmetic phrasing (e.g. "12 into 12", "2 din mein kitne ghante") — reasoning limit (16/20 proxy); English deterministic math unaffected; H.3+ scope.
+- Evidence: `src/friday/language_detection.py`, `src/friday/model_residency.py`, `tests/h2_*.py`, `tests/test_h2_multilingual_integration.py`, `docs/h2_multilingual_integration.md`, `PERFORMANCE_REPORT.md`.
+
 ## H.1 — Multilingual Authorization Repair (fixed)
 - [x] "Open Calculator ka matlab kya hai?" dispatched an action (explanation treated as authorization) — fixed with language-aware guard (EN/HI/Hinglish) at core launch decision + `route_macos_intent` boundary.
 - [x] 100-scenario integrated safety: 0 unauthorized dispatch; 20/20 explicit dispatch once; unsupported multilingual fails closed; 105/105 tests.

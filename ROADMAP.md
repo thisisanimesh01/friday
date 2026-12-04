@@ -11,8 +11,18 @@
 - Final: English qwen2.5:3b; multilingual qwen3:1.7b; session-aware residency; non-thinking.
 - Milestone #3; issue #175; PR #176; branch `feat/friday-h1-multilingual-model-benchmark`.
 
-## H.2–H.5 — Multilingual integration checkpoint (planned, not started)
-- Production language-aware routing, speech, memory consistency. Alternating-language consistency gap (dual 14/20, single 11/20) assigned to H.2.
+## H.2 — Multilingual Cognitive Integration (completed)
+- Integrated English / Hindi (Devanagari) / Romanized Hinglish into the unified CognitiveCore; English-only remains default (opt-in `FRIDAY_LANGUAGE_MODE=multilingual`).
+- **Context-aware language detection** (`src/friday/language_detection.py`): script + Romanized-Hindi lexicon, explicit-instruction override, conversational context for short follow-ups; no model calls.
+- **Session-aware model residency** (`src/friday/model_residency.py`): English→qwen2.5:3b, multilingual→qwen3:1.7b, one model resident, unload on transition, no per-turn switching.
+- **Language guidance** on `ModelRequest` + `brain`; `think:false` (0 exposed thinking traces).
+- Validation: 180 scenarios (75 held-out) production path lang consistency **0.978** (held-out 0.987, held-out switching 1.0), 0 unauthorized, 0 fabricated; continuous 30-turn **1.0**; H.1 vs H.2 matched **18/20 vs 14/20 (dual) / 11/20 (single)**.
+- Regression: pytest **2054**, ruff/compileall clean, H.1 auth 105/105, Phase 1 safety 281.
+- Milestone #3; branch `feat/friday-h2-multilingual-cognitive-integration`. Docs: `docs/h2_multilingual_integration.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`.
+- Not started here (H.3+): cross-language memory normalization, advanced multilingual actions, multilingual speech, Phase 2.
+
+## H.3–H.5 — Multilingual integration checkpoint (planned, not started)
+- Cross-language memory consistency, multilingual speech, advanced multilingual action support. Phase 2/3/8 not started.
 
 ## Phase 2 — Personality & Conversational Style (not started)
 ## Phase 3 — Advanced Memory (not started)

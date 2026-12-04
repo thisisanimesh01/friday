@@ -536,6 +536,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     # available only when multilingual mode is explicitly enabled.
     stt_language = active_stt_language(language)
     conversation_language = active_conversation_language(language)
+    # H.2 session-aware model residency: pick the conversational model once for
+    # this session (English-only -> qwen2.5:3b, multilingual -> qwen3:1.7b) and
+    # unload any different previously-resident model. No per-turn switching.
+    from friday.model_residency import get_residency_manager
+
+    residency = get_residency_manager()
+    session_model = residency.model_for_session(is_multilingual_enabled())
+    residency.activate(session_model)
     last_input = None
     wake_deadline = 0.0
     load_plugins()
@@ -902,7 +910,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
 
-            stream_gen = ask_friday_stream(outcome.model_request.prompt, local_context=context)
+            stream_gen = ask_friday_stream(
+                outcome.model_request.prompt,
+                local_context=context,
+                model=session_model,
+                language=outcome.model_request.language,
+            )
             if speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
