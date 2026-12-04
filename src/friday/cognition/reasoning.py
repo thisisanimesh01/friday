@@ -93,10 +93,10 @@ _WORD_ARITH_RE = re.compile(
 
 # Temporal: "N <unit> in <unit>?"
 _TEMPORAL_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|"
-    r"weeks?|w|months?|years?|yrs?|decades?|centuries?)\s*(?:in|to)\s*"
-    r"(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|"
-    r"years?|yrs?|decades?|centuries?)\s*\??",
+    r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|"
+    r"months?|years?|yrs?|decades?|centuries?|s|m|h|d|w)\b\s*(?:in|to)\s*"
+    r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|"
+    r"years?|yrs?|decades?|centuries?|s|m|h|d|w)\b\s*\??",
     re.IGNORECASE)
 
 # Compound: "X <op> Y, then <op> Z?" (two-step arithmetic)
