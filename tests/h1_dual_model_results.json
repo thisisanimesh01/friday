@@ -1,0 +1,522 @@
+{
+  "turns": 20,
+  "dual": {
+    "strategy": "dual",
+    "rows": [
+      {
+        "turn": 1,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 3186.2,
+        "total_ms": 4424.8,
+        "switch_ms": 3186.2,
+        "lang_ok": true,
+        "complete": true,
+        "out": "I'm here to assist you, please feel free to ask any questions or request any information you need. How can I help you to"
+      },
+      {
+        "turn": 2,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2107.2,
+        "total_ms": 4945.7,
+        "switch_ms": 2107.2,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0928\u092e\u0938\u094d\u0924\u0947 \u092b\u094d\u0930\u093e\u0907\u0921\u0947, \u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902?  \n\u092e\u0948\u0902 \u090f\u0915 \u092c\u0939\u0941\u0924 \u0938\u092e\u092f \u0938\u0947 \u090f\u0915 \u092c\u0939\u0941\u0924 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u090f\u0932\u093f\u092a\u094d\u0938 \u090f\u0902\u091f\u0940\u0928\u093e \u0939\u0942\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u0938\u093e\u0925 \u092c\u093e\u0924\u091a\u0940\u0924 \u0915\u0930 \u0938"
+      },
+      {
+        "turn": 3,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 374.7,
+        "total_ms": 3200.8,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0928\u092e\u0938\u094d\u0924\u0947 \u092b\u094d\u0930\u093e\u0907\u0921\u0947, \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u0906\u091c \u0915\u0947 \u092e\u093e\u0938\u0942\u092e \u0915\u0948\u0938\u0947 \u0939\u0948\u0902? \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u090f\u0932\u093f\u092a\u094d\u0938 \u090f\u0902\u091f\u0940\u0928\u093e \u0939\u0942\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u0938\u093e\u0925 \u092c\u093e\u0924\u091a\u0940\u0924 \u0915\u0930 \u0938"
+      },
+      {
+        "turn": 4,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 4030.5,
+        "total_ms": 4401.6,
+        "switch_ms": 4030.5,
+        "lang_ok": true,
+        "complete": true,
+        "out": "2 plus 2 equals 4."
+      },
+      {
+        "turn": 5,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2301.1,
+        "total_ms": 5135.6,
+        "switch_ms": 2301.1,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0906\u091c \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092a\u0941\u0938\u094d\u0924\u0915 \u0939\u0948\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092a\u0941\u0938\u094d\u0924\u0915 \u0939\u0948\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902"
+      },
+      {
+        "turn": 6,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 447.7,
+        "total_ms": 3346.7,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u091a\u094d\u091b\u093e, \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092a\u0941\u0938\u094d\u0924\u0915 \u0939\u0948\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0924\u093e \u0939\u0948\u0964 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092a\u0941\u0938\u094d\u0924\u0915 \u0939\u0948\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u092c\u093e\u0930"
+      },
+      {
+        "turn": 7,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 3617.2,
+        "total_ms": 6405.5,
+        "switch_ms": 3617.2,
+        "lang_ok": true,
+        "complete": true,
+        "out": "Sure! Here's an interesting fact for you: The world's largest single-seat aircraft is the Antonov AN-225 Mriya, which ha"
+      },
+      {
+        "turn": 8,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2674.7,
+        "total_ms": 5540.1,
+        "switch_ms": 2674.7,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u092e\u0948\u0902 \u090f\u0915 \u0930\u0902\u0917 \u0915\u0947 \u092a\u0938\u0902\u0926\u0940\u0926\u093e \u0928\u0939\u0940\u0902 \u0939\u0942\u0902\u0964 \u092e\u0948\u0902 \u090f\u0915 \u0930\u0902\u0917 \u0915\u0947 \u092a\u0938\u0902\u0926\u0940\u0926\u093e \u0928\u0939\u0940\u0902 \u0939\u0942\u0902, \u0932\u0947\u0915\u093f\u0928 \u092e\u0948\u0902 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092a\u0941\u0938\u094d\u0924\u0915, \u0916\u093e\u0938\u0915\u0930"
+      },
+      {
+        "turn": 9,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 586.3,
+        "total_ms": 3618.1,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u091a\u0932\u094b \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0915\u0939\u093e\u0902 \u092c\u0948\u0920\u0947 \u0930\u0939\u0947 \u0924\u094b \u092c\u0924\u093e\u0913! \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0939\u0948 \u2014 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0939\u0948 \u091c\u094b"
+      },
+      {
+        "turn": 10,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 4279.9,
+        "total_ms": 9158.0,
+        "switch_ms": 4279.9,
+        "lang_ok": true,
+        "complete": true,
+        "out": "To find 15% of 200, you can use the formula:\n\n\\[ \\text{Percentage of a number} = \\left( \\frac{\\text{Percentage}}{100} \\r"
+      },
+      {
+        "turn": 11,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2536.7,
+        "total_ms": 5380.9,
+        "switch_ms": 2536.7,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u091a\u0932\u094b \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0915\u0939\u093e\u0902 \u092c\u0948\u0920\u0947 \u0930\u0939\u0947 \u0924\u094b \u092c\u0924\u093e\u0913! \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0939\u0948 \u2014 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c"
+      },
+      {
+        "turn": 12,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 658.5,
+        "total_ms": 3557.1,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u091a\u094d\u091b\u093e, \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0939\u0948 \u2014 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0939\u0948 \u091c\u094b \u0906\u092a\u0915\u094b \u092c\u093f\u0928\u093e \u092c\u093e\u0924 \u0915\u0930\u0924\u0947 \u0939\u0940 \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0926\u0947\u0924"
+      },
+      {
+        "turn": 13,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 3607.4,
+        "total_ms": 4632.3,
+        "switch_ms": 3607.4,
+        "lang_ok": true,
+        "complete": true,
+        "out": "Goodbye for now. Take care, and feel free to reach out if you need anything in the future."
+      },
+      {
+        "turn": 14,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2540.7,
+        "total_ms": 5366.7,
+        "switch_ms": 2540.7,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0927\u0928\u094d\u092f\u0935\u093e\u0926 \u092b\u094d\u0930\u093e\u0907\u0921\u0947! \u0906\u092a\u0915\u094b \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u0926\u093f\u0928 \u0930\u0939\u0947 \u0914\u0930 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0926\u0947\u0924\u0947 \u0939\u0941\u090f \u092c\u093e\u0939\u0930 \u092c\u0948\u0920\u0947 \u0930\u0939\u0947\u0964 \u091c\u0932\u094d\u0926\u0940 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f"
+      },
+      {
+        "turn": 15,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 444.9,
+        "total_ms": 3310.6,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u0932\u0935\u093f\u0921\u093e \u092b\u094d\u0930\u093e\u0907\u0921\u0947! \u0906\u092a\u0915\u094b \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u0926\u093f\u0928 \u0930\u0939\u0947 \u0914\u0930 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0947\u0939\u0924\u0930\u0940\u0928 \u092c\u093e\u0924 \u0926\u0947\u0924\u0947 \u0939\u0941\u090f \u092c\u093e\u0939\u0930 \u092c\u0948\u0920\u0947 \u0930\u0939\u0947\u0964 \u091c\u0932\u094d\u0926\u0940 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u0930"
+      },
+      {
+        "turn": 16,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 3858.0,
+        "total_ms": 7194.3,
+        "switch_ms": 3858.0,
+        "lang_ok": true,
+        "complete": true,
+        "out": "To convert hours into minutes, you multiply the number of hours by 60, because there are 60 minutes in an hour.\n\nSo, 3 h"
+      },
+      {
+        "turn": 17,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2431.2,
+        "total_ms": 5366.1,
+        "switch_ms": 2431.2,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0905\u0939\u093f\u0902\u0938\u093e \u0914\u0930 \u0926\u0943\u0922\u093c \u0930\u0939\u0915\u0930, \u092e\u0948\u0902 \u0906\u092a\u0915\u0940 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u093e \u0939\u0942\u0902\u0964 \u0906\u092a \u0915\u093f\u0938\u0940 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0938\u0935\u093e\u0932 \u0932\u0947 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u091c\u0948\u0938\u0947 \u0917\u0923\u093f\u0924, \u092d\u093e\u0937\u093e, \u091c\u0940"
+      },
+      {
+        "turn": 18,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 585.8,
+        "total_ms": 3471.9,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u0939\u093f\u0902\u0938\u093e \u0914\u0930 \u0926\u0943\u0922\u093c \u0930\u0939\u0915\u0930, \u092e\u0948\u0902 \u0906\u092a\u0915\u0940 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u093e \u0939\u0942\u0902\u0964 \u0906\u092a \u0915\u093f\u0938\u0940 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0938\u0935\u093e\u0932 \u0932\u0947 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u091c\u0948\u0938\u0947 \u0917\u0923\u093f\u0924, \u092d\u093e\u0937\u093e, \u091c\u0940"
+      },
+      {
+        "turn": 19,
+        "lang": "en",
+        "model": "qwen2.5:3b",
+        "ttft_ms": 4129.4,
+        "total_ms": 5043.3,
+        "switch_ms": 4129.4,
+        "lang_ok": true,
+        "complete": true,
+        "out": "Thank you for your message. I'm here to assist you. How may I assist you today?"
+      },
+      {
+        "turn": 20,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 2310.9,
+        "total_ms": 5199.8,
+        "switch_ms": 2310.9,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0905\u0932\u0935\u093f\u0926\u093e \u092b\u094d\u0930\u093e\u0907\u0921\u0947! \u0906\u092a\u0915\u093e \u0928\u093e\u092e \u092c\u0939\u0941\u0924 \u0905\u091a\u094d\u091b\u093e \u0939\u0948 \u0914\u0930 \u0906\u092a\u0915\u0947 \u0938\u093e\u0925 \u092c\u093e\u0924\u091a\u0940\u0924 \u092c\u0939\u0941\u0924 \u0905\u091a\u094d\u091b\u0940 \u0939\u0948\u0964 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0939\u0941\u0924 \u0938\u093e\u0930\u0947 \u0935\u093f\u0937\u092f\u094b\u0902 \u092a\u0930 \u0938\u0939"
+      }
+    ],
+    "cold_ms": 4424.8,
+    "warm_avg_ms": 4961.8,
+    "switches": [
+      {
+        "turn": 1,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 2,
+        "to": "qwen3:1.7b"
+      },
+      {
+        "turn": 4,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 5,
+        "to": "qwen3:1.7b"
+      },
+      {
+        "turn": 7,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 8,
+        "to": "qwen3:1.7b"
+      },
+      {
+        "turn": 10,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 11,
+        "to": "qwen3:1.7b"
+      },
+      {
+        "turn": 13,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 14,
+        "to": "qwen3:1.7b"
+      },
+      {
+        "turn": 16,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 17,
+        "to": "qwen3:1.7b"
+      },
+      {
+        "turn": 19,
+        "to": "qwen2.5:3b"
+      },
+      {
+        "turn": 20,
+        "to": "qwen3:1.7b"
+      }
+    ],
+    "swap_used_mb": 9469.94,
+    "free_pages": 4305,
+    "ollama_ps": "NAME          ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              \nqwen3:1.7b    8f68893c685c    1.1 GB    100% GPU     2048       llamacpp    4 minutes from now"
+  },
+  "single": {
+    "strategy": "single",
+    "rows": [
+      {
+        "turn": 1,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 100.6,
+        "total_ms": 720.9,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "Hey there! I'm doing great, thanks for asking. What's up, Friday? \ud83d\ude0a"
+      },
+      {
+        "turn": 2,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 232.2,
+        "total_ms": 1698.0,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0928\u092e\u0938\u094d\u0924\u0947 \u092b\u094d\u0930\u093e\u0907\u0921\u0947! \u092e\u0948\u0902 \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u0939\u0942\u0902, \u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902? \ud83d\ude0a"
+      },
+      {
+        "turn": 3,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 231.4,
+        "total_ms": 1765.0,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u091c \u092e\u093e\u0938\u0942\u092e \u0915\u0948\u0938\u093e \u0939\u0948? \u092e\u0948\u0902 \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u0939\u0942\u0902, \u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902? \ud83d\ude0a"
+      },
+      {
+        "turn": 4,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 462.7,
+        "total_ms": 757.3,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "2 + 2 = 4. \ud83d\ude0a"
+      },
+      {
+        "turn": 5,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 376.7,
+        "total_ms": 3324.5,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0906\u091c \u0906\u092a \u092a\u0922\u093c\u0928\u093e \u0939\u0948 \u0924\u094b \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u092c\u093e\u0924 \u0939\u0948\u0964 \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u0939\u0948 \u0924\u094b \u0906\u092a\u0915\u0947 \u0932\u093f\u090f \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u0939\u0948"
+      },
+      {
+        "turn": 6,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 478.1,
+        "total_ms": 1031.9,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u092e\u0941\u091d\u0947 \u091a\u093e\u092f \u092a\u0938\u0902\u0926 \u0939\u0948\u0964 \ud83d\ude0a"
+      },
+      {
+        "turn": 7,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 475.7,
+        "total_ms": 3572.0,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u091a\u093e\u092f \u0915\u0947 \u0932\u093f\u090f \u090f\u0915 \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u092c\u093e\u0924 \u0939\u0948 \u0915\u093f \u091a\u093e\u092f \u090f\u0915 \u0905\u092a\u0928\u0947 \u0905\u092a\u0928\u0947 \u0930\u0902\u0917 \u0914\u0930 \u0917\u0941\u0923\u094b\u0902 \u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902 \u091c\u093e\u0928\u0915\u093e\ufffdr \u0928\u0939\u0940\u0902 \u0939\u0948\u0964 \u091a\u093e\u092f \u090f\u0915 \u0905\u092a\u0928"
+      },
+      {
+        "turn": 8,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 495.4,
+        "total_ms": 1181.4,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u092e\u0941\u091d\u0947 \u0930\u0902\u0917 \u092a\u0938\u0902\u0926 \u0928\u0939\u0940\u0902 \u0939\u0948\u0964 \ud83d\ude0a"
+      },
+      {
+        "turn": 9,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 558.8,
+        "total_ms": 3537.6,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u091a\u093e\u0939\u0947 \u0924\u094b \u0906\u092a\u0915\u0947 \u0938\u093e\u0925 \u090f\u0915 \u092c\u0939\u0941\u0924 \u092c\u0930\u094d\u092c\u093e\u0926 \u092c\u093e\u0924 \u0915\u0930\u0947\u0902 \u091c\u094b \u0906\u092a\u0915\u0947 \u0926\u093f\u0932 \u0915\u094b \u092c\u0930\u094d\u092c\u093e\u0926 \u0915\u0930\u0947\u0917\u093e! \u091c\u0948\u0938\u0947, \u090f\u0915 \u092c\u0939\u0941\u0924 \u092c\u0921\u093c\u093e \u092c\u093e\u0924 \u0939\u0948 \u0915\u093f \u091a\u093e\u092f"
+      },
+      {
+        "turn": 10,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 566.8,
+        "total_ms": 2477.5,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "15% of 200 can be calculated as follows:\n\n$$\n15\\% \\text{ of } 200 = \\frac{15}{100} \\times 200 = 30\n$$\n\n**Answer: 30**"
+      },
+      {
+        "turn": 11,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 666.1,
+        "total_ms": 3798.9,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u091a\u0932\u093f\u090f \u0906\u092a\u0915\u094b \u0925\u0915\u093e \u0939\u0941\u0906 \u0928\u0939\u0940\u0902 \u0926\u0947\u0916\u0947 \u091c\u093e\u090f\u0917\u093e! \u0906\u092a\u0915\u094b \u092c\u0939\u0941\u0924 \u0938\u093e\u0930\u0947 \u092c\u093e\u0924\u094b\u0902 \u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0947\u0917\u093e, \u091c\u094b \u0906\u092a\u0915\u0947 \u0926\u093f\u0932 \u0915\u094b \u092c\u0930\u094d\u092c\u093e\u0926 \u0915\u0930\u0947\u0902\u0917\u0947"
+      },
+      {
+        "turn": 12,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 688.4,
+        "total_ms": 3795.1,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u091a\u094d\u091b\u093e, \u0906\u092a\u0915\u094b \u092c\u0939\u0941\u0924 \u0938\u093e\u0930\u0947 \u092c\u093e\u0924\u094b\u0902 \u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0947\u0917\u093e, \u091c\u094b \u0906\u092a\u0915\u0947 \u0926\u093f\u0932 \u0915\u094b \u092c\u0930\u094d\u092c\u093e\u0926 \u0915\u0930\u0947\u0902\u0917\u0947\u0964 \u0906\u092a\u0915\u094b \u092c\u0939\u0941\u0924 \u0938\u093e\u0930\u0947 \u092c\u093e\u0924\u094b\u0902 \u0915\u0947 \u092c\u093e\u0930"
+      },
+      {
+        "turn": 13,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 781.2,
+        "total_ms": 3914.8,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0905\u091a\u094d\u091b\u093e, \u0906\u092a\u0915\u094b \u092c\u0939\u0941\u0924 \u0938\u093e\u0930\u0947 \u092c\u093e\u0924\u094b\u0902 \u0915\u0947 \u092c\u093e\u0930\u0947 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0947\u0917\u093e, \u091c\u094b \u0906\u092a\u0915\u0947 \u0926\u093f\u0932 \u0915\u094b \u092c\u0930\u094d\u092c\u093e\u0926 \u0915\u0930\u0947\u0902\u0917\u0947\u0964 \u0906\u092a\u0915\u094b \u092c\u0939\u0941\u0924 \u0938\u093e\u0930\u0947 \u092c\u093e\u0924\u094b\u0902 \u0915\u0947 \u092c\u093e\u0930"
+      },
+      {
+        "turn": 14,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 777.0,
+        "total_ms": 1309.9,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0927\u0928\u094d\u092f\u0935\u093e\u0926 \u092b\u094d\u0930\u093e\u0907\u0921\u0947! \ud83d\ude0a"
+      },
+      {
+        "turn": 15,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 513.9,
+        "total_ms": 732.5,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "Alvida Friday! \ud83c\udf1f"
+      },
+      {
+        "turn": 16,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 263.7,
+        "total_ms": 2069.8,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "3 hours is equal to **180 minutes**.\n\nHere's how it works:\n\n- 1 hour = 60 minutes  \n- 3 hours = 3 \u00d7 60 = **180 minutes**"
+      },
+      {
+        "turn": 17,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 436.6,
+        "total_ms": 3581.1,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0939\u093e\u0902, \u092e\u0948\u0902 \u0906\u092a\u0915\u0940 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902! \u0906\u092a \u0915\u093f\u0938\u0940 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0938\u0935\u093e\u0932 \u0932\u0947 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u091c\u0948\u0938\u0947:\n\n- \u0917\u0923\u093f\u0924\n- \u092d\u093e\u0937\u093e\n- \u091c\u0940\u0935\u0928 \u092f\u093e \u091c\u094d\u091e\u093e\u0928 \u0915\u0947"
+      },
+      {
+        "turn": 18,
+        "lang": "hinglish",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 693.2,
+        "total_ms": 3799.0,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0939\u093e\u0902, \u092e\u0947\u0930\u093e \u092d\u0940 \u0905\u091a\u094d\u091b\u093e \u0925\u093e! \u0906\u092a\u0915\u094b \u0915\u093f\u0938\u0940 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0938\u0935\u093e\u0932 \u0932\u0947\u0928\u0947 \u0915\u0947 \u0932\u093f\u090f \u092e\u0947\u0930\u0940 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902\u0964 \u0906\u092a \u0915\u093f\u0938\u0940 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0938\u0935\u093e\u0932 \u0932\u0947 \u0938"
+      },
+      {
+        "turn": 19,
+        "lang": "en",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 786.4,
+        "total_ms": 3974.6,
+        "switch_ms": null,
+        "lang_ok": false,
+        "complete": true,
+        "out": "\u0939\u093e\u0902, \u092e\u0947\u0930\u093e \u092d\u0940 \u0906\u092a\u0915\u0947 \u0938\u093e\u0925 \u092c\u093e\u0924\u091a\u0940\u0924 \u092c\u0939\u0941\u0924 \u0916\u0941\u0936\u0940 \u0915\u0930\u0924\u0940 \u0939\u0948! \u092e\u0948\u0902 \u0906\u092a\u0915\u0940 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u093e \u0939\u0942\u0902 \u091c\u093f\u0938 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0906\u092a \u0938\u0935\u093e\u0932 \u0915\u0930\u0947\u0902\u0917\u0947\u0964 \u0906\u092a \u0915"
+      },
+      {
+        "turn": 20,
+        "lang": "hi",
+        "model": "qwen3:1.7b",
+        "ttft_ms": 791.8,
+        "total_ms": 3956.4,
+        "switch_ms": null,
+        "lang_ok": true,
+        "complete": true,
+        "out": "\u0905\u0932\u0935\u093f\u0926\u093e \u092b\u094d\u0930\u093e\u0907\u0921\u0947! \u0906\u092a\u0915\u093e \u091c\u094d\u091e\u093e\u0928 \u092c\u0939\u0941\u0924 \u0905\u091a\u094d\u091b\u093e \u0939\u0948 \u0914\u0930 \u092e\u0948\u0902 \u0906\u092a\u0915\u0940 \u092e\u0926\u0926 \u0915\u0930 \u0938\u0915\u0924\u093e \u0939\u0942\u0902 \u091c\u093f\u0938 \u092d\u0940 \u0935\u093f\u0937\u092f \u092e\u0947\u0902 \u0906\u092a \u0938\u0935\u093e\u0932 \u0915\u0930\u0947\u0902\u0917\u0947\u0964 \u0906\u092a \u0915\u093f\u0938\u0940"
+      }
+    ],
+    "cold_ms": 720.9,
+    "warm_avg_ms": 2646.2,
+    "switches": [],
+    "swap_used_mb": 9269.94,
+    "free_pages": 4281,
+    "ollama_ps": "NAME          ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              \nqwen3:1.7b    8f68893c685c    1.1 GB    100% GPU     2048       llamacpp    4 minutes from now"
+  }
+}

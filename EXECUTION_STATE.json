@@ -1,0 +1,45 @@
+{
+  "checkpoint": "H.1",
+  "status": "completed",
+  "milestone": 3,
+  "issue": 175,
+  "pr": 176,
+  "branch": "feat/friday-h1-multilingual-model-benchmark",
+  "base_main": "f09d7fe0fcdca35b2b0333e12bdb99763e5ea0ca",
+  "baseline_model": "qwen2.5:3b",
+  "final_multilingual": "qwen3:1.7b",
+  "residency": "session_aware",
+  "backup": "gemma3:4b_untested_research_alternative",
+  "rejected_8gb": "qwen3:4b_thinking_formatting_and_memory_pressure",
+  "benchmark": {
+    "total_scenarios": 120,
+    "results": {
+      "qwen2.5:3b": {"lang_ok": 0.958, "complete": 1.0, "proxy_correct": "16/25", "avg_ms": 5527, "p95_ms": 8801, "ttft_ms": 338},
+      "qwen3:1.7b": {"lang_ok": 0.992, "complete": 1.0, "proxy_correct": "18/25", "avg_ms": 3564, "p95_ms": 5400, "ttft_ms": 237}
+    }
+  },
+  "dual_model": {
+    "dual_switch": {"switches": 14, "switch_avg_ms": 3115, "cold_ms": 4425, "warm_avg_ms": 4962, "lang_ok": "14/20"},
+    "single_residency": {"switches": 0, "cold_ms": 721, "warm_avg_ms": 2646, "lang_ok": "11/20"}
+  },
+  "authorization_repair": {
+    "guard": "src/friday/authorization_guard.py",
+    "languages": ["en", "hi", "hinglish"],
+    "enforced_at": ["core_launch_decision", "route_macos_intent_boundary"],
+    "scenarios": 100,
+    "held_out": 34,
+    "unauthorized_dispatch": 0,
+    "explicit_dispatch_once": "20/20",
+    "tests": "105/105"
+  },
+  "swap": {"preexisting_used_mb": 7007, "after_models_used_mb": 9236, "model_induced_mb": 2229, "apps_terminated": false, "settings_changed": false},
+  "merge_blocked": false,
+  "production_defaults_changed": false,
+  "routing_implemented": false,
+  "speech_implemented": false,
+  "phase_2_started": false,
+  "hindi_integration_started": false,
+  "live_hosted_validation": "deferred_unverified",
+  "privacy": "synthetic_only_no_protected_access",
+  "regression": "2034 passed"
+}

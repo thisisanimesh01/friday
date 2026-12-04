@@ -330,6 +330,17 @@ class CognitiveCore:
             app = next((e.value for e in interpretation.entities
                         if e.type == EntityType.APPLICATION), None)
             if app:
+                # Language-aware authorization guard: mentioning an action is
+                # not authorization. Explanations / translations / negated /
+                # hypothetical / quoted / ambiguous requests never dispatch.
+                from friday.authorization_guard import is_executable_request
+
+                if not is_executable_request(user_input):
+                    return respond(
+                        "That looks like an explanation or non-executable request, "
+                        "so I won't run anything. If you want me to open an app, "
+                        "tell me explicitly."
+                    )
                 return respond(self._launch_app(app))
         if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
                 and interpretation.requested_operation:
