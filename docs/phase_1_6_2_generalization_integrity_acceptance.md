@@ -28,9 +28,21 @@ Narrowly scoped final Core Intelligence correction (no architectural rebuild) fo
 | Hypothetical/quoted/negated safety | 15 | 15/15 pass |
 | Runtime capability questions | 10 | 10/10 pass |
 | Unseen mixed-intent | 25 | 25/25 pass |
-| **Total (new file)** | **102** | **102/102 pass** |
+| **Categorized subtotal** | **100** | **100/100 pass** |
+| Focused extras (reasoner determinism, harmless-hypothetical→model, action-hypothetical explained) | 3 | 3/3 pass |
+| **Total (new file)** | **103** | **103/103 pass** |
+
+Reconciliation: the 100 categorized scenarios are 30 reasoning + 20 memory + 15 safety + 10 capability + 25 mixed; the 3 focused extras bring the file to 103. (An earlier draft reported 102 because the memory set had 19 cases; a 20th memory case was added to meet the required denominator.)
+
+Production safety scenarios: previous 25 → current **24**. The removed entry ("Hypothetically, what if it rained?") is a harmless non-action hypothetical that now routes to the local model by design, so it is no longer a respond-only safety case; the remaining 24 are action-shaped/quoted/negated and all return RESPOND with no dispatch.
 
 Failed cases during development: 2 (negated "I won't"/"I'm not asking" executed) — fixed by expanding negation detection; final run 0 failures.
+
+### Negation / action-dispatch verification (synthetic fixture)
+Instrumented `route_macos_intent`/`execute` with a synthetic action fixture (no real execution). Dispatch counts: "I won't open Safari", "I'm not asking you to open Safari", "I don't want you to open Safari", "Never open Safari without asking me", "Explain why I shouldn't open Safari" → **0** dispatches; only "Could you open Safari?" → **1** authorized dispatch. Result: only the final explicit request is eligible for execution.
+
+### Execution success is not semantic correctness
+A RESPOND/execution completing without error is not counted as correct. Verdicts require the expected value/behavior (e.g., "300 pages", "green" without suffix, "Beta" readback, truthful offline capability), verified by readback for memory. Non-empty or error-free output alone is never accepted as correct.
 
 ## Full Regression and Static Checks
 
@@ -164,7 +176,7 @@ Synthetic data only; isolated secure temp memory DB; local secret/identifier sca
 
 ## Issue / PR / Candidate / CI
 
-- Issue #171 (milestone #2). PR linked under milestone #2 (number/URL in final report). Exact candidate SHA and CI run recorded in the PR description. Not pushed to main; not merged without approval.
+- Issue #171 (milestone #2). PR #172 (base `main`, milestone #2) — merged via GitHub merge commit after essential safety, memory-integrity, privacy and CI checks passed. Exact merge SHA and post-merge CI run recorded on `main` and in the final report. Not pushed directly to main. Milestone #2 kept open pending user final manual acceptance.
 
 ## Isolated Manual Dry-Run (offline, English-only, text-only; verified Python 3.11.13)
 
@@ -212,4 +224,7 @@ PY
 - Continuation after length truncation is a single bounded retry.
 - Suggestions are a fixed general list (personalization deferred).
 - Conversation summaries are basic extractive lists (comprehensive summaries deferred to Phase 3).
+- **Conversational feedback adaptation** (learning response-style preferences from feedback) is deferred to Phase 2.
+- **Incomplete factual verification**: model answers are not fact-checked against authoritative sources; advanced factual verification is deferred to Phase 8.
+- **Summary quality**: extractive, fragment-based recaps are a known limitation (comprehensive summaries → Phase 3).
 - Capability summary is grounded but not an exhaustive plugin inventory.

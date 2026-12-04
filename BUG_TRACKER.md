@@ -9,7 +9,8 @@
 - [x] Negated instructions ("I won't open Safari") executed — fixed (expanded negation detection).
 - Evidence: `docs/phase_1_6_2_generalization_integrity_acceptance.md`,
   `tests/test_phase_1_6_2_generalization_integrity.py`, `tests/phase_1_6_2_live_results.json`.
-- PR open under milestone #2; not merged without approval.
+- PR #172 merged to `main` via GitHub merge commit; issue #171 closed after post-merge verification;
+  milestone #2 kept open pending user final manual acceptance.
 
 ## Phase 1.6.1 — Real-World Intelligence Corrections (fixed)
 - [x] Hypothetical reasoning suppressed (rate word problem "2 h/day × 15 days" → 30) — fixed in NLU/core/reasoner.

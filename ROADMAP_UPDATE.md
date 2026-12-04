@@ -5,11 +5,12 @@
 - ✅ General contextual memory corrections (rename, suffix stripping, preference recall, cross-namespace stored-key resolution) with verified readback; failed updates preserve facts.
 - ✅ Runtime capability questions answered truthfully from live mode/connectivity.
 - ✅ Fixed negated-instruction execution (declined commands no longer run).
-- ✅ 102 regression tests (30 reasoning / 20 memory / 15 safety / 10 capability / 25 mixed); 53 live turns 53/53 correct, 15 model invocations, 0 unauthorized/false-memory/fabricated.
+- ✅ 103 regression tests (100 categorized: 30 reasoning / 20 memory / 15 safety / 10 capability / 25 mixed, + 3 focused); 53 live turns 53/53 correct, 15 model invocations, 0 unauthorized/false-memory/fabricated.
+- ✅ Negation/action-dispatch verified with synthetic fixture: only the explicit request dispatches.
 - ✅ Full suite 1923 passed; ruff clean; compileall pass.
-- 🔗 Issue #171 (milestone #2); PR open under milestone #2; exact-SHA CI verified.
-- ⏳ Awaiting user approval to merge and manual dry-run acceptance; milestone #2 stays open.
-- ⛔ No direct pushes to main; no merge without approval.
+- 🔗 Issue #171 (milestone #2); PR #172 merged via GitHub merge commit; post-merge main CI verified.
+- ⏳ Awaiting user final manual dry-run acceptance; milestone #2 stays open.
+- ⛔ No direct pushes to main; merged only through GitHub.
 
 ## Phase 1.6.1 — Real-World Intelligence Corrections (current)
 - ✅ Fixed hypothetical reasoning vs hypothetical execution (rate word problems, explanations).

@@ -219,6 +219,13 @@ def test_mem_project_recall_plain(mem_db):
     assert "alpha" in (handle_explicit_memory("What is my test project?") or "").casefold()
 
 
+def test_mem_project_change_to(mem_db):
+    _run_seq(["Remember that my test project is called Alpha."])
+    out = _turn("Change it to Delta.", [("What is my test project called?", "Your test project is called Alpha.")])
+    assert "delta" in (out.response or "").casefold()
+    assert "delta" in (handle_explicit_memory("What is my test project called?") or "").casefold()
+
+
 def test_mem_failed_rename_preserves(mem_db):
     _run_seq(["Remember that my test project is called Alpha."])
     out = _turn("Rename it to delete.", [("What is my test project called?", "Your test project is called Alpha.")])
