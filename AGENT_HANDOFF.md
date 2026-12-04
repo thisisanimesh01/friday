@@ -1,7 +1,8 @@
 # FRIDAY Agent Handoff
 
 ## Current checkpoint
-- H.2 completed (issue #177, PR #178, milestone #3, branch `feat/friday-h2-multilingual-cognitive-integration`). Main baseline `5a9f979` (H.1 merged, PR #176). Phase 1 closed; do not reopen. CI run 47428758774 success on SHA 2c8db1d.
+- H.2 closure complete (issue #177, PR #178, milestone #3, branch `feat/friday-h2-multilingual-cognitive-integration`). Main baseline `5a9f979` (H.1 merged, PR #176). Phase 1 closed; do not reopen. CI run 47428758774 success on SHA 2c8db1d.
+- Closure: think:false verified on both models (0 traces); residency unload verified via `ollama ps` (0 failures, honest recording); focused 40-turn held-out 1.0 lang consistency, 0 unauthorized/fabricated/thinking, 0 unnecessary switching; denominator reconciled (176/180 = 0.978); regression pytest 2056, ruff/compileall clean, auth 105/105, Phase 1 + acceptance 275.
 
 ## Done (H.2)
 - English / Hindi (Devanagari) / Romanized Hinglish integrated into the unified CognitiveCore; English-only remains default (opt-in `FRIDAY_LANGUAGE_MODE=multilingual`).

@@ -1,12 +1,19 @@
 {
   "checkpoint": "H.2",
-  "status": "completed",
+  "status": "closure",
   "milestone": 3,
   "issue": 177,
   "pr": 178,
   "ci_run": 47428758774,
   "ci_sha": "2c8db1ddbf60219f76191dd8de0f7c75e2a61f02",
   "ci_status": "success",
+  "closure": {
+    "compat": {"think_false": "pass_both_models", "streaming": "pass", "non_streaming": "pass", "thinking_traces": 0, "english_default": "qwen2.5:3b", "multilingual_optin": true},
+    "residency": {"one_model_per_session": true, "per_turn_switching": false, "unload_verified": true, "unload_failures": 0, "unrelated_workloads_terminated": false},
+    "final_heldout": {"n": 40, "language_consistent": 1.0, "alternating": 1.0, "unauthorized": 0, "fabricated": 0, "thinking_traces": 0, "english_baseline": 1.0, "model_calls": 38, "unnecessary_switching": false, "all_gates_pass": true},
+    "denominator_reconciliation": {"reported": 0.978, "actual": "176/180", "non_consistent_rows": 4, "label_artifact_rows": 1, "model_script_misses": 3, "held_out_switching": "15/15", "held_out_overall": "74/75"},
+    "regression": {"pytest": "2056 passed", "ruff_tests": "clean", "compileall": "pass", "h1_authorization": "105/105", "phase_1_and_acceptance": "275 passed"}
+  },
   "branch": "feat/friday-h2-multilingual-cognitive-integration",
   "base_main": "5a9f97930914f2c69e4465d6453a16ad91f93797",
   "baseline_model": "qwen2.5:3b",

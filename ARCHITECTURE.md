@@ -47,7 +47,11 @@ Model invocation                    src/friday/brain.py  ask_friday_stream(...)
 The conversational model is fixed per session from the language mode:
 English-only sessions keep **qwen2.5:3b**; multilingual sessions keep
 **qwen3:1.7b**. A different model is unloaded before a transition so only one is
-resident at a time. No per-turn switching.
+resident at a time. No per-turn switching. Unloads are **verified, not assumed**:
+`model_residency._unload` checks the `ollama stop` exit status and confirms the
+model is gone via `ollama ps`, recording success/failure honestly on the snapshot
+so capability reporting never claims an unload that did not happen. Only the named
+model is stopped; unrelated Ollama workloads are never touched.
 
 ## Language understanding (H.2)
 `language_detection.detect_language(text, history)` returns a bounded

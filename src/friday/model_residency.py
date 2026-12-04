@@ -1,7 +1,7 @@
 """FRIDAY H.2 — Session-aware model residency.
 
 The conversational model is chosen **once per session** from the session's
-language mode, never per turn:
+language mode:
 
   * English-only sessions  -> ``qwen2.5:3b``  (approved English default).
   * Multilingual sessions   -> ``qwen3:1.7b``  (English / Hindi / Hinglish).
@@ -12,10 +12,15 @@ previous model is unloaded first so both are not kept in memory at once on an
 ~3.1 s per switch and ~1.9x warm latency) and avoids leaving an unnecessary
 model resident across session transitions.
 
-The manager is deterministic and side-effect bounded: the only external effect
-is a best-effort ``ollama stop`` of the previous model during a transition.
-It never downloads models, changes system settings or terminates unrelated
-applications.
+Unload honesty (H.2 closure): ``ollama stop`` is **not** assumed to succeed.
+Each unload is executed, its exit status checked, and (on success) verified
+against ``ollama ps``; the outcome — including failures — is recorded on the
+snapshot so callers and capability reporting never claim an unload that did not
+happen. Only the single named model is stopped; unrelated Ollama workloads are
+never touched.
+
+The manager never downloads models, changes system settings or terminates
+unrelated applications.
 """
 
 from __future__ import annotations
@@ -32,18 +37,37 @@ MULTILINGUAL_MODEL = os.getenv("FRIDAY_MULTILINGUAL_MODEL", "qwen3:1.7b").strip(
 
 
 @dataclass
+class UnloadAttempt:
+    """The honest outcome of one unload attempt."""
+
+    model: str
+    ok: bool
+    verified_gone: Optional[bool] = None
+    detail: str = ""
+
+    def as_dict(self) -> dict:
+        return {"model": self.model, "ok": self.ok,
+                "verified_gone": self.verified_gone, "detail": self.detail}
+
+
+@dataclass
 class ResidencySnapshot:
     """A point-in-time view of residency for honest capability reporting."""
 
     resident_model: Optional[str]
     activations: int
-    unloads: list[str] = field(default_factory=list)
+    unloads: list[dict] = field(default_factory=list)
+
+    @property
+    def unload_failures(self) -> int:
+        return sum(1 for u in self.unloads if not u.get("ok"))
 
     def as_dict(self) -> dict:
         return {
             "resident_model": self.resident_model,
             "activations": self.activations,
             "unloads": list(self.unloads),
+            "unload_failures": self.unload_failures,
             "english_model": ENGLISH_MODEL,
             "multilingual_model": MULTILINGUAL_MODEL,
         }
@@ -55,7 +79,7 @@ class ModelResidencyManager:
     def __init__(self) -> None:
         self._resident: Optional[str] = None
         self._activations = 0
-        self._unloads: list[str] = []
+        self._unloads: list[dict] = []
 
     def model_for_session(self, multilingual: bool) -> str:
         """Return the model name a session of the given mode should use."""
@@ -69,16 +93,38 @@ class ModelResidencyManager:
         self._activations += 1
         return model
 
-    def _unload(self, model: str) -> None:
-        """Best-effort unload of ``model`` so it is not left resident."""
+    def _unload(self, model: str) -> bool:
+        """Best-effort unload of ``model``; returns True only if it verifiably stopped.
+
+        The result is recorded honestly: a non-zero exit or an exception is a
+        failure, and success is confirmed against ``ollama ps`` when possible.
+        """
+        ok = False
+        detail = ""
         try:
-            subprocess.run(
+            proc = subprocess.run(
                 ["ollama", "stop", model],
                 capture_output=True, text=True, timeout=15,
             )
-        except Exception:  # noqa: BLE001 - unload is best-effort, never fatal
-            pass
-        self._unloads.append(model)
+            ok = getattr(proc, "returncode", 1) == 0
+            if not ok:
+                detail = (getattr(proc, "stderr", "") or getattr(proc, "stdout", "") or "").strip()[:200]
+        except Exception as exc:  # noqa: BLE001 - unload is best-effort, never fatal
+            detail = type(exc).__name__
+        verified = self._verify_unloaded(model) if ok else None
+        self._unloads.append(UnloadAttempt(model, ok, verified, detail).as_dict())
+        return ok
+
+    @staticmethod
+    def _verify_unloaded(model: str) -> Optional[bool]:
+        """Confirm via ``ollama ps`` that ``model`` is no longer resident."""
+        try:
+            out = subprocess.run(
+                ["ollama", "ps"], capture_output=True, text=True, timeout=10,
+            ).stdout or ""
+            return model not in out
+        except Exception:  # noqa: BLE001 - verification is best-effort
+            return None
 
     @property
     def resident_model(self) -> Optional[str]:

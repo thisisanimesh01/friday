@@ -1,0 +1,80 @@
+{
+  "steps": [
+    {
+      "step": "clean_start_no_models",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "step": "english_session_model",
+      "ok": true,
+      "detail": "qwen2.5:3b"
+    },
+    {
+      "step": "english_model_resident",
+      "ok": true,
+      "detail": "['qwen2.5:3b']"
+    },
+    {
+      "step": "transition_unloads_english",
+      "ok": true,
+      "detail": "['qwen3:1.7b']"
+    },
+    {
+      "step": "multilingual_model_resident",
+      "ok": true,
+      "detail": "['qwen3:1.7b']"
+    },
+    {
+      "step": "one_unload_recorded",
+      "ok": true,
+      "detail": "[{'model': 'qwen2.5:3b', 'ok': True, 'verified_gone': True, 'detail': ''}]"
+    },
+    {
+      "step": "unload_ok",
+      "ok": true,
+      "detail": "[{'model': 'qwen2.5:3b', 'ok': True, 'verified_gone': True, 'detail': ''}]"
+    },
+    {
+      "step": "unload_verified_gone",
+      "ok": true,
+      "detail": "[{'model': 'qwen2.5:3b', 'ok': True, 'verified_gone': True, 'detail': ''}]"
+    },
+    {
+      "step": "no_unload_failures",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "step": "single_activation_per_session",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "step": "cleanup_no_models_left",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "all_ok": true,
+  "english_load_ms": 4767.2,
+  "multilingual_load_ms": 2391.5,
+  "snapshot": {
+    "resident_model": "qwen3:1.7b",
+    "activations": 2,
+    "unloads": [
+      {
+        "model": "qwen2.5:3b",
+        "ok": true,
+        "verified_gone": true,
+        "detail": ""
+      }
+    ],
+    "unload_failures": 0,
+    "english_model": "qwen2.5:3b",
+    "multilingual_model": "qwen3:1.7b"
+  },
+  "final_resident": [
+    "qwen3:1.7b"
+  ]
+}

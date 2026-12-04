@@ -19,7 +19,8 @@
 - Validation: 180 scenarios (75 held-out) production path lang consistency **0.978** (held-out 0.987, held-out switching 1.0), 0 unauthorized, 0 fabricated; continuous 30-turn **1.0**; H.1 vs H.2 matched **18/20 vs 14/20 (dual) / 11/20 (single)**.
 - Regression: pytest **2054**, ruff/compileall clean, H.1 auth 105/105, Phase 1 safety 281.
 - Milestone #3; branch `feat/friday-h2-multilingual-cognitive-integration`. Docs: `docs/h2_multilingual_integration.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`.
-- Not started here (H.3+): cross-language memory normalization, advanced multilingual actions, multilingual speech, Phase 2.
+- **Closure**: think:false verified on both models (streaming/non-streaming, 0 traces); residency unload verified via `ollama ps` (0 failures, honest failure recording); focused 40-turn held-out **1.0** language consistency, 0 unauthorized/fabricated/thinking, 0 unnecessary switching; denominator reconciled (176/180 = 0.978; 3 model script misses + 1 label artifact); regression pytest 2056, ruff/compileall clean, auth 105/105. Issue #177, PR #178.
+- Not started here (H.3+): cross-language memory normalization, advanced multilingual actions, multilingual speech, Phase 2. Limitations assigned: Phase 2 (grammar/honorifics), H.3 (memory/auth/reasoning), H.5 (script), Phase 13 (swap).
 
 ## H.3–H.5 — Multilingual integration checkpoint (planned, not started)
 - Cross-language memory consistency, multilingual speech, advanced multilingual action support. Phase 2/3/8 not started.

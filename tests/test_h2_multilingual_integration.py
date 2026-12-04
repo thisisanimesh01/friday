@@ -128,6 +128,51 @@ def test_no_switch_when_same_model(monkeypatch):
     assert [c for c in calls if c[:2] == ["ollama", "stop"]] == []
 
 
+def test_unload_failure_recorded_honestly(monkeypatch):
+    """A failed ``ollama stop`` must be recorded as a failure, not a success."""
+    import friday.model_residency as mr
+
+    class _Fail:
+        returncode = 1
+        stdout = ""
+        stderr = "stop failed"
+
+    monkeypatch.setattr(mr.subprocess, "run", lambda cmd, **k: _Fail())
+    m = mr.ModelResidencyManager()
+    m.activate(mr.ENGLISH_MODEL)
+    m.activate(mr.MULTILINGUAL_MODEL)  # transition; English unload fails
+    snap = m.snapshot()
+    assert snap.resident_model == mr.MULTILINGUAL_MODEL  # new model still selected
+    assert snap.unload_failures == 1
+    assert snap.unloads[0]["ok"] is False
+    assert snap.unloads[0]["verified_gone"] is None
+
+
+def test_unload_verified_against_ps(monkeypatch):
+    """A successful stop is confirmed against ``ollama ps``."""
+    import friday.model_residency as mr
+
+    calls: list[list[str]] = []
+
+    class _Ok:
+        returncode = 0
+        stdout = "NAME      ID       SIZE\nqwen3:1.7b   abc  1.4 GB\n"
+        stderr = ""
+
+    def _run(cmd, **k):
+        calls.append(cmd)
+        return _Ok()
+
+    monkeypatch.setattr(mr.subprocess, "run", _run)
+    m = mr.ModelResidencyManager()
+    m.activate(mr.ENGLISH_MODEL)
+    m.activate(mr.MULTILINGUAL_MODEL)
+    snap = m.snapshot()
+    assert snap.unloads[0]["ok"] is True
+    assert snap.unloads[0]["verified_gone"] is True
+    assert ["ollama", "ps"] in calls
+
+
 class _Completed:
     returncode = 0
     stdout = ""

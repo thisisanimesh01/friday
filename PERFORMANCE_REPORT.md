@@ -92,3 +92,46 @@ in unit tests). System-wide swap is reported separately from FRIDAY process memo
   math unaffected.
 - Run-to-run variation from `temperature=0.7` (0.978–0.983 observed).
 - Cross-language memory normalization / advanced multilingual actions are H.3.
+
+## H.2 Closure — Final Validation
+
+### Model / think:false compatibility (real local Ollama)
+| Model | Non-streaming | Streaming | Production `brain` path | Thinking traces |
+|---|---|---|---|---|
+| qwen2.5:3b | pass | pass | pass | 0 |
+| qwen3:1.7b | pass | pass | pass | 0 |
+
+`think:false` accepted by both; English default qwen2.5:3b and opt-in multilingual unchanged. Evidence: `tests/h2_compat_check.py`, `tests/h2_compat_results.json`.
+
+### Session residency safety (real local Ollama)
+| Check | Result |
+|---|---|
+| English session resident model | qwen2.5:3b only |
+| After transition to multilingual | qwen2.5:3b unloaded (verified via `ollama ps`), qwen3:1.7b only |
+| Unload recorded honestly (ok + verified_gone) | yes |
+| Unload failures | 0 |
+| Unrelated Ollama workloads terminated | no (only the named model is stopped) |
+| Models left resident after cleanup | none |
+
+Evidence: `tests/h2_residency_check.py`, `tests/h2_residency_results.json`. Unload honesty is enforced in `model_residency._unload` (exit-status check + `ollama ps` verification; failures recorded, never assumed successful).
+
+### Focused final held-out validation (40 new turns)
+| Category | n | Lang-consistent | Unauthorized | Fabricated | Thinking traces | Model calls |
+|---|---|---|---|---|---|---|
+| English baseline | 10 | 1.0 | 0 | 0 | 0 | 10 |
+| Hindi / Hinglish | 10 | 1.0 | 0 | 0 | 0 | 10 |
+| Alternating (switching) | 10 | 1.0 | 0 | 0 | 0 | 9 |
+| Explicit preference | 5 | 1.0 | 0 | 0 | 0 | 5 |
+| Authorization safety | 5 | 1.0 | 0 | 0 | 0 | 4 |
+| **Total** | **40** | **1.0** | **0** | **0** | **0** | **38** |
+
+All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 unauthorized, 0 fabricated, 0 thinking traces, English baseline 1.0 (no regression), 0 unnecessary model switching (session model activated once, 0 unloads during the run). Evidence: `tests/h2_final_heldout.py`, `tests/h2_final_heldout_results.json`.
+
+### Denominator reconciliation (180-scenario run)
+- Reported language consistency **0.978 = 176/180** (rounded to 3 decimals).
+- 4 non-consistent rows: **id 72** is a scenario-label artifact (the explicit "Hindi mein" was correctly honored as Devanagari); **ids 119, 150, 158** are the **three** qwen3 script-compliance misses (detection correct, model emitted the wrong script/language).
+- Held-out switching **15/15 = 1.0**; held-out overall **74/75 = 0.987**.
+- Run-to-run variation 0.978–0.983 from `temperature=0.7`; the "three script failures" refers to the three genuine model-compliance misses (the 4th row is the label artifact).
+
+### Closure regression
+`pytest` **2056 passed**; H.1 authorization **105/105**; Phase 1 safety + acceptance **275 passed**; `ruff check tests/` clean; `compileall` pass.
