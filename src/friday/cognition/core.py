@@ -236,6 +236,16 @@ class CognitiveCore:
         if correction is not None:
             return respond(correction)
 
+        # ── Language-independent memory (H.3) ───────────────────────────────
+        # Equivalent facts expressed in English / Hinglish / Hindi resolve to the
+        # same canonical key. The multilingual handler returns None for anything
+        # it does not recognise, so the English path below is unchanged.
+        from friday.memory.multilingual import handle_multilingual_memory
+
+        multilingual_memory = handle_multilingual_memory(user_input)
+        if multilingual_memory is not None:
+            return respond(multilingual_memory)
+
         # ── NLU semantic pre-pass (Phase 1.2) ──────────────────────────────
         # Deterministic, bounded interpretation that resolves semantic categories
         # the fixed-order guards below cannot (negation/hypothetical/quoted shapes,
@@ -247,7 +257,7 @@ class CognitiveCore:
         if interpretation.is_hypothetical:
             # Hypothetical *reasoning* is answered; only hypothetical *execution*
             # is withheld. Never run anything for a hypothetical.
-            reasoning = self._reasoner.reason(user_input)
+            reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
                 return respond(reasoning.answer)
             if _app.is_hypothetical_action(user_input):
@@ -296,7 +306,7 @@ class CognitiveCore:
         if decision.strategy == SelectionStrategy.DETERMINISTIC:
             # Deterministic reasoning succeeded; return the answer without model call
             # Re-use the existing reasoner for consistency with Phase 1.3 behavior
-            reasoning = self._reasoner.reason(user_input)
+            reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
                 return respond(reasoning.answer)
             # Fall through if deterministic not answerable despite selector decision
@@ -314,7 +324,7 @@ class CognitiveCore:
             IntentCategory.MATHEMATICAL, IntentCategory.EDUCATIONAL_FACTUAL,
             IntentCategory.ORDINARY_CONVERSATION, IntentCategory.AMBIGUOUS,
         ):
-            reasoning = self._reasoner.reason(user_input)
+            reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
                 return respond(reasoning.answer)
 
@@ -430,6 +440,18 @@ class CognitiveCore:
             from friday.brain import handle_input as _brain_handle
 
             return respond(_brain_handle(user_input))
+
+        # H.3: legacy dispatch boundary defense. A non-executable phrasing that
+        # merely mentions an action (explanation / translation / quote / negation
+        # / hypothetical / embedded / ambiguous) must never reach the legacy
+        # executor. The original user input is the only authorization source.
+        from friday.authorization_guard import blocks_dispatch
+
+        if blocks_dispatch(user_input):
+            return respond(
+                "That looks like an explanation or non-executable request, so I "
+                "won't run anything. Tell me explicitly if you want me to do it."
+            )
 
         result = _app.execute_command(user_input, deterministic_only=True)
         if result:

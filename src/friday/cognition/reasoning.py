@@ -75,7 +75,8 @@ _FACTORIAL_RE = re.compile(r"(\d+)\s*factorial", re.IGNORECASE)
 _RATIO_RE = re.compile(
     r"ratio of\s*(\d+(?:\.\d+)?)\s*(?:to|:)\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
 _UNIT_RE = re.compile(
-    r"convert\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*(?:to|into)\s*([a-zA-Z]+)",
+    r"convert\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*\b(?:to|into|in)\b\s*([a-zA-Z]+)"
+    r"|(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*\b(?:to|into|in)\b\s*([a-zA-Z]+)",
     re.IGNORECASE)
 _SPEED_RE = re.compile(
     r"(?:a )?(?:train|car|vehicle|object)?\s*travels?\s*(\d+(?:\.\d+)?)\s*"
@@ -133,6 +134,98 @@ def _norm_unit(u: str) -> Optional[tuple[str, str]]:
     return None
 
 
+# ── H.3 multilingual reasoning normalization ────────────────────────────────
+# Devanagari and Arabic-Indic digits -> ASCII (general, not exact sentences).
+_DEV_TO_ASCII = str.maketrans("०१२३४५६७८९", "0123456789")
+_ARABI_TO_ASCII = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+# Trailing conversational filler removed so anchored patterns still match.
+_TRAILING_FILLER_RE = re.compile(
+    r"(?:\s+(?:remaining|total|padho|padhna|karo|kar\s+do|"
+    r"batao|bata|do|hai|hain|hota|hoti|hote|hoten|hoga|hogi|ho\s+gaya|"
+    r"hogaya|ka|ke|ki|of|in|kitne|kitna|kya|hota\s+hai|होता\s+है|किया|है|हैं))+"
+    r"\s*$",
+    re.IGNORECASE,
+)
+
+
+def _translate_digits(text: str) -> str:
+    return text.translate(_DEV_TO_ASCII).translate(_ARABI_TO_ASCII)
+
+
+def _preprocess_multilingual(text: str) -> str:
+    """Map representative Hindi/Hinglish reasoning phrasing to English form.
+
+    General token mapping (no exact-sentence exceptions). Only fires when a
+    digit is present so ordinary English prose is untouched. Values/entities are
+    not rewritten; this only affects the deterministic *matching* text.
+    """
+    t = text
+    if re.search(r"\d", t):
+        t = re.sub(r"(?i)\bmultiplied\s+by\b", " times ", t)
+        if not re.search(r"(?i)\bconvert\b", t):
+            t = re.sub(r"(?i)\binto\b", " times ", t)
+        t = re.sub(r"(?i)\bjoda\b|\bjod\b|\bजोड़\b", " plus ", t)
+        t = re.sub(r"(?i)\bghata\b|\bघटा\b|\bकम\b", " minus ", t)
+        t = re.sub(r"(?i)\bguna\b|\bgun\b|\bगुणा\b", " times ", t)
+        t = re.sub(r"(?i)\bbhaag\b|\bbhag\b|\bभाग\b", " divided by ", t)
+        t = re.sub(r"(?i)\bpratishat\b|\bप्रतिशत\b", " percent ", t)
+        t = re.sub(r"(?i)\bkitne\b|\bकितने\b|\bkitna\b|\bकितना\b", " ", t)
+        t = re.sub(r"(?i)\bhota\s+hai\b|\bहोता\s+है\b|\bkarta\b|\bkiya\b|\bकिया\b", " ", t)
+        t = re.sub(r"(?i)\bbache\b|\bबचे\b|\bbacha\b|\bबचा\b", " remaining ", t)
+        t = re.sub(r"(?i)\bkharcha\b|\bkharch\b|\bखर्च\b", " spend ", t)
+        t = re.sub(r"(?i)\busme\s+se\b|\bisme\s+se\b", " from ", t)
+        t = re.sub(r"(?i)\bdin\b|\bदिन\b", " days ", t)
+        t = re.sub(r"(?i)\bghante\b|\bघंटे\b|\bghanta\b", " hours ", t)
+        t = re.sub(r"(?i)\bminute\b|\bमिनट\b", " minutes ", t)
+        t = re.sub(r"(?i)\bmein\b|\bमें\b", " in ", t)
+        t = re.sub(r"(?i)\bka\b|\bका\b|\bki\b|\bके\b", " of ", t)
+        t = re.sub(r"(?i)\brupaye\b|\bरुपये\b|\brupees\b", " rupees ", t)
+        t = re.sub(r"(?i)\btotal\b|\bकुल\b", " total ", t)
+        t = re.sub(r"(?i)\bkya\b|\bक्या\b", " ", t)
+        t = re.sub(r"(?i)\bpadho\b|\bपढ़ो\b", " ", t)
+        # Collapse and strip trailing filler repeatedly.
+        t = re.sub(r"\s+", " ", t).strip()
+        t = re.sub(r"[?!.\s]+$", "", t)
+        prev = None
+        while prev != t:
+            prev = t
+            t = _TRAILING_FILLER_RE.sub("", t).strip()
+            t = re.sub(r"[?!.\s]+$", "", t)
+    return t
+
+
+# N unit (daily|every day|a day|per day|din mein) [for] M days  -> value*count
+_RATE_A_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+"
+    r"(?:daily|every\s+day|a\s+day|per\s+day|each\s+day|in\s+a\s+day|din\s+mein)\s+"
+    r"(?:for\s+)?(\d+(?:\.\d+)?)\s*"
+    r"(days?|weeks?|months?|years?|hours?|minutes?|din|दिन|hafte|हफ्ते|mahine|महीने|saal|साल)",
+    re.IGNORECASE,
+)
+# N unit M days  -> value*count (e.g. "5 kg 3 days", "400 rupees 5 days")
+_RATE_B_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(\d+(?:\.\d+)?)\s*"
+    r"(days?|weeks?|months?|years?|hours?|minutes?|din|दिन|hafte|हफ्ते|mahine|महीने|saal|साल)",
+    re.IGNORECASE,
+)
+# N ka/of M percent  -> M% of N
+_MULTI_PERCENT_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:of|ka|का)\s*(\d+(?:\.\d+)?)\s*(?:%|percent)", re.IGNORECASE
+)
+# Contextual spend/subtract: "spend 200 from that", "200 spend", "subtract 200".
+_CONTEXT_SPEND_RE = re.compile(
+    r"(?:spend|spent|spending|use|used|take|took|minus|subtract)\s*(\d+(?:\.\d+)?)"
+    r"|(\d+(?:\.\d+)?)\s*(?:spend|spent|kharch)",
+    re.IGNORECASE,
+)
+
+
+def _last_number(text: str) -> Optional[float]:
+    matches = re.findall(r"-?\d+(?:\.\d+)?", text or "")
+    return float(matches[-1]) if matches else None
+
+
 def _fmt(x: float) -> str:
     if isinstance(x, bool):
         return str(x)
@@ -146,11 +239,32 @@ def _fmt(x: float) -> str:
 class Reasoner:
     """Deterministic-first, bounded reasoner. Stateless and reused."""
 
-    def reason(self, text: str, *, model_fn=None) -> ReasoningResult:
-        """Return a bounded ReasoningResult. ``model_fn`` is the single model call."""
-        norm = re.sub(r"\s+", " ", text.strip())
+    def reason(self, text: str, *, model_fn=None, history=None) -> ReasoningResult:
+        """Return a bounded ReasoningResult. ``model_fn`` is the single model call.
+
+        ``history`` is the bounded ``(question, answer)`` session history used for
+        contextual numerical follow-ups (H.3 §4), e.g. a previously calculated
+        amount of 900 followed by "spend 200 from that" -> 700.
+        """
+        raw = re.sub(r"\s+", " ", text.strip())
+        norm = _preprocess_multilingual(_translate_digits(raw))
+
+        # 0. Contextual numerical follow-up (needs prior turn context).
+        if history:
+            contextual = self._contextual_arithmetic(norm, history)
+            if contextual is not None:
+                return contextual
 
         # 1. Percentage.
+        m = _MULTI_PERCENT_RE.search(norm)
+        if m:
+            base, pct = float(m.group(1)), float(m.group(2))
+            ans = (pct / 100.0) * base
+            return self._det(ProblemCategory.ARITHMETIC,
+                             f"{_fmt(pct)}% of {_fmt(base)} = {_fmt(ans)}",
+                             steps=[f"{_fmt(pct)}% of {_fmt(base)}",
+                                    f"{_fmt(pct)} * {_fmt(base)} / 100 = {_fmt(ans)}"],
+                             facts=[KnownFact(raw, "user")])
         m = _PERCENT_RE.search(norm)
         if m:
             pct, base = float(m.group(1)), float(m.group(2))
@@ -159,7 +273,7 @@ class Reasoner:
                              f"{_fmt(pct)} * {_fmt(base)} / 100 = {_fmt(ans)}",
                              steps=[f"{_fmt(pct)}% of {_fmt(base)}",
                                     f"{_fmt(pct)} * {_fmt(base)} / 100 = {_fmt(ans)}"],
-                             facts=[KnownFact(norm, "user")])
+                             facts=[KnownFact(raw, "user")])
 
         # 1b. Compound two-step arithmetic (before single-step power/sqrt).
         m = _COMPOUND_RE.search(norm)
@@ -233,7 +347,9 @@ class Reasoner:
         # 6. Unit conversion.
         m = _UNIT_RE.search(norm)
         if m:
-            return self._convert(float(m.group(1)), m.group(2), m.group(3), norm)
+            g = m.groups()
+            val, from_u, to_u = (g[0], g[1], g[2]) if g[0] else (g[3], g[4], g[5])
+            return self._convert(float(val), from_u, to_u, norm)
 
         # 7. Speed word problem.
         m = _SPEED_RE.search(norm)
@@ -259,6 +375,20 @@ class Reasoner:
         if m:
             return self._rate(float(m.group(1)), m.group(2), m.group(3),
                               float(m.group(4)), m.group(5), norm)
+
+        # 7d. General rate/duration ("N unit daily M days", "N unit M days").
+        m = _RATE_A_RE.search(norm) or _RATE_B_RE.search(norm)
+        if m:
+            value = float(m.group(1))
+            unit = m.group(2)
+            count = float(m.group(3))
+            ans = value * count
+            return self._det(ProblemCategory.WORD_PROBLEM,
+                             f"{_fmt(ans)} {unit}",
+                             steps=[f"rate = {_fmt(value)} {unit}",
+                                    f"periods = {_fmt(count)}",
+                                    f"{_fmt(value)} * {_fmt(count)} = {_fmt(ans)} {unit}"],
+                             facts=[KnownFact(raw, "user")])
 
         # 7b. Temporal conversion ("N <unit> in <unit>").
         m = _TEMPORAL_RE.search(norm)
@@ -332,6 +462,43 @@ class Reasoner:
         return ReasoningResult(category=ProblemCategory.INSUFFICIENT,
                                strategy=Strategy.LIMITATION, answer=msg,
                                verified=True, provenance="deterministic")
+
+    @staticmethod
+    def _contextual_arithmetic(norm: str, history) -> Optional[ReasoningResult]:
+        """Resolve a numerical follow-up against the previous turn's amount.
+
+        General shape: a spend/subtract reference ("spend 200 from that",
+        "usme se 200 kharch", "subtract 200 from that") applied to the most recent
+        previously stated/calculated amount. Not an exact-sentence exception.
+        """
+        # A complete standalone expression is handled by the normal arithmetic path.
+        if _WORD_ARITH_RE.match(norm) or _ARITH_RE.match(norm):
+            return None
+        m = _CONTEXT_SPEND_RE.search(norm)
+        if not m:
+            return None
+        verb = (m.group(0) or "").lower()
+        has_reference = bool(re.search(
+            r"\b(?:that|this|it|amount|usme|isme|from)\b", norm, re.IGNORECASE))
+        if verb.startswith(("minus", "subtract")) and not has_reference:
+            return None
+        spend = float(m.group(1) or m.group(2))
+        prior = None
+        for _question, answer in reversed(history):
+            value = _last_number(answer)
+            if value is not None:
+                prior = value
+                break
+        if prior is None:
+            return None
+        ans = prior - spend
+        return Reasoner._det(
+            ProblemCategory.WORD_PROBLEM,
+            f"{_fmt(prior)} - {_fmt(spend)} = {_fmt(ans)}",
+            steps=[f"previous amount = {_fmt(prior)}",
+                   f"spend = {_fmt(spend)}",
+                   f"{_fmt(prior)} - {_fmt(spend)} = {_fmt(ans)}"],
+            facts=[KnownFact(norm, "user")])
 
     @staticmethod
     def _rate(value, rate_unit, period, count, count_unit, norm) -> ReasoningResult:

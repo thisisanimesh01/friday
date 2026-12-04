@@ -1,11 +1,19 @@
-"""British/American spelling normalization for canonical memory keys.
+"""Spelling and bounded multilingual normalization for canonical memory keys.
 
 A user may store a preference with British spelling ("my favourite colour is
 black") and later recall it with American spelling ("what is my favorite
 color?"). Both forms must resolve to the same canonical preference key.
 
-Only the *key* is normalized; the stored *value* is preserved verbatim so the
-user's actual stated preference is never rewritten.
+The same canonical key must also resolve across languages: an equivalent fact
+expressed in English ("my favourite colour is black"), Romanized Hinglish
+("mera pasandida rang kaala hai") or Hindi Devanagari ("मेरा पसंदीदा रंग काला
+है") must map to one canonical *label* (``favorite color``) so retrieval,
+correction and forgetting work language-independently (H.3 §3).
+
+Only the *key/label* is normalized; the stored *value* is preserved verbatim so
+the user's actual stated preference, names and meaningful spelling are never
+rewritten. Normalization is bounded to a curated label lexicon and never
+transliterates values or merges distinct entities.
 """
 
 from __future__ import annotations
@@ -138,12 +146,96 @@ def normalize_spelling(text: str) -> str:
     )
 
 
-def canonical_fact_key(label: str) -> str:
-    """Return a canonical, spelling-normalized preference key for ``label``.
+# ── Bounded multilingual label lexicon (H.3 §3) ─────────────────────────────
+# Maps Romanized-Hindi (Hinglish) and Devanagari *label* tokens to a canonical
+# English label token. This is intentionally small and high-precision: it only
+# covers common personal-fact labels, never values, and never transliterates.
+# Keys are matched case-insensitively on whole tokens.
+_MULTILINGUAL_LABEL: dict[str, str] = {
+    # name
+    "naam": "name", "नाम": "name",
+    # favourite / favorite (adjective)
+    "pasandida": "favorite", "pasandeeda": "favorite", "pasand": "favorite",
+    "पसंदीदा": "favorite", "पसंद": "favorite",
+    # colour / color
+    "rang": "color", "रंग": "color",
+    # food / meal
+    "khana": "food", "खाना": "food", "khane": "food",
+    # city
+    "sheher": "city", "shahar": "city", "शहर": "city",
+    # country
+    "desh": "country", "देश": "country",
+    # language
+    "bhasha": "language", "भाषा": "language",
+    # editor
+    "editor": "editor", "एडिटर": "editor", "sampaadak": "editor",
+    # project
+    "project": "project", "परियोजना": "project",
+    # movie / film
+    "film": "movie", "movie": "movie", "फिल्म": "movie",
+    # book
+    "kitaab": "book", "kitab": "book", "किताब": "book", "पुस्तक": "book",
+    # sport / game
+    "khel": "sport", "खेल": "sport", "sport": "sport",
+    # pet
+    "paaltu": "pet", "पालतू": "pet", "pet": "pet",
+    # drink
+    "peene": "drink", "पीने": "drink", "drink": "drink",
+    # fruit
+    "phal": "fruit", "फल": "fruit", "fruit": "fruit",
+    # subject
+    "vishay": "subject", "विषय": "subject", "subject": "subject",
+    # song
+    "gaana": "song", "gana": "song", "गाना": "song", "song": "song",
+    # author
+    "lekhak": "author", "लेखक": "author", "author": "author",
+    # brand
+    "brand": "brand", "ब्रांड": "brand",
+}
 
-    Lowercased, spelling-normalized, and whitespace-collapsed so that
-    "Favourite Colour", "favorite color" and "Favorite  Colour" all agree.
+# Possessive / copula / postposition filler dropped from a fact *label* only.
+_LABEL_FILLERS: frozenset[str] = frozenset({
+    "mera", "meri", "mere", "मेरा", "मेरी", "मेरे",
+    "is", "hai", "है", "हूँ", "hoon", "ho",
+    "ka", "ki", "ke", "का", "की", "के", "kaa", "kiyo",
+    "my", "the", "a", "an",
+})
+
+_MULTILINGUAL_TOKEN_RE = re.compile(
+    r"[A-Za-z\u0900-\u097F]+"
+)
+
+
+def _map_multilingual_tokens(text: str) -> str:
+    """Replace multilingual label tokens with canonical English tokens."""
+
+    def repl(match: re.Match[str]) -> str:
+        token = match.group(0)
+        mapped = _MULTILINGUAL_LABEL.get(token.casefold())
+        if mapped is not None:
+            return mapped
+        # Devanagari tokens not in the lexicon are dropped from the key only when
+        # they are pure filler; otherwise preserved (never transliterated).
+        return token
+
+    return _MULTILINGUAL_TOKEN_RE.sub(repl, text)
+
+
+def _strip_label_fillers(text: str) -> str:
+    tokens = [t for t in text.split() if t.casefold() not in _LABEL_FILLERS]
+    return " ".join(tokens)
+
+
+def canonical_fact_key(label: str) -> str:
+    """Return a canonical, spelling- and language-normalized preference key.
+
+    Lowercased, spelling-normalized, multilingual-label-mapped and
+    whitespace-collapsed so that "Favourite Colour", "favorite color",
+    "pasandida rang" and "पसंदीदा रंग" all agree. Values are never touched.
     """
     if not label or not isinstance(label, str):
         return ""
-    return " ".join(normalize_spelling(label).casefold().split())
+    text = normalize_spelling(label)
+    text = _map_multilingual_tokens(text)
+    text = _strip_label_fillers(text)
+    return " ".join(text.casefold().split())

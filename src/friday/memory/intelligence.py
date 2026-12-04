@@ -321,6 +321,13 @@ def parse_memory_command(text: str) -> tuple[str | None, str | None]:
     ):
         return "forget_all", None
 
+    # Multilingual "forget everything" (H.3): "sab bhool jao", "सब भूल जाओ".
+    if re.search(
+        r"(?i)^(?:friday\s*,?\s*)?(?:sab\s+(?:kuch\s+)?bhool\s+jao|सब\s+(?:कुछ\s+)?भूल\s+जाओ)$",
+        cleaned,
+    ):
+        return "forget_all", None
+
     if re.search(r"(?i)^(?:friday\s*,?\s*)?forget\s+(?:my\s+)?(?:preferences|profile)$", cleaned):
         return "forget_preferences", None
 
