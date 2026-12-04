@@ -3,19 +3,19 @@
   "current_milestone": "H.3",
   "current_milestone_title": "Cross-language Context, Memory and Safety",
   "completed_milestones": ["Phase 1", "H.1", "H.2", "H.3"],
-"milestone_status": "H.3 implementation + final validation complete; all closure gates pass; awaiting PR #180 merge",
+"milestone_status": "H.3 completed; merged to main 9097791 (PR #180); issue #179 closed; milestone #3 open for H.4-H.5",
     "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
     "h_2": "completed",
-    "h_3": "completed_pending_merge",
+    "h_3": "completed",
     "h_4": "not_started",
     "h_5": "not_started",
     "phase_2": "not_started",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "H.4 — Multilingual Speech (only after H.3 merge + explicit go-ahead)",
+  "next_milestone": "H.4 — Multilingual Speech (H.3 merged; awaiting explicit go-ahead)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -107,9 +107,10 @@
   },
   "last_commit": "b40cc54",
   "candidate_sha": "b40cc54",
+  "main_sha": "9097791",
   "branch": "feat/friday-h3-cross-language-memory-and-safety",
   "issue": 179,
   "pr": 180,
-  "ci": "pending on candidate b40cc54",
+  "ci": "47449214830 success on c57087b (PR); 47449447149 success on main 9097791",
   "updated": "2026-12-05"
 }
