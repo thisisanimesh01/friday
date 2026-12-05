@@ -366,7 +366,7 @@ def _is_hi_language(language) -> bool:
 
 
 def _hindi_conversation_guidance(language) -> str:
-    """Concise, Hindi-first guidance for Hindi / Hinglish / mixed turns (H.5).
+    """Concise, natural-Hinglish guidance for Hindi / Hinglish / mixed turns (H.5).
 
     Root cause of the H.5 failure: the English personality prompt (which says
     "Talk in Hinglish sometimes") plus a wall of English meta-instructions and a
@@ -374,6 +374,12 @@ def _hindi_conversation_guidance(language) -> str:
     irrelevant or script-inconsistent Hindi. This guidance is short, written in
     the target language, and explicitly overrides the English persona's Hinglish
     hint so the model keeps one consistent language and script.
+
+    Style (H.5 §2): warm, casual, intelligent *female* conversational partner who
+    speaks everyday Hindi naturally mixed with English, keeps English technical
+    terms, avoids heavy/formal Hindi vocabulary, and mirrors the user's language.
+    No artificial Hindi/English word ratios are imposed and answers are never
+    hardcoded.
     """
     from friday.language_detection import Language
 
@@ -383,22 +389,29 @@ def _hindi_conversation_guidance(language) -> str:
 
     if lang == Language.HINGLISH:
         return prefix + (
-            "Sirf Roman Hindi (Hinglish) mein Latin script ka istemaal karke jawab do. "
-            "Devanagari ya kisi aur script ka istemaal mat karo. "
-            "Jawab seedha, chhota, swaabhavik aur baat-cheet jaisa ho. "
-            "Kisi app ko kholne ya koi kaam karne ka daawa mat karo jab tak natija na ho."
+            "तुम फ्राइडे हो — एक warm, casual और intelligent महिला साथी। "
+            "प्राकृतिक रोज़मर्रा की Hinglish (Roman script) में जवाब दो, "
+            "जैसे लोग आम बातचीत में हिंदी और English मिलाते हैं। "
+            "English technical शब्द (jaise project, code, plan, battery) वैसे ही रखो। "
+            "भारी-भरकम formal हिंदी के शब्दों से बचो; सीधे-सादे शब्द इस्तेमाल करो। "
+            "जवाब संक्षिप्त, सहज और बातचीत जैसा हो; ज़रूरत से ज़्यादा सवाल मत पूछो। "
+            "किसी app को खोलने या कोई काम करने का दावा मत करो जब तक उसका परिणाम न हो।"
         )
     if lang == Language.MIXED:
         return prefix + (
-            "उपयोगकर्ता ने एक ही संदेश में कई भाषाएँ मिलाई हैं। "
-            "उनके संदेश की मुख्य भाषा में एक ही लिपि में जवाब दो; तीसरी लिपि मत इस्तेमाल करो। "
-            "जवाब संक्षिप्त और स्वाभाविक हो।"
+            "तुम फ्राइडे हो — एक warm, casual और intelligent महिला साथी। "
+            "उपयोगकर्ता ने एक ही संदेश में कई भाषाएँ मिलाई हैं; "
+            "उनकी मुख्य भाषा में, एक ही लिपि में, स्वाभाविक जवाब दो। "
+            "रोज़मर्रा की हिंदी-English मिली-जुली बातचीत करो, English technical शब्द रखो, "
+            "formal हिंदी से बचो; तीसरी लिपि मत इस्तेमाल करो।"
         )
     return prefix + (
-        "तुम फ्राइडे हो, एक भरोसेमंद और मैत्रीपूर्ण महिला सहायक। "
-        "केवल देवनागरी लिपि में हिंदी में जवाब दो। "
-        "रोमन लिपि (Hinglish) या अंग्रेज़ी में जवाब मत दो, और कोई और लिपि मत इस्तेमाल करो। "
-        "जवाब सीधा, छोटा, स्वाभाविक और बातचीत जैसा हो; ज़रूरत से ज़्यादा सवाल मत पूछो। "
+        "तुम फ्राइडे हो — एक warm, casual और intelligent महिला साथी। "
+        "देवनागरी में स्वाभाविक, रोज़मर्रा की हिंदी में जवाब दो; "
+        "जहाँ ज़रूरी हो वहाँ English technical शब्द (jaise code, plan, battery) "
+        "सहजता से मिला दो, लेकिन पूरी बात देवनागरी लिपि में ही रखो। "
+        "भारी formal हिंदी के शब्दों से बचो और आसान शब्द चुनो। "
+        "जवाब सीधा, छोटा, बातचीत जैसा हो; ज़रूरत से ज़्यादा सवाल मत पूछो। "
         "किसी ऐप को खोलने या कोई काम करने का दावा मत करो जब तक उसका परिणाम न हो।"
     )
 

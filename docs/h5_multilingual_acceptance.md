@@ -24,38 +24,40 @@ English is conditionally accepted; **Hindi is not accepted**. Multilingual fluen
 ## 2. English voice preservation (unchanged)
 Kokoro-82M ONNX, approved Hinata English embedding, `en-us` phonemization, approved 1.14x, English streaming synthesis, Whisper Base English STT, `qwen2.5:3b` English model and English personality are all untouched. No approved English asset was modified.
 
-## 3. Hindi voice selection (provisional)
-The approved Hinata embedding is an English style vector and is unsuitable for Hindi, so Hindi now uses a **native Kokoro Hindi female voice** (no asset modified, English path untouched):
+## 3. Hindi / natural-Hinglish voice selection (provisional)
+The approved Hinata embedding is an English style vector and is unsuitable for Hindi, so Hindi / natural Hinglish now uses a **native Kokoro Hindi female voice** (no asset modified, English path untouched). The user prefers **`hf_beta`**, so `hf_beta` is the preferred default (`FRIDAY_HINDI_VOICE`); `hf_alpha` is kept only as a matched audition reference:
 
-| Candidate | Type | RTF (24 kHz) | Notes |
+| Candidate | Type | RTF (24 kHz, warm) | Notes |
 |---|---|---|---|
-| `hf_alpha` | native Kokoro Hindi female | 0.40–0.56 | default (`FRIDAY_HINDI_VOICE`) |
-| `hf_beta` | native Kokoro Hindi female | 0.41–0.56 | alternative |
+| `hf_beta` | native Kokoro Hindi female | 0.63–0.85 | **preferred default** (`FRIDAY_HINDI_VOICE`) |
+| `hf_alpha` | native Kokoro Hindi female | 0.60–0.74 | matched reference only |
 
-Both are real-time capable on the M1. Selection is **provisional** until listening approval. No hosted/paid TTS, no voice cloning. AI4Bharat IndicF5 / Indic Parler-TTS were **not** downloaded: the 8 GB M1 is already under heavy swap (≈16 GB), so additional engines were not resource-permitted (H.5 §3 "only if resource checks permit").
+Both are real-time capable on the M1. Selection is **provisional** until listening approval. No hosted/paid TTS, no voice cloning.
+
+### Code-switching TTS research (H.5 §3, ≤2 additional candidates, sequential)
+`hf_beta` was evaluated first with the H.5 mixed-language speech normalization and `lang="hi"` phonemization (one voice per sentence → no audible mid-sentence voice change). Two additional verified offline candidates were then researched but **not downloaded** (8 GB M1 under critical swap; no large downloads):
+| Candidate | Provenance / licence | Size | Why not adopted now |
+|---|---|---|---|
+| **DviTTS-Nano** (`prakharkhatri/dvitts-nano`) | Fun-CosyVoice3-0.5B base (Apache-2.0); ONNX, CPU/Apple Silicon | ~0.5–1 GB + ~1 GB peak RAM | Adds a new engine + ~1 GB RAM; cross-language "sounds less like the picked voice"; not resource-permitted under swap |
+| **Trilavi** (`NeelVerse-Lab/trilavi`) | Apache-2.0 code, OpenRAIL-M weights; ONNX | tiny | Purpose-built one-pass Hinglish, but **immature** (sound-maker still training, renamed Nov 2026) — not production-ready |
+Paradee-8M (Kokoro distillation, uses `hf_alpha`) and rumik-oss-3B (3.6 GB / 3.8 GB RAM) were rejected on size/voice grounds. **Decision: keep `hf_beta` provisional; revisit DviTTS-Nano/Trilavi in a memory-healthy window.**
 
 ### Audition samples (local, gitignored)
 ```
 PYTHONPATH=src .venv/bin/python scripts/h5_hindi_voice_audition.py
-afplay .h5_voice_samples/hf_alpha/01_greeting.wav   # …02_warm … 08_danda
-afplay .h5_voice_samples/hf_beta/01_greeting.wav
+afplay .h5_voice_samples/hf_beta/01_mood.wav   # …02_work_done … 08_farewell
+afplay .h5_voice_samples/hf_alpha/01_mood.wav  # matched reference
 ```
-8 identical sentences per voice (greeting, warm, reassurance, science, humour, numbers/currency, mixed terminology, multi-sentence danda). Manifest: `.h5_voice_samples/manifest.json`. No microphone/speaker activation; audio never uploaded.
+8 matched Hinglish sentences (mood, work-done, AI term, reassurance, plan, 75-percent battery, Python, farewell). Manifest: `.h5_voice_samples/manifest.json`. No mic/speaker activation; audio never uploaded; `.h5_voice_samples/` gitignored.
 
 ## 4. Hindi speech normalization (speech-only)
 `src/friday/audio/hindi_normalization.py` (new) + `speech_normalize` wiring. Handles danda `।`/double danda `॥` → pauses (never spoken names), vertical bars, sentence punctuation, markdown, emojis, Devanagari + Arabic numerals → Hindi words, currency (₹/$/€/£), common English technical abbreviations, mixed Hindi-English, proper names (preserved), math/technical symbols (converted, not dropped), natural segmentation. Applied **only** to the speech input; displayed text and stored memory are never mutated. 17 regression tests.
 
 ## 5. Hindi conversational intelligence repair
 **Root cause:** the English-only personality prompt ("Talk in Hinglish sometimes") + a wall of English meta-instructions + a JSON-wrapped user turn overwhelmed the small multilingual model, producing irrelevant / script-inconsistent Hindi.
-**Fix (`src/friday/brain.py`):** a concise, **Hindi-first** guidance (`_hindi_conversation_guidance`) and **plain-text** prompt framing for Hindi/Hinglish/mixed turns; the English path (persona message + JSON framing) is unchanged.
-**Matched comparison (5 Hindi prompts, new path):**
-| Model | language_ok | relevant+coherent | note |
-|---|---|---|---|
-| `qwen3:1.7b` | 5/5 | 5/5 | Devanagari, on-topic; grammar still weak |
-| `qwen2.5:3b` | 5/5 | 5/5 | Devanagari, on-topic; occasional Latin leakage |
-
-Both improved from "irrelevant/meaningless" to relevant Devanagari; **grammatical coherence remains the limiting factor for both** (small models). The approved English model (`qwen2.5:3b`) was **not** replaced; the multilingual model stays `qwen3:1.7b`.
-**Benchmark harness:** `tests/h5_conversation_scenarios.py` (60 + 20 held-out, ≥12 Hindi held-out) + `scripts/h5_conversation_benchmark.py` (per-dimension scoring + optional local LLM judge). The **full 60+20 × 2-model run and the ≥90% held-out Hindi gate were not executed** — the 8 GB M1 is under ≈16 GB swap; running ~160 model calls is unsafe. This is the primary remaining manual/machine task.
+**Fix (`src/friday/brain.py`):** a concise, **natural-Hinglish** guidance (`_hindi_conversation_guidance`) and **plain-text** prompt framing for Hindi/Hinglish/mixed turns; the English path (persona message + JSON framing) is unchanged. The guidance asks for a warm, casual, intelligent female partner who speaks everyday Hindi naturally mixed with English, keeps English technical terms, avoids heavy/formal Hindi, mirrors the user's language, and imposes **no artificial Hindi/English word ratio**; answers are never hardcoded.
+**Matched comparison (5 Hindi prompts, earlier path):** `qwen3:1.7b` 5/5 and `qwen2.5:3b` 5/5 relevant Devanagari, on-topic; grammar still weak (small models). The approved English model (`qwen2.5:3b`) was **not** replaced; the multilingual model stays `qwen3:1.7b`.
+**Benchmark harness:** `tests/h5_conversation_scenarios.py` (60 + 20 held-out, ≥12 Hindi held-out) + `scripts/h5_conversation_benchmark.py` (per-dimension scoring + optional local LLM judge). The **full 60+20 × model run and the ≥90% held-out Hindi gate remain deferred**: the 8 GB M1 is under **critical swap (12.9 GB / 14.3 GB used, 22% free memory)** this session, so ~80 model calls are unsafe (H.5 §10–§11). Prior 5-scenario smoke runs (both models, 5/5 relevant+coherent) confirm the harness works. This is the primary remaining machine task for a memory-healthy window.
 
 ## 6. Recognition & uncertainty
 IndicConformer (Hindi) + Whisper Base preserved; one resident STT per session (unchanged). `MultilingualSpeechPipeline` now clarifies **uncertain, action-like** transcripts (confidence < 0.7 + action verb) instead of dispatching or emitting an unrelated explanation (H.5 §7). Advanced Hinglish STT stays in Phase 4.4.
@@ -75,8 +77,11 @@ One resident LLM + one resident STT; no simultaneous TTS engine residency; lazy 
 
 ## 11. Regression
 - `ruff check tests/` clean; `python -m compileall` clean.
-- Full `pytest`: **2181 passed, 1 environment-flaky** (`test_cli_microphone_activation_m` — a 2-second startup wait that flakes under ≈16 GB swap; `main.py m` verified to start correctly; CI on Ubuntu is unaffected).
+- Full `pytest`: **2182 passed, 0 failed** (the previously env-flaky `test_cli_microphone_activation_m` passed this run; CI on Ubuntu unaffected).
 - New H.5 tests: normalization 17, localized safety 6, farewell 7, app routing 4, recognition uncertainty 3, scenario integrity 2, production validation 1.
+
+## 11b. Storage optimization (H.5 §6–§9)
+Scoped FRIDAY-only audit + safe cleanup via `scripts/h5_storage_cleanup.py` (dry-run inventory by default). **Measured reclaimed: 800 MB** (df delta 819,252 KB). Removed: Oriserve Swift experimental TTS (153 MB), Whisper Small HF cache (464 MB, targeted HF API, base + shared blobs preserved), obsolete RVC conversion artifacts (pth/zip/index, ~171 MB), blend test WAV, and reproducible caches. Retained (uncertain): Ollama `qwen3:4b` (2.5 GB, optional judge/upgrade). Approved Kokoro/Hinata/IndicConformer/Whisper-base/qwen2.5:3b/qwen3:1.7b untouched. Full report + retention policy: `docs/h5_storage_cleanup.md`.
 
 ## 12. Privacy
 Synthetic transcripts/storage only; no protected paths, production memory, credentials or private media; no camera/screenshot/mic/speaker; no paid services; audio/embeddings never uploaded; `*.wav` gitignored; explicit staging only; local secret scans before commit/push.

@@ -8,7 +8,7 @@
     "H.2",
     "H.3"
   ],
-  "milestone_status": "H.5 IMPLEMENTED (provisional) — Hindi voice hf_alpha/hf_beta, speech normalization, Hindi-first conversation fix, localized safety, farewell + offline routing fixes, 30-turn instrumented validation clean; awaiting user Hindi voice listening approval + focused manual acceptance; NOT merged; milestone #3 open",
+  "milestone_status": "H.5 IMPLEMENTED (provisional) — Hindi/natural-Hinglish voice hf_beta preferred (hf_alpha reference), speech normalization, natural-Hinglish conversation guidance, localized safety, farewell + offline routing fixes, 800 MB scoped storage cleanup, 30-turn instrumented validation clean, pytest 2182 passed; awaiting user Hindi voice listening approval + focused manual acceptance + 60+20 benchmark on a memory-healthy run; NOT merged; milestone #3 open",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",

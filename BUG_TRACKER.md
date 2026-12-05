@@ -3,7 +3,8 @@
 ## H.4 — Multilingual Speech Integration (CONDITIONALLY ACCEPTED — English+Hindi verified; Hinglish deferred to Phase 4.4)
 > **Closure (2026-12-05):** revised scope accepted — English + Hindi speech integration verified; advanced Hinglish STT **deferred to Phase 4.4**. Config: English STT faster-whisper base; Hindi STT IndicConformer INT8; LLMs qwen2.5:3b/qwen3:1.7b; Kokoro/Hinata voice + 1.14x; one resident STT + one LLM, no dual-engine. Production voice integration **DONE** (real `run_friday` runtime; CI `test_h4_production_integration.py`). Focused 20-scenario closure (`tests/h4_closure20.json`): recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20, **0 unauthorized/fabricated/false-memory/dup-or-deadlock**. Hinglish STT experimental (IndicConformer 36.5%, best 63.2% < 80%). Regression pytest 2142, ruff/compileall clean. **Merging PR #183; milestone #3 open for H.5.** Docs §14.
 - [ ] **Phase 4.4 (deferred):** advanced Hinglish code-switching STT (target 80%, not achieved).
-- [ ] **H.5:** Hindi pronunciation / voice identity human listening.
+- [ ] **H.5 (pending):** Hindi/natural-Hinglish voice identity human listening approval; full 60+20 conversational benchmark + ≥90% held-out Hindi gate (deferred: memory).
+- [x] **H.5 storage cleanup** — 800 MB reclaimed (Oriserve Swift, Whisper Small, RVC artifacts, caches); approved models untouched (`scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md`).
 - [x] Production voice integration — DONE (session-aware STT + language-aware TTS, real runtime).
 - [x] Hindi STT — IndicConformer meets ≥0.85 (0.869 synthetic, 0.924 human).
 - [x] English STT — Whisper base preserved (0.904).

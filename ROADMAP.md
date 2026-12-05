@@ -50,9 +50,10 @@
 ## Phase 8 — Advanced Factual Verification (not started)
 ## Hindi/Hinglish production integration (not started)
 ## H.5 — Manual Acceptance Recovery (implemented; provisional, awaiting voice approval)
-- Hindi voice: native Kokoro Hindi female `hf_alpha` (default) / `hf_beta`; English Hinata path untouched; RTF 0.40–0.56. Audition samples in `.h5_voice_samples/` (gitignored) via `scripts/h5_hindi_voice_audition.py`.
+- Hindi / natural-Hinglish voice: native Kokoro Hindi female **`hf_beta` (preferred default)** / `hf_alpha` (reference); English Hinata path untouched; RTF 0.60–0.85. 8 matched Hinglish audition samples in `.h5_voice_samples/` (gitignored) via `scripts/h5_hindi_voice_audition.py`; code-switching candidates DviTTS-Nano / Trilavi researched, not downloaded.
 - Hindi speech normalization (speech-only): danda/double-danda pauses, numerals, currency, markdown/emoji, mixed script, proper names; 17 tests.
-- Conversational repair: Hindi-first guidance + plain-text prompt (root cause = English persona + JSON framing); smoke 5/5 relevant+coherent Devanagari on both models; grammar still weak (small models); full 60+20 benchmark + ≥90% held-out gate pending a memory-healthy run.
+- Conversational repair (natural Hinglish): warm/casual guidance (everyday Hindi + English, English tech terms, no formal Hindi, no artificial ratios) + plain-text prompt (root cause = English persona + JSON framing); smoke 5/5 relevant+coherent Devanagari on both models; full 60+20 benchmark + ≥90% held-out gate pending a memory-healthy run.
 - Localized safety (Hindi negated acks), recognition uncertainty clarification, spoken farewell EN/HI, offline app-routing separation.
 - 30-turn instrumented production validation clean (0 violations; only authorized launches dispatched).
-- Regression: pytest 2181 passed + 1 env-flaky (2 s startup under 16 GB swap); ruff/compileall clean. Docs: `docs/h5_multilingual_acceptance.md`. **Not merged; milestone #3 open; Phase 2 not started.**
+- Storage optimization: scoped FRIDAY-only cleanup — **800 MB reclaimed**; approved models untouched (`scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md`).
+- Regression: pytest **2182 passed, 0 failed**; ruff/compileall clean. Docs: `docs/h5_multilingual_acceptance.md`. **Not merged; milestone #3 open; Phase 2 not started.**

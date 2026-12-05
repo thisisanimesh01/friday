@@ -78,6 +78,8 @@ samples/
 *.npy
 *.pth
 *.index
+# H.5 local voice audition output (generated, never committed)
+.h5_voice_samples/
 
 # Compiled native Swift helper binaries
 src/friday/macos/bin/friday_*

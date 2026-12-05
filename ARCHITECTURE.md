@@ -133,8 +133,9 @@ below target (0.632 < 0.80) → H.4 not merged.
 
 ## H.5 additions (provisional)
 - `src/friday/audio/hindi_normalization.py`: speech-only Hindi normalization (danda pauses, numerals, currency, markdown/emoji, mixed script); wired into `audio/multilingual.py:speech_normalize` for Hindi/Hinglish/mixed only (English path unchanged).
-- `audio/multilingual.py`: `MultilingualTTS` selects native Kokoro Hindi voice (`HINDI_VOICE`, default `hf_alpha`) for `hi` segments; English keeps the Hinata embedding.
-- `brain.py`: `_hindi_conversation_guidance` + plain-text prompt for Hindi-family turns (English persona/JSON path unchanged).
+- `audio/multilingual.py`: `MultilingualTTS` selects native Kokoro Hindi voice (`HINDI_VOICE`, **default `hf_beta`** preferred; `hf_alpha` reference) for `hi` segments; English keeps the Hinata embedding. One primary language per sentence (no mid-sentence voice change).
+- `brain.py`: `_hindi_conversation_guidance` + plain-text prompt for Hindi-family turns — warm/casual **natural Hinglish** (everyday Hindi + English, English tech terms kept, no formal Hindi, no artificial ratios); English persona/JSON path unchanged.
+- `scripts/h5_storage_cleanup.py`: FRIDAY-only artifact-lifecycle / retention tool (dry-run inventory by default; `--execute` removes verified disposable assets; rejects symlinks/traversal/protected assets). Report: `docs/h5_storage_cleanup.md`.
 - `app.py`: `localized_ack`, `is_internet_dependent_target`, unambiguous `is_farewell` (EN/HI).
 - `cognition/core.py`: localized safety acks; early negation guard; offline app-launch separation + honest unknown-target clarification; localized farewell.
 - `audio/speech_pipeline.py`: uncertain action-like transcripts clarified (never dispatched).

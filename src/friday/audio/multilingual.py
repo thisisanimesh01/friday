@@ -8,8 +8,9 @@ synthesis path:
     response language (``resolve_stt_language`` vs ``detect_response_language``).
   * English synthesis is untouched: ``en-us`` + the approved Hinata embedding +
     the approved 1.14x speed (handled by the existing engine defaults).
-  * Hindi uses a **separate** ``lang="hi"`` phonemization path with the *same*
-    approved embedding (no asset is modified or substituted).
+  * Hindi / natural Hinglish uses a **separate** ``lang="hi"`` phonemization path
+    with a native Kokoro Hindi female voice (``hf_beta`` preferred). No approved
+    English asset is modified or substituted.
   * Romanized Hinglish is handled by bounded, **speech-only** normalization
     (``speech_normalize``); the displayed response text and stored memory are
     never altered.
@@ -38,10 +39,13 @@ TTS_LANG_HI = "hi"
 # H.5: native Kokoro Hindi female voice. The approved Hinata embedding is an
 # English style vector and is unsuitable for Hindi, so Hindi uses a *native*
 # Kokoro Hindi voice (no asset is modified; the English path is untouched).
-# Provisional until the user's listening approval; override with
-# FRIDAY_HINDI_VOICE (e.g. hf_alpha / hf_beta).
-HINDI_VOICE = os.getenv("FRIDAY_HINDI_VOICE", "hf_alpha").strip() or "hf_alpha"
-HINDI_VOICE_CANDIDATES = ("hf_alpha", "hf_beta")
+# The user prefers ``hf_beta`` over ``hf_alpha``, so ``hf_beta`` is the
+# preferred default for natural Hinglish; ``hf_alpha`` is kept only as a
+# matched audition reference. Override with FRIDAY_HINDI_VOICE. Selection stays
+# provisional until the user's listening approval; the English voice is never
+# changed.
+HINDI_VOICE = os.getenv("FRIDAY_HINDI_VOICE", "hf_beta").strip() or "hf_beta"
+HINDI_VOICE_CANDIDATES = ("hf_beta", "hf_alpha")
 
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -242,9 +246,9 @@ class MultilingualTTS:
     """Hindi/English synthesis reusing the shared Kokoro engine (no playback).
 
     English is unchanged (en-us + approved Hinata vector + approved speed).
-    Hindi uses a separate ``lang="hi"`` path with the same approved embedding.
-    Returns ``None`` (honest failure) when the engine is unavailable or a
-    segment fails, so callers can fall back to text.
+    Hindi / natural Hinglish uses a separate ``lang="hi"`` path with a native
+    Kokoro Hindi female voice (``hf_beta`` preferred). Returns ``None`` (honest
+    failure) when the engine is unavailable, so callers can fall back to text.
     """
 
     def __init__(self, engine=None, *, gap_ms: int = 120, hindi_voice: str | None = None):
@@ -252,7 +256,7 @@ class MultilingualTTS:
 
         self.engine = engine or get_shared_neural_engine()
         self.gap_ms = max(0, int(gap_ms))
-        self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_alpha"
+        self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_beta"
 
     def is_available(self) -> bool:
         try:

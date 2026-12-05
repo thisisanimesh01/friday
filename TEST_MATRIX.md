@@ -40,3 +40,5 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 | H.5 conversational scenario integrity (60 + 20 held-out) | `tests/test_h5_conversation_scenarios.py` | 2/2 |
 | H.5 30-turn instrumented production validation (non-executing dispatch) | `tests/test_h5_production_validation.py`, `tests/h5_production_validation.py` | 1/1; 0 violations |
 | H.5 matched conversational smoke (5 Hindi, new path) | `tests/h5_conv_qwen3_1.7b_smoke.json`, `tests/h5_conv_qwen2.5_3b_smoke.json` | both 5/5 lang_ok, 5/5 rel+coh |
+| H.5 scoped storage cleanup (dry-run inventory + verified execute) | `scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md` | 800 MB reclaimed; approved assets intact; base snapshot + shared blobs preserved |
+| H.5 full 60+20 conversational benchmark + ≥90% held-out Hindi gate | `scripts/h5_conversation_benchmark.py`, `tests/h5_conversation_scenarios.py` | DEFERRED (8 GB M1 under critical swap 12.9/14.3 GB) |

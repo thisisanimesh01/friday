@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""FRIDAY H.5 — Generate local Hindi voice audition samples (no playback).
+"""FRIDAY H.5 — Generate local natural-Hinglish voice audition samples (no playback).
 
-Synthesizes identical sample sentences for each shortlisted **native Kokoro
-Hindi female voice** (``hf_alpha`` / ``hf_beta``) so the user can compare
-naturalness, pauses, pronunciation, latency and resource usage by ear.
+Synthesizes the **same 8 matched Hinglish sentences** (H.5 §5) for each
+shortlisted **native Kokoro Hindi female voice** so the user can compare
+naturalness, smooth Hindi-English transitions, pronunciation, pauses, latency
+and resource usage by ear. ``hf_beta`` is the user-preferred voice;
+``hf_alpha`` is generated only as a matched reference.
 
 Safety / privacy:
   * Fully offline; uses the already-installed Kokoro-82M ONNX model.
@@ -13,13 +15,12 @@ Safety / privacy:
 Usage:
     PYTHONPATH=src .venv/bin/python scripts/h5_hindi_voice_audition.py
     # then, per the printed instructions:
-    afplay .h5_voice_samples/hf_alpha/01_greeting.wav
+    afplay .h5_voice_samples/hf_beta/01_mood.wav
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -37,17 +38,19 @@ from friday.audio.multilingual import HINDI_VOICE_CANDIDATES  # noqa: E402
 OUT_DIR = _ROOT / ".h5_voice_samples"
 SAMPLE_RATE = 24000
 
-# Identical sentences per category (H.5 §5). Danda punctuation is included in
-# the multi-sentence category to exercise pause handling.
+# The 8 matched Hinglish sentences (H.5 §5). They exercise greeting/mood,
+# work completion, a technical term, reassurance, planning, numbers/currency,
+# a coding sentence and a farewell, with danda punctuation in the multi-clause
+# farewell to exercise pause handling.
 SAMPLES: list[tuple[str, str]] = [
-    ("01_greeting", "नमस्ते फ्राइडे, आज आप कैसी हैं?"),
-    ("02_warm", "कितना अच्छा लगा आपसे मिलकर। आपकी बातें सुनकर दिन और भी ख़ास हो गया।"),
-    ("03_reassurance", "चिंता मत कीजिए, सब ठीक हो जाएगा। मैं आपके साथ हूँ, आप अकेले नहीं हैं।"),
-    ("04_science", "प्रकाश वायु में लगभग तीन लाख किलोमीटर प्रति सेकंड की गति से चलता है।"),
-    ("05_humour", "मैंने सोचा था कि मैं बहुत तेज़ हूँ, फिर उसने कहा कि तुम तो अभी लोड हो रही हो।"),
-    ("06_numbers", "यह 500 रुपये है, और उस पर 18 प्रतिशत टैक्स लगेगा। कुल 590 रुपये होंगे।"),
-    ("07_mixed", "मेरा project Orion में AI और machine learning का उपयोग करता है।"),
-    ("08_danda", "यह पहला वाक्य है। यह दूसरा वाक्य है। अब तीसरा वाक्य आ रहा है।"),
+    ("01_mood", "Hey, आज तुम्हारा mood कैसा है?"),
+    ("02_work_done", "तुम्हारा काम complete हो गया है।"),
+    ("03_ai", "Artificial intelligence को आसान language में समझते हैं।"),
+    ("04_reassure", "Don't worry, मैं तुम्हारी help कर दूँगी।"),
+    ("05_plan", "आज का plan क्या है?"),
+    ("06_battery", "तुम्हारे laptop की battery 75 percent है।"),
+    ("07_python", "Python में इस problem को solve करना काफी easy है।"),
+    ("08_farewell", "ठीक है, फिर बाद में बात करते हैं।"),
 ]
 
 
@@ -88,16 +91,19 @@ def main() -> int:
                 "voice": voice,
                 "sample": name,
                 "file": str(path.relative_to(_ROOT)),
+                "text": sentence,
+                "spoken": spoken,
                 "duration_s": round(dur, 2),
                 "synth_ms": round(synth_ms, 1),
                 "rtf": round(synth_ms / 1000.0 / dur, 3) if dur else None,
             })
             print(f"[ok] {voice}/{name}.wav  {dur:.2f}s  rtf={manifest[-1]['rtf']}")
 
-    (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    preferred = HINDI_VOICE_CANDIDATES[0]
     print("\n=== Playback instructions (no auto-play) ===")
-    print("Compare the two native Kokoro Hindi female voices:\n")
+    print(f"Preferred voice: {preferred} (user preference). Reference: {HINDI_VOICE_CANDIDATES[1:]}\n")
     for voice in HINDI_VOICE_CANDIDATES:
         print(f"# {voice}")
         for name, _ in SAMPLES:
