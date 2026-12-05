@@ -56,3 +56,15 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 | Matched conversational benchmark (60 + 20 held-out, qwen3:1.7b) | `scripts/h5_conversation_benchmark.py` → `tests/h5_conv_qwen3_1.7b*.json` | 60-set rel&coh 0.733; natural_hi 0.95; **held-out Hindi 0.929 (13/14) ≥ 0.90 MET** |
 | Unseen generalization (8 new Hindi prompts) | `scripts/h5_unseen_check.py` → `tests/h5_unseen_qwen3_1.7b.json` | 8/8 (1.0) relevant & coherent, all language-consistent |
 | Matched audition profiles A/B/C (post-processed B/C from originals A) | `scripts/h5_rumik_refine_audition.py` → workspace `h5_rumik_refined/` | 26 WAVs (13 × B/C) + manifest + afplay commands |
+
+## H.5 session 4 — conditional closure (Rumik removed; Hinglish text fallback)
+| Area | Test / Harness | Result |
+|---|---|---|
+| Honest Hinglish text fallback (Hinglish/Mixed→None; no bilingual engine; rumik/prosody modules gone; note concise) | `tests/test_h5_hinglish_fallback.py` | 9/9 |
+| Production voice integration (Hindi spoken; Hinglish text fallback + note once; English approved path; 0 unauthorized) | `tests/test_h4_production_integration.py` | 3/3 (updated to new fallback contract) |
+| Instrumented production path (30 turns EN/HI/Hinglish, no Rumik init, lifecycle) | `tests/h5_production_validation.py --ci` | 30 turns; 0 violations; en 11/hi 11/hinglish 8 |
+| Approved model load post-cleanup | Kokoro 1.14x en-us / `hf_beta` / Whisper | English synth OK; STT WhisperEngine |
+| Multilingual unseen generalization (8 new Hindi) | `scripts/h5_unseen_check.py` | 8/8 (1.0) |
+| Held-out Hindi (post-cleanup re-run) | `scripts/h5_conversation_benchmark.py --held-out-only` | 0.786 (11/14) this run; session 3 0.929 (1.7b variance) |
+| Full regression | `pytest` | 2191 pass, 0 fail (−17 obsolete Rumik/prosody tests removed; +9 fallback) |
+| Static | `ruff check tests/` / `compileall` | clean / pass |

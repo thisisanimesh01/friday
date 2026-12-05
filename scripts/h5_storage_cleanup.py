@@ -156,7 +156,7 @@ def collect() -> list[Target]:
                 "regenerated on next run", "yes", 
             ))
     for p in _ROOT.rglob("__pycache__"):
-        if ".venv" in p.parts or ".git" in p.parts:
+        if ".venv" in p.parts or ".venv-h5" in p.parts or ".git" in p.parts:
             continue
         targets.append(Target(
             f"dev/{p.relative_to(_ROOT)}", p, _dir_kb(p),
@@ -164,16 +164,65 @@ def collect() -> list[Target]:
             "regenerated on next import", "yes",
         ))
 
+    # 5. H.5 final — rejected Rumik native-bilingual experiment (user rejected all
+    #    Hinglish speech; advanced human-like Hinglish deferred to Phase 5).
+    rumik_model = _ROOT / ".h5-model" / "rumik"
+    if rumik_model.exists():
+        targets.append(Target(
+            "h5/rumik-model", rumik_model, _dir_kb(rumik_model),
+            "Rejected Rumik MLX weights (Ira 5.38/10, refined 5.50/10 — too artificial); no code refs after removal",
+            "FRIDAY-exclusive (H.5 TTS trial)", "not referenced by src/, scripts/ or tests/",
+            "yes (re-downloadable; deferred to Phase 5)",
+        ))
+    venv_h5 = _ROOT / ".venv-h5"
+    if venv_h5.exists():
+        targets.append(Target(
+            "h5/venv-h5", venv_h5, _dir_kb(venv_h5),
+            "MLX-only environment used solely for the rejected Rumik trials; approved functionality runs in .venv",
+            "FRIDAY-exclusive (H.5 TTS trial)", "no unique required work; .venv passes full suite",
+            "yes (rebuildable)",
+        ))
+    audition = _HOME / "Library" / "Application Support" / "Friday" / "audition"
+    for name in ("h5_rumik", "h5_rumik_refined"):
+        p = audition / name
+        if p.exists():
+            targets.append(Target(
+                f"audition/{name}", p, _dir_kb(p),
+                "Rejected Rumik audition WAVs (originals + refined speed/softness profiles)",
+                "FRIDAY-exclusive (H.5 TTS trial)", "not referenced by retained functionality",
+                "yes (regenerable; deferred to Phase 5)",
+            ))
+    for ident, sub in (
+        ("hf/rumik-oss-mlx", "rumik-ai--rumik-oss-1-mlx-4bit"),
+        ("hf/kyutai-moshiko", "kyutai--moshiko-pytorch-bf16"),
+    ):
+        d = _HOME / ".cache" / "huggingface" / "hub" / f"models--{sub}"
+        if d.exists():
+            targets.append(Target(
+                ident, d, 0,
+                "Rumik / Mimi codec HF cache entry (Rumik-only); removed via supported HF cache API",
+                "FRIDAY download (HF cache)", "shared blobs preserved unless exclusively referenced",
+                "yes (re-downloadable)", kind="hf",
+            ))
+
     return targets
 
 
 def _hf_strategy(target: Target):
     from huggingface_hub import scan_cache_dir
 
+    # Map each HF target ident to the repo-id substring it must match.
+    match = {
+        "hf/faster-whisper-small": "faster-whisper-small",
+        "hf/rumik-oss-mlx": "rumik-ai/rumik-oss-1-mlx-4bit",
+        "hf/kyutai-moshiko": "kyutai/moshiko-pytorch-bf16",
+    }.get(target.ident)
+    if match is None:
+        return None, 0
     info = scan_cache_dir()
     hashes: list[str] = []
     for repo in info.repos:
-        if "faster-whisper-small" in repo.repo_id:
+        if match in repo.repo_id:
             for rev in repo.revisions:
                 hashes.append(rev.commit_hash)
     if not hashes:

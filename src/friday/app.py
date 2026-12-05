@@ -656,6 +656,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     mic_detector = None
     stt_engine = None
     tts_engine = None
+    # H.5: show the honest "natural Hinglish speech unavailable" note at most
+    # once per session (the full Hinglish text reply is always shown).
+    hinglish_note_shown = {"shown": False}
 
     def speech_engine():
         nonlocal tts_engine
@@ -744,6 +747,19 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     response_lang, "value", "en") not in ("en",)
                 if use_multilingual_tts:
                     print(f"\n{prefix} {clean_text}\n", flush=True)
+                    # H.5: Hinglish / mixed responses use an honest text fallback
+                    # (no rejected Hinglish speech). Show a concise note once per
+                    # session and keep the complete text reply; never force Hindi.
+                    from friday.audio.multilingual import (
+                        HINGLISH_SPEECH_UNAVAILABLE_NOTE,
+                        is_hinglish_response,
+                    )
+
+                    if is_hinglish_response(response_lang):
+                        if not hinglish_note_shown["shown"]:
+                            hinglish_note_shown["shown"] = True
+                            print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
+                        return
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
                         played = engine.speak_multilingual(clean_text, response_lang)
@@ -1038,17 +1054,29 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     response_chunks.append(clean_chunk)
                 print("\n")
                 response = "".join(response_chunks).strip()
-                lifecycle.transition(AudioState.SPEAKING)
-                try:
-                    played = speech_engine().speak_multilingual(response, lang_hint)
-                except KeyboardInterrupt:
-                    speech_engine().stop()
-                    played = False
-                except Exception:  # noqa: BLE001
-                    played = False
-                lifecycle.transition(AudioState.LISTENING)
-                if played is False:
-                    print("[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
+                # H.5: Hinglish / mixed responses use an honest text fallback
+                # (no rejected Hinglish speech); show a concise note once.
+                from friday.audio.multilingual import (
+                    HINGLISH_SPEECH_UNAVAILABLE_NOTE,
+                    is_hinglish_response,
+                )
+
+                if is_hinglish_response(lang_hint):
+                    if not hinglish_note_shown["shown"]:
+                        hinglish_note_shown["shown"] = True
+                        print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
+                else:
+                    lifecycle.transition(AudioState.SPEAKING)
+                    try:
+                        played = speech_engine().speak_multilingual(response, lang_hint)
+                    except KeyboardInterrupt:
+                        speech_engine().stop()
+                        played = False
+                    except Exception:  # noqa: BLE001
+                        played = False
+                    lifecycle.transition(AudioState.LISTENING)
+                    if played is False:
+                        print("[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
             elif speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():

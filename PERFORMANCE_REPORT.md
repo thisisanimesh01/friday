@@ -306,3 +306,9 @@ Real-audio production path (English base + multilingual IndicConformer, instrume
 - **Integration:** optional `RumikTTSEngine` (lazy, shared, shutdown, no playback/mic); Hinglish/Mixed → rumik when available, EN → Kokoro/Hinata, HI → hf_beta, no engine → honest text fallback. No forced mlx dependency (stable install preserved).
 - **Storage:** **151.2 MB reclaimed** this session (reproducible caches); approved/shortlisted assets preserved.
 - **Environment note:** 34% free / normal pressure at preflight (memory-healthy); first-inference and 60+20 ran under ≈12 GB swap (external apps). No unrelated apps terminated, no memory purge, no macOS changes.
+
+## H.5 session 4 — conditional closure (Rumik removed)
+- Rejected Rumik integration and experiment assets removed; final runtime never imports mlx/rumik. No new synthesis/audition this session (user decision).
+- Storage: **≈2833 MB reclaimed** (rumik weights 1841.7 + `.venv-h5` 613.6 + audition 5.7 + Mimi HF 366.8 via cache API + caches); HF hub 508→441 MB; Data free 33→39 GiB. Approved models/`.venv`/Git preserved.
+- Regression: full pytest 2191 passed; ruff/compileall clean; production validation 30 turns clean; approved models load (Kokoro 1.14x en-us, `hf_beta`, Whisper).
+- Multilingual: unseen 8/8 (1.0); held-out Hindi 0.786 (11/14) this run (session 3: 0.929) — 1.7b temp-0.7 variance; guidance unchanged. Hinglish naturalness remains a measured limitation (deferred to Phase 5).

@@ -42,3 +42,14 @@
 - **Regression/privacy:** ruff/compileall clean; **pytest 2199 passed**; synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging.
 - **Isolated launch:** text `… .venv/bin/python main.py`; mic+Hinglish voice `… .venv-h5/bin/python main.py m` (both with `FRIDAY_LANGUAGE_MODE=multilingual FRIDAY_MEMORY_ENABLED=false FRIDAY_PRIVATE_SESSION=1 FRIDAY_DB=/tmp/friday-h5/memory.db`).
 - **Stop:** awaiting **personal listening approval** (recommend **B — 1.15x gentle**). Do not merge; do not close milestone #3; do not begin Phase 2.
+
+---
+
+## H.5 session 4 (2026-12-06) — CONDITIONAL CLOSURE + storage recovery
+**Verdict:** H.5 **conditionally accepted**. User **rejected all Hinglish speech** (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50 — "too artificial") and **deferred advanced human-like Hinglish speech to Phase 5**. Full multilingual *speech* **not** accepted. Not merged; milestone #3 open; Phase 2 not started.
+- **Removed Rumik:** deleted rumik engine, prosody module, rumik audition/profile/mlx scripts, rumik-only tests; removed routing + `FRIDAY_HINGLISH_ENGINE` + `softness`. Final runtime never imports mlx/rumik.
+- **Hinglish fallback:** English→Hinata, Hindi→`hf_beta`, Hinglish/mixed→**honest text fallback** (full text kept; concise note once/session; no forcing Hindi; lifecycle safe).
+- **Storage:** **≈2833 MB reclaimed** (rumik weights 1841.7 + `.venv-h5` 613.6 + audition + Mimi HF 366.8 via API + caches); HF 508→441 MB; Data free 33→39 GiB. Approved assets/`.venv`/Git preserved; `qwen3:4b` retained (not verifiably FRIDAY-exclusive). Manifest `docs/h5_final_deletion_manifest.md`.
+- **Regression:** approved models load (Kokoro 1.14x en-us, `hf_beta`, Whisper); **pytest 2191 passed** (−17 obsolete +9 fallback tests); ruff/compileall clean; production validation 30 turns clean.
+- **Multilingual:** unseen **8/8 (1.0)**; held-out Hindi **0.786 (11/14)** this run (session 3: 0.929) — 1.7b variance; guidance unchanged. Hinglish naturalness still a limitation (Phase 5).
+- **Deferred:** Phase 2 (natural convo/personality/warmth/Hinglish expression), Phase 3 (advanced semantic memory), Phase 4.4 (Hinglish STT), Phase 5 (human-like Hinglish speech, target 8/10). See `TASKS.md`.

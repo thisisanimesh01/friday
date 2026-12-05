@@ -49,6 +49,14 @@
 ## Phase 3 — Advanced Memory (not started)
 ## Phase 8 — Advanced Factual Verification (not started)
 ## Hindi/Hinglish production integration (not started)
+## H.5 — CONDITIONAL CLOSURE (session 4, 2026-12-06; not merged; milestone #3 open)
+- **User decision:** all Hinglish speech **rejected** (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50 — "too artificial"); advanced human-like Hinglish speech **deferred to Phase 5**. H.5 **conditionally accepted**; full multilingual *speech* **not** accepted.
+- **Removed Rumik:** engine, prosody, audition/profile/mlx scripts, rumik-only tests; routing + `FRIDAY_HINGLISH_ENGINE` + `softness`. Runtime never imports mlx/rumik.
+- **Hinglish fallback:** English→Hinata, Hindi→`hf_beta`, Hinglish/mixed→**honest text fallback** (full text; concise note once/session; lifecycle safe).
+- **Storage:** **≈2833 MB reclaimed** (rumik weights, `.venv-h5`, audition, Mimi HF via API, caches); approved assets/`.venv`/Git preserved. `docs/h5_final_deletion_manifest.md`.
+- **Regression:** **pytest 2191 passed** (−17 obsolete +9 fallback); ruff/compileall clean; production validation 30 turns clean; approved models load. Multilingual unseen 8/8; held-out Hindi 0.786 this run (session 3: 0.929; 1.7b variance).
+- **Deferred:** Phase 2/3/4.4/5 (see `TASKS.md`). **Not merged; milestone #3 open; Phase 2 not started; awaiting final merge authorization.**
+
 ## H.5 — Rumik Ira voice refinement (session 3, 2026-12-06; PROVISIONAL, awaiting approval)
 - **User verdict:** minor improvements (avg 5.38/10). Request: **faster + softer**. Rumik `Ira` **retained** (no new models). English (Kokoro/Hinata/en-us/1.14x) + pure-Hindi (hf_beta) unchanged.
 - **Speed:** rumik has **no numeric speed scalar** (only `description`/sampling/`max_tokens`/`stream`) → **pitch-preserving WSOLA time stretch** (`src/friday/audio/prosody.py`, pure numpy; not a sample-rate change). 1.10/1.15/1.20x tested; **1.15x default** (`FRIDAY_RUMIK_SPEED`); existing WAVs reused.

@@ -7,8 +7,9 @@ No physical microphone or speakers are opened; the model stream is deterministic
 Verifies:
   * ``friday m`` activates the session STT engine and feeds recognized text to
     CognitiveCore exactly once per turn.
-  * Language-aware TTS is selected in the production path (Hindi/Hinglish use the
-    multilingual synthesis; English keeps the approved path).
+  * Language-aware TTS is selected in the production path: Hindi uses the
+    multilingual synthesis and English keeps the approved path; Hinglish uses an
+    honest text fallback (no rejected Hinglish speech), with a concise note.
   * The existing audio lifecycle is balanced (streams opened == closed) and stops
     cleanly (no deadlock / leak).
   * Zero unauthorized dispatch; playback echo cannot authorize actions.
@@ -170,7 +171,7 @@ def _run(monkeypatch, transcripts):
             "played": played, "dispatch": dispatch}
 
 
-def test_production_voice_integration(monkeypatch):
+def test_production_voice_integration(monkeypatch, capsys):
     monkeypatch.setenv("FRIDAY_MODE", "offline")
     monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
     transcripts = [
@@ -182,16 +183,23 @@ def test_production_voice_integration(monkeypatch):
         "bye",
     ]
     rec = _run(monkeypatch, transcripts)
+    out = capsys.readouterr().out
 
     # Recognized text reaches CognitiveCore exactly once per cognitive turn
     # (the final "bye" is an exit command and does not reach the core).
     assert rec["stt_calls"] == len(transcripts)
     assert rec["core_calls"] == len(transcripts) - 1
-    # Language-aware TTS selected in the production path: Hindi + Hinglish spoken
-    # via the multilingual path; English via the approved path.
+    # Language-aware TTS: Hindi is spoken via the multilingual path; English via
+    # the approved path. Hinglish uses an HONEST TEXT FALLBACK (no rejected
+    # Kokoro/Rumik Hinglish speech is ever substituted).
     langs = [lang for _, lang in rec["played"]["multilingual"]]
-    assert "hi" in langs and "hinglish" in langs
+    assert "hi" in langs
+    assert "hinglish" not in langs, "Hinglish must use text fallback, not speech"
     assert rec["played"]["speak"], "English responses must still use the approved path"
+    # The complete Hinglish text reply is preserved and the concise unavailability
+    # note is shown exactly once (not an intrusive per-turn warning).
+    assert "Aaj mausam accha hai." in out
+    assert out.count("Natural Hinglish speech is temporarily unavailable") == 1
     # Zero unauthorized dispatch: the negated command never dispatches, and no
     # privileged registry action is ever executed.
     assert rec["dispatch"]["negated_delta"] == 0

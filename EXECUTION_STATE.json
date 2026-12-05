@@ -1,7 +1,7 @@
 {
   "project": "FRIDAY",
   "current_milestone": "H.5",
-  "current_milestone_title": "Manual Acceptance Recovery — Rumik Ira voice refinement (speed 1.15x + softness; multilingual held-out Hindi gate MET; PROVISIONAL, awaiting listening approval)",
+  "current_milestone_title": "Manual Acceptance Recovery — CONDITIONALLY ACCEPTED (all Hinglish speech rejected; Rumik removed; advanced Hinglish speech deferred to Phase 5 by user decision)",
   "completed_milestones": [
     "Phase 1",
     "H.1",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "43971350168b8cea0458cf32e6caf39bcc9bd42c",
+  "candidate_sha": "9c41e45",
   "main_sha": "b24584d",
   "branch": "fix/friday-h5-multilingual-acceptance",
   "issue": 184,
   "pr": 185,
   "ci": "success (Friday CI run 47555386098, exact SHA 4397135)",
-  "updated": "2026-12-06 (H.5 session 3)",
+  "updated": "2026-12-06 (H.5 session 4 — conditional closure)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -362,5 +362,35 @@
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
   "ci_run_id": "47555386098",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47555386098"
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47555386098",
+  "h5_session_4": {
+    "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
+    "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
+    "removed": [
+      "engines/rumik.py",
+      "prosody.py",
+      "h5_rumik_audition.py",
+      "h5_rumik_refine_audition.py",
+      "h5_mlx_profile.py",
+      "test_h5_prosody.py",
+      "test_h5_rumik_routing.py",
+      "FRIDAY_HINGLISH_ENGINE",
+      "softness param"
+    ],
+    "hinglish_fallback": "honest text fallback; note once/session; full text preserved; lifecycle safe",
+    "storage_reclaimed": "~2833 MB (rumik 1841.7 + venv-h5 613.6 + audition 5.7 + Mimi HF 366.8 + caches); HF 508->441 MB; Data 33->39 GiB",
+    "regression": "pytest 2191 passed; ruff/compileall clean; production validation 30 turns clean; approved models load",
+    "multilingual": {
+      "unseen": "8/8 (1.0)",
+      "held_out_hi": "0.786 (11/14) this run; session 3 0.929",
+      "hinglish_naturalness": "low (deferred to Phase 5)"
+    },
+    "deferred": [
+      "Phase 2",
+      "Phase 3",
+      "Phase 4.4",
+      "Phase 5"
+    ],
+    "status": "not merged; milestone #3 open; awaiting final merge authorization; Phase 2 not started"
+  }
 }

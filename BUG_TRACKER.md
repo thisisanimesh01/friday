@@ -151,3 +151,12 @@
 - [ ] **Known limitation — warm RTF <1.0 NOT met (4.0–4.9):** per-token `token.item()` sync of a 3B 4-bit forward pass on 8 GB M1; needs a faster/memory-healthy host or a smaller/distilled model (deferred; not a capability blocker).
 - [ ] **Known limitation — Hinglish naturalness low** (held-out 0.0–0.167; 60-set 0.33): qwen3:1.7b Roman-script consistency; measured separately, not hardcoded; Phase 2/4.4 territory.
 - [ ] **User listening approval** of profiles A/B/C (recommend B — 1.15x gentle) — mandatory; not merged; milestone #3 open.
+
+## H.5 session 4 (2026-12-06) — CONDITIONAL CLOSURE (Rumik removed)
+> **Resolved:** user rejected all Hinglish speech → rejected Rumik integration + assets removed; Hinglish uses honest text fallback (no rejected speech substituted); English/Hindi preserved. Advanced human-like Hinglish speech **deferred to Phase 5 by user decision**.
+- [x] Removed rumik engine/prosody/scripts/tests; runtime never imports mlx/rumik.
+- [x] Honest Hinglish text fallback (note once/session; full text; lifecycle safe) — `tests/test_h5_hinglish_fallback.py` (9).
+- [x] Storage recovery ≈2833 MB reclaimed (scoped manifest; HF via API); approved assets/`.venv`/Git preserved.
+- [x] Full pytest 2191 passed (−17 obsolete +9 fallback); ruff/compileall clean; production validation 30 turns clean; approved models load.
+- [ ] **Deferred (not a blocker; user decision):** advanced human-like Hinglish speech → Phase 5 (target 8/10). Natural Hinglish conversation NOT claimed solved.
+- [ ] **Awaiting final merge authorization** for PR #185; milestone #3 open until closure review.

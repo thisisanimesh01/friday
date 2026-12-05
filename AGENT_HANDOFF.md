@@ -1,5 +1,18 @@
 # FRIDAY Agent Handoff
 
+## H.5 — CONDITIONAL CLOSURE (session 4, 2026-12-06; not merged; milestone #3 open)
+Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Baseline candidate `9c41e45`. **User rejected all Hinglish speech** (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50 — "too artificial") and **deferred advanced human-like Hinglish speech to Phase 5**. H.5 **conditionally accepted**; full multilingual *speech* **not** accepted; Phase 2 not started.
+- **Removed Rumik:** deleted `src/friday/audio/engines/rumik.py`, `src/friday/audio/prosody.py`, `scripts/h5_rumik_audition.py`, `scripts/h5_rumik_refine_audition.py`, `scripts/h5_mlx_profile.py`, `tests/test_h5_prosody.py`, `tests/test_h5_rumik_routing.py`; removed `MultilingualTTS` Rumik routing + `_hinglish_engine` + `FRIDAY_HINGLISH_ENGINE` + `softness`. Final runtime never imports mlx/rumik.
+- **Hinglish fallback:** English→Hinata (1.14x), Hindi→`hf_beta`, **Hinglish/mixed→honest text fallback** (full text kept; `HINGLISH_SPEECH_UNAVAILABLE_NOTE` once/session; no forcing Hindi; lifecycle safe). New guard `tests/test_h5_hinglish_fallback.py` (9).
+- **Storage:** `scripts/h5_storage_cleanup.py --execute` → **≈2833 MB reclaimed** (rumik 1841.7 + `.venv-h5` 613.6 + audition 5.7 + Mimi HF 366.8 via API + caches); HF 508→441 MB; Data 33→39 GiB. Approved assets/`.venv`/Git/October ref preserved; `qwen3:4b` retained (not verifiably FRIDAY-exclusive). Manifest `docs/h5_final_deletion_manifest.md`.
+- **Regression:** approved models load (Kokoro 1.14x en-us English synth, `hf_beta`, Whisper); **full pytest 2191 passed** (2199 − 17 obsolete + 9 fallback; assertions not weakened); ruff/compileall clean; production validation 30 turns clean (en 11/hi 11/hinglish 8, 0 violations, 2 authorized dispatches).
+- **Multilingual:** unseen **8/8 (1.0)**; held-out Hindi **0.786 (11/14)** this run (session 3: 0.929, 13/14) — 1.7b temp-0.7 variance, guidance path unchanged; Hinglish naturalness still a limitation (Phase 5). `tests/h5_conv_qwen3_1.7b*.json`, `tests/h5_unseen_qwen3_1.7b.json`.
+- **Isolated launch (no auto mic/speaker; memory/logs/prefs isolated):**
+  - Text: `FRIDAY_LANGUAGE_MODE=multilingual FRIDAY_MEMORY_ENABLED=false FRIDAY_PRIVATE_SESSION=1 FRIDAY_DB=/tmp/friday-h5/memory.db PYTHONPATH=src .venv/bin/python main.py`
+  - Microphone: same env with `main.py m` (Hinglish replies show text fallback note).
+- **Deferred (see `TASKS.md`):** Phase 2, Phase 3, Phase 4.4, Phase 5 (human-like Hinglish speech, target 8/10). **Do not begin any deferred phase.**
+- **Next:** **final merge authorization** for PR #185. Do not merge yet; keep milestone #3 open until final closure review.
+
 ## H.5 — Rumik Ira voice refinement (session 3, 2026-12-06; PROVISIONAL, awaiting listening approval)
 Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged; milestone #3 open; Phase 2 not started. Baseline e0ff081.
 - **User verdict:** minor improvements (avg 5.38/10; smoothness 3, speed 4, warmth 4). Request: **faster + softer**. Rumik `Ira` **retained**; no new voice models. English (Kokoro/Hinata/en-us/1.14x) + pure-Hindi (hf_beta) paths **unchanged**.
