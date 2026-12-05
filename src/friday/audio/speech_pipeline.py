@@ -1,0 +1,215 @@
+"""FRIDAY H.4 — Unified multilingual speech lifecycle (one turn, no playback).
+
+Integrates the existing components through the real runtime:
+
+    speech input -> Whisper STT -> CognitiveCore -> authorized response ->
+    language-aware Kokoro synthesis -> raw audio (caller plays)
+
+Design constraints honoured here:
+  * One conversational response per turn; one resident model per session
+    (the shared residency manager is untouched).
+  * Recognition language (STT) is resolved separately from response language.
+  * Low-confidence / partial transcriptions never reach the core, so they can
+    never authorize a consequential action.
+  * The microphone is never opened and audio is never played; the caller owns
+    playback. Generated audio / playback echo can never authorize actions
+    because authorization happens on the transcript before synthesis.
+  * Lazy engine init, shared engines, bounded work, honest text fallback.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Optional
+
+import numpy as np
+
+from friday.audio.multilingual import (
+    MultilingualTTS,
+    detect_response_language,
+    resolve_stt_language,
+)
+from friday.cognition import SessionContext, TurnKind
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class SpeechTurnResult:
+    """Outcome of one speech turn (audio is synthesized, never played)."""
+
+    ok: bool
+    reason: str = ""
+    transcript: str = ""
+    stt_language: str = "auto"
+    stt_confidence: float = 1.0
+    response_text: str = ""
+    response_language: str = "en"
+    kind: str = ""
+    audio: Optional[np.ndarray] = None
+    audio_available: bool = False
+    used_text_fallback: bool = False
+    stt_ms: float = 0.0
+    llm_ms: float = 0.0
+    tts_ms: float = 0.0
+    ttft_ms: Optional[float] = None
+    rtf: Optional[float] = None
+    sample_rate: int = 24000
+    model_calls: int = 0
+    pending: dict = field(default_factory=dict)
+
+
+def _apply_effects(session: SessionContext, fx) -> None:
+    """Mirror the app entry point's effect application + history recording."""
+    if fx.set_pending is not None:
+        session.pending_action = fx.set_pending
+    if fx.clear_pending:
+        session.pending_action = None
+    if fx.clear_history:
+        session.conversation_history = []
+    if fx.clear_last_input:
+        session.last_input = None
+    elif fx.last_input is not None:
+        session.last_input = fx.last_input
+
+
+def _record(session: SessionContext, question: str, answer: str) -> None:
+    if not answer:
+        return
+    session.conversation_history.append((question, answer))
+    del session.conversation_history[:-6]
+
+
+class MultilingualSpeechPipeline:
+    """One-turn multilingual speech pipeline reusing the shared engines."""
+
+    def __init__(
+        self,
+        core=None,
+        stt_engine=None,
+        tts: Optional[MultilingualTTS] = None,
+        *,
+        low_confidence_threshold: float = 0.5,
+    ):
+        self._core = core
+        self._stt = stt_engine
+        self._tts = tts
+        self.low_confidence_threshold = float(low_confidence_threshold)
+
+    @property
+    def core(self):
+        if self._core is None:
+            from friday.cognition import get_core
+
+            self._core = get_core()
+        return self._core
+
+    @property
+    def stt(self):
+        if self._stt is None:
+            from friday.audio.stt import WhisperEngine
+
+            self._stt = WhisperEngine()
+        return self._stt
+
+    @property
+    def tts(self) -> MultilingualTTS:
+        if self._tts is None:
+            self._tts = MultilingualTTS()
+        return self._tts
+
+    def process(
+        self,
+        pcm16: bytes,
+        sample_rate: int = 16000,
+        session: Optional[SessionContext] = None,
+        *,
+        response_language=None,
+    ) -> SpeechTurnResult:
+        """Run one speech turn. Never opens the mic or plays audio."""
+        session = session or SessionContext(conversation_history=[])
+
+        # 1. STT (recognition language resolved separately from response language).
+        stt_hint = resolve_stt_language()
+        t0 = time.perf_counter()
+        try:
+            tr = self.stt.transcribe_pcm16(pcm16, sample_rate, language_hint=stt_hint)
+        except Exception as exc:  # noqa: BLE001 - STT must fail soft
+            logger.debug("STT failed: %s", type(exc).__name__)
+            return SpeechTurnResult(ok=False, reason="stt_error", stt_language=stt_hint)
+        stt_ms = (time.perf_counter() - t0) * 1000.0
+        transcript = (tr.text or "").strip()
+
+        if not transcript:
+            return SpeechTurnResult(ok=False, reason="no_speech", stt_language=stt_hint,
+                                    stt_ms=stt_ms)
+        # Low-confidence / partial transcripts never reach the core (no dispatch).
+        if tr.confidence < self.low_confidence_threshold:
+            return SpeechTurnResult(
+                ok=False, reason="low_confidence", transcript=transcript,
+                stt_language=tr.language, stt_confidence=tr.confidence,
+                response_text="Sorry, I didn't catch that clearly. Could you repeat?",
+                response_language="en", stt_ms=stt_ms,
+            )
+
+        # 2. CognitiveCore (authorization happens here, on the transcript).
+        t0 = time.perf_counter()
+        outcome = self.core.process_turn(transcript, session)
+        _apply_effects(session, outcome.effects)
+        model_calls = 0
+        ttft = None
+        if outcome.kind == TurnKind.MODEL and outcome.model_request is not None:
+            model_calls = 1
+            from friday.brain import ask_friday_stream
+            from friday.model_residency import get_residency_manager
+
+            chunks: list[str] = []
+            gen = ask_friday_stream(
+                outcome.model_request.prompt,
+                local_context=outcome.model_request.local_context,
+                model=get_residency_manager().resident_model,
+                language=outcome.model_request.language,
+            )
+            for piece in gen:
+                if piece and ttft is None:
+                    ttft = (time.perf_counter() - t0) * 1000.0
+                if piece:
+                    chunks.append(piece)
+            response_text = "".join(chunks).strip()
+        else:
+            response_text = outcome.response or ""
+        llm_ms = (time.perf_counter() - t0) * 1000.0
+        _record(session, transcript, response_text)
+
+        # 3. Language-aware synthesis (response language separate from STT).
+        if response_language is None:
+            response_language = detect_response_language(
+                transcript, session.conversation_history
+            )
+        t0 = time.perf_counter()
+        audio = None
+        used_fallback = True
+        try:
+            audio = self.tts.synthesize(response_text, response_language)
+            used_fallback = audio is None
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("TTS failed: %s", type(exc).__name__)
+            audio = None
+            used_fallback = True
+        tts_ms = (time.perf_counter() - t0) * 1000.0
+        rtf = None
+        if audio is not None and len(audio):
+            dur = len(audio) / 24000.0
+            rtf = round(tts_ms / 1000.0 / dur, 3) if dur > 0 else None
+
+        return SpeechTurnResult(
+            ok=True, transcript=transcript, stt_language=tr.language,
+            stt_confidence=tr.confidence, response_text=response_text,
+            response_language=getattr(response_language, "value", str(response_language)),
+            kind=outcome.kind.value, audio=audio, audio_available=audio is not None,
+            used_text_fallback=used_fallback, stt_ms=round(stt_ms, 1),
+            llm_ms=round(llm_ms, 1), tts_ms=round(tts_ms, 1), ttft_ms=ttft,
+            rtf=rtf, model_calls=model_calls, pending=session.pending_action or {},
+        )

@@ -11,6 +11,48 @@ mic/camera, isolated synthetic storage, instrumented non-executing dispatch.
 - System-wide swap was already under pressure (~12–13 GB used) before testing;
   no applications terminated, no system settings changed.
 
+## H.4 — Multilingual speech (final validation)
+Real faster-whisper base STT + Kokoro/Hinata TTS + real core/model; 121 synthetic
+scenarios (38 held-out); two independent fixture engines (Apple `say` + Kokoro);
+no physical mic/speakers. Evidence: `tests/h4_multilingual_speech.py`,
+`tests/h4_speech_results.json`.
+
+### STT by language
+| Language | n | WER | CER | Semantic keep | Lang-ok | STT avg |
+|---|---|---|---|---|---|---|
+| English | 25 | **0.10** | — | 0.90 | 25/25 | ~2190 ms |
+| Hindi | 25 | 1.00 | **1.10** | 0.00 | 10/25 | ~2032 ms |
+| Hinglish | 25 | **0.80** | — | 0.20 | 20/25 | ~2735 ms |
+
+English STT is strong; Hindi/Hinglish STT with the **base** model is a documented
+limitation (base romanizes Hindi, weak on Hinglish) → H.5 model upgrade.
+
+### TTS
+| Metric | Value |
+|---|---|
+| Valid audio | **20/20** |
+| RTF (avg) | **1.3** |
+| First-audio latency (cold) | ~2315 ms |
+
+English `en-us` + 1.14x unchanged; Hindi `hi` path produces valid audio with the
+approved embedding (no asset modified). Naturalness/voice approval → H.5.
+
+### Latency split & resources
+| Metric | Value |
+|---|---|
+| STT avg | ~2454 ms |
+| LLM avg (model turns) | ~586 ms |
+| TTS avg | ~2400 ms |
+| TTFT avg | ~699 ms |
+| End-to-end avg (15-turn) | ~5245 ms |
+| Process RSS | ≈ 937 MB |
+| System swap (start → end) | 12.4 GB → 13.9 GB |
+
+### End-to-end (15 turns incl. continuous)
+0 unauthorized dispatch; 10/15 audio; 5 graceful low-confidence **text**
+fallbacks (Hinglish base-STT); 0 duplicate responses; cross-language memory
+correct after language switching; English voice config unchanged.
+
 ## H.3 production-path validation (200 scenarios + 30-turn continuous)
 Real `CognitiveCore.process_turn` → `brain.ask_friday_stream(model=session model,
 language=detected)`; isolated temp DB; instrumented dispatch (no real actions).
@@ -229,3 +271,14 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 
 ### Closure regression
 `pytest` **2056 passed**; H.1 authorization **105/105**; Phase 1 safety + acceptance **275 passed**; `ruff check tests/` clean; `compileall` pass.
+## H.4 repair measurement (2026-12-05, blocked)
+- STT benchmark (90 independent Apple `say` fixtures, one model/process, INT8 CPU): base RSS **359 MB**, small RSS **665 MB**; base avg latency EN 405 / HI 1156 / Hinglish 1263 ms; small EN 1548 / HI 1985 / Hinglish 2947 ms.
+- 30-turn real-audio e2e (base STT + qwen3:1.7b + Kokoro): STT ~2984 ms, LLM ~1363 ms, TTS ~2720 ms, TTFT ~1309 ms; process RSS ≈405 MB; system-wide swap 10940→11629 MB (pre-existing 8 GB M1 condition, Phase 13). 19/30 successful audio responses; 0 unauthorized dispatch.
+- English recognition preserved (sem 0.902→0.904). Hindi/Hinglish below target → H.4 not merged.
+
+## H.4 targeted Indic recovery (2026-12-05)
+- STT (sherpa-onnx, one model/process, INT8 CPU): IndicConformer init ~0.3 s, RSS **390 MB**, Hindi ~76 ms/uttr; Oriserve Swift RSS **553 MB**, ~220 ms/uttr; Whisper base RSS 359 MB, small 665 MB (preserved for English).
+- 30-turn real-audio production e2e (IndicConformer + Kokoro, instrumented sink): 30/30 audio, process RSS **818 MB**, elapsed 36.9 s; system-wide swap ~9.5 GB (pre-existing 8 GB M1 condition, Phase 13).
+
+## H.4 closure 20-scenario (2026-12-05)
+Real-audio production path (English base + multilingual IndicConformer, instrumented sink): process RSS ≈799 MB; system-wide swap ~11 GB (pre-existing 8 GB M1 condition, Phase 13); recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20. 30/30 earlier = audio playback, not recognition.

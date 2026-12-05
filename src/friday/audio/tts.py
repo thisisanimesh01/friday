@@ -142,6 +142,32 @@ class TTSEngine:
         speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
         return self.neural_engine.synthesize(clean_text, speed=speed)
 
+    def synthesize_multilingual(self, text: str, response_lang=None) -> np.ndarray | None:
+        """Synthesize ``text`` for English / Hindi / Hinglish without playback.
+
+        Reuses the shared engine and the approved Hinata embedding. English keeps
+        the approved en-us + 1.14x path; Hindi uses a separate ``lang="hi"``
+        path. Returns ``None`` on unavailability/failure so callers fall back to
+        text. The displayed response and stored memory are never modified.
+        """
+        from friday.audio.multilingual import MultilingualTTS
+
+        clean_text = prepare_speech_text(text)
+        if not clean_text:
+            return None
+        if response_lang is None:
+            from friday.language_detection import detect_response_language
+
+            response_lang = detect_response_language(clean_text)
+        return MultilingualTTS(self.neural_engine).synthesize(clean_text, response_lang)
+
+    def speak_multilingual(self, text: str, response_lang=None) -> bool:
+        """Synthesize and play ``text`` with language-aware phonemization."""
+        samples = self.synthesize_multilingual(text, response_lang)
+        if samples is None:
+            return False
+        return self.neural_engine.play_samples(samples)
+
     def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
         """Play a prepared segment without changing the selected voice."""
         return self.neural_engine.play_samples(samples, cancelled=cancelled)

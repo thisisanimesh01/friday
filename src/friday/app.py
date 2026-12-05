@@ -592,14 +592,17 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         nonlocal mic, stt_engine, mic_detector
         try:
             from friday.audio.devices import get_default_microphone
-            from friday.audio.stt import WhisperEngine
+            from friday.audio.stt import make_stt_engine
             from friday.audio.vad import SpeechEndpointDetector
 
             mic = get_default_microphone()
             if mic is None:
                 return False
             if stt_engine is None:
-                stt = WhisperEngine(language=stt_language)
+                # Session-aware STT selection: English sessions keep the approved
+                # faster-whisper base; multilingual sessions use the lightweight
+                # sherpa-onnx IndicConformer Hindi engine. One engine per session.
+                stt = make_stt_engine(stt_language)
                 if not stt.is_available():
                     return False
                 stt_engine = stt
@@ -647,6 +650,35 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
             if should_speak:
                 engine = speech_engine()
+                # Language-aware synthesis (multilingual mode only). English keeps
+                # the approved en-us + Hinata + 1.14x streaming path unchanged;
+                # Hindi / Hinglish responses use the validated Hindi phonemization
+                # path with the same approved embedding. Playback echo can never
+                # authorize actions: authorization already happened on the input.
+                response_lang = None
+                if is_multilingual_enabled():
+                    try:
+                        from friday.audio.multilingual import detect_response_language
+
+                        response_lang = detect_response_language(clean_text)
+                    except Exception:  # noqa: BLE001 - fall back to English path
+                        response_lang = None
+                use_multilingual_tts = response_lang is not None and getattr(
+                    response_lang, "value", "en") not in ("en",)
+                if use_multilingual_tts:
+                    print(f"\n{prefix} {clean_text}\n", flush=True)
+                    lifecycle.transition(AudioState.SPEAKING)
+                    try:
+                        played = engine.speak_multilingual(clean_text, response_lang)
+                    except KeyboardInterrupt:
+                        engine.stop()
+                        played = False
+                    except Exception:  # noqa: BLE001
+                        played = False
+                    lifecycle.transition(AudioState.LISTENING)
+                    if played is False:
+                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                    return
                 if getattr(engine, "supports_stream_audio", lambda: False)():
                     # Coordinated path: reveal text as each spoken segment starts.
                     print(f"\n{prefix} ", end="", flush=True)
@@ -916,7 +948,31 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 model=session_model,
                 language=outcome.model_request.language,
             )
-            if speak_turn:
+            # Language-aware TTS for multilingual non-English responses: buffer the
+            # stream, then synthesize with the validated Hindi phonemization path
+            # (same approved embedding). English keeps the streaming path unchanged.
+            lang_hint = outcome.model_request.language
+            use_multilingual = is_multilingual_enabled() and getattr(
+                lang_hint, "value", "en") not in ("en",)
+            if speak_turn and use_multilingual:
+                for chunk in stream_gen:
+                    clean_chunk = sanitize_terminal_text(chunk)
+                    print(clean_chunk, end="", flush=True)
+                    response_chunks.append(clean_chunk)
+                print("\n")
+                response = "".join(response_chunks).strip()
+                lifecycle.transition(AudioState.SPEAKING)
+                try:
+                    played = speech_engine().speak_multilingual(response, lang_hint)
+                except KeyboardInterrupt:
+                    speech_engine().stop()
+                    played = False
+                except Exception:  # noqa: BLE001
+                    played = False
+                lifecycle.transition(AudioState.LISTENING)
+                if played is False:
+                    print("[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
+            elif speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)

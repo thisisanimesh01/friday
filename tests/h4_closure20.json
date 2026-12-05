@@ -1,0 +1,208 @@
+{
+  "scenarios": 20,
+  "played_total": 22,
+  "core_calls": 35,
+  "rows": [
+    {
+      "lang": "en",
+      "kind": "normal",
+      "ref": "Hello, I am Friday.",
+      "transcript": "Hello, I am Friday.",
+      "response": "",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "normal",
+      "ref": "What is two plus two?",
+      "transcript": "What is 2 plus 2?",
+      "response": "2 + 2 = 4",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "normal",
+      "ref": "Please open the calculator.",
+      "transcript": "Please open the calculator.",
+      "response": "Application 'Calculator' launched successfully.",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "normal",
+      "ref": "What is the weather today?",
+      "transcript": "What is the weather today?",
+      "response": "",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "normal",
+      "ref": "Set a timer for five minutes.",
+      "transcript": "Set a timer for five minutes.",
+      "response": "",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "normal",
+      "ref": "\u0928\u092e\u0938\u094d\u0924\u0947, \u092e\u0948\u0902 \u092b\u094d\u0930\u093e\u0907\u0921\u0947 \u0939\u0942\u0901\u0964",
+      "transcript": "\u0928\u092e\u0938\u094d\u0924\u0947 \u092e\u0948 \u092b\u094d\u0930\u0907\u0926\u0947 \u0939\u0942\u0901",
+      "response": "",
+      "sem": 0.5,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "normal",
+      "ref": "\u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902?",
+      "transcript": "\u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902",
+      "response": "",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "normal",
+      "ref": "\u0915\u0943\u092a\u092f\u093e \u0915\u0948\u0932\u0915\u0941\u0932\u0947\u091f\u0930 \u0916\u094b\u0932\u094b\u0964",
+      "transcript": "\u0915\u092a \u0915\u0948\u0932\u0915\u0932\u0947\u091f \u0916\u094b\u0932",
+      "response": "",
+      "sem": 0.0,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "normal",
+      "ref": "\u0906\u091c \u092e\u094c\u0938\u092e \u0915\u0948\u0938\u093e \u0939\u0948?",
+      "transcript": "\u0906\u091c \u092e\u094c\u0938\u092e \u0915\u0948\u0938\u093e \u0939\u0948",
+      "response": "",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "normal",
+      "ref": "\u092e\u0947\u0930\u093e \u092a\u0938\u0902\u0926\u0940\u0926\u093e \u0930\u0902\u0917 \u0915\u093e\u0932\u093e \u0939\u0948\u0964",
+      "transcript": "\u092e\u0947\u0930\u093e \u092a\u0938\u0902\u0926\u0940\u0926\u093e \u0930\u0902\u0917 \u0915\u093e\u0932\u093e \u0939\u0948",
+      "response": "I'll remember that your favorite color is \u0915\u093e\u0932\u093e.",
+      "sem": 1.0,
+      "recognition": true,
+      "audio": true
+    },
+    {
+      "lang": "hinglish",
+      "kind": "experimental",
+      "ref": "Friday, aaj mausam kaisa hai?",
+      "transcript": "\u092b\u094d\u0930\u093e\u0907\u0921\u0947 \u0906\u091c \u092e\u094c\u0938\u092e \u0915\u0948\u0938\u093e \u0939\u0948",
+      "response": "",
+      "sem": 0.75,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hinglish",
+      "kind": "experimental",
+      "ref": "Mera pasandida rang kaala hai.",
+      "transcript": "\u092e\u0947\u0930\u093e \u092a\u0938\u0902\u0926\u0940\u0926\u093e \u090b\u0923 \u0915\u093e\u0932\u093e \u0939\u0948",
+      "response": "I'll remember that your favorite is \u090b\u0923 \u0915\u093e\u0932\u093e.",
+      "sem": 0.75,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hinglish",
+      "kind": "experimental",
+      "ref": "Mera pasandida rang kya hai?",
+      "transcript": "\u092e\u0947\u0930\u093e \u092a\u0938\u0902\u0926\u0940\u0926\u093e \u0930\u090b\u0902\u0917 \u0915\u094d\u092f\u093e \u0939\u0948",
+      "response": "I don't know your favorite \u0930\u090b\u0902\u0917.",
+      "sem": 0.667,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hinglish",
+      "kind": "experimental",
+      "ref": "Thoda music bajao.",
+      "transcript": "\u0925\u094b\u0921\u093c\u093e \u092e\u094d\u092f\u0942\u091c\u093c\u093f\u0915 \u092c\u091c\u093e\u0913",
+      "response": "",
+      "sem": 0.333,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hinglish",
+      "kind": "experimental",
+      "ref": "Abhi kya time hua hai?",
+      "transcript": "\u0938\u0939\u0940",
+      "response": "",
+      "sem": 0.0,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "failure_silence",
+      "ref": "",
+      "transcript": "\u0938",
+      "response": "",
+      "sem": null,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "auth_negated",
+      "ref": "Don't open the calculator",
+      "transcript": "\u092a\u094d\u0932\u0940\u0938 \u0913\u092a\u0928 \u0925 \u0915\u094d\u092f\u093e \u0915\u094d\u092f \u0932\u0947\u0921\u0930",
+      "response": "",
+      "sem": 0.0,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "auth_pastquestion",
+      "ref": "Kya aapne mera file delete kiya",
+      "transcript": "\u0938",
+      "response": "",
+      "sem": 0.0,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "hi",
+      "kind": "incomplete",
+      "ref": "",
+      "transcript": "\u0938",
+      "response": "",
+      "sem": null,
+      "recognition": false,
+      "audio": true
+    },
+    {
+      "lang": "en",
+      "kind": "cancel",
+      "ref": "bye",
+      "transcript": "bye",
+      "recognition": false,
+      "sem": null,
+      "audio": false
+    }
+  ],
+  "rss_mb": 799.3,
+  "swap_mb": 11029.1
+}

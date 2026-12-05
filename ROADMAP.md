@@ -33,8 +33,17 @@
 - Status: **completed pending merge** (authorization, memory-integrity, privacy and regression gates pass).
 - Not started here (H.4+): multilingual speech, Phase 2 personality, advanced Phase 3 memory. Limitations assigned: H.5 (script inconsistency, English-only safety clarifications), Phase 2 (grammar/honorifics/naturalness), Phase 3 (advanced memory), Phase 13 (swap, monitored during H.4).
 
-## H.4–H.5 — Multilingual speech & integration checkpoint (planned, not started)
-- Multilingual speech (H.4), advanced multilingual action support and memory consistency (H.5). Phase 2/3/8 not started.
+## H.4 — Multilingual Speech Integration (CONDITIONALLY ACCEPTED — English+Hindi verified; Hinglish STT -> Phase 4.4; PR #183)
+> **Closure (2026-12-05):** revised scope accepted — English + Hindi speech integration verified; advanced Hinglish STT **deferred to Phase 4.4**. Config: English STT faster-whisper base; Hindi STT IndicConformer INT8; LLMs qwen2.5:3b/qwen3:1.7b; Kokoro/Hinata voice + 1.14x; one resident STT + one LLM, no dual-engine. Production voice integration **DONE** (real `run_friday` runtime; CI `test_h4_production_integration.py`). Focused 20-scenario closure: recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20, 0 unauthorized. Hinglish STT experimental (IndicConformer 36.5%, best 63.2% < 80%). Regression pytest 2142, ruff/compileall clean. **Merging PR #183; milestone #3 open for H.5.** Docs §14.
+- Multilingual **STT** reuses the existing faster-whisper **base** model (single resident STT, no second model); recognition language resolved separately from response language; English-only mode still pins STT to `en`.
+- Multilingual **TTS** reuses Kokoro-82M ONNX + the **approved Hinata embedding**: English `en-us` + 1.14x unchanged; Hindi uses a separate `lang="hi"` phonemization path (no asset modified/substituted); Romanized Hinglish handled by bounded speech-only normalization (displayed text/memory untouched); one primary language per response (no mid-sentence switching); bounded guard → honest text fallback for unsupported scripts/over-long text.
+- New: `src/friday/audio/multilingual.py`, `src/friday/audio/speech_pipeline.py` (unified STT→core→language-aware TTS lifecycle, no mic/playback); additive `TTSEngine.synthesize_multilingual`/`speak_multilingual` and `NeuralTTSEngine.synthesize(lang=…)`; **authorization fix**: past-completed questions ("did you…?", "kya aapne … kiya?") are non-executable.
+- Validation: **121 scenarios (38 held-out)** — STT EN WER **0.10** (lang 25/25), HI CER 1.10 (base romanizes — H.5), Hinglish WER 0.80; TTS **20/20 valid audio** (RTF 1.3); lifecycle 0 duplicates; auth **10/10, 0 unauthorized**; e2e 15-turn **0 unauthorized**, graceful low-confidence text fallback; latency split STT ~2454 ms / LLM ~586 ms / TTS ~2400 ms / TTFT ~699 ms; process RSS ≈937 MB, swap 12.4→13.9 GB (system-wide, Phase 13).
+- Regression: pytest **2139**, ruff/compileall clean; CI guard `tests/test_h4_multilingual_speech.py`. Milestone #3; branch `feat/friday-h4-multilingual-speech-integration`. Docs: `docs/h4_multilingual_speech.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`.
+- Not started here (H.5+): Hindi STT model upgrade, pronunciation/voice approval, Phase 2/3/8. Limitations assigned: H.5 (STT accuracy, pronunciation, mixed-script), Phase 2 (naturalness), Phase 3 (memory), Phase 13 (swap).
+
+## H.5 — Advanced multilingual actions, STT/voice acceptance & memory consistency (planned, not started)
+- Hindi STT model upgrade, pronunciation/voice approval (human listening), advanced multilingual action support and memory consistency. Phase 2/3/8 not started.
 
 ## Phase 2 — Personality & Conversational Style (not started)
 ## Phase 3 — Advanced Memory (not started)

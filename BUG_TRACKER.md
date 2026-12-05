@@ -1,5 +1,24 @@
 # FRIDAY Bug Tracker
 
+## H.4 — Multilingual Speech Integration (CONDITIONALLY ACCEPTED — English+Hindi verified; Hinglish deferred to Phase 4.4)
+> **Closure (2026-12-05):** revised scope accepted — English + Hindi speech integration verified; advanced Hinglish STT **deferred to Phase 4.4**. Config: English STT faster-whisper base; Hindi STT IndicConformer INT8; LLMs qwen2.5:3b/qwen3:1.7b; Kokoro/Hinata voice + 1.14x; one resident STT + one LLM, no dual-engine. Production voice integration **DONE** (real `run_friday` runtime; CI `test_h4_production_integration.py`). Focused 20-scenario closure (`tests/h4_closure20.json`): recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20, **0 unauthorized/fabricated/false-memory/dup-or-deadlock**. Hinglish STT experimental (IndicConformer 36.5%, best 63.2% < 80%). Regression pytest 2142, ruff/compileall clean. **Merging PR #183; milestone #3 open for H.5.** Docs §14.
+- [ ] **Phase 4.4 (deferred):** advanced Hinglish code-switching STT (target 80%, not achieved).
+- [ ] **H.5:** Hindi pronunciation / voice identity human listening.
+- [x] Production voice integration — DONE (session-aware STT + language-aware TTS, real runtime).
+- [x] Hindi STT — IndicConformer meets ≥0.85 (0.869 synthetic, 0.924 human).
+- [x] English STT — Whisper base preserved (0.904).
+- [x] Multilingual TTS — reuse Kokoro-82M ONNX + approved **Hinata** embedding; English `en-us` + 1.14x unchanged; Hindi separate `lang="hi"` path (no asset modified/substituted); Romanized Hinglish bounded speech-only normalization (displayed text/memory untouched); one primary language per response (no mid-sentence switching); bounded guard → honest text fallback.
+- [x] Unified lifecycle — `audio/speech_pipeline.py` STT→core→language-aware TTS (no mic/playback); low-confidence/partial transcripts never reach the core.
+- [x] Authorization fix — past-completed questions ("did you…?", "kya aapne … kiya?") are non-executable; **0 unauthorized dispatch** across 121 scenarios.
+- [x] Validation — 121 scenarios (38 held-out): STT EN WER **0.10** (lang 25/25), HI CER 1.10 (base romanizes → H.5), Hinglish WER 0.80; TTS **20/20 valid** (RTF 1.3); e2e 15-turn 0 unauthorized, 5 graceful low-confidence text fallbacks, 0 duplicates; latency STT ~2454 / LLM ~586 / TTS ~2400 / TTFT ~699 ms; RSS ≈937 MB, swap 12.4→13.9 GB. Regression pytest **2139**, ruff/compileall clean.
+- Evidence: `src/friday/audio/multilingual.py`, `src/friday/audio/speech_pipeline.py`, `src/friday/authorization_guard.py`, `tests/h4_multilingual_speech.py`, `tests/h4_speech_scenarios.py`, `tests/test_h4_multilingual_speech.py`, `tests/h4_speech_results.json`, `docs/h4_multilingual_speech.md`.
+
+### Remaining limitations (assigned)
+- [ ] Hindi/Hinglish **STT accuracy** with base model (romanized Hindi, weak Hinglish) → **H.5** (model upgrade).
+- [ ] Hindi **pronunciation naturalness / voice approval** (no human listening; no identity-equivalence claim) → **H.5**.
+- [ ] Mixed-script technical terms read with one language's phonemizer → **H.5**.
+- [ ] Naturalness/grammar/honorifics → **Phase 2**; advanced memory → **Phase 3**; high system-wide swap → **Phase 13** (monitored).
+
 ## H.3 Closure — Cross-language Context, Memory and Safety (completed)
 - [x] Cross-language context — multilingual follow-ups, pronoun/entity references, corrections and topic changes in `cognition/contextual_interpretation.py`; immediate-exchange-only selection with stale-context prevention; 200-scenario production path context language consistency 0.975 (held-out context **1.0**).
 - [x] Language-independent memory — bounded multilingual label normalization (`memory/normalize.py`) + `memory/multilingual.py`; canonical keys across EN/HI/Hinglish; verified DB readback; incomplete-statement clarification (incl. English "my favourite colour is" — the previously observed incomplete favourite-colour acknowledgement); failed-update preservation; private-session zero persistence; restart persistence; memory correctness **40/40**.

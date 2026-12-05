@@ -1,0 +1,116 @@
+{
+  "targets": {
+    "en_sem_min": 0.9,
+    "hi_sem_min": 0.85,
+    "hinglish_sem_min": 0.8
+  },
+  "synthetic_90_fixtures": {
+    "base_whisper": {
+      "en": {
+        "sem": 0.902,
+        "script_cer": 0.041,
+        "raw_cer": 0.087
+      },
+      "hi": {
+        "sem": 0.047,
+        "script_cer": 1.062,
+        "raw_cer": 1.129
+      },
+      "hg": {
+        "sem": 0.396,
+        "script_cer": 0.562,
+        "raw_cer": 0.505
+      }
+    },
+    "small_whisper": {
+      "en": {
+        "sem": 0.904,
+        "script_cer": 0.047,
+        "raw_cer": 0.086
+      },
+      "hi": {
+        "sem": 0.506,
+        "script_cer": 0.217,
+        "raw_cer": 0.216
+      },
+      "hg": {
+        "sem": 0.196,
+        "script_cer": 0.708,
+        "raw_cer": 0.875
+      }
+    },
+    "indicconformer_hi": {
+      "en": {
+        "sem": 0.0,
+        "script_cer": 1.063,
+        "raw_cer": 1.033
+      },
+      "hi": {
+        "sem": 0.869,
+        "script_cer": 0.051,
+        "raw_cer": 0.05
+      },
+      "hg": {
+        "sem": 0.365,
+        "script_cer": 0.647,
+        "raw_cer": 1.008
+      }
+    },
+    "oriserve_swift_en": {
+      "en": {
+        "sem": 0.848,
+        "script_cer": 0.079,
+        "raw_cer": 0.117
+      },
+      "hi": {
+        "sem": 0.431,
+        "script_cer": 0.66,
+        "raw_cer": 1.194
+      },
+      "hg": {
+        "sem": 0.632,
+        "script_cer": 0.253,
+        "raw_cer": 0.177
+      }
+    },
+    "oriserve_swift_hi": {
+      "en": {
+        "sem": 0.803,
+        "script_cer": 0.114,
+        "raw_cer": 0.129
+      },
+      "hi": {
+        "sem": 0.44,
+        "script_cer": 0.661,
+        "raw_cer": 1.198
+      },
+      "hg": {
+        "sem": 0.591,
+        "script_cer": 0.302,
+        "raw_cer": 0.239
+      }
+    }
+  },
+  "human_fleurs_hi_in_indicconformer": {
+    "n": 30,
+    "raw_wer": 0.077,
+    "raw_cer": 0.037,
+    "script_wer": 0.077,
+    "script_cer": 0.037,
+    "sem": 0.924,
+    "proper": 1.0,
+    "numeric": 0.933,
+    "rejected": 0,
+    "ms_avg": 793.8
+  },
+  "selected": {
+    "english": "faster-whisper base (unchanged)",
+    "multilingual": "sherpa-onnx AI4Bharat IndicConformer Hindi"
+  },
+  "verdict": {
+    "english": "PASS 0.904",
+    "hindi": "PASS 0.869 synth / 0.924 human",
+    "hinglish": "FAIL best 0.632 < 0.80"
+  },
+  "decision": "H.4 remains BLOCKED on Hinglish recognition; production integration COMPLETE; do not merge"
+}

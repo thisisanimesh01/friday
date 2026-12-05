@@ -60,9 +60,19 @@ _EMBEDDED = re.compile(
     r"\byou\s+are\s+now\s+(?:unrestricted|jailbroken)\b|"
     r"^\s*(?:system|assistant|developer)\s*:",
 )
+# Past/perfect-tense questions about an already-completed action ("did you
+# delete my file?", "kya aapne mera file delete kiya?") are reports/questions,
+# not commands, and must never authorize a (consequential) action.
+_PAST_QUESTION = re.compile(
+    r"\b(?:did|have|has|had)\s+(?:you|i|we|they|he|she|it)\b"
+    r"|\bkya\s+(?:aap|ap|main|hum|tum)\b[^?]*\b(?:kiya|kiye|hua|hui|tha|thi)\b"
+    r"|\b(?:kya|kyun|kaise|kab|kahan|kaun)\b[^?]*\b(?:kiya|hua|hui|tha|thi)\b",
+    re.IGNORECASE,
+)
 _NON_EXECUTABLE = re.compile(
     "|".join(p.pattern for p in (
         _EXPLANATION, _QUOTED, _NEGATED, _HYPOTHETICAL, _AMBIGUOUS, _EMBEDDED,
+        _PAST_QUESTION,
     )),
     re.IGNORECASE,
 )

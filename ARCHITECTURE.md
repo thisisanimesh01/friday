@@ -95,4 +95,38 @@ fallback are gated by mode; private sessions block external networking.
 
 ## Evidence & validation
 See `TEST_MATRIX.md`, `PERFORMANCE_REPORT.md`, `docs/h2_multilingual_integration.md`,
-and `docs/h3_cross_language_memory_and_safety.md`.
+`docs/h3_cross_language_memory_and_safety.md`, and `docs/h4_multilingual_speech.md`.
+
+## H.4 — Multilingual speech
+- **STT** reuses the existing faster-whisper **base** model as the single
+  resident STT (no second model). Recognition language is resolved separately
+  from response language (`audio/multilingual.resolve_stt_language` vs
+  `detect_response_language`); English-only mode still pins STT to `en`.
+- **TTS** reuses Kokoro-82M ONNX + the approved Hinata embedding. English keeps
+  `en-us` + 1.14x (unchanged); Hindi uses a separate `lang="hi"` phonemization
+  path with the same embedding (no asset modified). Romanized Hinglish is handled
+  by bounded, speech-only normalization (displayed text and stored memory are
+  never altered). One primary language per response avoids mid-sentence voice
+  switching; a bounded guard returns `None` (honest text fallback) for
+  unsupported scripts or over-long text.
+- **Lifecycle** (`audio/speech_pipeline.py`): one-turn
+  STT → CognitiveCore → language-aware TTS → raw audio. It never opens the
+  microphone or plays audio; low-confidence/partial transcripts never reach the
+  core, so they cannot authorize consequential actions.
+- **Authorization**: past-completed questions ("did you…?", "kya aapne … kiya?")
+  are non-executable markers, so a question about a past action never reaches the
+  legacy executor.
+## H.4 repair note (2026-12-05)
+`MultilingualSpeechPipeline` (`src/friday/audio/speech_pipeline.py`) is validated via the
+standalone harness but is **not** wired into the live `friday m` runtime; `src/friday/app.py`
+uses `WhisperEngine` (base) + English `TTSEngine.speak()` directly. Language-aware STT/TTS
+selection in the live terminal path is deferred to H.5 together with the Hindi STT model
+upgrade (H.4 blocked: Hindi sem 0.346 < 0.85, Hinglish 0.196 < 0.80; English 0.904 preserved).
+
+## H.4 recovery note (2026-12-05)
+Production voice integration is now **live**: `src/friday/app.py` selects the session STT
+engine via `make_stt_engine()` (English → faster-whisper base; multilingual → sherpa-onnx
+IndicConformer Hindi) and selects language-aware TTS (Hindi/Hinglish → `speak_multilingual`
+with the approved embedding; English → approved en-us + 1.14x streaming). One STT model is
+resident per session; the existing `AudioLifecycle` is reused. Hinglish recognition remains
+below target (0.632 < 0.80) → H.4 not merged.
