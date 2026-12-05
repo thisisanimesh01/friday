@@ -150,3 +150,12 @@ below target (0.632 < 0.80) → H.4 not merged.
 - **Rumik removed:** the optional `engines/rumik.py`, `prosody.py`, and rumik audition/profile scripts/tests are deleted. `MultilingualTTS` no longer routes Hinglish/Mixed to any bilingual engine and no longer imports mlx; the final runtime never attempts to load Rumik.
 - **Hinglish text fallback:** English→approved Hinata (en-us, 1.14x), pure Hindi→Kokoro `hf_beta`, **Hinglish/mixed→`None` (honest text fallback)**. `app.py` shows the complete Hinglish text and a concise `HINGLISH_SPEECH_UNAVAILABLE_NOTE` once per session (no intrusive per-turn warning, no forcing Hindi, no stuck mic/playback lifecycle).
 - **Approved paths untouched:** English personality, terminal UI, startup, streaming, Whisper Base, IndicConformer, qwen2.5:3b/qwen3:1.7b, cross-language memory/reasoning/authorization.
+
+
+---
+### H.5 MERGED & CLOSED (2026-12-06)
+- **PR #185 MERGED** (merge commit `5f98314c449d8ce578a3e3f1153ea1174427b52e`); merged tree **identical** to accepted candidate `4f22bcc`.
+- **Issue #184 CLOSED.** **Milestone #3 CLOSED** (0 open, 10 closed).
+- **Main-SHA CI success:** run `47560930972` (sha `5f98314`). Post-merge regression on merged main: **pytest 2191 passed**, ruff/compileall clean.
+- **Conditional acceptance:** all Hinglish voices rejected; Rumik removed; ≈2833 MB reclaimed; English Hinata 1.14x approved; pure Hindi `hf_beta` retained; Hinglish/mixed → honest text fallback; **full multilingual speech NOT accepted**; held-out Hindi 92.9% (prior) → 78.6% (final) — 90% threshold not consistently maintained; advanced multilingual reliability deferred.
+- **Roadmap:** 11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed. **Next: Phase 2.1 — Personality Identity and Original Personality Preservation (not started).**

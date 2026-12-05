@@ -221,3 +221,11 @@ Phase 2 (grammar/honorifics/emotional naturalness), Phase 3 (conversation summar
 
 ## 14. Stop condition
 **Awaiting personal Hinglish voice listening approval (session 2).** A memory-healthy preflight (34% free) allowed a meaningful evaluation: **rumik-oss-1-mlx-4bit produces real code-switched Hinglish audio** (7/13 audition WAVs) and is integrated provisionally behind the speech abstraction (Hinglish/Mixed → rumik when available; EN/HI unchanged; honest text fallback). Measured on 8 GB M1 under ≈12 GB swap: RTF 4.2–16.2 (aim <1.0 not met), first-audio 216.7 s cold; the remaining 6 sentences were not generated (first-inference >8 min under swap — a throughput limit, not a capability failure). The 60+20 conversational benchmark ran; the **≥0.90 held-out Hindi gate was not met (0.786, 11/14)**. Not merged; do not close milestone #3; do not begin Phase 2. If the voice is **approved**, the provisional rumik integration stands (with the RTF/throughput caveat). If **rejected**, remove rumik (honest text fallback remains) and a memory-healthy machine (≥4 GB free) is required for a full 13-sentence audition + ≥0.90 held-out Hindi. (Session-1 hard-stop on Jugnu/IndicF5 is superseded by this session-2 result; see §0b.)
+
+---
+### H.5 MERGED & CLOSED (2026-12-06)
+- **PR #185 MERGED** (merge commit `5f98314c449d8ce578a3e3f1153ea1174427b52e`); merged tree **identical** to accepted candidate `4f22bcc`.
+- **Issue #184 CLOSED.** **Milestone #3 CLOSED** (0 open, 10 closed).
+- **Main-SHA CI success:** run `47560930972` (sha `5f98314`). Post-merge regression on merged main: **pytest 2191 passed**, ruff/compileall clean.
+- **Conditional acceptance:** all Hinglish voices rejected; Rumik removed; ≈2833 MB reclaimed; English Hinata 1.14x approved; pure Hindi `hf_beta` retained; Hinglish/mixed → honest text fallback; **full multilingual speech NOT accepted**; held-out Hindi 92.9% (prior) → 78.6% (final) — 90% threshold not consistently maintained; advanced multilingual reliability deferred.
+- **Roadmap:** 11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed. **Next: Phase 2.1 — Personality Identity and Original Personality Preservation (not started).**
