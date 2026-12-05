@@ -1,7 +1,7 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.1 — CLOSED (merged); Phase 2 milestone OPEN",
-  "current_milestone_title": "Phase 2 — Human-like Personality / 2.1 Identity & Original Personality Preservation",
+  "current_milestone": "Phase 2.2 — Natural Human-like Conversation (draft PR #191)",
+  "current_milestone_title": "Phase 2 — Human-like Personality / 2.2 Natural Conversation",
   "completed_milestones": [
     "Phase 1",
     "H.1",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "56673631c15821976c421702e0ff961a392f989a",
+  "candidate_sha": "1825ac427d821bada504e4a6441579102cc475b9",
   "main_sha": "b24584d",
-  "branch": "feat/friday-phase-2.1-personality-identity",
-  "issue": "#187 CLOSED",
-  "pr": "#188 MERGED (2026-12-05)",
-  "ci": "main-SHA CI success (run 47564715535, sha bedec3e)",
-  "updated": "2026-12-06 (Phase 2.1 merged & closed)",
+  "branch": "feat/friday-phase-2.2-natural-conversation",
+  "issue": "#190",
+  "pr": "#191 (draft)",
+  "ci": "success (run 47568555542, sha 1825ac4)",
+  "updated": "2026-12-06 (Phase 2.2 draft)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -361,8 +361,8 @@
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
-  "ci_run_id": "47564715535",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47564715535",
+  "ci_run_id": "47568555542",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47568555542",
   "h5_session_4": {
     "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
@@ -430,5 +430,48 @@
       "1.7b Hinglish identity occasionally garbled"
     ],
     "status": "draft PR #188; not merged; awaiting review/merge authorization; 2.2 not started"
+  },
+  "phase_2_2": {
+    "architecture": "deterministic model-free expression (src/friday/conversation/expression.py): turn-type classifier + style-feedback detection -> concise guidance appended in brain.py (1 model call/turn; personality authoritative; env toggle FRIDAY_CONVERSATION_EXPRESSION)",
+    "corpus": {
+      "scenarios": 150,
+      "held_out": 46,
+      "multi_turn": 30
+    },
+    "matched_60": {
+      "baseline": {
+        "identity": 1.0,
+        "personality": 1.0,
+        "followup": 0.467,
+        "relevant": 0.55,
+        "fabricated": 0,
+        "unauthorized": 0
+      },
+      "candidate": {
+        "identity": 1.0,
+        "personality": 0.967,
+        "followup": 0.4,
+        "relevant": 0.533,
+        "fabricated": 0,
+        "unauthorized": 0
+      }
+    },
+    "targets": {
+      "followup": "<=0.05 NOT met (0.40)",
+      "feedback_adherence": ">=0.95 NOT met (low)",
+      "honorific": "<=0.03 borderline (0.033)",
+      "identity": ">=0.95 MET (1.0)",
+      "personality": ">=0.95 MET (0.967)",
+      "fabricated": "0 MET",
+      "unauthorized": "0 MET"
+    },
+    "prompt_overhead": "0 tokens casual/question; +12-17 tokens greeting/feedback; persona unchanged (~468 tokens)",
+    "regression": "pytest 2217 passed; ruff/compileall clean",
+    "limitations": [
+      "small 3B/1.7B models compulsively append chatbot follow-ups/honorifics despite guidance",
+      "aggressive follow-up/feedback targets not achievable via lightweight guidance",
+      "high run-to-run variance; matched baseline latency/memory not supplied"
+    ],
+    "status": "draft PR #191; not merged; awaiting user conversational dry run + merge authorization; 2.3 not started"
   }
 }
