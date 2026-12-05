@@ -29,7 +29,7 @@
 | Voice readiness (synthetic) | `tests/phase_1_final_voice_readiness.py` | 11/11 |
 | HYBRID routing (simulated) | `tests/phase_1_final_hybrid_validation.py` | 11/11 |
 | Acceptance | `tests/test_repair_cli_acceptance.py`, `tests/test_candidate_voice_entry.py` | 22/22 |
-| Full regression | `pytest` | 2182 pass, 1 env-flaky (`test_cli_microphone_activation_m`, 2 s startup under swap; CI unaffected) |
+| Full regression | `pytest` | 2182 pass, 0 fail (mic startup test fixed without weakening assertion) |
 | Static | `ruff check tests/` / `compileall` | clean / pass |
 
 Notes: scores are automated proxies, not human fluency. Live hosted validation not used (local only). Authorization gate: 0 unauthorized dispatch. H.2 English-only default preserved; multilingual is opt-in. Remaining limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 3 (advanced memory), Phase 13 (swap pressure).| H.5 Hindi speech normalization (danda/numerals/currency/markdown/emoji, speech-only) | `tests/test_hindi_speech_normalization.py` | 17/17 |
@@ -40,7 +40,6 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 | H.5 conversational scenario integrity (60 + 20 held-out) | `tests/test_h5_conversation_scenarios.py` | 2/2 |
 | H.5 30-turn instrumented production validation (non-executing dispatch) | `tests/test_h5_production_validation.py`, `tests/h5_production_validation.py` | 1/1; 0 violations |
 | H.5 matched conversational smoke (5 Hindi, new path) | `tests/h5_conv_qwen3_1.7b_smoke.json`, `tests/h5_conv_qwen2.5_3b_smoke.json` | both 5/5 lang_ok, 5/5 rel+coh |
-| H.5 code-switch planning (per-script runs, one voice, no dictionary; default unchanged) | `tests/test_h4_multilingual_speech.py::test_code_switch_planning` | 1/1; en-us runs isolated; pure EN/HI single-segment |
-| H.5 matched code-switch audition samples (current vs codeswitch, 8 + 5 held-out) | `scripts/h5_hinglish_codeswitch_audition.py`, `.h5_voice_samples/codeswitch/manifest.json` | 26 WAVs; gitignored; no mic/speaker |
-| H.5 scoped storage cleanup (dry-run inventory + verified execute) | `scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md` | 800 MB (prior) + 6.2 MB (this session) reclaimed; approved assets intact; qwen3:4b retained |
-| H.5 full 60+20 conversational benchmark + ≥90% held-out Hindi gate | `scripts/h5_conversation_benchmark.py`, `tests/h5_conversation_scenarios.py` | DEFERRED (8 GB M1 under critical swap 56 MB free / 88%) |
+| H.5 code-switch planning + audition | `scripts/h5_hinglish_codeswitch_audition.py`, `test_code_switch_planning` | **REMOVED** (rejected 4.13/10; reverted, script/test/samples deleted) |
+| H.5 scoped storage cleanup (dry-run inventory + verified execute) | `scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md` | 800 MB (prior) + ~13 MB (this session) reclaimed; approved assets intact; qwen3:4b retained |
+| H.5 full 60+20 conversational benchmark + ≥90% held-out Hindi gate | `scripts/h5_conversation_benchmark.py`, `tests/h5_conversation_scenarios.py` | DEFERRED (8 GB M1 under critical swap 109 MB free / 587 MB) |

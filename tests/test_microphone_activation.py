@@ -1,7 +1,6 @@
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 # Repository root is one level above the tests/ directory
@@ -47,18 +46,25 @@ def test_cli_microphone_activation_m(tmp_path):
         cmd,
         cwd=str(_REPO_ROOT),
         env=env,
+        # EOF on stdin makes the interactive loop exit cleanly (returncode 0)
+        # instead of blocking on input(); this keeps the startup assertion
+        # deterministic without weakening it.
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
-    # Allow it to run briefly then terminate
-    time.sleep(2)
-    proc.terminate()
+    # Bounded wait for cold-start imports (slow under memory pressure); the
+    # child exits on its own once it reads stdin EOF.
     try:
-        out, err = proc.communicate(timeout=5)
+        out, err = proc.communicate(timeout=20)
     except subprocess.TimeoutExpired:
-        proc.kill()
-        out, err = proc.communicate()
+        proc.terminate()
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
     combined = out + err
     # The process should have started microphone activation or entered interactive mode
     assert "Microphone" in combined or "listening" in combined.lower() or "FRIDAY" in combined or "admin:" in combined, (

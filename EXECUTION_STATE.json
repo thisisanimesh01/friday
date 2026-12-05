@@ -1,26 +1,26 @@
 {
   "project": "FRIDAY",
   "current_milestone": "H.5",
-  "current_milestone_title": "Manual Acceptance Recovery (implemented; provisional — awaiting Hinglish voice approval; native code-switch engines blocked this session)",
+  "current_milestone_title": "Manual Acceptance Recovery (BLOCKED on genuine bilingual voice — both Kokoro Hinglish approaches rejected; native engines blocked by hardware/licensing)",
   "completed_milestones": [
     "Phase 1",
     "H.1",
     "H.2",
     "H.3"
   ],
-  "milestone_status": "H.5 IMPLEMENTED (provisional) — Hindi/natural-Hinglish voice hf_beta preferred (hf_alpha reference), speech normalization, natural-Hinglish conversation guidance, localized safety, farewell + offline routing fixes, 800 MB + 6.2 MB scoped storage cleanup, 30-turn instrumented validation clean, pytest 2182 passed + 1 env-flaky mic test; NEW: Hinglish English-pronunciation root cause (single lang=hi pass, Hindi voice) + bounded language-aware code-switch phonemization (per-script runs, one voice, FRIDAY_HINGLISH_CODE_SWITCH=1 default off) + matched current-vs-codeswitch audition samples; native engines Jugnu (89M/165M) + indicf5 (0.3B) researched, NOT downloaded (no consented ref voice / gated auth / torch absent / 8 GB M1 memory); awaiting user Hinglish voice listening approval + focused manual acceptance + 60+20 benchmark on a memory-healthy run; NOT merged; milestone #3 open",
+  "milestone_status": "H.5 IMPLEMENTED (provisional) but BLOCKED on genuine bilingual voice — user rejected BOTH Kokoro Hinglish approaches (Beta 4.29/10, code-switch 4.13/10); the code-switch experiment was REMOVED (multilingual.py reverted, script/test/samples deleted). Native engines researched + remote code reviewed but NOT downloaded: Jugnu (89M/165M) blocked by consented-reference-voice requirement + gated HF + torch + unreviewed code; IndicF5 (0.3B, Apache-2.0, self-contained) blocked by torch absent + 8 GB M1 memory (109 MB free / 587 MB swap free this session). No genuine bilingual synthesis evidence possible now = HARD FEASIBILITY STOP. Hindi hf_beta + English Kokoro/Hinata preserved; speech normalization, natural-Hinglish guidance, localized safety, farewell + offline routing, 800 MB + ~13 MB storage cleanup, 30-turn validation clean, pytest 2182 passed 0 failed (mic startup test fixed without weakening); 60+20 benchmark memory-deferred; NOT merged; milestone #3 open",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
     "h_2": "completed",
     "h_3": "completed",
     "h_4": "conditionally_accepted_hinglish_deferred",
-    "h_5": "implemented_provisional_awaiting_hinglish_voice_approval",
+    "h_5": "blocked_genuine_bilingual_voice",
     "phase_2": "not_started",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "H.5 focused manual acceptance (Hinglish voice listening: current vs codeswitch samples + 60+20 conversational benchmark on a memory-healthy run); native code-switch engine (Jugnu/indicf5) revisit in a memory-healthy window with a consented female reference voice; then Phase 2 (not started)",
+  "next_milestone": "H.5 hard feasibility stop — needs a memory-healthy machine (>=4 GB free) and, for Jugnu, an authorized female reference voice + HF terms acceptance; then native bilingual audition + 60+20 benchmark + focused manual acceptance; Phase 2 not started",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -97,7 +97,7 @@
       "evidence": "tests/h3_final_results.json"
     },
     "pytest": 2182,
-    "pytest_env_flaky": "test_cli_microphone_activation_m (2 s startup under swap; CI unaffected)",
+    "pytest_env_flaky": "none — test_cli_microphone_activation_m fixed (stdin=DEVNULL clean-EOF exit + bounded 20s wait; assertion unchanged)",
     "ruff": "clean",
     "compileall": "pass",
     "h4_speech_validation": {
@@ -148,35 +148,36 @@
   "pr": 185,
   "ci": "pending",
   "updated": "2026-12-05",
-  "h5_codeswitch": {
-    "trigger": "user rejected hf_beta for Hinglish (avg 4.29/10; English words pronounced poorly); hf_beta retained for pure Hindi",
-    "root_cause": "plan_tts_segments synthesized the whole mixed sentence in one lang=hi pass with the Hindi-native hf_beta voice; espeak-ng detects Latin words but renders British-leaning phonemes in a Hindi timbre (problem->pɹˈɒbləm vs en-us pɹˈɑːbləm; battery->bˈatəɹi vs bˈæɾɚɹi)",
-    "bounded_fix": "plan_code_switch_segments splits mixed text into per-script runs (Devanagari->hi, Latin->en-us); MultilingualTTS keeps ONE voice (native Hindi) across all runs; no dictionary; gated by FRIDAY_HINGLISH_CODE_SWITCH=1 (default OFF, approved path unchanged)",
-    "files": [
-      "src/friday/audio/multilingual.py",
-      "scripts/h5_hinglish_codeswitch_audition.py",
-      "tests/test_h4_multilingual_speech.py::test_code_switch_planning"
-    ],
-    "audition": {
-      "dir": ".h5_voice_samples/codeswitch/ (gitignored)",
-      "script": "PYTHONPATH=src .venv/bin/python scripts/h5_hinglish_codeswitch_audition.py",
-      "play": "afplay .h5_voice_samples/codeswitch/codeswitch/01_mood.wav (compare current/01_mood.wav)",
-      "samples": "8 matched + 5 held-out, current vs codeswitch = 26 WAVs",
-      "rtf_codeswitch": "0.98-3.14 (multi-call per sentence); current 0.76-1.75"
+  "h5_bilingual_feasibility": {
+    "verdict": "HARD FEASIBILITY STOP — no genuine bilingual neural synthesis achievable on this hardware now; no synthesis evidence produced; do not start another unbounded recovery cycle",
+    "rejected_kokoro": {
+      "beta_hinglish": 4.29,
+      "language_aware_code_switch": 4.13,
+      "action": "code-switch experiment REMOVED (multilingual.py reverted to 5640aec single-language path; scripts/h5_hinglish_codeswitch_audition.py + test + .h5_voice_samples/ deleted)"
     },
-    "native_candidates": {
+    "hardware_preflight": {
+      "unused_mb": 109,
+      "swap_free_mb": 587,
+      "swap_used_pct": 93,
+      "load_avg": 5.11,
+      "disk_free_gb": 40,
+      "torch_installed": false,
+      "note": "resource-intensive evaluation does not permit; no apps terminated/purged; no macOS changes"
+    },
+    "candidates": {
       "jugnu_pocket_tts": {
-        "sizes": "Lite 89M / Base 165M / Teacher 316M (not downloaded)",
+        "sizes": "Lite 89M / Base 165M (Teacher 316M not downloaded)",
         "license": "code MIT, weights CC-BY-4.0 + use terms",
-        "blocker": "requires consented reference clip for voice cloning (none available); gated HF (altslate + kyutai/pocket-tts); torch + Mimi codec; unreviewed remote code"
+        "blocker": "voice cloning requires a consented reference clip (none available; personal/unauthorized cloning forbidden) + gated HF (altslate + kyutai/pocket-tts, cannot bypass) + torch + Mimi + unreviewed remote code"
       },
       "indicf5_hindi_english_code_switch": {
-        "size": "0.3B (~1.2 GB F32)",
-        "license": "Apache-2.0",
-        "blocker": "trust_remote_code (unreviewed) + torch/torchaudio/x-transformers/vocos (~2 GB); 8 GB M1 memory (56 MB free / 88% swap). Self-contained w/ 10 authorized ref voices incl ritu_hinglish, no gating"
+        "size": "0.3B, 1.36 GB, Apache-2.0, self-contained (weights + code + 10 authorized ref voices incl ritu_hinglish)",
+        "code_review": "reviewed model.py + requirements.txt: standard F5-TTS, no obfuscation/exfiltration, only hf_hub_download + vocoder download; deps torch/torchaudio/torchdiffeq/x-transformers/vocos/librosa/transformers",
+        "blocker": "torch absent + hardware: ~2.5-3.5 GB peak needed vs ~0.7 GB available"
       }
     },
-    "decision": "DO NOT download native engines this session; keep bounded code-switch provisional; revisit in memory-healthy window; do not claim native code-switch quality"
+    "to_proceed": "memory-healthy machine (>=4 GB free); for Jugnu also an authorized female reference voice + HF terms acceptance",
+    "user_approval": "personal Hinglish listening approval still mandatory; no success claimed"
   },
   "h4_repair": {
     "root_cause": "faster-whisper base romanizes/Urdu-transliterates Hindi (not Devanagari); prior semantic metric normalized only hypothesis and ignored number words; robotic independent say fixtures are hard",

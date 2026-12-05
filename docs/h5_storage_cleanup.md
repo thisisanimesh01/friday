@@ -43,9 +43,25 @@ A second `--execute` run removed **6.2 MB** of reproducible development caches
 `src/**/__pycache__`, `.pytest_cache`, `.ruff_cache`. These regenerate on the next
 test/lint run; no model, voice asset, or source file was touched. No large
 experimental model was downloaded this session (Jugnu/indicf5 blocked — see
-`docs/h5_multilingual_acceptance.md` §3b), so there was no new model weight to
-reclaim. Audition WAVs (`.h5_voice_samples/`, gitignored) are retained pending the
-user's listening approval.
+`docs/h5_multilingual_acceptance.md` §0), so there was no new model weight to
+reclaim.
+
+### 3c. Rejected-experiment removal (genuine-bilingual-voice recovery)
+
+The user rejected both Kokoro Hinglish approaches (Beta 4.29/10, code-switch
+4.13/10). Per §8, the rejected code-switch artifacts were removed:
+
+| Removed | Size | Reason |
+|---|---|---|
+| `.h5_voice_samples/` (all rejected Hinglish audition WAVs: `codeswitch/` + `hf_beta`/`hf_alpha`) | ~7 MB | rejected audition samples; regenerable but no longer wanted |
+| `scripts/h5_hinglish_codeswitch_audition.py` | ~6 KB | rejected experiment script |
+| `test_code_switch_planning` (in `tests/test_h4_multilingual_speech.py`) | — | test for removed experiment (required regression coverage preserved) |
+| reproducible caches (this session `--execute`) | 6.4 MB | regenerated automatically |
+
+`src/friday/audio/multilingual.py` was reverted to the approved single-language
+path (5640aec). **Total measured reclaimed this session ≈ 13 MB** (6.4 MB caches
+verified + ~7 MB rejected WAVs). Approved Kokoro/Hinata/IndicConformer/Whisper-base/
+qwen2.5:3b/qwen3:1.7b untouched; `qwen3:4b` retained (user-global blob + optional judge).
 
 ## 4. Required models retained
 

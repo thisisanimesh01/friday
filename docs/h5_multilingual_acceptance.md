@@ -1,8 +1,21 @@
 # FRIDAY H.5 — Manual Acceptance Recovery (Multilingual Voice & Conversation)
 
 **Milestone:** #3 (kept open) · **Branch:** `fix/friday-h5-multilingual-acceptance`
-**Baseline:** main `405c3a5` · **Manually tested candidate:** `6ebe0f7`
-**Status:** implemented + synthetic/instrumented validation green; **provisional — awaiting the user's Hindi voice listening approval and focused manual acceptance.** Not merged. Phase 2 not started.
+**Baseline:** main `405c3a5` · **Candidate:** `acfe4fc` (code-switch experiment, now reverted)
+**Status:** implemented + synthetic/instrumented validation green; **BLOCKED on genuine bilingual voice — both Kokoro Hinglish approaches rejected by the user; native engines blocked by hardware/licensing. Feasibility report below.** Not merged. Phase 2 not started.
+
+## 0. Genuine bilingual voice — rejection & feasibility (2026-12-05, this session)
+**Both Kokoro Hinglish approaches rejected:** original Beta Hinglish **4.29/10**; language-aware code-switch **4.13/10** (latest: human-like 3, English pronunciation 4, Hindi 5, transitions 4, smoothness 5, warmth 5, speed 3, overall 4). The code-switch experiment was **removed** (reverted `multilingual.py`, deleted `scripts/h5_hinglish_codeswitch_audition.py`, its test, and all rejected `.h5_voice_samples/` WAVs). No further Kokoro phonemization/segmentation will be attempted.
+
+**Native bilingual engines — researched, code-reviewed, but blocked (no synthesis evidence produced):**
+| Candidate | Licence / size | Code review | Blocker |
+|---|---|---|---|
+| **Jugnu Pocket TTS** Lite 89M / Base 165M | code MIT, weights CC-BY-4.0 + use terms | standard `jugnu_tts` (torch + Kyutai Mimi) | **voice cloning requires a consented reference clip** (none available; personal/unauthorized cloning forbidden) + **gated HF** (altslate + kyutai/pocket-tts — cannot bypass) + torch + unreviewed remote code |
+| **IndicF5 Hindi-English Code Switch** (`Tharshan`, 0.3B) | Apache-2.0, 1.36 GB, self-contained (weights + code + 10 authorized ref voices incl. `ritu_hinglish`) | **reviewed** `model.py`/`requirements.txt`: standard F5-TTS, no obfuscation/exfiltration, only `hf_hub_download` + vocoder download; deps torch/torchaudio/torchdiffeq/x-transformers/vocos/librosa/transformers | **torch absent + hardware**: needs ~2.5–3.5 GB peak (torch runtime + 1.35 GB weights + vocoder + activations); this 8 GB M1 has **109 MB free / 587 MB swap free** (≈0.7 GB available) → would thrash/OOM |
+
+**Hardware preflight (this session):** 109 MB unused, 587 MB swap free (≈93% swap used), load ≈5, 40 GB disk. Resource-intensive evaluation **does not permit** (§3). No unrelated apps terminated, no memory purge, no macOS changes.
+
+**Verdict:** No genuine bilingual neural synthesis is achievable on this hardware now. Jugnu is additionally blocked by gated access + missing consented reference voice (both explicitly non-bypassable). Per the brief, this is a **hard feasibility stop** — not another recovery cycle. To proceed, a memory-healthy machine (≥4 GB free) and, for Jugnu, an authorized female reference voice + HF terms acceptance are required. **User listening approval remains mandatory; no success is claimed.**
 
 ## 1. Manual evaluation baseline (from the user)
 | Metric | Score |
@@ -56,18 +69,10 @@ Paradee-8M (Kokoro distillation, uses `hf_alpha`) and rumik-oss-3B (3.6 GB / 3.8
 
 **Public samples reviewed before any download** (Jugnu demo page, indicf5 model card). Jugnu v0 is a research preview (no human listening study, no Indian-accented English, English WER unmeasured, `reschedule` a reliable failure). **No candidate downloaded** — exact blockers: no licensed/authorized female reference voice (Jugnu), gated HF auth, torch dependency absent, and 8 GB M1 at 56 MB free / 88% swap (this session).
 
-**Bounded language-aware phonemization (implemented, provisional, no dictionary):** `plan_code_switch_segments` splits a mixed sentence into per-script runs (Devanagari→`hi`, Latin→`en-us`) and `MultilingualTTS` keeps **one voice** (the native Hindi voice) across every run, so English words get English phonemes without an audible mid-sentence voice change. Gated by `FRIDAY_HINGLISH_CODE_SWITCH=1` (default **off** → approved behaviour unchanged). This is a bounded experiment for the user's listening decision, **not** a claim of native code-switch quality.
+**Bounded language-aware phonemization (implemented last session, then REMOVED):** the user rejected it (4.13/10) and directed no further Kokoro segmentation experiments. It was reverted (`multilingual.py` restored to the approved single-language path), and `scripts/h5_hinglish_codeswitch_audition.py`, its test, and all `.h5_voice_samples/` WAVs were deleted. See §0 for the native-engine feasibility report.
 
-### Audition samples (local, gitignored)
-Matched **current vs codeswitch** samples for the 8 H.5 sentences + 5 held-out (unfamiliar English words, names, technical terms):
-```
-PYTHONPATH=src .venv/bin/python scripts/h5_hinglish_codeswitch_audition.py
-# current (single lang=hi) vs codeswitch (per-script, one voice):
-afplay .h5_voice_samples/codeswitch/current/01_mood.wav
-afplay .h5_voice_samples/codeswitch/codeswitch/01_mood.wav
-# …02_work_done … 08_farewell, plus 09_name_place … 13_timeline (held-out)
-```
-Manifest: `.h5_voice_samples/codeswitch/manifest.json`. No mic/speaker activation; audio never uploaded; `.h5_voice_samples/` gitignored. The original `hf_beta`/`hf_alpha` reference set remains via `scripts/h5_hindi_voice_audition.py`.
+### Audition samples
+The rejected code-switch samples and the earlier `hf_beta`/`hf_alpha` Hinglish WAVs have been removed (`rm -rf .h5_voice_samples`). No Kokoro Hinglish audition will be regenerated. Any future audition requires a viable native bilingual engine (see §0), which is currently blocked.
 
 ## 4. Hindi speech normalization (speech-only)
 `src/friday/audio/hindi_normalization.py` (new) + `speech_normalize` wiring. Handles danda `।`/double danda `॥` → pauses (never spoken names), vertical bars, sentence punctuation, markdown, emojis, Devanagari + Arabic numerals → Hindi words, currency (₹/$/€/£), common English technical abbreviations, mixed Hindi-English, proper names (preserved), math/technical symbols (converted, not dropped), natural segmentation. Applied **only** to the speech input; displayed text and stored memory are never mutated. 17 regression tests.
@@ -96,11 +101,12 @@ One resident LLM + one resident STT; no simultaneous TTS engine residency; lazy 
 
 ## 11. Regression
 - `ruff check tests/` clean; `python -m compileall` clean.
-- Full `pytest`: **2182 passed, 1 failed** — the single failure is the known **env-flaky** `test_cli_microphone_activation_m` (2 s subprocess startup window exceeded under system-wide swap; the app prints `friday is online!` when unbuffered — verified environmental, not a regression; CI on Ubuntu unaffected).
-- New H.5 tests: normalization 17, localized safety 6, farewell 7, app routing 4, recognition uncertainty 3, scenario integrity 2, production validation 1, **code-switch planning 1** (`test_code_switch_planning` in `tests/test_h4_multilingual_speech.py`).
+- Full `pytest`: **2182 passed, 0 failed**.
+- The recurring `test_cli_microphone_activation_m` was **investigated and fixed without weakening the assertion**: the child app takes ~6–8 s to cold-start under swap (imports) and the old test terminated it at 2 s; the app also blocks on `input()` when stdin is a pipe. Fix: `stdin=subprocess.DEVNULL` (the app handles `EOFError` and exits cleanly, returncode 0) + a bounded 20 s `communicate()` wait. The mic/listening/FRIDAY/admin assertion is unchanged. Verified 2/2 pass locally.
+- H.5 tests: normalization 17, localized safety 6, farewell 7, app routing 4, recognition uncertainty 3, scenario integrity 2, production validation 1 (the rejected code-switch test was removed with the experiment).
 
 ## 11b. Storage optimization (H.5 §6–§9)
-Scoped FRIDAY-only audit + safe cleanup via `scripts/h5_storage_cleanup.py` (dry-run inventory by default). **Measured reclaimed: 800 MB** (df delta 819,252 KB) in the prior session. Removed: Oriserve Swift experimental TTS (153 MB), Whisper Small HF cache (464 MB, targeted HF API, base + shared blobs preserved), obsolete RVC conversion artifacts (pth/zip/index, ~171 MB), blend test WAV, and reproducible caches. **This session:** a follow-up `--execute` removed **6.2 MB** of reproducible caches (`__pycache__`, `.pytest_cache`, `.ruff_cache`; verified script total 6,384 KB). Approved Kokoro/Hinata/IndicConformer/Whisper-base/qwen2.5:3b/qwen3:1.7b untouched. **Ollama `qwen3:4b` (2.5 GB) retained:** it is a user-global Ollama blob (not verifiably FRIDAY-exclusive — shared-resource rule) and the optional local judge for the pending 60+20 benchmark, so it fails the "verified exclusive AND unnecessary" removal test. Full report + retention policy: `docs/h5_storage_cleanup.md`.
+Scoped FRIDAY-only audit + safe cleanup via `scripts/h5_storage_cleanup.py` (dry-run by default). **Measured reclaimed: 800 MB** (prior session) + **6.2 MB** caches (prior) + **~13 MB this session** (6.4 MB caches verified 6,561 KB + ~7 MB rejected `.h5_voice_samples/` WAVs). Removed this session: the rejected code-switch WAVs, `scripts/h5_hinglish_codeswitch_audition.py`, and reproducible caches. Approved Kokoro/Hinata/IndicConformer/Whisper-base/qwen2.5:3b/qwen3:1.7b untouched. **Ollama `qwen3:4b` (2.5 GB) retained** (user-global blob, not verifiably FRIDAY-exclusive + optional judge). Full report: `docs/h5_storage_cleanup.md`.
 
 ## 12. Privacy
 Synthetic transcripts/storage only; no protected paths, production memory, credentials or private media; no camera/screenshot/mic/speaker; no paid services; audio/embeddings never uploaded; `*.wav` gitignored; explicit staging only; local secret scans before commit/push.
@@ -109,4 +115,4 @@ Synthetic transcripts/storage only; no protected paths, production memory, crede
 Phase 2 (grammar/honorifics/emotional naturalness), Phase 3 (conversation summary quality), Phase 4.4 (advanced Hinglish STT), Phase 6 (broader app control), Phase 8 (broader factual knowledge), Phase 13 (swap).
 
 ## 14. Stop condition
-Awaiting **personal Hinglish voice approval** (compare `current` vs `codeswitch` samples) and **focused manual acceptance**. Native code-switch models (Jugnu, indicf5) are **blocked** this session (no consented reference voice / gated auth / torch absent / 8 GB M1 memory) — to revisit in a memory-healthy window. Do not merge before approval; do not close milestone #3; do not begin Phase 2.
+**Hard feasibility stop.** Both Kokoro Hinglish approaches rejected; the code-switch experiment removed. Native bilingual engines (Jugnu, IndicF5) are **blocked** — Jugnu by gated access + missing consented reference voice, IndicF5 by torch dependency + 8 GB M1 memory (109 MB free / 587 MB swap free this session). No genuine bilingual synthesis evidence can be produced on this hardware now. To proceed: a memory-healthy machine (≥4 GB free) and, for Jugnu, an authorized female reference voice + HF terms acceptance. Awaiting **personal Hinglish voice approval** once a viable engine runs. Do not merge before approval; do not close milestone #3; do not begin Phase 2; do not start another unbounded recovery cycle.
