@@ -141,12 +141,12 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "e0ff081",
+  "candidate_sha": "43971350168b8cea0458cf32e6caf39bcc9bd42c",
   "main_sha": "b24584d",
   "branch": "fix/friday-h5-multilingual-acceptance",
   "issue": 184,
   "pr": 185,
-  "ci": "pending",
+  "ci": "success (Friday CI run 47555386098, exact SHA 4397135)",
   "updated": "2026-12-06 (H.5 session 3)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
@@ -360,5 +360,7 @@
     "regression": "pytest 2199 passed; ruff/compileall clean",
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
-  }
+  },
+  "ci_run_id": "47555386098",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47555386098"
 }
