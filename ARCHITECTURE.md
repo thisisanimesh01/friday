@@ -95,4 +95,24 @@ fallback are gated by mode; private sessions block external networking.
 
 ## Evidence & validation
 See `TEST_MATRIX.md`, `PERFORMANCE_REPORT.md`, `docs/h2_multilingual_integration.md`,
-and `docs/h3_cross_language_memory_and_safety.md`.
+`docs/h3_cross_language_memory_and_safety.md`, and `docs/h4_multilingual_speech.md`.
+
+## H.4 — Multilingual speech
+- **STT** reuses the existing faster-whisper **base** model as the single
+  resident STT (no second model). Recognition language is resolved separately
+  from response language (`audio/multilingual.resolve_stt_language` vs
+  `detect_response_language`); English-only mode still pins STT to `en`.
+- **TTS** reuses Kokoro-82M ONNX + the approved Hinata embedding. English keeps
+  `en-us` + 1.14x (unchanged); Hindi uses a separate `lang="hi"` phonemization
+  path with the same embedding (no asset modified). Romanized Hinglish is handled
+  by bounded, speech-only normalization (displayed text and stored memory are
+  never altered). One primary language per response avoids mid-sentence voice
+  switching; a bounded guard returns `None` (honest text fallback) for
+  unsupported scripts or over-long text.
+- **Lifecycle** (`audio/speech_pipeline.py`): one-turn
+  STT → CognitiveCore → language-aware TTS → raw audio. It never opens the
+  microphone or plays audio; low-confidence/partial transcripts never reach the
+  core, so they cannot authorize consequential actions.
+- **Authorization**: past-completed questions ("did you…?", "kya aapne … kiya?")
+  are non-executable markers, so a question about a past action never reaches the
+  legacy executor.

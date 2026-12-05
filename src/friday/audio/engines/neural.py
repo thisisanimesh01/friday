@@ -125,13 +125,20 @@ class NeuralTTSEngine:
         text: str,
         speed: Optional[float] = None,
         voice_vector: Optional[np.ndarray] = None,
+        lang: Optional[str] = None,
     ) -> Optional[np.ndarray]:
-        """Synthesize text into raw float32 audio samples at 24kHz."""
+        """Synthesize text into raw float32 audio samples at 24kHz.
+
+        ``lang`` selects the espeak-ng phonemization language (e.g. ``"en-us"``,
+        ``"hi"``). When ``None`` the engine default (``self.lang``, English) is
+        used, so the approved English path is unchanged.
+        """
         if not self._ensure_loaded():
             return None
 
         target_voice = voice_vector if voice_vector is not None else self._hinata_voice_vector
         target_speed = speed if speed is not None else self.speed
+        target_lang = lang or self.lang
 
         try:
             with self._synthesis_lock:
@@ -139,7 +146,7 @@ class NeuralTTSEngine:
                     text,
                     voice=target_voice,
                     speed=target_speed,
-                    lang=self.lang,
+                    lang=target_lang,
                 )
                 self.sample_rate = sr
             return samples

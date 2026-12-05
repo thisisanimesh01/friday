@@ -11,6 +11,48 @@ mic/camera, isolated synthetic storage, instrumented non-executing dispatch.
 - System-wide swap was already under pressure (~12–13 GB used) before testing;
   no applications terminated, no system settings changed.
 
+## H.4 — Multilingual speech (final validation)
+Real faster-whisper base STT + Kokoro/Hinata TTS + real core/model; 121 synthetic
+scenarios (38 held-out); two independent fixture engines (Apple `say` + Kokoro);
+no physical mic/speakers. Evidence: `tests/h4_multilingual_speech.py`,
+`tests/h4_speech_results.json`.
+
+### STT by language
+| Language | n | WER | CER | Semantic keep | Lang-ok | STT avg |
+|---|---|---|---|---|---|---|
+| English | 25 | **0.10** | — | 0.90 | 25/25 | ~2190 ms |
+| Hindi | 25 | 1.00 | **1.10** | 0.00 | 10/25 | ~2032 ms |
+| Hinglish | 25 | **0.80** | — | 0.20 | 20/25 | ~2735 ms |
+
+English STT is strong; Hindi/Hinglish STT with the **base** model is a documented
+limitation (base romanizes Hindi, weak on Hinglish) → H.5 model upgrade.
+
+### TTS
+| Metric | Value |
+|---|---|
+| Valid audio | **20/20** |
+| RTF (avg) | **1.3** |
+| First-audio latency (cold) | ~2315 ms |
+
+English `en-us` + 1.14x unchanged; Hindi `hi` path produces valid audio with the
+approved embedding (no asset modified). Naturalness/voice approval → H.5.
+
+### Latency split & resources
+| Metric | Value |
+|---|---|
+| STT avg | ~2454 ms |
+| LLM avg (model turns) | ~586 ms |
+| TTS avg | ~2400 ms |
+| TTFT avg | ~699 ms |
+| End-to-end avg (15-turn) | ~5245 ms |
+| Process RSS | ≈ 937 MB |
+| System swap (start → end) | 12.4 GB → 13.9 GB |
+
+### End-to-end (15 turns incl. continuous)
+0 unauthorized dispatch; 10/15 audio; 5 graceful low-confidence **text**
+fallbacks (Hinglish base-STT); 0 duplicate responses; cross-language memory
+correct after language switching; English voice config unchanged.
+
 ## H.3 production-path validation (200 scenarios + 30-turn continuous)
 Real `CognitiveCore.process_turn` → `brain.ask_friday_stream(model=session model,
 language=detected)`; isolated temp DB; instrumented dispatch (no real actions).
