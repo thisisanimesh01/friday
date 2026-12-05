@@ -422,6 +422,23 @@ _DO_ANYTHING = ("do anything", "do something", "do something interesting", "do s
 
 _FAREWELL = ("goodbye", "good bye", "bye", "good night", "goodnight", "alvida", "sayonara",
              "see you", "later friday")
+# Non-executable shapes that merely mention a farewell must NOT terminate.
+_FAREWELL_GUARD = re.compile(
+    r"[\"'`“”‘’]|\b(?:what\s+does|what\s+is\s+the\s+meaning|meaning\s+of|matlab|"
+    r"translate|anuvad|how\s+to\s+say|kehte\s+hain|explain|define|hypothetical|"
+    r"what\s+if|suppose|imagine|agar|example|quote|quoted|say\s+the\s+word)\b"
+    r"|मतलब|अनुवाद|कहते\s+हैं|समझाओ|अगर|मान\s+लो|उदाहरण",
+    re.IGNORECASE,
+)
+# A farewell, optionally addressed to Friday / the assistant. "Good night" is a
+# social turn (not an unambiguous goodbye) and is intentionally excluded.
+_FAREWELL_RE = re.compile(
+    r"^(?:(?:good\s*bye|bye|alvida|sayonara|see\s+you|"
+    r"later|thank\s+you\s+and\s+goodbye|अलविदा|फिर\s+मिलेंगे|बाय)"
+    r"(?:\s+(?:friday|bot|assistant|फ़्राइडे|फ्राइडे))?|"
+    r"(?:friday|bot|assistant|फ़्राइडे|फ्राइडे)\s*,?\s*(?:good\s*bye|bye|alvida|बाय|अलविदा))$",
+    re.IGNORECASE,
+)
 _CONTRIBUTIONS = [
     "Here's a tiny thing that made me smile: otters hold hands while they sleep so they don't drift apart.",
     "Fun fact: honey never really spoils — archaeologists have found edible honey in ancient tombs.",
@@ -446,8 +463,68 @@ def is_do_anything(user_input: str) -> bool:
 
 
 def is_farewell(user_input: str) -> bool:
-    q = user_input.casefold().strip().rstrip(".?!")
-    return q in _FAREWELL
+    """True only for an unambiguous spoken goodbye (H.5 §9).
+
+    Accepts a bare farewell or one addressed to Friday, in English or Hindi.
+    Quoted / explanatory / hypothetical / translated references to a farewell
+    ("what does goodbye mean", "say goodbye in Hindi") never terminate.
+    """
+    q = (user_input or "").casefold().strip().rstrip(".?!।॥")
+    if not q or _FAREWELL_GUARD.search(q):
+        return False
+    return bool(_FAREWELL_RE.match(q))
+
+
+_HINGLISH_HINT = re.compile(
+    r"\b(?:mat|nahi|nahin|nah|rehne\s+do|rehne\s+de|karo|kholo|khol|band|"
+    r"chalao|roko|banao|likho|padho|bhejo|dikhao|khali|badlo|saaf|kar\s+do|"
+    r"karna|kiya|hua|hai|hain|hoon|main|mujhe|mera|meri|aap|tum)\b",
+    re.IGNORECASE,
+)
+
+
+def localized_ack(user_input: str, english: str, hindi: str) -> str:
+    """Return a Hindi acknowledgement for Hindi-family input, else English (H.5).
+
+    Used for safety / non-executable responses so a Hindi negated command (e.g.
+    "Safari mat kholo") receives a Hindi acknowledgement instead of an English
+    explanation. The original input is the only language source; authorization
+    itself is unchanged and still fails closed.
+    """
+    from friday.language_detection import Language, detect_language
+
+    text = user_input or ""
+    # Devanagari is unambiguously Hindi.
+    if any("\u0900" <= ch <= "\u097F" for ch in text):
+        return hindi
+    # Romanized Hindi (Hinglish) markers, including negated commands whose verbs
+    # are not in the bounded detector lexicon (e.g. "safari mat kholo").
+    if _HINGLISH_HINT.search(text):
+        return hindi
+    try:
+        lang = detect_language(text).language
+    except Exception:  # noqa: BLE001 - localization must never break safety
+        return english
+    return hindi if lang in (Language.HINDI, Language.HINGLISH, Language.MIXED) else english
+
+
+_INTERNET_TARGETS = (
+    "maps", "weather", "news", "youtube", "spotify", "browser", "website",
+    "google", "search", "telegram", "whatsapp", "instagram", "linkedin",
+    "github", "wikipedia", "coursera", "netflix", "gmail", "outlook", "web",
+)
+
+
+def is_internet_dependent_target(app_name: str) -> bool:
+    """True when ``app_name`` names an internet-dependent service (H.5 §9).
+
+    Local installed applications (Calculator, Notes, Terminal, Photos, Music,
+    Settings, ...) launch without connectivity and must not be treated as
+    internet-dependent. Clearly online services are separated so offline mode
+    can respond honestly instead of attempting a misleading local launch.
+    """
+    name = (app_name or "").casefold().strip()
+    return any(target in name for target in _INTERNET_TARGETS)
 
 
 def _try_math(text: str) -> str | None:
@@ -887,8 +964,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if "\n" in user_input or "\r" in user_input:
             user_input = " ".join(line.strip() for line in user_input.splitlines() if line.strip())
 
-        exit_commands = ["bye", "goodbye", "exit", "quit"]
-        if user_input.lower().strip() in exit_commands:
+        exit_commands = ["exit", "quit"]
+        if user_input.lower().strip() in exit_commands or is_farewell(user_input):
             display_response("Alright, see you later 👋")
             break
 

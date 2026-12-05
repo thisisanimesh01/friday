@@ -16,3 +16,16 @@
 - **Baseline preserved**: English `qwen2.5:3b`, multilingual `qwen3:1.7b`, session residency, non-thinking, unified CognitiveCore, cross-language context/memory, authorization/privacy, approved Kokoro/Hinata voice + 1.14x, stable launcher, terminal-only. No English voice assets changed.
 - **Not started**: H.5 (Hindi STT upgrade, pronunciation/voice approval, advanced actions/memory), Phase 2/3/8.
 - **Privacy**: synthetic isolated storage; no protected dirs/credentials/private media; no mic/camera/screenshot activation; scans clean; no real macOS actions during authorization testing.
+---
+
+## H.5 — Manual Acceptance Recovery (implemented; PROVISIONAL — awaiting Hindi voice approval)
+**Status:** implemented + synthetic/instrumented validation green; **provisional**. Not merged. Milestone #3 open. Phase 2 not started.
+
+- **Hindi voice:** native Kokoro Hindi female `hf_alpha` (default) / `hf_beta` (RTF 0.40–0.56). English Hinata voice untouched. Audition WAVs in `.h5_voice_samples/` (gitignored): `PYTHONPATH=src .venv/bin/python scripts/h5_hindi_voice_audition.py` then `afplay .h5_voice_samples/hf_alpha/01_greeting.wav`.
+- **Hindi speech normalization (speech-only):** danda/double-danda pauses, Devanagari+Arabic numerals, currency, markdown/emoji, mixed script, proper names; displayed text/memory untouched (`src/friday/audio/hindi_normalization.py`).
+- **Conversational repair:** root cause = English persona + English meta-wall + JSON framing; fix = Hindi-first guidance + plain-text prompt (`src/friday/brain.py`). Smoke 5/5 relevant+coherent Devanagari on qwen3:1.7b and qwen2.5:3b; grammar still weak (small models); full 60+20 benchmark + ≥90% held-out gate pending a memory-healthy run.
+- **Localized safety / recognition uncertainty / farewell / offline routing:** Hindi negated acks (no dispatch); uncertain action-like transcripts clarified; EN/HI farewell shutdown (quoted/hypothetical excluded); local apps launch offline, internet services honest, unknown targets clarify.
+- **Production validation:** 30-turn instrumented run **clean, 0 violations** (only authorized launches dispatched; English en-us preserved; danda normalized; no fabricated execution/unauthorized dispatch/dupes).
+- **Regression:** `ruff check tests/` clean; compileall clean; full pytest **2181 passed + 1 env-flaky** (`test_cli_microphone_activation_m`, 2 s startup under ≈16 GB swap; `main.py m` verified; CI unaffected).
+- **Privacy:** synthetic only; no mic/speaker/camera; audio/embeddings never uploaded; explicit staging.
+- **Stop:** awaiting personal Hindi voice approval + focused manual acceptance. Docs: `docs/h5_multilingual_acceptance.md`.

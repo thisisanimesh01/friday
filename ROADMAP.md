@@ -49,3 +49,10 @@
 ## Phase 3 — Advanced Memory (not started)
 ## Phase 8 — Advanced Factual Verification (not started)
 ## Hindi/Hinglish production integration (not started)
+## H.5 — Manual Acceptance Recovery (implemented; provisional, awaiting voice approval)
+- Hindi voice: native Kokoro Hindi female `hf_alpha` (default) / `hf_beta`; English Hinata path untouched; RTF 0.40–0.56. Audition samples in `.h5_voice_samples/` (gitignored) via `scripts/h5_hindi_voice_audition.py`.
+- Hindi speech normalization (speech-only): danda/double-danda pauses, numerals, currency, markdown/emoji, mixed script, proper names; 17 tests.
+- Conversational repair: Hindi-first guidance + plain-text prompt (root cause = English persona + JSON framing); smoke 5/5 relevant+coherent Devanagari on both models; grammar still weak (small models); full 60+20 benchmark + ≥90% held-out gate pending a memory-healthy run.
+- Localized safety (Hindi negated acks), recognition uncertainty clarification, spoken farewell EN/HI, offline app-routing separation.
+- 30-turn instrumented production validation clean (0 violations; only authorized launches dispatched).
+- Regression: pytest 2181 passed + 1 env-flaky (2 s startup under 16 GB swap); ruff/compileall clean. Docs: `docs/h5_multilingual_acceptance.md`. **Not merged; milestone #3 open; Phase 2 not started.**

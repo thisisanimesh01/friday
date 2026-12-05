@@ -128,3 +128,12 @@
 - Expanded benchmark methodology
 - Live cloud provider quality comparisons
 - Performance optimization opportunities
+
+## H.5 — Manual Acceptance Recovery (IMPLEMENTED — provisional, awaiting voice approval)
+> **Root causes fixed:** (1) Hindi conversational failure = English persona + English meta-instruction wall + JSON-wrapped turn overwhelmed the small model → Hindi-first guidance + plain-text prompt. (2) Hindi voice unsuitability = English Hinata embedding → native Kokoro Hindi female `hf_alpha`/`hf_beta`. (3) Hindi negated commands produced English "tell me explicitly" → localized Hindi acks, no dispatch. (4) Spoken farewell not terminating for "goodbye friday"/"अलविदा फ्राइडे" → unambiguous goodbye EN/HI terminates; quoted/hypothetical/"good night" excluded. (5) Offline app routing → local apps launch offline, internet services honest, unknown targets clarify.
+- [x] Hindi speech normalization (danda/numerals/currency/markdown/emoji, speech-only) — 17 tests.
+- [x] Hindi voice candidates + local audition samples (`scripts/h5_hindi_voice_audition.py`, `.h5_voice_samples/`).
+- [x] Localized safety, recognition uncertainty, farewell, offline routing — 20 tests.
+- [x] 30-turn instrumented production validation — 0 violations.
+- [ ] **H.5 acceptance gate:** full 60+20 conversational benchmark + ≥90% held-out Hindi (deferred: 8 GB M1 under ≈16 GB swap).
+- [ ] **User Hindi voice listening approval** (provisional until then).

@@ -282,3 +282,9 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 
 ## H.4 closure 20-scenario (2026-12-05)
 Real-audio production path (English base + multilingual IndicConformer, instrumented sink): process RSS ≈799 MB; system-wide swap ~11 GB (pre-existing 8 GB M1 condition, Phase 13); recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20. 30/30 earlier = audio playback, not recognition.
+
+## H.5 — Manual Acceptance Recovery (provisional)
+- **Hindi TTS (native Kokoro, 24 kHz, M1):** `hf_alpha` RTF 0.40–0.56, `hf_beta` RTF 0.41–0.56 (real-time). English Hinata path unchanged.
+- **Conversational smoke (5 Hindi prompts, new path):** qwen3:1.7b and qwen2.5:3b both 5/5 language_ok, 5/5 relevant+coherent (proxy); grammar weak (small models).
+- **30-turn instrumented production validation:** 0 violations; only 2 authorized launches dispatched; English en-us preserved; danda normalized.
+- **Environment note:** measured under system-wide swap ≈16 GB (external apps); separate latency/RSS/swap on a memory-healthy run is part of pending manual acceptance. No unrelated apps terminated, no memory purge, no macOS changes.

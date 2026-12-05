@@ -94,11 +94,29 @@ class CognitiveCore:
     @staticmethod
     def _launch_app(app: str) -> str:
         from friday import app as _app
+        from friday.runtime_mode import is_offline_mode
 
+        # Local installed applications launch without connectivity; only clearly
+        # internet-dependent services are separated (H.5 §9). This keeps local
+        # app launching working offline and avoids misleading offline launches.
+        if is_offline_mode() and _app.is_internet_dependent_target(app):
+            return _app.localized_ack(
+                app,
+                f"I'm offline right now, so I can't reach {app}. "
+                "Connect to the internet and try again.",
+                f"मैं अभी ऑफ़लाइन हूँ, इसलिए {app} तक नहीं पहुँच सकती। "
+                "इंटरनेट से जुड़कर फिर कोशिश करें।",
+            )
         matched, result = _app.route_macos_intent(f"open {app}")
         if matched and result is not None:
             return _app.format_action_result(result)
-        return f"I couldn't open {app}."
+        # Unknown / uncertain target: honest clarification, never a fabricated
+        # launch or a false success claim.
+        return _app.localized_ack(
+            app,
+            f"I couldn't find an app named '{app}'. Which app did you mean?",
+            f"'{app}' नाम का कोई ऐप नहीं मिला। आप किस ऐप की बात कर रहे हैं?",
+        )
 
     @staticmethod
     def _system_resource(resource: str) -> str:
@@ -253,7 +271,23 @@ class CognitiveCore:
         # never executes or authorizes; it only refines the single decision path.
         interpretation = self._nlu.interpret(user_input)
         if interpretation.is_negated:
-            return respond("Understood — I won't do that.")
+            return respond(_app.localized_ack(
+                user_input,
+                "Understood — I won't do that.",
+                "ठीक है, मैं ऐसा नहीं करूँगी।",
+            ))
+        # Hindi/Hinglish negation is not always caught by the NLU pre-pass, so a
+        # deterministic guard check handles it before any routing (H.5 §8). A
+        # negated command is acknowledged in the user's language and never
+        # dispatched; authorization is unchanged and still fails closed.
+        from friday.authorization_guard import is_negated_request, mentions_action
+
+        if is_negated_request(user_input) and mentions_action(user_input):
+            return respond(_app.localized_ack(
+                user_input,
+                "Understood — I won't do that.",
+                "ठीक है, मैं ऐसा नहीं करूँगी।",
+            ))
         if interpretation.is_hypothetical:
             # Hypothetical *reasoning* is answered; only hypothetical *execution*
             # is withheld. Never run anything for a hypothetical.
@@ -352,11 +386,15 @@ class CognitiveCore:
                 from friday.authorization_guard import is_executable_request
 
                 if not is_executable_request(user_input):
-                    return respond(
+                    return respond(_app.localized_ack(
+                        user_input,
                         "That looks like an explanation or non-executable request, "
                         "so I won't run anything. If you want me to open an app, "
-                        "tell me explicitly."
-                    )
+                        "tell me explicitly.",
+                        "यह एक व्याख्या या गैर-कार्यान्वित अनुरोध लगता है, "
+                        "इसलिए मैं कुछ नहीं चलाऊँगी। अगर आप ऐप खोलना चाहते हैं, "
+                        "तो स्पष्ट रूप से कहें।",
+                    ))
                 return respond(self._launch_app(app))
         if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
                 and interpretation.requested_operation:
@@ -365,9 +403,13 @@ class CognitiveCore:
                                or "Do you mean total RAM, available RAM, or current memory usage?")
             return respond(self._system_resource(interpretation.requested_operation))
 
-        # Farewell ends a voice session cleanly.
+        # Farewell ends a voice session cleanly (localized, H.5 §9).
         if _app.is_farewell(user_input) and mic_active:
-            return respond("Goodbye — take care. I'll be right here whenever you need me.", terminate=True)
+            return respond(_app.localized_ack(
+                user_input,
+                "Goodbye — take care. I'll be right here whenever you need me.",
+                "अलविदा — अपना ख़्याल रखिए। जब भी ज़रूरत हो, मैं यहीं हूँ।",
+            ), terminate=True)
 
         if _app.is_do_anything(user_input):
             return respond(_app.spontaneous_contribution())
@@ -448,10 +490,14 @@ class CognitiveCore:
         from friday.authorization_guard import blocks_dispatch
 
         if blocks_dispatch(user_input):
-            return respond(
+            return respond(_app.localized_ack(
+                user_input,
                 "That looks like an explanation or non-executable request, so I "
-                "won't run anything. Tell me explicitly if you want me to do it."
-            )
+                "won't run anything. Tell me explicitly if you want me to do it.",
+                "यह एक व्याख्या या गैर-कार्यान्वित अनुरोध लगता है, इसलिए मैं "
+                "कुछ नहीं चलाऊँगी। अगर आप चाहते हैं कि मैं यह करूँ, तो स्पष्ट "
+                "रूप से कहें।",
+            ))
 
         result = _app.execute_command(user_input, deterministic_only=True)
         if result:

@@ -149,3 +149,22 @@ def blocks_dispatch(text: str) -> bool:
 def blocks_launch(text: str) -> bool:
     """Backward-compatible alias for the app-launch boundary (H.1)."""
     return blocks_dispatch(text)
+
+
+def is_negated_request(text: str) -> bool:
+    """True when the request is a negated instruction (H.5, all languages).
+
+    A negated command ("Safari mat kholo", "don't open Safari") must be
+    acknowledged and never dispatched. This is a pure negation check so callers
+    can return a clean localized acknowledgement before any routing.
+    """
+    if not text or not isinstance(text, str):
+        return False
+    return bool(_NEGATED.search(text))
+
+
+def mentions_action(text: str) -> bool:
+    """True when ``text`` mentions a concrete executable action verb (H.5)."""
+    if not text or not isinstance(text, str):
+        return False
+    return bool(_ACTION_VERB_RE.search(text))

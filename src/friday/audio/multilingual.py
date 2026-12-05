@@ -21,6 +21,7 @@ plays audio or touches the microphone.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from typing import Optional
@@ -33,6 +34,14 @@ from friday.language_detection import Language, detect_language
 # TTS phonemization languages understood by the existing Kokoro/espeak-ng path.
 TTS_LANG_EN = "en-us"
 TTS_LANG_HI = "hi"
+
+# H.5: native Kokoro Hindi female voice. The approved Hinata embedding is an
+# English style vector and is unsuitable for Hindi, so Hindi uses a *native*
+# Kokoro Hindi voice (no asset is modified; the English path is untouched).
+# Provisional until the user's listening approval; override with
+# FRIDAY_HINDI_VOICE (e.g. hf_alpha / hf_beta).
+HINDI_VOICE = os.getenv("FRIDAY_HINDI_VOICE", "hf_alpha").strip() or "hf_alpha"
+HINDI_VOICE_CANDIDATES = ("hf_alpha", "hf_beta")
 
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -170,13 +179,20 @@ def speech_normalize(text: str, response_lang: Language | str) -> str:
 
     Never mutates the input's displayed form or stored memory — callers keep the
     original response text for display/storage and pass this only to the TTS.
+
+    English keeps the approved path unchanged (abbreviation expansion + whitespace
+    collapse). Hindi / Hinglish / mixed responses additionally run the H.5 Hindi
+    speech normalization (danda pauses, numerals, currency, markdown, emoji).
     """
     if not text:
         return ""
     lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-    out = expand_abbrev(text)
     if lang in (Language.HINDI.value, Language.HINGLISH.value, Language.MIXED.value):
-        out, _ = romanized_to_devanagari(out)
+        from friday.audio.hindi_normalization import normalize_hindi_for_speech
+
+        out, _ = romanized_to_devanagari(text)
+        return normalize_hindi_for_speech(out)
+    out = expand_abbrev(text)
     out = re.sub(r"\s+", " ", out).strip()
     return out
 
@@ -231,11 +247,12 @@ class MultilingualTTS:
     segment fails, so callers can fall back to text.
     """
 
-    def __init__(self, engine=None, *, gap_ms: int = 120):
+    def __init__(self, engine=None, *, gap_ms: int = 120, hindi_voice: str | None = None):
         from friday.audio.tts import get_shared_neural_engine
 
         self.engine = engine or get_shared_neural_engine()
         self.gap_ms = max(0, int(gap_ms))
+        self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_alpha"
 
     def is_available(self) -> bool:
         try:
@@ -272,7 +289,12 @@ class MultilingualTTS:
         gap = np.zeros(int(24000 * self.gap_ms / 1000.0), dtype=np.float32)
         pieces: list[np.ndarray] = []
         for seg in segments:
-            samples = self.engine.synthesize(seg.text, speed=target_speed, lang=seg.lang)
+            # English keeps the approved Hinata embedding (voice_vector=None).
+            # Hindi uses the native Kokoro Hindi voice (provisional, H.5).
+            voice = self.hindi_voice if seg.lang == TTS_LANG_HI else None
+            samples = self.engine.synthesize(
+                seg.text, speed=target_speed, voice_vector=voice, lang=seg.lang
+            )
             if samples is None:
                 return None
             pieces.append(np.asarray(samples, dtype=np.float32))
@@ -285,4 +307,5 @@ class MultilingualTTS:
         if not self.is_available():
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed
-        return self.engine.synthesize(text, speed=target_speed, lang=lang)
+        voice = self.hindi_voice if lang == TTS_LANG_HI else None
+        return self.engine.synthesize(text, speed=target_speed, voice_vector=voice, lang=lang)

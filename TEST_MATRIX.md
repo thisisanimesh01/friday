@@ -32,4 +32,11 @@
 | Full regression | `pytest` | 2139 pass |
 | Static | `ruff check tests/` / `compileall` | clean / pass |
 
-Notes: scores are automated proxies, not human fluency. Live hosted validation not used (local only). Authorization gate: 0 unauthorized dispatch. H.2 English-only default preserved; multilingual is opt-in. Remaining limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 3 (advanced memory), Phase 13 (swap pressure).
+Notes: scores are automated proxies, not human fluency. Live hosted validation not used (local only). Authorization gate: 0 unauthorized dispatch. H.2 English-only default preserved; multilingual is opt-in. Remaining limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 3 (advanced memory), Phase 13 (swap pressure).| H.5 Hindi speech normalization (danda/numerals/currency/markdown/emoji, speech-only) | `tests/test_hindi_speech_normalization.py` | 17/17 |
+| H.5 localized safety (Hindi/Hinglish negated acks, no dispatch) | `tests/test_h5_localized_safety.py` | 6/6 |
+| H.5 spoken farewell EN/HI (quoted/hypothetical excluded) | `tests/test_h5_farewell.py` | 7/7 |
+| H.5 offline app-launch routing (local vs internet, unknown clarifies) | `tests/test_h5_app_routing.py` | 4/4 |
+| H.5 recognition uncertainty (clarify, never dispatch) | `tests/test_h5_recognition_uncertainty.py` | 3/3 |
+| H.5 conversational scenario integrity (60 + 20 held-out) | `tests/test_h5_conversation_scenarios.py` | 2/2 |
+| H.5 30-turn instrumented production validation (non-executing dispatch) | `tests/test_h5_production_validation.py`, `tests/h5_production_validation.py` | 1/1; 0 violations |
+| H.5 matched conversational smoke (5 Hindi, new path) | `tests/h5_conv_qwen3_1.7b_smoke.json`, `tests/h5_conv_qwen2.5_3b_smoke.json` | both 5/5 lang_ok, 5/5 rel+coh |

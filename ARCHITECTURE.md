@@ -130,3 +130,11 @@ IndicConformer Hindi) and selects language-aware TTS (Hindi/Hinglish → `speak_
 with the approved embedding; English → approved en-us + 1.14x streaming). One STT model is
 resident per session; the existing `AudioLifecycle` is reused. Hinglish recognition remains
 below target (0.632 < 0.80) → H.4 not merged.
+
+## H.5 additions (provisional)
+- `src/friday/audio/hindi_normalization.py`: speech-only Hindi normalization (danda pauses, numerals, currency, markdown/emoji, mixed script); wired into `audio/multilingual.py:speech_normalize` for Hindi/Hinglish/mixed only (English path unchanged).
+- `audio/multilingual.py`: `MultilingualTTS` selects native Kokoro Hindi voice (`HINDI_VOICE`, default `hf_alpha`) for `hi` segments; English keeps the Hinata embedding.
+- `brain.py`: `_hindi_conversation_guidance` + plain-text prompt for Hindi-family turns (English persona/JSON path unchanged).
+- `app.py`: `localized_ack`, `is_internet_dependent_target`, unambiguous `is_farewell` (EN/HI).
+- `cognition/core.py`: localized safety acks; early negation guard; offline app-launch separation + honest unknown-target clarification; localized farewell.
+- `audio/speech_pipeline.py`: uncertain action-like transcripts clarified (never dispatched).
