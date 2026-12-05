@@ -25,10 +25,14 @@ personality.json
 # ── Runtime & logs ────────────────────────────────────────────────────────────
 *.log
 friday.log
+friday.log.*
 tmp/
 temp/
 cache/
 .cache/
+
+# ── Generated physical-audio harness output (never committed) ─────────────────
+physical_audio_results.json
 
 # ── Python cache ──────────────────────────────────────────────────────────────
 __pycache__/
