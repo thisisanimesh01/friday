@@ -271,3 +271,7 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 
 ### Closure regression
 `pytest` **2056 passed**; H.1 authorization **105/105**; Phase 1 safety + acceptance **275 passed**; `ruff check tests/` clean; `compileall` pass.
+## H.4 repair measurement (2026-12-05, blocked)
+- STT benchmark (90 independent Apple `say` fixtures, one model/process, INT8 CPU): base RSS **359 MB**, small RSS **665 MB**; base avg latency EN 405 / HI 1156 / Hinglish 1263 ms; small EN 1548 / HI 1985 / Hinglish 2947 ms.
+- 30-turn real-audio e2e (base STT + qwen3:1.7b + Kokoro): STT ~2984 ms, LLM ~1363 ms, TTS ~2720 ms, TTFT ~1309 ms; process RSS ≈405 MB; system-wide swap 10940→11629 MB (pre-existing 8 GB M1 condition, Phase 13). 19/30 successful audio responses; 0 unauthorized dispatch.
+- English recognition preserved (sem 0.902→0.904). Hindi/Hinglish below target → H.4 not merged.

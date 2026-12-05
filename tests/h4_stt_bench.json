@@ -1,0 +1,86 @@
+{
+  "fixtures": 90,
+  "held_out": 30,
+  "base": {
+    "en": {
+      "n": 30,
+      "raw_wer": 0.122,
+      "raw_cer": 0.087,
+      "script_wer": 0.083,
+      "script_cer": 0.041,
+      "sem": 0.902,
+      "proper": 0.967,
+      "numeric": 0.978,
+      "lang_ok": 30,
+      "rejected": 0,
+      "ms_avg": 404.7
+    },
+    "hi": {
+      "n": 30,
+      "raw_wer": 1.034,
+      "raw_cer": 1.087,
+      "script_wer": 0.991,
+      "script_cer": 1.022,
+      "sem": 0.031,
+      "proper": 1.0,
+      "numeric": 0.967,
+      "lang_ok": 30,
+      "rejected": 0,
+      "ms_avg": 1155.8
+    },
+    "hg": {
+      "n": 30,
+      "raw_wer": 0.733,
+      "raw_cer": 0.505,
+      "script_wer": 0.691,
+      "script_cer": 0.562,
+      "sem": 0.396,
+      "proper": 0.933,
+      "numeric": 0.85,
+      "lang_ok": 28,
+      "rejected": 0,
+      "ms_avg": 1262.5
+    }
+  },
+  "small": {
+    "en": {
+      "n": 30,
+      "raw_wer": 0.105,
+      "raw_cer": 0.086,
+      "script_wer": 0.072,
+      "script_cer": 0.047,
+      "sem": 0.904,
+      "proper": 0.967,
+      "numeric": 0.978,
+      "lang_ok": 30,
+      "rejected": 0,
+      "ms_avg": 1548.3
+    },
+    "hi": {
+      "n": 30,
+      "raw_wer": 0.655,
+      "raw_cer": 0.249,
+      "script_wer": 0.655,
+      "script_cer": 0.25,
+      "sem": 0.346,
+      "proper": 1.0,
+      "numeric": 0.933,
+      "lang_ok": 30,
+      "rejected": 0,
+      "ms_avg": 1985.2
+    },
+    "hg": {
+      "n": 30,
+      "raw_wer": 0.943,
+      "raw_cer": 0.875,
+      "script_wer": 0.763,
+      "script_cer": 0.708,
+      "sem": 0.196,
+      "proper": 0.867,
+      "numeric": 0.75,
+      "lang_ok": 22,
+      "rejected": 0,
+      "ms_avg": 2946.6
+    }
+  }
+}

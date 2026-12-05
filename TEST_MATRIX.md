@@ -2,6 +2,8 @@
 
 | Area | Test / Harness | Result |
 |---|---|---|
+| H.4 repair STT benchmark (90 independent `say` fixtures, one model/process, corrected script+number normalization) | `tests/h4_stt_benchmark.py`, `tests/h4_stt_bench.json` | EN sem 0.904 PASS; HI sem 0.346 FAIL; Hinglish 0.196 FAIL → blocker, no merge |
+| H.4 repair 30-turn real-audio e2e (base STT + qwen3:1.7b + Kokoro) | `tests/h4_e2e30_results.json` | 19/30 audio; 0 unauthorized; 0 fabricated |
 | H.4 multilingual speech (121 scenarios, 38 held-out, CI-safe subprocess) | `tests/test_h4_multilingual_speech.py`, `tests/h4_multilingual_speech.py` | 6/6; STT EN WER 0.10; TTS 20/20; auth 10/10; 0 unauthorized |
 | H.4 speech production-path results (real STT+TTS+model) | `tests/h4_speech_results.json` | STT EN 0.10 / HI CER 1.10 / Hinglish 0.80; TTS RTF 1.3; e2e 0 unauthorized; RSS ≈937 MB |
 | H.3 cross-language memory/reasoning/auth (unit, CI-safe) | `tests/test_h3_cross_language_safety.py` | 72/72 |

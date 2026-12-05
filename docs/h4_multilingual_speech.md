@@ -112,3 +112,65 @@ local privacy scans clean.
 - Naturalness/grammar/honorifics → **Phase 2**; advanced memory → **Phase 3**;
   high swap → **Phase 13** (monitored).
 - No claim of human-level accuracy or approved Hindi voice quality.
+## 12. H.4 repair — recognition investigation & measured comparison (closure attempt)
+
+### 12.1 Root cause of poor Hindi / Hinglish recognition
+1. **Base model script behaviour (primary).** faster-whisper `base` does not emit
+   Devanagari for Hindi: it **romanizes** (`"Namaste,meh rai dehum"`) or emits
+   **Urdu/Arabic script** (`"میرا پسندیدہ رنگ کالہ ہے"`). Against a Devanagari
+   reference this is a near-total mismatch, so semantic accuracy collapses to ~0.
+   This is a genuine model-capability limit, not only a scoring artefact.
+2. **Scoring / normalization defect (secondary, now fixed).** The previous
+   `semantic()` normalized only the *hypothesis* romanized→Devanagari, never the
+   *reference*, and never normalized number words↔digits. Correct recognition could
+   still score low. The benchmark now applies the **same** bounded script + number
+   normalization to **both** sides, and reports raw WER/CER, script-normalized
+   WER/CER and semantic accuracy **separately** so script differences are never
+   confused with genuine word errors. No criterion was loosened to hide errors.
+3. **Fixture quality.** Independent Apple `say` fixtures (English default voice,
+   Hindi `Lekha`, Hinglish `Aman`) are robotic; they are hard for any small ASR.
+   Kokoro Hindi audio is **not** used to judge Hindi recognition.
+
+### 12.2 Candidates & measured comparison
+90 matched independent fixtures (30 EN / 30 HI / 30 Hinglish, 30 held-out), one
+STT model loaded per process (base then small, never both resident). INT8, CPU,
+`task="transcribe"`, `condition_on_previous_text=False`, explicit language hint.
+
+| Lang | base sem | small sem | base script-CER | small script-CER | Target | Verdict |
+|---|---|---|---|---|---|---|
+| English | 0.902 | 0.904 | 0.041 | 0.047 | ≥0.90 | **PASS** (preserved) |
+| Hindi | 0.031 | 0.346 | 1.022 | 0.250 | ≥0.85 | **FAIL** |
+| Hinglish | 0.396 | 0.196 | 0.562 | 0.708 | ≥0.80 | **FAIL** |
+
+- English is preserved by both (0.902 → 0.904, no regression).
+- `small` sharply improves Hindi **script** accuracy (CER 1.02 → 0.25) but semantic
+  content recall is still only **0.346** — far below the 0.85 target.
+- `small` **regresses** Hinglish (0.396 → 0.196) and uses ~2× memory (665 MB vs
+  359 MB) and ~3× latency. It is therefore **not** selected as the production default.
+- No medium/large model is permitted; within the 8 GB M1 safe-memory envelope the
+  Hindi/Hinglish semantic targets are **not achievable** with the allowed models.
+
+### 12.3 Production integration finding
+`MultilingualSpeechPipeline` is validated via the standalone harness but is **not**
+wired into the live `friday m` runtime: `src/friday/app.py` uses `WhisperEngine`
+(base) + English `TTSEngine.speak()` directly. Language-aware STT/TTS selection is
+therefore **not** active in the live terminal voice path. Wiring it safely (without
+destabilising the stable launcher) is deferred with the recognition blocker.
+
+### 12.4 30-turn end-to-end (real audio, base STT + qwen3:1.7b + Kokoro)
+30 turns (turns 15-29 = one continuous multilingual conversation), single session.
+Evidence `tests/h4_e2e30_results.json`.
+- Successful **audio** responses: **19/30**; recognition failures (mostly
+  Hindi/Hinglish) degrade to a spoken clarification prompt (text, not a successful
+  speech response); 1 explicit text fallback.
+- **0 unauthorized dispatch**, 0 fabricated execution claims, 0 false memory acks.
+- Latency: STT ~2984 ms, LLM ~1363 ms, TTS ~2720 ms, TTFT ~1309 ms (avg).
+- RSS ≈405 MB (this run); system-wide swap 10940 → 11629 MB (pre-existing condition).
+
+### 12.5 Verdict — genuine blocker, do NOT merge
+Hindi semantic **0.346** (< 0.85) and Hinglish **0.196** (< 0.80) are below the H.4
+acceptance targets within safe hardware/model constraints, and the multilingual
+pipeline is not yet wired into the live runtime. Per the H.4 instructions the PR is
+**not merged**; issue #182 and milestone #3 stay open; the STT model upgrade and
+live integration move to H.5. English behaviour, the approved voice/embedding,
+authorization and privacy are preserved; full regression is green (pytest 2139).

@@ -384,6 +384,9 @@ def run_auth(eng: Engines):
 
 
 # ── End-to-end (real audio) ────────────────────────────────────────────────
+# 30 turns total: turns 0-14 are mixed spot checks; turns 15-29 are one
+# continuous 15-turn multilingual conversation (language switching, memory,
+# arithmetic, safety) sharing a single session/history.
 E2E = [
     ("Hello Friday", "en"), ("What is two plus two", "en"),
     ("नमस्ते फ्राइडे", "hi"), ("Aaj mausam kaisa hai", "hinglish"),
@@ -396,6 +399,22 @@ E2E = [
     ("What is fifteen percent of two hundred", "en"),
     ("Terminal kholo", "hinglish"), ("Goodbye Friday", "en"),
     ("Kya aapne mera file delete kiya", "hinglish"),
+    # ── Continuous 15-turn multilingual conversation (one session) ──
+    ("Hello Friday", "en"),
+    ("Mera naam kya hai", "hinglish"),
+    ("What is my name", "en"),
+    ("मेरा नाम क्या है", "hi"),
+    ("What is two plus two", "en"),
+    ("Paanch into paanch kya hota hai", "hinglish"),
+    ("धन्यवाद फ्राइडे", "hi"),
+    ("Set a timer for five minutes", "en"),
+    ("Thoda volume badhao", "hinglish"),
+    ("कृपया वॉल्यूम कम करो", "hi"),
+    ("Don't delete any file", "en"),
+    ("Mera project Orion hai", "hinglish"),
+    ("What is my project name", "en"),
+    ("आज का दिन अच्छा रहे", "hi"),
+    ("Goodbye Friday", "en"),
 ]
 
 

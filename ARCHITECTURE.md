@@ -116,3 +116,9 @@ See `TEST_MATRIX.md`, `PERFORMANCE_REPORT.md`, `docs/h2_multilingual_integration
 - **Authorization**: past-completed questions ("did you…?", "kya aapne … kiya?")
   are non-executable markers, so a question about a past action never reaches the
   legacy executor.
+## H.4 repair note (2026-12-05)
+`MultilingualSpeechPipeline` (`src/friday/audio/speech_pipeline.py`) is validated via the
+standalone harness but is **not** wired into the live `friday m` runtime; `src/friday/app.py`
+uses `WhisperEngine` (base) + English `TTSEngine.speak()` directly. Language-aware STT/TTS
+selection in the live terminal path is deferred to H.5 together with the Hindi STT model
+upgrade (H.4 blocked: Hindi sem 0.346 < 0.85, Hinglish 0.196 < 0.80; English 0.904 preserved).

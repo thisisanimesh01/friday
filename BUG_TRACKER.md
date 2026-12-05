@@ -1,6 +1,8 @@
 # FRIDAY Bug Tracker
 
-## H.4 — Multilingual Speech Integration (implementation + validation complete; PR open)
+## H.4 — Multilingual Speech Integration (BLOCKED — repair done, NOT merged)
+> **Blocker (2026-12-05):** repair benchmark (90 independent Apple `say` fixtures, one STT model/process, corrected script+number normalization on both sides) — English sem **0.904 PASS** (preserved); **Hindi sem 0.346 FAIL** (<0.85); **Hinglish sem 0.196 FAIL** (<0.80). `small` improves Hindi script-CER (1.02→0.25) but not semantic content and regresses Hinglish + ~2× memory → base retained. `MultilingualSpeechPipeline` not wired into live `friday m`. 30-turn real-audio e2e 19/30 audio, 0 unauthorized. **Do NOT merge; PR #183 / issue #182 / milestone #3 stay open; STT upgrade + live integration → H.5.** Evidence: `tests/h4_stt_bench.json`, `tests/h4_e2e30_results.json`, `docs/h4_multilingual_speech.md` §12.
+- [ ] **H.5 blocker:** Hindi/Hinglish STT semantic accuracy below target within safe memory (base romanizes; small insufficient) — needs better/Indic STT model + live `MultilingualSpeechPipeline` wiring.
 - [x] Multilingual STT — reuse existing faster-whisper **base** as the single resident STT (no second model); recognition language separated from response language; English-only STT pinned to `en`; English recognition path preserved.
 - [x] Multilingual TTS — reuse Kokoro-82M ONNX + approved **Hinata** embedding; English `en-us` + 1.14x unchanged; Hindi separate `lang="hi"` path (no asset modified/substituted); Romanized Hinglish bounded speech-only normalization (displayed text/memory untouched); one primary language per response (no mid-sentence switching); bounded guard → honest text fallback.
 - [x] Unified lifecycle — `audio/speech_pipeline.py` STT→core→language-aware TTS (no mic/playback); low-confidence/partial transcripts never reach the core.

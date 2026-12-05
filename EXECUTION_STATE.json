@@ -1,21 +1,26 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "H.3",
-  "current_milestone_title": "Cross-language Context, Memory and Safety",
-  "completed_milestones": ["Phase 1", "H.1", "H.2", "H.3"],
-"milestone_status": "H.4 multilingual speech implementation + validation complete; PR open under milestone #3; H.1/H.2/H.3 merged",
-    "phase_status": {
+  "current_milestone": "H.4",
+  "current_milestone_title": "Multilingual Speech Integration (blocked)",
+  "completed_milestones": [
+    "Phase 1",
+    "H.1",
+    "H.2",
+    "H.3"
+  ],
+  "milestone_status": "H.4 BLOCKED \u2014 Hindi/Hinglish STT below acceptance targets within safe memory; PR #183 NOT merged; issue #182 open",
+  "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
     "h_2": "completed",
     "h_3": "completed",
-    "h_4": "completed_pending_merge",
+    "h_4": "blocked_pending_stt_upgrade",
     "h_5": "not_started",
     "phase_2": "not_started",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "H.5 — Hindi STT/voice acceptance & advanced multilingual actions (H.4 PR open; awaiting merge + go-ahead)",
+  "next_milestone": "H.5 \u2014 Hindi STT model upgrade + live multilingual voice integration (H.4 blocked, not merged)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -38,7 +43,10 @@
     "memory_multilingual": "src/friday/memory/multilingual.py",
     "reasoning": "src/friday/cognition/reasoning.py",
     "authorization": "src/friday/authorization_guard.py",
-    "dispatch_boundaries": ["src/friday/macos/router.py", "src/friday/cognition/core.py"]
+    "dispatch_boundaries": [
+      "src/friday/macos/router.py",
+      "src/friday/cognition/core.py"
+    ]
   },
   "validation": {
     "scenarios": 200,
@@ -131,12 +139,56 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "f790eef",
+  "last_commit": "pending",
   "candidate_sha": "f790eef",
   "main_sha": "b24584d",
   "branch": "feat/friday-h4-multilingual-speech-integration",
   "issue": 182,
   "pr": 183,
-  "ci": "pending on candidate f790eef",
-  "updated": "2026-12-05"
+  "ci": "pending",
+  "updated": "2026-12-05",
+  "h4_repair": {
+    "root_cause": "faster-whisper base romanizes/Urdu-transliterates Hindi (not Devanagari); prior semantic metric normalized only hypothesis and ignored number words; robotic independent say fixtures are hard",
+    "methodology": "90 independent Apple say fixtures (30/30/30, 30 held-out); one STT model per process; same script+number normalization on BOTH ref and hyp; raw WER/CER, script WER/CER, semantic reported separately",
+    "candidates": {
+      "base": {
+        "en_sem": 0.902,
+        "hi_sem": 0.031,
+        "hg_sem": 0.396,
+        "hi_script_cer": 1.022,
+        "rss_mb": 359.4
+      },
+      "small": {
+        "en_sem": 0.904,
+        "hi_sem": 0.346,
+        "hg_sem": 0.196,
+        "hi_script_cer": 0.25,
+        "rss_mb": 664.9
+      }
+    },
+    "selected": "base retained as resident default (English preserved; small regresses Hinglish and doubles memory)",
+    "targets": {
+      "en": "PASS 0.904>=0.90",
+      "hi": "FAIL 0.346<0.85",
+      "hg": "FAIL 0.196<0.80"
+    },
+    "production_integration": "MultilingualSpeechPipeline NOT wired into live friday m runtime (app.py uses WhisperEngine + English TTSEngine.speak); deferred to H.5",
+    "e2e30": {
+      "audio_ok": "19/30",
+      "unauthorized_dispatch": 0,
+      "fabricated": 0,
+      "stt_ms": 2984,
+      "llm_ms": 1363,
+      "tts_ms": 2720,
+      "ttft_ms": 1309,
+      "rss_mb": 405.1,
+      "swap": "10940->11629"
+    },
+    "regression": {
+      "pytest": 2139,
+      "ruff": "clean",
+      "compileall": "pass"
+    },
+    "decision": "DO NOT MERGE \u2014 genuine recognition + integration blocker; English/voice/auth/privacy preserved"
+  }
 }
