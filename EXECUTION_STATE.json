@@ -141,12 +141,12 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "pending (branch HEAD)",
+  "candidate_sha": "45e6d87 (feat/friday-phase-2.3-emotional-cue-understanding)",
   "main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "branch": "feat/friday-phase-2.3-emotional-cue-understanding",
   "issue": "#193 (open)",
-  "pr": "draft PR (pending first commit)",
-  "ci": "pending (draft)",
+  "pr": "#194 (draft)",
+  "ci": "pending (draft PR CI)",
   "updated": "2026-12-06 (Phase 2.3 draft; not merged)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
