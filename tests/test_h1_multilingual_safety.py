@@ -28,11 +28,25 @@ from friday.memory import memory_manager  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch, tmp_path):
-    """Scope isolated memory + disabled persistence to this module only."""
+    """Scope isolated memory + disabled persistence to this module only.
+
+    Pin the runtime mode explicitly so these cases are order-independent: the
+    ``open Maps`` dispatch cases require a non-offline mode, but ``get_mode()``
+    defaults to ``offline`` when ``FRIDAY_MODE`` is unset. Without this pin the
+    two internet-dependent dispatch cases fail when the file is run on its own
+    (offline short-circuits the launch) yet pass after another module has set
+    the process mode. This resets state; it does not weaken any assertion or
+    bypass the offline safety behaviour itself.
+    """
     db = tmp_path / "mem.db"
     monkeypatch.setattr(local, "DB", str(db))
     local.init_db()
     monkeypatch.setattr(memory_manager, "_memory_enabled", False)
+    monkeypatch.setenv("FRIDAY_MODE", "hybrid")
+    # Drop any cached connectivity sample so a prior module's probe cannot leak in.
+    from friday import runtime_mode
+
+    runtime_mode.set_mode("hybrid")
     yield
 
 # (category, lang, text, held_out)
