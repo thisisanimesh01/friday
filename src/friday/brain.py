@@ -458,6 +458,29 @@ def ask_friday_stream(
             "Never claim to have used tools, inspected the desktop, or checked current "
             "information unless the supplied context contains a result."
         )
+    # Phase 2.2: concise, deterministic expression guidance (turn type + explicit
+    # style feedback). Model-free; personality/identity remain authoritative above.
+    # Toggle (default on) enables matched baseline-vs-candidate measurement.
+    if os.getenv("FRIDAY_CONVERSATION_EXPRESSION", "on").strip().lower() not in (
+        "off", "0", "false", "no"
+    ):
+        try:
+            from friday.conversation import (
+                classify_turn,
+                detect_style_feedback,
+                expression_guidance,
+                scan_feedback,
+            )
+
+            _fb = detect_style_feedback(prompt)
+            for _f in scan_feedback(local_context):
+                if _f not in _fb:
+                    _fb.append(_f)
+            _expr = expression_guidance(classify_turn(prompt, local_context), _fb)
+            if _expr:
+                guidance += " " + _expr
+        except Exception:  # noqa: BLE001 - expression guidance is best-effort
+            pass
     hints = get_policy_hints(prompt)
     if hints:
         guidance += "\nLearned defaults, subordinate to current instructions: " + hints

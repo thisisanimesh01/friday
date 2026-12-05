@@ -1,184 +1,161 @@
-# Friday
+# FRIDAY
 
-[![Friday CI](https://github.com/thisisanimesh01/friday/actions/workflows/ci.yml/badge.svg)](https://github.com/thisisanimesh01/friday/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+## Introduction
 
-A modular AI-powered terminal assistant that remembers context, routes deterministic and LLM-backed commands, automates browser workflows, and protects local file operations.
+FRIDAY is a terminal-based intelligent personal assistant for macOS. It runs
+local-first, keeping reasoning and inference on your own machine, and layers on
+natural, context-aware conversation with memory so interactions feel continuous
+rather than transactional.
 
----
+- **Local-first intelligence** — deterministic reasoning and local model
+  inference by default; no data leaves the machine unless you explicitly enable
+  an online mode.
+- **Natural conversational interaction** — a single authoritative cognitive core
+  handles each turn, with concise, human-like expression layered on top of an
+  unchanged core personality.
+- **Context-aware reasoning and memory** — follow-ups, corrections and
+  cross-language references are resolved against the recent exchange, and
+  durable facts are stored locally with bounded, privacy-aware retention.
+- **Text and voice interaction** — type in the terminal or speak; voice input is
+  transcribed locally and replies can be spoken aloud.
+- **Permission-aware macOS automation** — allowlisted system actions are gated
+  by a fail-closed authorization guard, so mentioning an action never executes
+  it.
+- **Privacy-conscious architecture** — protected locations are blocked before any
+  model call, sensitive input is never persisted, and private sessions keep zero
+  memory.
 
-## Implemented Features
+FRIDAY is an assistant, not a conscious being; it does not experience genuine
+human emotions.
 
-- **Hybrid Command & Intent Routing:** Deterministic pattern matching for URLs, media, files, time/weather/news, with LLM intent classification fallback.
-- **Multi-Provider LLM Support:** Supports local **Ollama** (`LLM_PROVIDER=ollama`), **Groq**, **Gemini**, and **DeepSeek** with automatic fallback.
-- **Persistent Memory:** Local SQLite conversation storage with semantic retrieval and rolling summarization, plus optional Supabase sync.
-- **Sandboxed File Operations:** Workspace-scoped file/folder management with path traversal protection, symlink blocking, and `.trash` recovery.
-- **Browser & Plugin Automation:** Brave/Chrome routing, YouTube/Spotify playback, and dynamic plugin loading (`github_plugin`, `spotify_plugin`, `system_monitor`).
-- **CLI Interface:** `argparse`-based CLI (`--help`, `--version`, `--debug`, `--provider`) via `friday` or `python3 main.py`.
+## Working Architecture
 
----
+```mermaid
+flowchart TD
+    T["CLI text input<br/>(friday / python3 main.py)"] --> CORE
+    M["Microphone input, authorized<br/>(friday m)"] --> VAD["Voice activity detection"]
+    VAD --> STT["Speech recognition<br/>Whisper base (EN) / IndicConformer (HI)"]
+    STT --> CORE
 
-## Architecture
+    CORE["CognitiveCore<br/>one authoritative decision per turn"] --> GUARD["Deterministic guards<br/>privacy · confirmation · memory · session control"]
+    GUARD --> INTERP["Contextual interpretation + NLU pre-pass"]
+    INTERP --> REASON["Bounded reasoning<br/>math · units · time · logic (model-free)"]
+    REASON --> LANG["Language detection"]
+    LANG --> AUTH["Authorization guard (fail-closed)"]
+    AUTH --> DECISION{"Turn outcome"}
 
-```text
-User Terminal (friday / python3 main.py)
-        │
-        ▼
-  CLI & App Loop (src/friday/cli.py -> src/friday/app.py)
-        │
-        ├──► Deterministic & LLM Router (llm_router.py / intent_parser.py)
-        │         ├──► Commands & Browser (commands.py / browser_manager.py)
-        │         ├──► Plugins (plugin_loader.py / plugins/)
-        │         └──► Sandboxed Files & Security (sandbox/ / security/)
-        │
-        └──► Conversational Brain & Memory (brain.py / memory/)
+    DECISION -->|"RESPOND or EXIT<br/>(deterministic, no LLM call)"| RESP
+    DECISION -->|"MODEL<br/>(one request per turn)"| SELECT["Model selection + session residency<br/>qwen2.5:3b (EN) / qwen3:1.7b (multilingual)"]
+    SELECT --> LOCAL["Local inference (Ollama)"]
+    SELECT -.->|"online / hybrid modes only"| CLOUD["Authorized optional cloud inference"]
+    LOCAL --> RESP
+    CLOUD --> RESP
+
+    RESP["Apply TurnEffects"] --> MEM["Memory persistence<br/>(skipped if private or memory-disabled)"]
+    MEM --> OUT["Terminal output"]
+    OUT --> SPEECH["Speech synthesis<br/>Hinata 1.14x (EN) / hf_beta (HI) / text fallback (Hinglish)"]
+
+    SAFEGUARD["Privacy and authorization safeguards<br/>protected-location block · mode-gated egress"] -.-> GUARD
+    SAFEGUARD -.-> AUTH
+    SAFEGUARD -.-> CLOUD
 ```
 
----
+FRIDAY uses a single authoritative cognitive core. Text and voice inputs both
+converge on `CognitiveCore.process_turn`, which makes exactly one decision per
+turn and returns a typed outcome: a deterministic **RESPOND**/**EXIT** (answered
+with no model call, e.g. math, unit and time conversion, session control), or a
+**MODEL** request.
 
-## Installation & Configuration
+Only the MODEL path invokes a model, and only once per turn. The session fixes a
+single resident conversational model up front — `qwen2.5:3b` for English-only
+sessions, `qwen3:1.7b` for multilingual sessions — and inference runs locally via
+Ollama. Authorized cloud inference is used only in explicit online or hybrid
+modes; offline and private modes stay entirely local.
 
-### One-Step Automated Installation (Recommended)
+The privacy guard and the fail-closed authorization guard are independent of the
+model and sit on the critical path: protected locations are blocked before any
+inference, and action dispatch is authorized only from the original user input —
+never from model output. The entry point then applies the turn's effects:
+memory persistence (unless private or memory-disabled), terminal output, and
+optional speech synthesis.
+
+## CLI Usage
+
+### Prerequisites
+
+- macOS on Apple Silicon
+- Python 3.10 or newer
+- Git
+- (Optional) [Ollama](https://ollama.com) for local model inference
+- (Optional) The `audio` extra for voice input and spoken replies:
+  `pip install -e ".[audio]"`
+
+### Environment setup
+
 ```bash
-# Clone the repository
 git clone https://github.com/thisisanimesh01/friday.git
 cd friday
 
-# Run the automated installer (sets up venv, installs dependencies, creates global launcher)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Alternatively, the one-step installer creates the virtual environment, installs
+dependencies, and adds a global `friday` launcher:
+
+```bash
 chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-### Manual Installation
-```bash
-# 1. Clone the repository
-git clone https://github.com/thisisanimesh01/friday.git
-cd friday
+### Required model setup
 
-# 2. Create & activate a virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
-
-# 3. Install dependencies in editable mode
-pip install -e ".[dev]"
-
-# 4. Configure environment variables
-cp .env.example .env
-# Edit .env with your API keys or local Ollama settings
-```
-
-### Key Environment Variables (`.env`)
-
-| Variable | Description | Default |
-|---|---|---|
-| `LLM_PROVIDER` | Primary provider (`auto`, `ollama`, `groq`, `gemini`, `deepseek`) | `ollama` |
-| `OLLAMA_BASE_URL` | Local Ollama server URL | `http://localhost:11434` |
-| `OLLAMA_MODEL` | Local Ollama model name | `llama3.2` |
-| `GROQ_API` | Groq API key (optional cloud fallback) | — |
-| `GEMINI_API` | Gemini API key (optional cloud fallback) | — |
-
----
-
-## CLI Usage
+FRIDAY reasons locally with Ollama. Pull the conversational models once:
 
 ```bash
-# Show help and available flags (no API keys required)
-python3 main.py --help
-
-# Show version
-python3 main.py --version
-
-# Run with local Ollama and debug logging
-python3 main.py --provider ollama --debug
-
-# Or use the installed package entry point
-friday --provider ollama
+ollama pull qwen2.5:3b      # English sessions
+ollama pull qwen3:1.7b      # multilingual (Hindi / Hinglish) sessions
 ```
 
----
+Copy `.env.example` to `.env` to configure optional providers and features. Cloud
+providers are optional and only used when an online or hybrid mode is explicitly
+enabled; leave the API keys blank to stay fully local.
 
-## Project Structure
-
-```text
-friday/
-├── .github/                # Issue/PR templates & 3-job CI workflow
-├── src/friday/             # Core package
-│   ├── __init__.py
-│   ├── app.py              # Main interactive loop
-│   ├── cli.py              # argparse CLI entry point
-│   ├── brain.py            # Conversational LLM & fallback
-│   ├── llm_router.py       # Hybrid deterministic + LLM router
-│   ├── memory/             # SQLite, embeddings & Supabase sync
-│   ├── plugins/            # Dynamic plugins
-│   ├── sandbox/            # Safe file & trash operations
-│   └── security/           # Path validation & permission guards
-├── tests/                  # Offline pytest unit suite
-├── main.py                 # Backward-compatible root entry point
-├── pyproject.toml          # Packaging, pytest & ruff config
-├── requirements.txt        # Runtime dependencies
-├── CHANGELOG.md            # Release & milestone history
-└── LICENSE                 # MIT License
-```
-
----
-
-## Testing & Security
+### Launch
 
 ```bash
-# Run unit tests (offline, all external APIs mocked)
-pytest
-
-# Run linter on tests
-ruff check tests/
-
-# Verify Python syntax
-python3 -m compileall -q .
+friday                  # standard interactive text session
+python3 main.py         # equivalent, without the global launcher
+friday m                # microphone mode: speak commands, hear spoken replies
 ```
 
-* **Security:** Never commit `.env`, `memory.db`, or `friday.log`. File operations and media are strictly confined to `~/Desktop/friday workspace/` via `security/privacy_guard.py`. The folder `~/Desktop/me and she/` and macOS personal data repositories are permanently blocked under deny-by-default rules.
+### Language selection
 
----
+```bash
+friday --language en    # English speech recognition
+friday --language hi    # Hindi speech recognition
+friday --language auto  # automatic (default)
+```
 
-## Master Roadmap
+English is the default experience. Pure Hindi speech is supported when
+multilingual mode is enabled (`FRIDAY_LANGUAGE_MODE=multilingual`). Romanized
+Hinglish text is understood and answered in text; natural Hinglish *speech* is
+not available, so Hinglish replies fall back to on-screen text.
 
-* **Phase 1 — Engineering Foundation:** Completed (Repository hygiene, packaging, error handling, unit tests, restructured package, CLI).
-  - **Phase 1.5 — Context-aware intention understanding:** [Implementation, acceptance matrix, and handoff](docs/phase_1_5_contextual_intention.md).
-* **Phase 2 — Hybrid AI Intelligence:** Completed (Local Ollama integration, hybrid router, streaming responses, offline privacy).
-* **Phase 3 — Hearing & Voice Input:** Completed (Microphone capture, local Whisper STT, Hey Friday wake word, continuous listening).
-* **Phase 4 — Hinata Voice & Speech Output:** Completed (Local TTS, voice model feasibility, voice profile tuning, streaming speech, hands-free conversation).
-* **Phase 5 — Personality & Advanced Memory:** Completed (Personality consistency, terminal-only architecture, Hinata neural voice at 1.14x, contextual memory, intelligent personalization, memory privacy & management).
-* **Phase 6 — macOS Control & Automation:**
-  - **Milestone 6.1:** macOS Control Foundation & Permission Framework — **Completed**.
-  - **Milestone 6.2:** Application Management, Window Control & Privacy Protection — **Completed**.
-  - **Milestone 6.2.1:** Privacy Hardening & Real-World Validation — **Completed**.
-  - **Milestone 6.3:** AppleScript & Shortcuts Automation — **Completed**.
-  - **Milestone 6.4:** System Settings & Audio/Display Controls — **Completed**.
-  - **Milestone 6.5:** Multi-Step Desktop Workflows — **Completed**.
-* **Phase 7 — Vision & Screen Awareness:** Completed.
-  - **Milestone 7.1:** Screen Capture Foundation & Permission Hardening — **Completed**.
-  - **Milestone 7.2:** Local OCR & Text Extraction Engine — **Completed**.
-  - **Milestone 7.3:** Active Window Awareness & Desktop Context — **Completed**.
-  - **Milestone 7.4:** Visual Document Understanding — **Completed**.
-  - **Milestone 7.5:** Vision Privacy, Redaction & Real-World Validation — **Completed**.
-* **Phase 8 — Online Intelligence & Plugins:** Completed.
-  - **Milestone 8.1:** Network Foundation & Online Permission Gateway — **Completed**.
-  - **Milestone 8.2:** Web Search & Website Understanding — **Completed**.
-  - **Milestone 8.3:** Intelligent Web Research & Real-Time Information — **Completed**.
-  - **Milestone 8.4:** Controlled Browser Automation — **Completed**.
-  - **Milestone 8.5:** Plugin Framework & External API Integration — **Completed**.
-  - **Milestone 8.6:** Hybrid Online/Offline Intelligence — **Completed**.
-  - **Milestone 8.7:** Online Security, Optimization & Integration Audit — **Completed**.
-* **Phase 9 — Personal Developer Assistant:** Project workspace awareness, code analysis & debugging, Git/GitHub assistance, safe terminal execution.
-* **Phase 10 — Proactive Intelligence:** Calendar & reminders, morning briefings, system monitoring, scheduled background service.
-* **Phase 11 — Terminal Experience & System Integration:** Advanced terminal presentation, live voice & system indicators, command shortcuts & history, terminal diagnostics, CLI configuration, optional launch-at-login.
-* **Phase 12 — Final Integration & Release:** End-to-end integration, full security & privacy audit, performance optimization, v3.0 stable release.
+### Private and memory controls
 
----
+```bash
+friday --private        # incognito session, zero memory persistence
+friday --no-memory      # disable memory persistence for this run
+```
 
-## Contributing
+### Help and exit
 
-1. Open an issue using the **Bug Report** or **Feature Request** template.
-2. Create a feature branch (`git checkout -b feat/your-feature`).
-3. Ensure `pytest`, `ruff check tests/`, and `python3 -m compileall -q .` pass.
-4. Open a Pull Request referencing your issue (`Closes #<id>`).
+```bash
+friday --help           # list all supported commands and flags
+friday --version        # show the installed version
+```
+
+Exit a session safely by typing `exit` or `quit`, saying a farewell such as
+"goodbye", or pressing `Ctrl+C`.
