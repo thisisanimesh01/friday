@@ -39,6 +39,7 @@ __pycache__/
 # ── Virtual environments ──────────────────────────────────────────────────────
 venv/
 .venv/
+.venv-h5/
 env/
 ENV/
 
@@ -84,3 +85,6 @@ samples/
 # Compiled native Swift helper binaries
 src/friday/macos/bin/friday_*
 !src/friday/macos/bin/*.swift
+
+# H.5 experimental model downloads (gitignored)
+.h5-model/

@@ -101,3 +101,11 @@ The FRIDAY-specific lifecycle policy is implemented in `scripts/h5_storage_clean
    approved assets and anything outside authorized FRIDAY roots.
 7. No background deletion, no automatic system cleaning, no new macOS permissions, and
    no deletion of personal files, production memory or approved models.
+## Session 2 (2026-12-05) — 151.2 MB reclaimed
+`scripts/h5_storage_cleanup.py --execute` removed **151.2 MB** of verified reproducible
+caches (`.venv-h5`/src/tests `__pycache__`, `.pytest_cache`, `.ruff_cache`); Data volume
+32→33 GiB free. The big experimental assets from session 1 (hinglish-swift, RVC artifacts,
+faster-whisper-small) were verified already absent. Preserved: approved Kokoro/Hinata
+assets, shortlisted `.h5-model/rumik`, audition WAVs (`.h5_voice_samples/rumik/`),
+active envs (`.venv`, `.venv-h5`), shared HF cache, Git history, Ollama models. Explicit
+deletion manifest: `docs/h5_deletion_manifest.md`. No protected/unrelated dirs touched.

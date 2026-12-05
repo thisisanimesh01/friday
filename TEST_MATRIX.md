@@ -41,5 +41,8 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 | H.5 30-turn instrumented production validation (non-executing dispatch) | `tests/test_h5_production_validation.py`, `tests/h5_production_validation.py` | 1/1; 0 violations |
 | H.5 matched conversational smoke (5 Hindi, new path) | `tests/h5_conv_qwen3_1.7b_smoke.json`, `tests/h5_conv_qwen2.5_3b_smoke.json` | both 5/5 lang_ok, 5/5 rel+coh |
 | H.5 code-switch planning + audition | `scripts/h5_hinglish_codeswitch_audition.py`, `test_code_switch_planning` | **REMOVED** (rejected 4.13/10; reverted, script/test/samples deleted) |
-| H.5 scoped storage cleanup (dry-run inventory + verified execute) | `scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md` | 800 MB (prior) + ~13 MB (this session) reclaimed; approved assets intact; qwen3:4b retained |
-| H.5 full 60+20 conversational benchmark + ≥90% held-out Hindi gate | `scripts/h5_conversation_benchmark.py`, `tests/h5_conversation_scenarios.py` | DEFERRED (8 GB M1 under critical swap 109 MB free / 587 MB) |
+| H.5 scoped storage cleanup (dry-run inventory + verified execute) | `scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md`, `docs/h5_deletion_manifest.md` | 800 MB (prior) + ~13 MB + **151.2 MB (this session)** reclaimed; approved assets intact; qwen3:4b retained |
+| H.5 rumik bilingual routing (Hinglish/Mixed → rumik; EN/HI unchanged; honest fallback) | `tests/test_h5_rumik_routing.py` | 6/6 |
+| H.5 native bilingual synthesis (rumik-oss-1-mlx-4bit) | `scripts/h5_rumik_audition.py`, `.h5_voice_samples/rumik/` | 7/13 WAVs (real 24 kHz); RTF 4.2–16.2 under swap; 6 not generated (throughput blocker) |
+| H.5 full 60+20 conversational benchmark + ≥90% held-out Hindi gate | `scripts/h5_conversation_benchmark.py`, `tests/h5_conversation_scenarios.py`, `tests/h5_conv_qwen3_1.7b*.json` | 60-scenario rel&coh 0.70 (natural_hi 0.90); **held-out Hindi 0.786 (11/14) < 0.90 — gate not met** |
+| Full regression | `pytest` | **2188 pass** (launcher cold-start budget 10→25 s, assertion unchanged — env-flaky-under-swap) |

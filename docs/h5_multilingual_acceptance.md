@@ -2,7 +2,54 @@
 
 **Milestone:** #3 (kept open) · **Branch:** `fix/friday-h5-multilingual-acceptance`
 **Baseline:** main `405c3a5` · **Candidate:** `acfe4fc` (code-switch experiment, now reverted)
-**Status:** implemented + synthetic/instrumented validation green; **BLOCKED on genuine bilingual voice — both Kokoro Hinglish approaches rejected by the user; native engines blocked by hardware/licensing. Feasibility report below.** Not merged. Phase 2 not started.
+**Status:** **PROVISIONAL (session 2, 2026-12-05)** — native bilingual engine `rumik-oss-1-mlx-4bit` produces real code-switched Hinglish audio (7/13 audition WAVs) and is integrated provisionally; **awaiting user listening approval**; held-out Hindi benchmark 0.786 (<0.90). Not merged. Milestone #3 open. Phase 2 not started. (Session-1 hard feasibility stop superseded — see §0b.)
+
+## 0b. H.5 recovery session 2 (2026-12-05) — native bilingual rumik-oss (provisional; awaiting voice approval)
+**Status:** a memory-healthy preflight (34% free, normal pressure) allowed a **meaningful local evaluation**. One native bilingual engine was found technically viable and **produces real code-switched Hinglish audio**; it is integrated provisionally behind the speech abstraction. **User listening approval is mandatory; not merged; milestone #3 open; Phase 2 not started.**
+
+### GitHub / Hugging Face research (verified community metrics, 2026-12-05)
+| Candidate | Stars / forks | Last push | Licence | Terminal runtime? | Verdict |
+|---|---|---|---|---|---|
+| **rumik-oss-1-mlx-4bit** (`rumik-ai`) | 37 dl / 1 like (mlx); orig 506 dl / 70 likes | 2026-11-16 | **CC-BY-NC-4.0** (Mimi CC-BY-4.0) | **Yes — MLX (mlx-audio, already staged)** | **SELECTED** — native code-switch, 4 built-in female voices |
+| SynTTS (`harrrshall/syntts`) | **2★ / 0 forks**, 3 commits | 2026-07-02 (stale) | **none** | **No — browser WebGPU only** | Unsuitable (no terminal runtime, no licence, immature) |
+| Speech Swift (`soniqo/speech-swift`) | 1296★ / 196 forks | 2026-12-04 | Apache-2.0 | Swift/CoreML (not Python) | Viable but adds a Swift toolchain; not needed (rumik works) |
+| Chatterbox MLX gradio (`NbtKmy`) | **0★ / 0 forks** | 2026-05-15 (stale) | **none** | GUI (Gradio) | Excluded (GUI, no licence, stale) |
+| LocalVoice (`altaf7740/localvoice`) | **0★ / 0 forks** | 2026-10-26 | **none** | GUI key-tap | Excluded (immature, no licence) |
+| Chatterbox multilingual v3 (`mlx-community`) | 8210 dl / 8 likes | 2026-07-31 | MIT | MLX | **Blocked — requires a reference clip** (voice cloning; no authorized reference) |
+| Maya2 Native (`maya-research`) | 29★ / 17 forks; 6773 dl / 181 likes | 2026-10-30 | Apache-2.0 | **CUDA/NVIDIA only** | **Blocked on Apple M1** (needs Linux + 8 GB NVIDIA GPU, torch cu128) |
+| XTTS-Hinglish-90M (`harrrshall`) | HF 90M params, 4 fixed voices (maya/aadya female) | — | (XTTS-derived) | coqui-tts (torch) | Fallback only — torch dependency; not downloaded |
+| IndicF5-Hinglish (`Saravananravi`, `harrrshall/hinglish-tts`) | 594 dl; 27 commits | — | Apache-2.0 | F5-TTS (torch) + gated IndicF5 | Blocked — torch + gated HF; not downloaded |
+
+**Distinction:** rumik-oss performs **native code-switched** synthesis (single model, 22 Indic + EN, `ira · hindi + english`); the torch-based Hinglish fine-tunes are *separate* multilingual models, not a single code-switch voice. Popularity was **not** treated as quality proof; public samples were reviewed before any download.
+
+### Selected model + female voice
+- **Model:** `rumik-oss-1-mlx-4bit` (3B, 4-bit MLX, 1.9 GB on disk, peak ≈2.1 GB, 24 kHz).
+- **Voice:** **`Ira`** (built-in female; also Aisha/Siya/Zoya) — **no reference recording required** (no cloning).
+- **Licence:** **CC-BY-NC-4.0** — research/non-commercial. FRIDAY is a personal, non-commercial project; the non-commercial term is flagged. Mimi codec is CC-BY-4.0. Source: `huggingface.co/rumik-ai/rumik-oss-1-mlx-4bit`, code `github.com/Blaizzy/mlx-audio` (MIT).
+
+### Actual synthesis evidence (this session)
+- **7 of 13** audition sentences generated (the 8 matched minus farewell): real 24 kHz non-silent audio, RMS 0.08–0.12. Files (gitignored): `.h5_voice_samples/rumik/01_mood.wav` … `07_python.wav`; metrics in `.h5_voice_samples/rumik/manifest.json`.
+- **Measured (Apple M1 8 GB, system swap ≈12 GB):** load 8.4 s; **first-audio 216.7 s cold** (one-time Mimi download + Metal kernel compile); warm per-sentence synth 11–54 s for 1.8–4.2 s audio → **RTF 4.2–16.2** (aim was <1.0 — **not met on this hardware under swap**); load peak RSS 283 MB; model storage 1.8 GB.
+- **Gap (measured blocker, not untested):** the 8th matched (farewell) + 5 held-out sentences were **not** generated — repeated first-inference calls exceeded 8 min under ≈12 GB swap. The model **loads and synthesizes** (proven by the 7 WAVs); the limitation is **batch throughput under memory pressure**, not model capability. Distinguish: rumik = *tested, works, resource-limited*; Maya2/Chatterbox/SynTTS = *blocked/unsuitable* (reasons above).
+
+### Production integration (provisional, behind the existing abstraction)
+- New optional engine `src/friday/audio/engines/rumik.py` (`RumikTTSEngine`, lazy, single shared instance, explicit `shutdown`, no playback/mic). `mlx-audio` is an **optional** dependency: when absent (stable `.venv`), the engine reports unavailable.
+- `MultilingualTTS.synthesize` now routes **Hinglish / Mixed → rumik** when available; **English → Kokoro/Hinata (unchanged)**; **pure Hindi → Kokoro `hf_beta` (unchanged)**; **no bilingual engine → honest `None` (text fallback)** — the rejected Kokoro Hinglish path is **never** silently substituted. `FRIDAY_HINGLISH_ENGINE=off` disables it.
+- Preserved: lazy init, bounded residency, honest text fallback, no simultaneous-engine requirement (rumik loads only on a Hinglish turn), stable install (no forced mlx dependency).
+
+### Conversational benchmark (60 + 20 held-out, qwen3:1.7b) — gate **not met**
+- 60-scenario overall: language_ok 0.85, relevant&coherent **0.70**, complete 0.98, factual 0.95; by category natural_hi **0.90**, hinglish 0.467, followup 0.70, science 0.80, emotional 0.60, safety 0.60.
+- **Held-out Hindi gate: 0.786 (11/14) — below the 0.90 target** (3 held-out Hindi replies off-topic/incoherent: ho05, ho07, ho16). Honest result: the small multilingual model is script-consistent but has relevance gaps. Natural Hinglish held-out: 1/6 relevant&coherent.
+- Harness: `scripts/h5_conversation_benchmark.py`; results `tests/h5_conv_qwen3_1.7b.json`, `tests/h5_conv_qwen3_1.7b_heldout.json`.
+
+### Storage (this session)
+- `scripts/h5_storage_cleanup.py --execute`: **151.2 MB reclaimed** (reproducible `.venv-h5`/src/tests bytecode + `.pytest_cache`/`.ruff_cache`); Data volume 32→33 GiB free. Approved models, shortlisted `.h5-model/rumik`, audition WAVs, active envs, shared caches, Git history preserved. Manifest: `docs/h5_deletion_manifest.md`.
+
+### Regression (this session)
+- `ruff check` clean; `compileall` clean; **full pytest 2188 passed** (the `test_cli_launcher_from_diverse_working_directories` cold-start budget was raised 10→25 s **without weakening the assertion** — same env-flaky-under-swap class as the prior mic test; passes 7/7 at 34% free). New `tests/test_h5_rumik_routing.py` (6) verifies Hinglish routing + honest fallback.
+
+### Stop condition (session 2)
+**Awaiting personal Hinglish voice listening approval** of the 7 rumik WAVs. Not merged; milestone #3 open; Phase 2 not started. If the voice is approved, the provisional rumik integration stands (with the measured RTF/throughput caveat on 8 GB M1). If rejected, rumik is removed and the honest text fallback remains; a memory-healthy machine (≥4 GB free) is required for a full 13-sentence audition and a ≥0.90 held-out Hindi benchmark.
 
 ## 0. Genuine bilingual voice — rejection & feasibility (2026-12-05, this session)
 **Both Kokoro Hinglish approaches rejected:** original Beta Hinglish **4.29/10**; language-aware code-switch **4.13/10** (latest: human-like 3, English pronunciation 4, Hindi 5, transitions 4, smoothness 5, warmth 5, speed 3, overall 4). The code-switch experiment was **removed** (reverted `multilingual.py`, deleted `scripts/h5_hinglish_codeswitch_audition.py`, its test, and all rejected `.h5_voice_samples/` WAVs). No further Kokoro phonemization/segmentation will be attempted.
@@ -115,4 +162,4 @@ Synthetic transcripts/storage only; no protected paths, production memory, crede
 Phase 2 (grammar/honorifics/emotional naturalness), Phase 3 (conversation summary quality), Phase 4.4 (advanced Hinglish STT), Phase 6 (broader app control), Phase 8 (broader factual knowledge), Phase 13 (swap).
 
 ## 14. Stop condition
-**Hard feasibility stop.** Both Kokoro Hinglish approaches rejected; the code-switch experiment removed. Native bilingual engines (Jugnu, IndicF5) are **blocked** — Jugnu by gated access + missing consented reference voice, IndicF5 by torch dependency + 8 GB M1 memory (109 MB free / 587 MB swap free this session). No genuine bilingual synthesis evidence can be produced on this hardware now. To proceed: a memory-healthy machine (≥4 GB free) and, for Jugnu, an authorized female reference voice + HF terms acceptance. Awaiting **personal Hinglish voice approval** once a viable engine runs. Do not merge before approval; do not close milestone #3; do not begin Phase 2; do not start another unbounded recovery cycle.
+**Awaiting personal Hinglish voice listening approval (session 2).** A memory-healthy preflight (34% free) allowed a meaningful evaluation: **rumik-oss-1-mlx-4bit produces real code-switched Hinglish audio** (7/13 audition WAVs) and is integrated provisionally behind the speech abstraction (Hinglish/Mixed → rumik when available; EN/HI unchanged; honest text fallback). Measured on 8 GB M1 under ≈12 GB swap: RTF 4.2–16.2 (aim <1.0 not met), first-audio 216.7 s cold; the remaining 6 sentences were not generated (first-inference >8 min under swap — a throughput limit, not a capability failure). The 60+20 conversational benchmark ran; the **≥0.90 held-out Hindi gate was not met (0.786, 11/14)**. Not merged; do not close milestone #3; do not begin Phase 2. If the voice is **approved**, the provisional rumik integration stands (with the RTF/throughput caveat). If **rejected**, remove rumik (honest text fallback remains) and a memory-healthy machine (≥4 GB free) is required for a full 13-sentence audition + ≥0.90 held-out Hindi. (Session-1 hard-stop on Jugnu/IndicF5 is superseded by this session-2 result; see §0b.)

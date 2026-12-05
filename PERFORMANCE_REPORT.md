@@ -283,11 +283,11 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 ## H.4 closure 20-scenario (2026-12-05)
 Real-audio production path (English base + multilingual IndicConformer, instrumented sink): process RSS ≈799 MB; system-wide swap ~11 GB (pre-existing 8 GB M1 condition, Phase 13); recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20. 30/30 earlier = audio playback, not recognition.
 
-## H.5 — Manual Acceptance Recovery (BLOCKED on genuine bilingual voice)
-- **Both Kokoro Hinglish approaches rejected** (Beta 4.29/10, language-aware code-switch 4.13/10); the code-switch experiment was removed. No Kokoro Hinglish measurement is reported as a success.
-- **Native bilingual engines (researched, code-reviewed, NOT downloaded — no synthesis evidence):** Jugnu Pocket TTS (89M/165M) blocked (consented reference voice + gated HF + torch + unreviewed code); IndicF5 (0.3B, 1.36 GB, Apache-2.0, self-contained) blocked (torch absent + ~2.5–3.5 GB peak vs 109 MB free / 587 MB swap free). Public samples reviewed only.
-- **Hindi / natural-Hinglish TTS (pure Hindi, unchanged):** `hf_beta` RTF 0.63–0.85; English Hinata path unchanged (1.14x).
-- **Conversational smoke (5 Hindi prompts):** qwen3:1.7b and qwen2.5:3b both 5/5 relevant+coherent (proxy). Full 60+20 benchmark + ≥90% held-out gate deferred (memory).
-- **30-turn instrumented production validation:** 0 violations; only authorized launches dispatched; English en-us preserved; danda normalized.
-- **Storage optimization:** scoped FRIDAY-only cleanup — **800 MB (prior) + ~13 MB this session** (6.4 MB caches + ~7 MB rejected WAVs); approved models untouched; `qwen3:4b` retained.
-- **Environment note:** this session **109 MB free / 587 MB swap free (≈93% swap), load ≈5** (external apps); the 60+20 LLM benchmark (~80 calls) and any torch-based engine (IndicF5) are unsafe/deferred to a memory-healthy run (Phase 13). No unrelated apps terminated, no memory purge, no macOS changes.
+## H.5 — Manual Acceptance Recovery (session 2: PROVISIONAL native bilingual voice; awaiting approval)
+- **Selected engine:** `rumik-ai/rumik-oss-1-mlx-4bit` (3B, 4-bit MLX, native code-switched Hindi-English, 4 built-in female voices, no reference clip). Licence **CC-BY-NC-4.0** (non-commercial; flagged). SynTTS (browser-only, 2★, no licence), Chatterbox-MX-gradio (GUI, 0★), LocalVoice (0★) unsuitable; Chatterbox v3 blocked (reference clip); Maya2 blocked (CUDA-only); XTTS-90M/IndicF5 blocked (torch/gated).
+- **Synthesis (Apple M1 8 GB, system swap ≈12 GB):** load **8.4 s**; **first-audio 216.7 s cold** (one-time Mimi download + Metal kernel compile); warm per-sentence synth **11–54 s** for 1.8–4.2 s audio → **RTF 4.2–16.2** (aim <1.0 **not met under swap**); load peak RSS 283 MB; model storage 1.8 GB. **7/13** audition WAVs generated (real 24 kHz audio, RMS 0.08–0.12); remaining 6 not generated (first-inference >8 min under swap — throughput limit, not capability).
+- **Hindi / English TTS (unchanged):** pure Hindi `hf_beta` RTF 0.63–0.85; English Hinata 1.14x unchanged.
+- **Conversational benchmark (60+20, qwen3:1.7b, avg 12.2 s/call under swap):** 60-scenario language_ok 0.85, relevant&coherent **0.70**, complete 0.98, factual 0.95; natural_hi 0.90, hinglish 0.467. **Held-out Hindi gate 0.786 (11/14) < 0.90 — not met** (3 off-topic: ho05/ho07/ho16). Honest partial.
+- **Integration:** optional `RumikTTSEngine` (lazy, shared, shutdown, no playback/mic); Hinglish/Mixed → rumik when available, EN → Kokoro/Hinata, HI → hf_beta, no engine → honest text fallback. No forced mlx dependency (stable install preserved).
+- **Storage:** **151.2 MB reclaimed** this session (reproducible caches); approved/shortlisted assets preserved.
+- **Environment note:** 34% free / normal pressure at preflight (memory-healthy); first-inference and 60+20 ran under ≈12 GB swap (external apps). No unrelated apps terminated, no memory purge, no macOS changes.

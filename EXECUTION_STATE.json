@@ -140,44 +140,75 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "pending",
-  "candidate_sha": "5640aec",
+  "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
+  "candidate_sha": "df5e3c8",
   "main_sha": "b24584d",
   "branch": "fix/friday-h5-multilingual-acceptance",
   "issue": 184,
   "pr": 185,
   "ci": "pending",
-  "updated": "2026-12-05",
+  "updated": "2026-12-05 (H.5 session 2)",
   "h5_bilingual_feasibility": {
-    "verdict": "HARD FEASIBILITY STOP — no genuine bilingual neural synthesis achievable on this hardware now; no synthesis evidence produced; do not start another unbounded recovery cycle",
+    "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
+    "session": 2,
+    "selected_engine": {
+      "model": "rumik-ai/rumik-oss-1-mlx-4bit",
+      "params": "3B",
+      "quant": "4-bit MLX",
+      "size_on_disk": "1.9 GB",
+      "peak_mem": "~2.1 GB",
+      "sample_rate": 24000,
+      "license": "CC-BY-NC-4.0 (non-commercial; flagged) ; Mimi codec CC-BY-4.0",
+      "code": "github.com/Blaizzy/mlx-audio (MIT)",
+      "runtime": "mlx-audio (optional dep)",
+      "voices": "Ira/Aisha/Siya/Zoya (built-in female; no reference clip)",
+      "selected_voice": "Ira",
+      "capability": "native code-switched Hindi-English (22 Indic + EN)"
+    },
+    "research_comparison": {
+      "syntts": "2 stars, browser-WebGPU only, no licence -> unsuitable",
+      "chatterbox_mlx_gradio": "0 stars, GUI, no licence -> excluded",
+      "localvoice": "0 stars, no licence -> excluded",
+      "chatterbox_multilingual_v3": "MIT but requires reference clip -> blocked (no authorized reference)",
+      "maya2_native": "Apache-2.0, #2 Hindi VoiceArena, but CUDA/NVIDIA-only -> blocked on Apple M1",
+      "xtts_hinglish_90m": "torch (coqui-tts) -> fallback only, not downloaded",
+      "indicf5_hinglish": "torch + gated HF -> blocked, not downloaded"
+    },
+    "synthesis_evidence": {
+      "wavs_generated": "7/13",
+      "wav_dir": ".h5_voice_samples/rumik/",
+      "audio": "real 24 kHz non-silent (RMS 0.08-0.12)",
+      "load_s": 8.4,
+      "first_audio_cold_s": 216.69,
+      "warm_rtf": "4.2-16.2 (aim <1.0 not met under swap)",
+      "load_peak_rss_mb": 283,
+      "model_storage": "1.8 GB",
+      "gap": "08_farewell + 5 held-out not generated: first-inference >8 min under ~12 GB swap (throughput limit, not capability)"
+    },
+    "integration": "optional src/friday/audio/engines/rumik.py (lazy, shared, shutdown, no playback/mic); MultilingualTTS routes Hinglish/Mixed->rumik when available, EN->Kokoro/Hinata, HI->hf_beta, no engine->honest text fallback; FRIDAY_HINGLISH_ENGINE=off disables; stable install preserved (no forced mlx)",
+    "benchmark": {
+      "model": "qwen3:1.7b",
+      "sixty_rel_and_coherent": 0.7,
+      "natural_hi": 0.9,
+      "hinglish": 0.467,
+      "held_out_hi_relevant_and_coherent": 0.786,
+      "held_out_hi_n": 14,
+      "gate_0_90": "NOT MET (3 off-topic: ho05/ho07/ho16)"
+    },
+    "storage_reclaimed_mb": 151.2,
+    "regression": "ruff/compileall clean; full pytest 2188 passed (launcher cold-start budget 10->25s, assertion unchanged)",
     "rejected_kokoro": {
       "beta_hinglish": 4.29,
       "language_aware_code_switch": 4.13,
-      "action": "code-switch experiment REMOVED (multilingual.py reverted to 5640aec single-language path; scripts/h5_hinglish_codeswitch_audition.py + test + .h5_voice_samples/ deleted)"
+      "action": "code-switch experiment removed; no further Kokoro phonemization"
     },
     "hardware_preflight": {
-      "unused_mb": 109,
-      "swap_free_mb": 587,
-      "swap_used_pct": 93,
-      "load_avg": 5.11,
-      "disk_free_gb": 40,
-      "torch_installed": false,
-      "note": "resource-intensive evaluation does not permit; no apps terminated/purged; no macOS changes"
-    },
-    "candidates": {
-      "jugnu_pocket_tts": {
-        "sizes": "Lite 89M / Base 165M (Teacher 316M not downloaded)",
-        "license": "code MIT, weights CC-BY-4.0 + use terms",
-        "blocker": "voice cloning requires a consented reference clip (none available; personal/unauthorized cloning forbidden) + gated HF (altslate + kyutai/pocket-tts, cannot bypass) + torch + Mimi + unreviewed remote code"
-      },
-      "indicf5_hindi_english_code_switch": {
-        "size": "0.3B, 1.36 GB, Apache-2.0, self-contained (weights + code + 10 authorized ref voices incl ritu_hinglish)",
-        "code_review": "reviewed model.py + requirements.txt: standard F5-TTS, no obfuscation/exfiltration, only hf_hub_download + vocoder download; deps torch/torchaudio/torchdiffeq/x-transformers/vocos/librosa/transformers",
-        "blocker": "torch absent + hardware: ~2.5-3.5 GB peak needed vs ~0.7 GB available"
-      }
-    },
-    "to_proceed": "memory-healthy machine (>=4 GB free); for Jugnu also an authorized female reference voice + HF terms acceptance",
-    "user_approval": "personal Hinglish listening approval still mandatory; no success claimed"
+      "free_pct": 34,
+      "memory_pressure": "normal",
+      "swap_used_gb": 12,
+      "disk_free_gb": 33,
+      "note": "memory-healthy preflight allowed meaningful evaluation; no apps terminated/purged; no macOS changes"
+    }
   },
   "h4_repair": {
     "root_cause": "faster-whisper base romanizes/Urdu-transliterates Hindi (not Devanagari); prior semantic metric normalized only hypothesis and ignored number words; robotic independent say fixtures are hard",

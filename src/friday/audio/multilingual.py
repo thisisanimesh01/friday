@@ -257,6 +257,28 @@ class MultilingualTTS:
         self.engine = engine or get_shared_neural_engine()
         self.gap_ms = max(0, int(gap_ms))
         self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_beta"
+        self._hinglish = None
+        self._hinglish_checked = False
+
+    def _hinglish_engine(self):
+        """Lazily resolve the optional native bilingual (rumik) engine.
+
+        Returns ``None`` when Hinglish synthesis is disabled (``FRIDAY_HINGLISH_ENGINE=off``)
+        or the MLX runtime / weights are unavailable, so callers fall back to
+        honest text rather than the rejected Kokoro Hinglish path.
+        """
+        if not self._hinglish_checked:
+            self._hinglish_checked = True
+            if os.getenv("FRIDAY_HINGLISH_ENGINE", "auto").strip().lower() == "off":
+                self._hinglish = None
+            else:
+                try:
+                    from friday.audio.engines.rumik import get_shared_rumik_engine
+
+                    self._hinglish = get_shared_rumik_engine()
+                except Exception:  # noqa: BLE001 - optional engine
+                    self._hinglish = None
+        return self._hinglish
 
     def is_available(self) -> bool:
         try:
@@ -276,14 +298,27 @@ class MultilingualTTS:
         speed: float | None = None,
     ) -> Optional[np.ndarray]:
         """Synthesize ``text`` to float32 samples, or ``None`` on any failure."""
-        if not self.is_available():
-            return None
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
         # can otherwise stall the phonemizer.
         if not text or len(text) > _MAX_SYNTH_CHARS:
             return None
         if _ARABIC.search(text) and not _DEVANAGARI.search(text):
+            return None
+        lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+        # Hinglish / mixed responses use the native bilingual engine (rumik) when
+        # available. If it is not, we return ``None`` (honest text fallback) — the
+        # rejected Kokoro Hinglish phonemization is never silently substituted.
+        if lang in (Language.HINGLISH.value, Language.MIXED.value):
+            engine = self._hinglish_engine()
+            if engine is None or not engine.is_available():
+                return None
+            normalized = speech_normalize(text, response_lang)
+            if not normalized:
+                return None
+            return engine.synthesize(normalized)
+        # English / Hindi keep the approved Kokoro path unchanged.
+        if not self.is_available():
             return None
         normalized = speech_normalize(text, response_lang)
         segments = plan_tts_segments(normalized, response_lang)

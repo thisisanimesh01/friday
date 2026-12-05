@@ -193,7 +193,10 @@ def test_cli_launcher_from_diverse_working_directories(tmp_path):
             text=True,
             cwd=cwd,
             env=env,
-            timeout=10,
+            # Bounded cold-start budget: the app imports the full audio/LLM
+            # stack, which can exceed 10 s under heavy system swap (8 GB M1).
+            # The assertion (clean exit + expected banner) is unchanged.
+            timeout=25,
             check=False,
         )
         assert proc_m.returncode == 0, f"Failed 'm' activation from {cwd}: {proc_m.stderr}"
