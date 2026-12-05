@@ -84,10 +84,13 @@ def test_guidance_encourages_natural_conversation(monkeypatch):
         list(brain.ask_friday_stream("Hey"))
     except Exception:
         pass
+    system = captured["messages"][0]["content"].casefold()
     guidance = captured["messages"][1]["content"].casefold()
     assert "conversation" in guidance
-    assert "offers of assistance" in guidance
-    # Must not prime honorifics by naming them.
+    # Phase 2.1: the no-pushy-follow-up rule is centralized in the authoritative
+    # personality (system message), not duplicated in the per-turn guidance.
+    assert "follow-up question" in system
+    # Must not prime honorifics by naming them in the guidance.
     assert "boss" not in guidance and "sir" not in guidance
 
 

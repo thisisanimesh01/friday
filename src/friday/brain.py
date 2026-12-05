@@ -451,11 +451,7 @@ def ask_friday_stream(
         guidance = (
             _language_guidance(language)
             + "Answer the current request directly. "
-            "Continue the conversation naturally and warmly, with variety; do not append "
-            "offers of assistance or ask what the user wants to do next unless it is "
-            "genuinely helpful, and do not repeat the same closing question. "
             "Treat casual messages as conversation, not as tasks. "
-            "Address the user like a friend rather than with honorifics. "
             "Never write bracketed placeholders such as '[Calculator shows the result]' "
             "or claim an app opened or an action ran unless a tool result is present in "
             "the supplied context. "
