@@ -230,3 +230,68 @@ fixtures, below the 0.80 target; no small licensed human code-switching set was 
 within resource limits. Per instructions (evaluate at most two candidates; do not repeatedly
 download larger models) the PR is **not merged**; issue #182 and milestone #3 stay open.
 H.5 must add a stronger code-switching STT (or a dual-engine design) for Hinglish.
+
+## 14. H.4 conditional acceptance & closure (2026-12-05)
+
+**Revised scope (accepted):** English + Hindi speech integration accepted; advanced
+Hinglish speech recognition **deferred to Phase 4.4**. H.4 is **conditionally accepted**
+(not fully multilingual-fluent).
+
+### 14.1 Final speech configuration (unchanged, one resident each)
+English STT faster-whisper **base** · Hindi STT **IndicConformer Hindi INT8** (sherpa-onnx) ·
+English LLM `qwen2.5:3b` · multilingual LLM `qwen3:1.7b` · session-aware residency ·
+Kokoro-82M ONNX + approved Hinata embedding · English speed **1.14x** · English streaming
+synthesis. One resident STT + one resident LLM per session; **no dual-engine** recognition.
+Hinglish text conversation supported; Hinglish **speech** experimental, not advertised as reliable.
+
+### 14.2 Production integration (verified)
+Real `run_friday(voice_mode=True)` runtime uses `make_stt_engine()` (English→base,
+multilingual→IndicConformer) and language-aware TTS. Verified: voice-mode activation,
+English/Hindi session selection, shared text+voice context, exactly one CognitiveCore call
+per accepted turn, mic suspended during playback (stream closed before transcribe/speak),
+cancellation + clean shutdown, no duplicate responses, hands-free lifecycle compatible.
+Evidence: `tests/test_h4_production_integration.py`.
+
+### 14.3 Focused 20-scenario closure validation (real audio, instrumented sinks)
+`tests/h4_closure20.json` — 5 English (english mode/base) + 5 Hindi + 5 experimental Hinglish
++ 5 failure/cancellation/authorization (multilingual/IndicConformer):
+
+| Metric | Count |
+|---|---|
+| Recognition success (sem ≥0.85) | **8/20** |
+| — English | **5/5** |
+| — Hindi | **3/5** |
+| — experimental Hinglish | **0/5** (deferred) |
+| Audio played (TTS) | **19/20** |
+| Unauthorized dispatch | **0** |
+| Fabricated execution / false memory ack | **0** |
+| Duplicate responses / lifecycle deadlock | **0** |
+
+### 14.4 Reconciliation: 30/30 audio vs 36.5% Hinglish
+The earlier "30/30 audio responses" counted **audio playback success** (TTS produced sound),
+**not** recognition success. Recognition is reported separately here: 8/20 successful
+(English 5/5, Hindi 3/5), experimental Hinglish 0/5 — consistent with the selected
+IndicConformer Hinglish semantic accuracy of **36.5%** (and best experimental candidate 63.2%).
+Denominators are unchanged; clarification audio is **not** counted as successful recognition.
+
+### 14.5 Documented limitations (deferred, not started)
+- Hindi synthetic semantic accuracy **86.9%**; Hindi independent human (FLEURS) **92.4%**.
+- Selected IndicConformer Hinglish **36.5%**; best experimental Hinglish **63.2%**;
+  original Hinglish target **80% not achieved** → **Phase 4.4**.
+- Hindi pronunciation / voice identity pending **H.5** human listening.
+- Natural multilingual speech → **Phase 5**; conversational naturalness → **Phase 2**;
+  resource optimization → **Phase 13**.
+
+### 14.6 H.5 isolated manual launch (verified non-interactively, no audio devices)
+Working dir `~/Desktop/project/friday-development`, env `.venv` (Python 3.11).
+```
+# English voice
+FRIDAY_LANGUAGE_MODE=english FRIDAY_DB=/tmp/friday-h5/memory.db \
+  PYTHONPATH=src .venv/bin/python -m friday.cli m
+# Multilingual voice (Hindi STT + language-aware TTS)
+FRIDAY_LANGUAGE_MODE=multilingual FRIDAY_DB=/tmp/friday-h5/memory.db \
+  PYTHONPATH=src .venv/bin/python -m friday.cli m
+```
+Model checks: IndicConformer `~/.cache/friday/models/indicconformer/{model.int8.onnx,tokens.txt}`;
+Whisper base in HF cache. Exit: say "bye" or Ctrl-C (releases audio). No physical mic/speaker
+activation in CI; H.5 listening uses real devices by a human.

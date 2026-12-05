@@ -5,9 +5,11 @@ from contextlib import closing
 
 db_lock = threading.Lock()      # ensure thread safety when accessing the database
 
-# DB path anchored to project root (parent of memory/) — works regardless of CWD
+# DB path anchored to project root (parent of memory/) — works regardless of CWD.
+# FRIDAY_DB overrides it for isolated runtime storage (H.5 manual testing); the
+# default is unchanged so the stable installation is unaffected.
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.path.join(_PROJECT_ROOT, "memory.db")
+DB = os.getenv("FRIDAY_DB") or os.path.join(_PROJECT_ROOT, "memory.db")
 
 def init_db():
     with db_lock, closing(sqlite3.connect(DB, check_same_thread=False)) as conn:

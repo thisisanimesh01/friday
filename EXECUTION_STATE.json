@@ -1,26 +1,26 @@
 {
   "project": "FRIDAY",
   "current_milestone": "H.4",
-  "current_milestone_title": "Multilingual Speech Integration (Hinglish blocked; production integration DONE)",
+  "current_milestone_title": "Multilingual Speech Integration (conditionally accepted; Hinglish deferred to Phase 4.4)",
   "completed_milestones": [
     "Phase 1",
     "H.1",
     "H.2",
     "H.3"
   ],
-  "milestone_status": "H.4 PARTIAL \u2014 production voice integration COMPLETE; Hindi STT PASS (IndicConformer 0.869 synth/0.924 human); English PASS (0.904); Hinglish FAIL (0.632<0.80) \u2192 PR #183 NOT merged; issue #182/milestone #3 open",
+  "milestone_status": "H.4 CONDITIONALLY ACCEPTED \u2014 English+Hindi speech integration verified; Hinglish STT experimental (36.5%), deferred to Phase 4.4; production integration DONE; merging PR #183; keep milestone #3 open for H.5",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
     "h_2": "completed",
     "h_3": "completed",
-    "h_4": "blocked_pending_hinglish_stt",
+    "h_4": "conditionally_accepted_hinglish_deferred",
     "h_5": "not_started",
     "phase_2": "not_started",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "H.5 \u2014 stronger code-switching (Hinglish) STT; H.4 production integration already landed",
+  "next_milestone": "H.5 \u2014 Hindi voice/pronunciation human listening acceptance (Hinglish STT -> Phase 4.4)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -226,5 +226,45 @@
       "compileall": "pass"
     },
     "decision": "DO NOT MERGE \u2014 Hinglish recognition below target; production integration + Hindi + English + auth + privacy + regression green"
+  },
+  "h4_closure": {
+    "scope": "English + Hindi accepted; advanced Hinglish STT deferred to Phase 4.4",
+    "config": {
+      "en_stt": "faster-whisper base",
+      "hi_stt": "IndicConformer Hindi INT8",
+      "en_llm": "qwen2.5:3b",
+      "multi_llm": "qwen3:1.7b",
+      "tts": "Kokoro-82M + Hinata embedding, en 1.14x",
+      "resident": "one STT + one LLM per session, no dual-engine"
+    },
+    "closure_20": {
+      "recognition_success": "8/20",
+      "en": "5/5",
+      "hi": "3/5",
+      "hinglish": "0/5 (experimental)",
+      "audio_played": "19/20",
+      "unauthorized_dispatch": 0,
+      "fabricated": 0,
+      "false_memory_ack": 0,
+      "dup_or_deadlock": 0
+    },
+    "reconcile": "30/30 was audio playback success, not recognition; recognition reported separately (8/20)",
+    "limitations": {
+      "hi_synth_sem": 0.869,
+      "hi_human_sem": 0.924,
+      "indic_hinglish": 0.365,
+      "best_hinglish": 0.632,
+      "hinglish_target": 0.8,
+      "hinglish_deferred": "Phase 4.4",
+      "pronunciation": "H.5",
+      "naturalness": "Phase 2/5",
+      "resource": "Phase 13"
+    },
+    "regression": {
+      "pytest": 2142,
+      "ruff": "clean",
+      "compileall": "pass"
+    },
+    "launch": "FRIDAY_LANGUAGE_MODE={english|multilingual} FRIDAY_DB=/tmp/friday-h5/memory.db PYTHONPATH=src .venv/bin/python -m friday.cli m"
   }
 }

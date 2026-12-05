@@ -279,3 +279,6 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 ## H.4 targeted Indic recovery (2026-12-05)
 - STT (sherpa-onnx, one model/process, INT8 CPU): IndicConformer init ~0.3 s, RSS **390 MB**, Hindi ~76 ms/uttr; Oriserve Swift RSS **553 MB**, ~220 ms/uttr; Whisper base RSS 359 MB, small 665 MB (preserved for English).
 - 30-turn real-audio production e2e (IndicConformer + Kokoro, instrumented sink): 30/30 audio, process RSS **818 MB**, elapsed 36.9 s; system-wide swap ~9.5 GB (pre-existing 8 GB M1 condition, Phase 13).
+
+## H.4 closure 20-scenario (2026-12-05)
+Real-audio production path (English base + multilingual IndicConformer, instrumented sink): process RSS ≈799 MB; system-wide swap ~11 GB (pre-existing 8 GB M1 condition, Phase 13); recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20. 30/30 earlier = audio playback, not recognition.

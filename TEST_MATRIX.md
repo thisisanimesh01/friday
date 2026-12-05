@@ -2,7 +2,8 @@
 
 | Area | Test / Harness | Result |
 |---|---|---|
-| H.4 production voice integration (real `run_friday` runtime, injected audio, instrumented sinks) | `tests/test_h4_production_integration.py` | 3/3 pass; lang-aware TTS; 0 unauthorized; balanced lifecycle |
+| H.4 focused 20-scenario closure (real audio, instrumented sinks; recognition vs audio separated) | `tests/h4_closure20.json` | recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5); audio 19/20; 0 unauthorized |
+| H.4 production voice integration (real `run_friday` runtime, injected audio) | `tests/test_h4_production_integration.py` | 3/3 pass; lang-aware TTS; 0 unauthorized; balanced lifecycle |
 | H.4 recovery STT (90 synthetic, one model/process, danda+number norm) | `tests/h4_stt_benchmark.py`, `tests/h4_stt_sherpa_benchmark.py`, `tests/h4_stt_recovery_summary.json` | EN 0.904 PASS; HI 0.869 PASS; Hinglish 0.632 FAIL |
 | H.4 genuine human Hindi (FLEURS hi_in, CC-BY-4.0, 30 clips) | `tests/h4_stt_human_benchmark.py`, `tests/h4_stt_human_indic_hi.json` | IndicConformer sem 0.924 PASS |
 | H.4 30-turn real-audio production e2e | `tests/h4_prod_e2e30.json` | 30/30 audio; RSS 818 MB |

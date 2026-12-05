@@ -1,9 +1,10 @@
 # FRIDAY Bug Tracker
 
-## H.4 — Multilingual Speech Integration (PARTIAL — production integration DONE, Hinglish STT blocked; NOT merged)
-> **Update (2026-12-05):** targeted Indic recovery via safe local **sherpa-onnx** (offline, ARM64, plain ONNX). **English PASS** (Whisper base 0.904, unchanged); **Hindi PASS** (AI4Bharat IndicConformer, 0.869 synthetic / **0.924** genuine human FLEURS, script-CER 0.051); **Hinglish FAIL** (best Oriserve Swift 0.632 < 0.80). **Production voice integration COMPLETE** (`app.py` `make_stt_engine` + language-aware TTS; CI `test_h4_production_integration.py`; 30-turn real-audio e2e 30/30 audio). Regression pytest 2142, ruff/compileall clean. **Do NOT merge; H.5 must add stronger code-switching STT.** Evidence: `tests/h4_stt_recovery_summary.json`, `docs/h4_multilingual_speech.md` §13.
-- [ ] **H.5 blocker:** Hinglish code-switching STT below 0.80 target (best 0.632) — needs stronger code-switching model.
-- [x] Production voice integration — `friday m` uses session-aware `make_stt_engine()`; language-aware TTS; real runtime validated; 0 unauthorized.
+## H.4 — Multilingual Speech Integration (CONDITIONALLY ACCEPTED — English+Hindi verified; Hinglish deferred to Phase 4.4)
+> **Closure (2026-12-05):** revised scope accepted — English + Hindi speech integration verified; advanced Hinglish STT **deferred to Phase 4.4**. Config: English STT faster-whisper base; Hindi STT IndicConformer INT8; LLMs qwen2.5:3b/qwen3:1.7b; Kokoro/Hinata voice + 1.14x; one resident STT + one LLM, no dual-engine. Production voice integration **DONE** (real `run_friday` runtime; CI `test_h4_production_integration.py`). Focused 20-scenario closure (`tests/h4_closure20.json`): recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20, **0 unauthorized/fabricated/false-memory/dup-or-deadlock**. Hinglish STT experimental (IndicConformer 36.5%, best 63.2% < 80%). Regression pytest 2142, ruff/compileall clean. **Merging PR #183; milestone #3 open for H.5.** Docs §14.
+- [ ] **Phase 4.4 (deferred):** advanced Hinglish code-switching STT (target 80%, not achieved).
+- [ ] **H.5:** Hindi pronunciation / voice identity human listening.
+- [x] Production voice integration — DONE (session-aware STT + language-aware TTS, real runtime).
 - [x] Hindi STT — IndicConformer meets ≥0.85 (0.869 synthetic, 0.924 human).
 - [x] English STT — Whisper base preserved (0.904).
 - [x] Multilingual TTS — reuse Kokoro-82M ONNX + approved **Hinata** embedding; English `en-us` + 1.14x unchanged; Hindi separate `lang="hi"` path (no asset modified/substituted); Romanized Hinglish bounded speech-only normalization (displayed text/memory untouched); one primary language per response (no mid-sentence switching); bounded guard → honest text fallback.
