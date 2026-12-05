@@ -51,6 +51,47 @@ def test_multilingual_planning_and_normalization():
     assert detect_response_language("नमस्ते आप कैसे हैं").value == "hi"
 
 
+def test_code_switch_planning():
+    from friday.audio.multilingual import (
+        plan_code_switch_segments,
+        plan_tts_segments,
+        speech_normalize,
+    )
+    from friday.language_detection import Language
+
+    # Pure English and pure Hindi never split, even with code_switch on.
+    assert len(plan_tts_segments("Hello there.", Language.ENGLISH, code_switch=True)) == 1
+    assert len(plan_tts_segments("नमस्ते आप कैसे हैं।", Language.HINDI, code_switch=True)) == 1
+
+    # A mixed sentence splits into per-script runs; English runs are en-us.
+    segs = plan_tts_segments(
+        speech_normalize("तुम्हारा काम complete हो गया है।", Language.HINGLISH),
+        Language.HINGLISH,
+        code_switch=True,
+    )
+    langs = [s.lang for s in segs]
+    assert "en-us" in langs and "hi" in langs, segs
+    # The English word is isolated in its own en-us run (not read as Hindi).
+    en_runs = [s.text for s in segs if s.lang == "en-us"]
+    assert any("complete" in r for r in en_runs), en_runs
+    # Runs are few and smooth (no per-word/per-punctuation explosion).
+    assert 2 <= len(segs) <= 5, segs
+    # Neutral punctuation is attached, never its own segment.
+    assert all(s.text.strip() for s in segs)
+    assert not any(s.text.strip() in (".", "?", ",") for s in segs)
+
+    # Default (code_switch off) keeps the approved single-segment behaviour.
+    default = plan_tts_segments(
+        speech_normalize("तुम्हारा काम complete हो गया है।", Language.HINGLISH),
+        Language.HINGLISH,
+    )
+    assert len(default) == 1 and default[0].lang == "hi"
+
+    # plan_code_switch_segments is the explicit entry point and matches.
+    direct = plan_code_switch_segments("Python में solve करना easy है।", Language.MIXED)
+    assert {s.lang for s in direct} == {"hi", "en-us"}
+
+
 def test_tts_bounded_guard():
     from friday.audio.multilingual import MultilingualTTS
     from friday.language_detection import Language

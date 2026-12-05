@@ -222,17 +222,99 @@ def _primary_tts_lang(text: str, response_lang: Language | str) -> str:
     return TTS_LANG_HI if dev >= lat and dev > 0 else TTS_LANG_EN
 
 
-def plan_tts_segments(text: str, response_lang: Language | str) -> list[TTSSegment]:
-    """Return a single bounded synthesis segment for the whole response.
+# A run is a maximal span of one script. Code-switch segmentation splits a mixed
+# sentence into per-script runs so each run is phonemized with the right language
+# while the *whole* utterance keeps one voice (see MultilingualTTS).
+_TOKEN_RE = re.compile(r"[\u0900-\u097F]+|[A-Za-z]+|[^A-Za-z\u0900-\u097F]+")
 
-    The whole response is synthesized in one primary language so there is **no
-    intra-sentence voice switching** (which sounds disjointed and multiplies
-    engine calls). Mixed Hindi/English sentences are read with the dominant
-    language's phonemizer; embedded technical terms are a documented limitation
-    (H.5), not a reason to switch voices mid-sentence.
+
+def _is_hindi_family(response_lang: Language | str) -> bool:
+    """True for responses whose voice is the native Hindi voice (not English)."""
+    lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+    return lang in (Language.HINDI.value, Language.HINGLISH.value, Language.MIXED.value)
+
+
+def plan_code_switch_segments(text: str, response_lang: Language | str) -> list[TTSSegment]:
+    """Split a mixed Hindi/English response into per-script synthesis segments.
+
+    Each Devanagari run is phonemized with ``hi`` and each Latin run with
+    ``en-us`` so embedded English words get English phonemes instead of being
+    read through the Hindi phonemizer (H.5 §3). This is *bounded* — no
+    pronunciation dictionary. Spaces, digits and punctuation are neutral and are
+    attached to the surrounding run (never emitted as their own segment), and
+    consecutive same-script words are merged, so a sentence becomes a handful of
+    smooth runs rather than one segment per word. The caller keeps **one voice**
+    for the whole utterance, so there is no audible mid-sentence voice change.
+
+    Pure-English and pure-Hindi responses collapse to a single segment (identical
+    to :func:`plan_tts_segments`), so only genuinely mixed text is split.
     """
     if not text or not text.strip():
         return []
+    stripped = text.strip()
+    if not _is_hindi_family(response_lang):
+        return [TTSSegment(stripped, _primary_tts_lang(stripped, response_lang))]
+
+    runs: list[tuple[str, str]] = []  # (class, text) where class is "hi" | "en"
+    pending = ""  # neutral text (spaces/punct/digits) not yet attached
+    current_cls: str | None = None
+    current_text = ""
+    for match in _TOKEN_RE.finditer(stripped):
+        tok = match.group(0)
+        if _DEVANAGARI.search(tok):
+            cls = "hi"
+        elif _LATIN.search(tok):
+            cls = "en"
+        else:
+            pending += tok  # neutral: attach to the neighbouring run
+            continue
+        if cls == current_cls:
+            current_text += pending + tok
+            pending = ""
+        elif current_cls is None:
+            current_cls, current_text = cls, pending + tok
+            pending = ""
+        else:
+            current_text += pending  # trailing neutral belongs to the prior run
+            runs.append((current_cls, current_text))
+            current_cls, current_text, pending = cls, tok, ""
+    if current_cls is not None:
+        current_text += pending
+        runs.append((current_cls, current_text))
+
+    # Only split when the text actually mixes both scripts; otherwise keep one
+    # segment so pure Hindi/English behaviour is unchanged.
+    classes = {cls for cls, _ in runs}
+    if classes != {"hi", "en"}:
+        return [TTSSegment(stripped, _primary_tts_lang(stripped, response_lang))]
+    segments: list[TTSSegment] = []
+    for cls, run_text in runs:
+        if not run_text.strip():
+            continue
+        segments.append(TTSSegment(run_text, TTS_LANG_HI if cls == "hi" else TTS_LANG_EN))
+    return segments or [TTSSegment(stripped, _primary_tts_lang(stripped, response_lang))]
+
+
+def plan_tts_segments(
+    text: str, response_lang: Language | str, *, code_switch: bool = False
+) -> list[TTSSegment]:
+    """Return bounded synthesis segments for the whole response.
+
+    By default (``code_switch=False``) the whole response is synthesized in one
+    primary language so there is **no intra-sentence voice switching** (which
+    sounds disjointed and multiplies engine calls). Mixed Hindi/English sentences
+    are read with the dominant language's phonemizer; embedded technical terms are
+    a documented limitation (H.5), not a reason to switch voices mid-sentence.
+
+    With ``code_switch=True`` a mixed Hindi/English response is split into
+    per-script runs (:func:`plan_code_switch_segments`) so English words are
+    phonemized as English while the caller keeps one voice for the utterance.
+    This is provisional (H.5 §3) and does not change the approved default.
+    """
+    if not text or not text.strip():
+        return []
+    if code_switch:
+        return plan_code_switch_segments(text, response_lang)
     return [TTSSegment(text.strip(), _primary_tts_lang(text, response_lang))]
 
 
@@ -249,14 +331,36 @@ class MultilingualTTS:
     Hindi / natural Hinglish uses a separate ``lang="hi"`` path with a native
     Kokoro Hindi female voice (``hf_beta`` preferred). Returns ``None`` (honest
     failure) when the engine is unavailable, so callers can fall back to text.
+
+    Provisional (H.5 §3): with ``code_switch=True`` a mixed Hindi/English
+    response is synthesized as per-script runs (English runs phonemized ``en-us``,
+    Hindi runs ``hi``) while **the whole utterance keeps one voice** (the native
+    Hindi voice), so embedded English words are pronounced as English without an
+    audible mid-sentence voice change. This does not alter the approved default
+    (English/Hindi) path and stays provisional until listening approval.
     """
 
-    def __init__(self, engine=None, *, gap_ms: int = 120, hindi_voice: str | None = None):
+    def __init__(
+        self,
+        engine=None,
+        *,
+        gap_ms: int = 120,
+        hindi_voice: str | None = None,
+        code_switch: bool | None = None,
+    ):
         from friday.audio.tts import get_shared_neural_engine
 
         self.engine = engine or get_shared_neural_engine()
         self.gap_ms = max(0, int(gap_ms))
         self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_beta"
+        if code_switch is None:
+            code_switch = os.getenv("FRIDAY_HINGLISH_CODE_SWITCH", "").strip().lower() in (
+                "1", "true", "yes", "on",
+            )
+        self.code_switch = bool(code_switch)
+        # Intra-sentence language runs are joined with a small gap so the
+        # sentence stays smooth (the default gap is for clause separation).
+        self.code_switch_gap_ms = 30
 
     def is_available(self) -> bool:
         try:
@@ -286,16 +390,20 @@ class MultilingualTTS:
         if _ARABIC.search(text) and not _DEVANAGARI.search(text):
             return None
         normalized = speech_normalize(text, response_lang)
-        segments = plan_tts_segments(normalized, response_lang)
+        segments = plan_tts_segments(normalized, response_lang, code_switch=self.code_switch)
         if not segments:
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed
-        gap = np.zeros(int(24000 * self.gap_ms / 1000.0), dtype=np.float32)
+        # One voice for the whole utterance: Hindi-family responses (Hindi /
+        # Hinglish / mixed) use the native Hindi voice for *every* run so there
+        # is no mid-sentence voice change; English keeps the approved Hinata
+        # embedding (voice_vector=None).
+        hindi_family = _is_hindi_family(response_lang)
+        gap_ms = self.code_switch_gap_ms if (self.code_switch and len(segments) > 1) else self.gap_ms
+        gap = np.zeros(int(24000 * gap_ms / 1000.0), dtype=np.float32)
         pieces: list[np.ndarray] = []
         for seg in segments:
-            # English keeps the approved Hinata embedding (voice_vector=None).
-            # Hindi uses the native Kokoro Hindi voice (provisional, H.5).
-            voice = self.hindi_voice if seg.lang == TTS_LANG_HI else None
+            voice = self.hindi_voice if hindi_family else None
             samples = self.engine.synthesize(
                 seg.text, speed=target_speed, voice_vector=voice, lang=seg.lang
             )
@@ -307,7 +415,12 @@ class MultilingualTTS:
         return np.concatenate(pieces) if pieces else None
 
     def synthesize_segment(self, text: str, lang: str, *, speed: float | None = None):
-        """Synthesize one pre-planned segment (used by streaming paths)."""
+        """Synthesize one pre-planned segment (used by streaming paths).
+
+        Per-segment semantics are unchanged: ``hi`` uses the native Hindi voice,
+        ``en-us`` keeps the approved Hinata embedding. The one-voice code-switch
+        behaviour lives in :meth:`synthesize`, which knows the response family.
+        """
         if not self.is_available():
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed

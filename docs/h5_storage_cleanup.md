@@ -33,8 +33,19 @@
 
 | Asset | Size | Reason retained |
 |---|---|---|
-| Ollama `qwen3:4b` | 2.5 GB | Not in the explicit retain list, but is the optional local LLM judge for the conversational benchmark and a plausible Hindi-quality upgrade. Retained pending explicit user confirmation. |
+| Ollama `qwen3:4b` | 2.5 GB | **Retained (re-verified this session).** It is a user-global Ollama blob (not verifiably FRIDAY-exclusive — the shared-model-blob rule forbids manual deletion), and it is the optional local LLM judge for the pending 60+20 conversational benchmark (`scripts/h5_conversation_benchmark.py` example). It therefore fails the "verified FRIDAY-exclusive AND unused AND unnecessary" removal test. Re-evaluate only with explicit user confirmation. |
 | `hf_alpha` voice | (inside `voices-v1.0.bin`) | Shared Kokoro voices bundle — removing it would modify a shared bundle (forbidden). Kept as matched audition reference. |
+
+## 3b. Follow-up cleanup (this session)
+
+A second `--execute` run removed **6.2 MB** of reproducible development caches
+(verified script total 6,384 KB): `tests/__pycache__` (3.8 MB), `scripts/__pycache__`,
+`src/**/__pycache__`, `.pytest_cache`, `.ruff_cache`. These regenerate on the next
+test/lint run; no model, voice asset, or source file was touched. No large
+experimental model was downloaded this session (Jugnu/indicf5 blocked — see
+`docs/h5_multilingual_acceptance.md` §3b), so there was no new model weight to
+reclaim. Audition WAVs (`.h5_voice_samples/`, gitignored) are retained pending the
+user's listening approval.
 
 ## 4. Required models retained
 
