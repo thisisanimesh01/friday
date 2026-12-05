@@ -174,3 +174,59 @@ pipeline is not yet wired into the live runtime. Per the H.4 instructions the PR
 **not merged**; issue #182 and milestone #3 stay open; the STT model upgrade and
 live integration move to H.5. English behaviour, the approved voice/embedding,
 authorization and privacy are preserved; full regression is green (pytest 2139).
+
+## 13. H.4 targeted Indic recovery (2026-12-05) — production integration DONE, Hinglish still blocked
+
+### 13.1 Candidate provenance & compatibility
+Both candidates are **plain ONNX** run through the safe local **sherpa-onnx 2.0.3** runtime
+(no remote model code, offline, Apple-Silicon ARM64), from
+`parismitaglobalsolutions/indicconformer-sherpa-onnx` (repo Apache-2.0; sources keep their
+own licences):
+- **A. AI4Bharat IndicConformer Hindi** (`hi/model.int8.onnx`, ~190 MB, source MIT) — native
+  Devanagari, CTC greedy, init ~0.3 s, RSS ≈390 MB.
+- **B. Oriserve Whisper-Hindi2Hinglish-Swift** (`hi-hinglish-swift/`, ~150 MB, Whisper-base
+  72.6 M, Apache-2.0) — romanized Hinglish, RSS ≈553 MB.
+No Whisper Medium/Large downloaded; existing Whisper **base** preserved for English.
+
+### 13.2 Corrected benchmark (90 synthetic + 30 genuine human, separate)
+Identical normalization on reference and hypothesis; Devanagari danda (।) stripped as
+punctuation; number words↔digits normalized. Raw WER/CER, script WER/CER and semantic
+(exact content-token recall) reported separately. Human = FLEURS `hi_in` test (CC-BY-4.0).
+
+| Engine | EN sem | HI sem | Hinglish sem | HI script-CER |
+|---|---|---|---|---|
+| Whisper base | 0.902 | 0.047 | 0.396 | 1.062 |
+| Whisper small | 0.904 | 0.506 | 0.196 | 0.217 |
+| **IndicConformer (A)** | — | **0.869** | 0.365 | **0.051** |
+| Oriserve Swift `en` (B) | 0.848 | 0.431 | **0.632** | 0.660 |
+| **IndicConformer — human FLEURS** | — | **0.924** | — | 0.037 |
+
+Targets: English ≥0.90 **PASS** (0.904, preserved); Hindi ≥0.85 **PASS** (0.869 synthetic,
+0.924 human); Hinglish ≥0.80 **FAIL** (best 0.632). Evidence: `tests/h4_stt_recovery_summary.json`.
+
+### 13.3 Selected STT configuration (session-aware, one resident)
+- **English sessions** (default `FRIDAY_LANGUAGE_MODE=english`) → faster-whisper **base**
+  (unchanged, approved).
+- **Multilingual sessions** (`FRIDAY_LANGUAGE_MODE=multilingual`) → **sherpa-onnx IndicConformer
+  Hindi** (`make_stt_engine()` in `audio/stt.py`). One engine per session; one STT model
+  resident; no per-turn load/unload; falls back to base if the Indic model is absent.
+
+### 13.4 Production integration (mandatory — DONE, not deferred)
+`src/friday/app.py` now uses `make_stt_engine()` in `initialize_microphone`, and
+`display_response` / the conversational path select **language-aware TTS**: Hindi/Hinglish
+responses use `TTSEngine.speak_multilingual` (validated Hindi phonemization, same approved
+embedding); English keeps the approved en-us + Hinata + 1.14x streaming path. The existing
+`AudioLifecycle` state machine and bounded queues are reused (no duplicate lifecycle).
+Validated through the **real** `run_friday(voice_mode=True)` runtime with injected synthetic
+audio and instrumented, non-executing playback/dispatch sinks
+(`tests/test_h4_production_integration.py`): recognized text reaches CognitiveCore exactly
+once per cognitive turn; language-aware TTS selected; **0 unauthorized dispatch**; balanced
+streams; clean shutdown. 30-turn real-audio production run: 30/30 audio responses, RSS ≈818 MB
+(`tests/h4_prod_e2e30.json`).
+
+### 13.5 Remaining blocker — Hinglish
+Hinglish semantic accuracy peaks at **0.632** (Oriserve Swift) on the independent synthetic
+fixtures, below the 0.80 target; no small licensed human code-switching set was available
+within resource limits. Per instructions (evaluate at most two candidates; do not repeatedly
+download larger models) the PR is **not merged**; issue #182 and milestone #3 stay open.
+H.5 must add a stronger code-switching STT (or a dual-engine design) for Hinglish.

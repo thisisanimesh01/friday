@@ -241,3 +241,118 @@ class WhisperEngine:
         finally:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
+
+
+class SherpaSTTEngine:
+    """Hindi/Indic speech recognition via sherpa-onnx (AI4Bharat IndicConformer).
+
+    A single lightweight ONNX model (~190 MB int8, MIT source) runs fully offline
+    on Apple Silicon with no Python-side model code. It emits Devanagari Hindi and
+    is used as the **multilingual** STT engine; English sessions keep
+    ``WhisperEngine`` (base) unchanged. Only one engine is created per session.
+
+    Model files default to ``~/.cache/friday/models/indicconformer`` and can be
+    overridden with ``FRIDAY_INDIC_MODEL_DIR``. The engine is lazy: nothing is
+    loaded until the first transcription (or ``prewarm``).
+    """
+
+    DEFAULT_MODEL_DIR = os.path.expanduser(
+        os.getenv("FRIDAY_INDIC_MODEL_DIR", "~/.cache/friday/models/indicconformer")
+    )
+
+    def __init__(self, model_dir: str | None = None, language: str = "hi"):
+        self.model_dir = model_dir or self.DEFAULT_MODEL_DIR
+        self.language = language
+        self._recognizer = None
+        import threading
+
+        self._lock = threading.Lock()
+
+    def _paths(self):
+        return (
+            os.path.join(self.model_dir, "model.int8.onnx"),
+            os.path.join(self.model_dir, "tokens.txt"),
+        )
+
+    def is_available(self) -> bool:
+        try:
+            import importlib.util
+
+            if importlib.util.find_spec("sherpa_onnx") is None:
+                return False
+        except Exception:
+            return False
+        model, tokens = self._paths()
+        return os.path.isfile(model) and os.path.isfile(tokens)
+
+    def _get_recognizer(self):
+        if self._recognizer is not None:
+            return self._recognizer
+        with self._lock:
+            if self._recognizer is None:
+                import sherpa_onnx
+
+                model, tokens = self._paths()
+                self._recognizer = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
+                    model=model, tokens=tokens, num_threads=2,
+                    decoding_method="greedy_search",
+                )
+        return self._recognizer
+
+    def prewarm(self) -> None:
+        started = time.perf_counter()
+        try:
+            self._get_recognizer()
+        except Exception as exc:  # noqa: BLE001 - prewarm must not raise
+            logger.debug("Indic STT prewarm unavailable: %s", type(exc).__name__)
+        else:
+            logger.debug("Indic STT initialized in %.3fs", time.perf_counter() - started)
+
+    def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000,
+                         language_hint: str | None = None) -> TranscriptionResult:
+        if not pcm_bytes or sample_rate <= 0:
+            return TranscriptionResult(text="", language=self.language, duration_s=0.0)
+        duration = len(pcm_bytes) / (sample_rate * 2)
+        try:
+            import numpy as np
+
+            recognizer = self._get_recognizer()
+            audio = np.frombuffer(pcm_bytes[: len(pcm_bytes) // 2 * 2],
+                                  dtype="<i2").astype(np.float32) / 32768.0
+            if sample_rate != 16000 and audio.size:
+                idx = np.arange(round(audio.size * 16000 / sample_rate)) * (sample_rate / 16000)
+                audio = np.interp(idx, np.arange(audio.size), audio).astype(np.float32)
+            stream = recognizer.create_stream()
+            stream.accept_waveform(16000, audio)
+            recognizer.decode_stream(stream)
+            text = (stream.result.text or "").strip()
+            return TranscriptionResult(
+                text=text, language=self.language,
+                duration_s=round(duration, 2),
+                confidence=1.0 if text else 0.0,
+                error="low_confidence" if (text and not text.strip()) else None,
+            )
+        except Exception as exc:  # noqa: BLE001 - STT must fail soft
+            logger.debug("Indic STT failed: %s", type(exc).__name__)
+            return TranscriptionResult(
+                text="", language=self.language, duration_s=round(duration, 2),
+                confidence=0.0,
+            )
+
+
+def make_stt_engine(preferred: str | None = None):
+    """Return the session's single STT engine for the active language mode.
+
+    English-only mode (default) keeps the approved faster-whisper **base** engine
+    unchanged. Multilingual mode uses the lightweight sherpa-onnx IndicConformer
+    Hindi engine. Only one engine is constructed per session (no per-turn model
+    loading), and only one STT model is ever resident.
+    """
+    from friday.language_config import is_multilingual_enabled
+
+    if is_multilingual_enabled():
+        engine = SherpaSTTEngine()
+        if engine.is_available():
+            return engine
+        # Fall back to Whisper base if the Indic model is not installed.
+    return WhisperEngine(language=(preferred or "en"))

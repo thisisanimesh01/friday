@@ -104,7 +104,7 @@ HG = [
     ("g29", "Barah into barah kya hota hai?", 1), ("g30", "Teen ghante mein kitne minute hote hain?", 1),
 ]
 
-_PUNCT = re.compile(r"[^\w\s\u0900-\u097F]", re.UNICODE)
+_PUNCT = re.compile(r"[^\w\s\u0900-\u0963\u0966-\u097F]", re.UNICODE)
 _WS = re.compile(r"\s+")
 # Function words ignored for *semantic* content recall only (both languages).
 _STOP = frozenset({

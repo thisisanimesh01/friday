@@ -1,9 +1,11 @@
 # FRIDAY Bug Tracker
 
-## H.4 — Multilingual Speech Integration (BLOCKED — repair done, NOT merged)
-> **Blocker (2026-12-05):** repair benchmark (90 independent Apple `say` fixtures, one STT model/process, corrected script+number normalization on both sides) — English sem **0.904 PASS** (preserved); **Hindi sem 0.346 FAIL** (<0.85); **Hinglish sem 0.196 FAIL** (<0.80). `small` improves Hindi script-CER (1.02→0.25) but not semantic content and regresses Hinglish + ~2× memory → base retained. `MultilingualSpeechPipeline` not wired into live `friday m`. 30-turn real-audio e2e 19/30 audio, 0 unauthorized. **Do NOT merge; PR #183 / issue #182 / milestone #3 stay open; STT upgrade + live integration → H.5.** Evidence: `tests/h4_stt_bench.json`, `tests/h4_e2e30_results.json`, `docs/h4_multilingual_speech.md` §12.
-- [ ] **H.5 blocker:** Hindi/Hinglish STT semantic accuracy below target within safe memory (base romanizes; small insufficient) — needs better/Indic STT model + live `MultilingualSpeechPipeline` wiring.
-- [x] Multilingual STT — reuse existing faster-whisper **base** as the single resident STT (no second model); recognition language separated from response language; English-only STT pinned to `en`; English recognition path preserved.
+## H.4 — Multilingual Speech Integration (PARTIAL — production integration DONE, Hinglish STT blocked; NOT merged)
+> **Update (2026-12-05):** targeted Indic recovery via safe local **sherpa-onnx** (offline, ARM64, plain ONNX). **English PASS** (Whisper base 0.904, unchanged); **Hindi PASS** (AI4Bharat IndicConformer, 0.869 synthetic / **0.924** genuine human FLEURS, script-CER 0.051); **Hinglish FAIL** (best Oriserve Swift 0.632 < 0.80). **Production voice integration COMPLETE** (`app.py` `make_stt_engine` + language-aware TTS; CI `test_h4_production_integration.py`; 30-turn real-audio e2e 30/30 audio). Regression pytest 2142, ruff/compileall clean. **Do NOT merge; H.5 must add stronger code-switching STT.** Evidence: `tests/h4_stt_recovery_summary.json`, `docs/h4_multilingual_speech.md` §13.
+- [ ] **H.5 blocker:** Hinglish code-switching STT below 0.80 target (best 0.632) — needs stronger code-switching model.
+- [x] Production voice integration — `friday m` uses session-aware `make_stt_engine()`; language-aware TTS; real runtime validated; 0 unauthorized.
+- [x] Hindi STT — IndicConformer meets ≥0.85 (0.869 synthetic, 0.924 human).
+- [x] English STT — Whisper base preserved (0.904).
 - [x] Multilingual TTS — reuse Kokoro-82M ONNX + approved **Hinata** embedding; English `en-us` + 1.14x unchanged; Hindi separate `lang="hi"` path (no asset modified/substituted); Romanized Hinglish bounded speech-only normalization (displayed text/memory untouched); one primary language per response (no mid-sentence switching); bounded guard → honest text fallback.
 - [x] Unified lifecycle — `audio/speech_pipeline.py` STT→core→language-aware TTS (no mic/playback); low-confidence/partial transcripts never reach the core.
 - [x] Authorization fix — past-completed questions ("did you…?", "kya aapne … kiya?") are non-executable; **0 unauthorized dispatch** across 121 scenarios.

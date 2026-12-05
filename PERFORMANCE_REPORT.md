@@ -275,3 +275,7 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 - STT benchmark (90 independent Apple `say` fixtures, one model/process, INT8 CPU): base RSS **359 MB**, small RSS **665 MB**; base avg latency EN 405 / HI 1156 / Hinglish 1263 ms; small EN 1548 / HI 1985 / Hinglish 2947 ms.
 - 30-turn real-audio e2e (base STT + qwen3:1.7b + Kokoro): STT ~2984 ms, LLM ~1363 ms, TTS ~2720 ms, TTFT ~1309 ms; process RSS ≈405 MB; system-wide swap 10940→11629 MB (pre-existing 8 GB M1 condition, Phase 13). 19/30 successful audio responses; 0 unauthorized dispatch.
 - English recognition preserved (sem 0.902→0.904). Hindi/Hinglish below target → H.4 not merged.
+
+## H.4 targeted Indic recovery (2026-12-05)
+- STT (sherpa-onnx, one model/process, INT8 CPU): IndicConformer init ~0.3 s, RSS **390 MB**, Hindi ~76 ms/uttr; Oriserve Swift RSS **553 MB**, ~220 ms/uttr; Whisper base RSS 359 MB, small 665 MB (preserved for English).
+- 30-turn real-audio production e2e (IndicConformer + Kokoro, instrumented sink): 30/30 audio, process RSS **818 MB**, elapsed 36.9 s; system-wide swap ~9.5 GB (pre-existing 8 GB M1 condition, Phase 13).

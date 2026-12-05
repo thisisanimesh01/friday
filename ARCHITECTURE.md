@@ -122,3 +122,11 @@ standalone harness but is **not** wired into the live `friday m` runtime; `src/f
 uses `WhisperEngine` (base) + English `TTSEngine.speak()` directly. Language-aware STT/TTS
 selection in the live terminal path is deferred to H.5 together with the Hindi STT model
 upgrade (H.4 blocked: Hindi sem 0.346 < 0.85, Hinglish 0.196 < 0.80; English 0.904 preserved).
+
+## H.4 recovery note (2026-12-05)
+Production voice integration is now **live**: `src/friday/app.py` selects the session STT
+engine via `make_stt_engine()` (English → faster-whisper base; multilingual → sherpa-onnx
+IndicConformer Hindi) and selects language-aware TTS (Hindi/Hinglish → `speak_multilingual`
+with the approved embedding; English → approved en-us + 1.14x streaming). One STT model is
+resident per session; the existing `AudioLifecycle` is reused. Hinglish recognition remains
+below target (0.632 < 0.80) → H.4 not merged.
