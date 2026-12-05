@@ -1,0 +1,62 @@
+{
+  "engine": "rumik-oss-1-mlx-4bit",
+  "voice": "Ira",
+  "description": "warm, gentle, soft, relaxed, smooth, friendly Hindi accent",
+  "host": "Apple M1, 8 GB unified memory (macOS)",
+  "mem_pressure_before": "System-wide memory free percentage: 37%",
+  "load_s": 4.77,
+  "mem_after_load": {
+    "mlx_active_mb": 1903.8,
+    "mlx_cache_mb": 0.0,
+    "mlx_peak_mb": 1903.8,
+    "proc_peak_rss_mb": 309.3
+  },
+  "warm": [
+    {
+      "name": "short",
+      "call": 1,
+      "synth_s": 9.027,
+      "audio_s": 1.84,
+      "rtf": 4.906,
+      "mlx_active_mb": 2374.7,
+      "mlx_cache_mb": 21.8,
+      "mlx_peak_mb": 2565.0
+    },
+    {
+      "name": "short",
+      "call": 2,
+      "synth_s": 8.124,
+      "audio_s": 1.84,
+      "rtf": 4.415,
+      "mlx_active_mb": 2382.6,
+      "mlx_cache_mb": 15.7,
+      "mlx_peak_mb": 2565.0
+    },
+    {
+      "name": "medium",
+      "call": 1,
+      "synth_s": 17.481,
+      "audio_s": 3.76,
+      "rtf": 4.649,
+      "mlx_active_mb": 2374.7,
+      "mlx_cache_mb": 41.7,
+      "mlx_peak_mb": 2608.9
+    },
+    {
+      "name": "medium",
+      "call": 2,
+      "synth_s": 17.022,
+      "audio_s": 4.24,
+      "rtf": 4.015,
+      "mlx_active_mb": 2384.3,
+      "mlx_cache_mb": 33.0,
+      "mlx_peak_mb": 2608.9
+    }
+  ],
+  "mem_pressure_after": "System-wide memory free percentage: 19%",
+  "proc_peak_rss_mb": 320.2,
+  "warm_rtf_min": 4.015,
+  "warm_rtf_median": 4.649,
+  "target_warm_rtf": 1.0,
+  "target_met": false
+}

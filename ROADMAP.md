@@ -49,6 +49,15 @@
 ## Phase 3 — Advanced Memory (not started)
 ## Phase 8 — Advanced Factual Verification (not started)
 ## Hindi/Hinglish production integration (not started)
+## H.5 — Rumik Ira voice refinement (session 3, 2026-12-06; PROVISIONAL, awaiting approval)
+- **User verdict:** minor improvements (avg 5.38/10). Request: **faster + softer**. Rumik `Ira` **retained** (no new models). English (Kokoro/Hinata/en-us/1.14x) + pure-Hindi (hf_beta) unchanged.
+- **Speed:** rumik has **no numeric speed scalar** (only `description`/sampling/`max_tokens`/`stream`) → **pitch-preserving WSOLA time stretch** (`src/friday/audio/prosody.py`, pure numpy; not a sample-rate change). 1.10/1.15/1.20x tested; **1.15x default** (`FRIDAY_RUMIK_SPEED`); existing WAVs reused.
+- **Softness:** native gentle `description` + conservative `soften` (high-shelf −2.5 dB @3.8k, LPF 7.6k, soft-knee 1.5:1, **make-up gain restores RMS** — not quieter). `FRIDAY_RUMIK_SOFTNESS` default 0.5. No emotion control claimed.
+- **Audition A/B/C:** A=originals (13) `~/Library/Application Support/Friday/audition/h5_rumik/`; **B=1.15x, C=1.20x gentle** (post-processed) `…/h5_rumik_refined/`; `scripts/h5_rumik_refine_audition.py`; manual `afplay` only.
+- **MLX (§6, real):** load **4.77 s**; MLX active **1.90 GB** / peak **2.61 GB** / cache 15–42 MB; mem 37→19%; **warm RTF 4.0–4.9 (median 4.65) — <1.0 NOT met** (per-token `token.item()` sync of a 3B 4-bit pass). `tests/h5_mlx_profile.json`.
+- **Multilingual (§7):** **held-out Hindi 0.929 (13/14) ≥ 0.90 — MET** (was 0.786); 60-set rel&coh 0.733, natural_hi 0.95; unseen 8/8; Hinglish naturalness low (1.7b limit, separate).
+- **Storage/regression:** ≈6.5 MB reclaimed; ruff/compileall clean; **pytest 2199 passed**; synthetic only; no mic/speaker/camera; audio never uploaded. Docs: `docs/h5_multilingual_acceptance.md` §0c. **Not merged; milestone #3 open; Phase 2 not started; awaiting voice approval.**
+
 ## H.5 — Manual Acceptance Recovery (session 2: PROVISIONAL native bilingual voice; awaiting approval)
 - **Selected engine:** `rumik-ai/rumik-oss-1-mlx-4bit` (3B, 4-bit MLX, native code-switched Hindi-English, 4 built-in female voices, no reference clip). Licence **CC-BY-NC-4.0** (non-commercial; flagged). Research (verified metrics): SynTTS (2★, browser-only, no licence), Chatterbox-MX-gradio (0★, GUI), LocalVoice (0★) unsuitable; Chatterbox v3 blocked (reference clip); Maya2 blocked (CUDA-only); XTTS-90M/IndicF5 blocked (torch/gated). Table: `docs/h5_multilingual_acceptance.md` §0b.
 - **Synthesis evidence:** **7/13** audition WAVs (real 24 kHz audio; `.h5_voice_samples/rumik/`). 8 GB M1 under ≈12 GB swap: load 8.4 s, first-audio 216.7 s cold, **warm RTF 4.2–16.2** (aim <1.0 not met under swap), load peak RSS 283 MB, storage 1.8 GB. Remaining 6 not generated (first-inference >8 min under swap — throughput limit, not capability).

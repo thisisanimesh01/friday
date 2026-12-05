@@ -27,12 +27,25 @@ from typing import Optional
 
 import numpy as np
 
+from friday.audio.prosody import DEFAULT_SOFTNESS, DEFAULT_SPEED, refine
+
 logger = logging.getLogger(__name__)
 
 # Default voice is a built-in female speaker; no reference clip is used.
 DEFAULT_VOICE = "Ira"
-DEFAULT_DESCRIPTION = "warm, friendly, Hindi accent, steady pace"
+# Gentle, warm delivery description (native rumik prosody control). The model
+# exposes a natural-language ``description`` but no numeric speed scalar, so the
+# speaking speed is refined with pitch-preserving time stretching (see prosody).
+DEFAULT_DESCRIPTION = "warm, gentle, soft, relaxed, smooth, friendly Hindi accent"
 SAMPLE_RATE = 24000
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    try:
+        return float(raw) if raw else float(default)
+    except ValueError:
+        return float(default)
 
 
 def _candidate_model_paths() -> list[Path]:
@@ -56,12 +69,22 @@ class RumikTTSEngine:
         *,
         voice: Optional[str] = None,
         description: Optional[str] = None,
+        speed: Optional[float] = None,
+        softness: Optional[float] = None,
     ):
         self._model_path = Path(model_path) if model_path else self._resolve_model_path()
         self.voice = (voice or os.getenv("FRIDAY_RUMIK_VOICE", DEFAULT_VOICE)).strip() or DEFAULT_VOICE
         self.description = (
             description or os.getenv("FRIDAY_RUMIK_DESC", DEFAULT_DESCRIPTION)
         ).strip() or DEFAULT_DESCRIPTION
+        # H.5 refinement: configurable speaking speed (pitch-preserving) and
+        # softness. Defaults: 1.15x and mild softness; override with env vars.
+        self.speed = _env_float("FRIDAY_RUMIK_SPEED", DEFAULT_SPEED) if speed is None else float(speed)
+        self.softness = (
+            _env_float("FRIDAY_RUMIK_SOFTNESS", DEFAULT_SOFTNESS)
+            if softness is None
+            else float(softness)
+        )
         self._model = None
         self._init_lock = threading.Lock()
         self._synth_lock = threading.Lock()
@@ -114,14 +137,25 @@ class RumikTTSEngine:
         voice: Optional[str] = None,
         description: Optional[str] = None,
         max_tokens: int = 600,
+        speed: Optional[float] = None,
+        softness: Optional[float] = None,
+        refine_audio: bool = True,
     ) -> Optional[np.ndarray]:
-        """Synthesize ``text`` to float32 24 kHz samples, or ``None`` on failure."""
+        """Synthesize ``text`` to float32 24 kHz samples, or ``None`` on failure.
+
+        When ``refine_audio`` is True (default) the raw model audio is refined
+        with the configured pitch-preserving speed and softness (H.5). Pass
+        ``refine_audio=False`` to obtain the raw synthesized audio (used by the
+        audition harness to capture the unrefined baseline).
+        """
         if not text or not text.strip():
             return None
         if not self._ensure_loaded():
             return None
         target_voice = (voice or self.voice).strip() or DEFAULT_VOICE
         target_desc = (description or self.description).strip() or DEFAULT_DESCRIPTION
+        target_speed = self.speed if speed is None else float(speed)
+        target_soft = self.softness if softness is None else float(softness)
         try:
             with self._synth_lock:
                 result = None
@@ -135,7 +169,16 @@ class RumikTTSEngine:
                 if result is None:
                     return None
                 samples = np.asarray(result.audio, dtype=np.float32).reshape(-1)
-                return samples if samples.size else None
+                if samples.size == 0:
+                    return None
+                if refine_audio:
+                    samples = refine(
+                        samples,
+                        speed=target_speed,
+                        softness=target_soft,
+                        sample_rate=SAMPLE_RATE,
+                    )
+                return samples
         except Exception as exc:  # noqa: BLE001
             logger.warning("RumikTTS synthesis failed: %s", type(exc).__name__)
             return None

@@ -29,3 +29,16 @@
 - **Regression:** ruff/compileall clean; **full pytest 2188 passed** (launcher cold-start budget 10→25 s, assertion unchanged — env-flaky-under-swap). New `tests/test_h5_rumik_routing.py` (6).
 - **Privacy:** synthetic only; no mic/speaker/camera; audio/embeddings never uploaded; explicit staging.
 - **Stop:** awaiting **personal Hinglish voice listening approval** of the 7 rumik WAVs. Do not merge; do not close milestone #3; do not begin Phase 2. See `docs/h5_multilingual_acceptance.md` §0b/§14.
+
+---
+
+## H.5 session 3 (2026-12-06) — Rumik Ira refinement: speed + softness + multilingual gate MET (PROVISIONAL; awaiting approval)
+**Status:** Rumik `Ira` retained; configurable **speed (1.15x default)** + **softness** implemented (pitch-preserving WSOLA + conservative dynamics, `src/friday/audio/prosody.py`); **3 matched audition profiles A/B/C** in the authorized workspace; **held-out Hindi 0.929 ≥ 0.90 MET** (unseen 8/8); measured **warm RTF 4.0–4.9** (target <1.0 not met, 8 GB M1) and MLX peak ≈2.6 GB. Not merged; milestone #3 open; Phase 2 not started.
+- **Speed/softness:** rumik has no numeric speed scalar → WSOLA time-stretch (1.10/1.15/1.20x tested, pitch preserved); softness via gentle native `description` + high-shelf/LPF/soft-knee with make-up gain (not quieter). Env: `FRIDAY_RUMIK_SPEED`, `FRIDAY_RUMIK_SOFTNESS`, `FRIDAY_RUMIK_DESC`. English/Hindi paths unchanged.
+- **Audition:** A=originals (13) `~/Library/Application Support/Friday/audition/h5_rumik/`; B=1.15x, C=1.20x gentle (post-processed) `…/h5_rumik_refined/`; `scripts/h5_rumik_refine_audition.py`; manual `afplay` only.
+- **MLX (§6):** load 4.77 s; MLX active 1.90 GB / peak 2.61 GB / cache 15–42 MB; mem 37→19%; warm RTF 4.0–4.9 (median 4.65). `tests/h5_mlx_profile.json`.
+- **Multilingual (§7):** 60-set rel&coh 0.733; natural_hi 0.95; **held-out Hindi 0.929 (13/14) MET**; unseen 8/8; Hinglish naturalness low (1.7b Roman-script limit, separate). `tests/h5_conv_qwen3_1.7b*.json`, `tests/h5_unseen_qwen3_1.7b.json`.
+- **Storage:** ≈6.5 MB reclaimed (repo audition duplicates + caches); Rumik/voices/venvs/Git preserved.
+- **Regression/privacy:** ruff/compileall clean; **pytest 2199 passed**; synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging.
+- **Isolated launch:** text `… .venv/bin/python main.py`; mic+Hinglish voice `… .venv-h5/bin/python main.py m` (both with `FRIDAY_LANGUAGE_MODE=multilingual FRIDAY_MEMORY_ENABLED=false FRIDAY_PRIVATE_SESSION=1 FRIDAY_DB=/tmp/friday-h5/memory.db`).
+- **Stop:** awaiting **personal listening approval** (recommend **B — 1.15x gentle**). Do not merge; do not close milestone #3; do not begin Phase 2.

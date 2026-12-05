@@ -1,8 +1,40 @@
 # FRIDAY H.5 — Manual Acceptance Recovery (Multilingual Voice & Conversation)
 
 **Milestone:** #3 (kept open) · **Branch:** `fix/friday-h5-multilingual-acceptance`
-**Baseline:** main `405c3a5` · **Candidate:** `acfe4fc` (code-switch experiment, now reverted)
-**Status:** **PROVISIONAL (session 2, 2026-12-05)** — native bilingual engine `rumik-oss-1-mlx-4bit` produces real code-switched Hinglish audio (7/13 audition WAVs) and is integrated provisionally; **awaiting user listening approval**; held-out Hindi benchmark 0.786 (<0.90). Not merged. Milestone #3 open. Phase 2 not started. (Session-1 hard feasibility stop superseded — see §0b.)
+**Baseline:** main `405c3a5` · **Candidate:** `e0ff081` (session 2) → session 3 refinement (this branch)
+**Status:** **PROVISIONAL (session 3, 2026-12-06)** — Rumik `Ira` retained; **configurable speaking speed (1.15x default) + softness** implemented via pitch-preserving WSOLA time-stretch + conservative dynamics; **3 matched audition profiles (A/B/C)** derived into the authorized workspace; **held-out Hindi relevance/coherence 0.929 (13/14) ≥ 0.90 — gate MET** (unseen 8/8); measured **warm RTF 4.0–4.9** (target <1.0 **not met** on 8 GB M1) and MLX peak ≈2.6 GB. **Awaiting user listening approval.** Not merged. Milestone #3 open. Phase 2 not started. (Session-1/2 stops superseded — see §0b/§0c.)
+
+## 0c. H.5 session 3 (2026-12-06) — Rumik Ira voice refinement (speed + softness + multilingual gate)
+**Status:** user audition verdict = *minor improvements* (avg 5.38/10; smoothness 3, speed 4, warmth 4). Explicit request: **increase speaking speed, soften the voice.** Rumik `Ira` **retained** (no new voice models downloaded). English (Kokoro-82M/Hinata/en-us/1.14x) and pure-Hindi (Kokoro `hf_beta`) paths **unchanged**.
+
+### Speaking speed (§3)
+- **Native controls (inspected in `mlx-audio` 0.6.9 `rumik_oss`):** the model exposes a natural-language ``description``/``instruct`` (e.g. *"fast pace"*), sampling ``temperature``/``top_k``/``top_p``, ``max_tokens`` (100 tokens/s), and ``stream`` — but **no numeric speed scalar**. A description-driven pace is non-deterministic, so it is not used as the speed control.
+- **Implemented:** pitch-preserving **WSOLA time stretch** (`src/friday/audio/prosody.py`, pure numpy) — **not** a playback-sample-rate change. Tested **1.10x / 1.15x / 1.20x**; length scales exactly by `1/rate` and the FFT peak frequency is unchanged (pitch preserved). **1.15x is the default candidate** (`FRIDAY_RUMIK_SPEED`); 1.20x is the faster option.
+- Existing generated WAVs were **reused** for the speed comparison (no repeated inference).
+
+### Softer human-like voice (§4)
+- **Native control:** the rumik ``description`` default is now *"warm, gentle, soft, relaxed, smooth, friendly Hindi accent"* (gentle delivery). The model does **not** expose independent emotion/softness scalars, so no emotional control is claimed.
+- **Conservative post-processing (`soften`):** gentle high-shelf cut (≈ −2.5 dB @ 3.8 kHz), mild low-pass (7.6 kHz) to tame sibilance, soft-knee dynamics (1.5:1, −18 dB, 12/180 ms), with **make-up gain restoring the original RMS** (softness ≠ lower volume). No aggressive compression, no artificial pitch shift, no robotic artefacts. Configurable `FRIDAY_RUMIK_SOFTNESS` (default 0.5).
+
+### Matched audition (§5) — profiles A/B/C (authorized workspace, outside the repo)
+- **A — Original Ira:** the 13 raw synthesized 24 kHz WAVs (newly synthesized by rumik in session 2; *not* post-processed) — `~/Library/Application Support/Friday/audition/h5_rumik/`.
+- **B — Ira 1.15x gentle** and **C — Ira 1.20x gentle:** pitch-preserving speed + softness **derivatives** of A (clearly **post-processed**, not newly synthesized) — `~/Library/Application Support/Friday/audition/h5_rumik_refined/{B_1p15x_gentle,C_1p20x_gentle}/`. Manifest + exact `afplay` commands written by `scripts/h5_rumik_refine_audition.py`.
+- Sentences cover greetings, reassurance, technical explanations and everyday Hinglish. Playback is **manual only**; nothing auto-plays; speakers/mic never opened by the tooling.
+
+### MLX inference optimization (§6) — measured, target not met
+`scripts/h5_mlx_profile.py` (bounded, real model): **load 4.77 s cold**; MLX **active ≈1.90 GB** after load, **peak ≈2.61 GB** during synth, **cache 15–42 MB** (bounded by `mx.clear_cache()`); macOS memory pressure **37% → 19%** free; process peak RSS ≈320 MB (reference only, *not* total unified memory). **Warm RTF 4.0–4.9 (median 4.65)** — **target <1.0 not met**. Root cause (code-verified): `generate_step` calls `token.item()` per audio token, forcing a per-token sync of a 3B 4-bit forward pass (100 tokens/s of audio); this sequential autoregressive loop dominates warm RTF on an 8 GB M1. Mimi decode is a single end call (minor); model load is one-time (lazy, shared singleton); no repeated loading. Results: `tests/h5_mlx_profile.json`.
+
+### Multilingual intelligence (§7) — held-out Hindi gate MET
+Improved `_hindi_conversation_guidance` (on-topic specificity + follow-up continuity + Roman-only lead for Hinglish) without touching the approved English personality. Matched benchmark (`qwen3:1.7b`): 60-set overall rel&coh **0.733** (was 0.70), natural_hi **0.95** (was 0.90), followup 0.80; **held-out Hindi 0.929 (13/14) ≥ 0.90 — MET** (was 0.786). **Unseen generalization 8/8 (1.0)** (`scripts/h5_unseen_check.py`). **Hinglish naturalness measured separately: low** (held-out 0.0–0.167; 60-set 0.33) — a documented small-model (1.7b) Roman-script consistency limitation, not hardcoded. Results: `tests/h5_conv_qwen3_1.7b*.json`, `tests/h5_unseen_qwen3_1.7b.json`.
+
+### Storage (§9)
+Removed repo-local audition duplicates (`.h5_voice_samples/`, 1.1 MB — canonical copies live in the authorized workspace) + reproducible caches; **≈6.5 MB reclaimed** this session. Rumik weights (`.h5-model/rumik`, 1.8 GB), approved Kokoro voices, venvs, Git history preserved. Manifest: `docs/h5_deletion_manifest.md`.
+
+### Regression & privacy (§10)
+`ruff check tests/` clean; `compileall` clean; **full pytest 2199 passed** (+11 prosody tests). English/Hindi voice paths preserved (routing test). Synthetic data only; no mic/speaker/camera/screenshot; audio/embeddings never uploaded; explicit staging; local secret scan before commit.
+
+### Stop condition (session 3)
+**Awaiting personal listening approval** of profiles A/B/C (recommend **B — 1.15x gentle**). Not merged; milestone #3 open; Phase 2 not started.
 
 ## 0b. H.5 recovery session 2 (2026-12-05) — native bilingual rumik-oss (provisional; awaiting voice approval)
 **Status:** a memory-healthy preflight (34% free, normal pressure) allowed a **meaningful local evaluation**. One native bilingual engine was found technically viable and **produces real code-switched Hinglish audio**; it is integrated provisionally behind the speech abstraction. **User listening approval is mandatory; not merged; milestone #3 open; Phase 2 not started.**

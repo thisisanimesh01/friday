@@ -141,3 +141,13 @@
 - [ ] **H.5 acceptance gate:** full 60+20 conversational benchmark + ≥90% held-out Hindi (deferred: 8 GB M1, 109 MB free / 587 MB swap).
 - [ ] **User Hinglish voice listening approval** — no viable engine yet (blocked).
 - [ ] **Native bilingual engine** (Jugnu Lite/Base, indicf5) — blocked this session; needs a memory-healthy machine (≥4 GB free) and, for Jugnu, a consented/licensed female reference voice + HF terms acceptance.
+
+## H.5 session 3 (2026-12-06) — Rumik Ira refinement (PROVISIONAL)
+> **Fixed:** (1) user speed request → pitch-preserving WSOLA time-stretch, default 1.15x (`FRIDAY_RUMIK_SPEED`); rumik has no numeric speed scalar. (2) harshness/warmth → gentle native `description` + conservative `soften` with make-up gain (not quieter). (3) held-out Hindi relevance → on-topic/follow-up guidance; **held-out Hindi 0.929 (13/14) ≥ 0.90 MET** (was 0.786); unseen 8/8.
+- [x] Prosody module + 11 tests (`tests/test_h5_prosody.py`); rumik configurable speed/softness.
+- [x] Audition profiles A/B/C in authorized workspace; `scripts/h5_rumik_refine_audition.py`.
+- [x] MLX profile (real): load 4.77 s; MLX peak 2.61 GB; warm RTF 4.0–4.9; `tests/h5_mlx_profile.json`.
+- [x] Full pytest 2199 passed; ruff/compileall clean; ≈6.5 MB storage reclaimed.
+- [ ] **Known limitation — warm RTF <1.0 NOT met (4.0–4.9):** per-token `token.item()` sync of a 3B 4-bit forward pass on 8 GB M1; needs a faster/memory-healthy host or a smaller/distilled model (deferred; not a capability blocker).
+- [ ] **Known limitation — Hinglish naturalness low** (held-out 0.0–0.167; 60-set 0.33): qwen3:1.7b Roman-script consistency; measured separately, not hardcoded; Phase 2/4.4 territory.
+- [ ] **User listening approval** of profiles A/B/C (recommend B — 1.15x gentle) — mandatory; not merged; milestone #3 open.

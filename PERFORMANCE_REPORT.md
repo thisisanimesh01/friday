@@ -11,6 +11,21 @@ mic/camera, isolated synthetic storage, instrumented non-executing dispatch.
 - System-wide swap was already under pressure (~12–13 GB used) before testing;
   no applications terminated, no system settings changed.
 
+## H.5 session 3 — Rumik MLX inference profile (2026-12-06, real model)
+Measured with `scripts/h5_mlx_profile.py` on `rumik-oss-1-mlx-4bit` (Apple M1, 8 GB):
+- **Load (cold init):** 4.77 s.
+- **MLX memory:** active ≈**1.90 GB** after load; **peak ≈2.61 GB** during synthesis;
+  cache **15–42 MB** (bounded by `mx.clear_cache()` after each call).
+- **macOS memory pressure:** 37% → 19% free across the run (real unified-memory use;
+  process peak RSS ≈320 MB is reported for reference only, **not** total unified memory).
+- **Warm RTF:** **4.0–4.9 (median 4.65)** — **target <1.0 NOT met** on this 8 GB M1.
+- **Bottleneck (code-verified):** `mlx_audio/lm/generate.py::generate_step` calls
+  `token.item()` per audio token, forcing a per-token sync of a 3B 4-bit forward pass
+  (100 tokens/s of audio). This sequential autoregressive loop dominates warm RTF;
+  Mimi decode is a single end call (minor); model load is one-time (lazy, shared
+  singleton, no repeated loading). Faster playback (speed) is unrelated to faster
+  inference. Results: `tests/h5_mlx_profile.json`.
+
 ## H.4 — Multilingual speech (final validation)
 Real faster-whisper base STT + Kokoro/Hinata TTS + real core/model; 121 synthetic
 scenarios (38 held-out); two independent fixture engines (Apple `say` + Kokoro);

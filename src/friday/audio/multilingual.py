@@ -296,8 +296,15 @@ class MultilingualTTS:
         response_lang: Language | str = Language.ENGLISH,
         *,
         speed: float | None = None,
+        softness: float | None = None,
     ) -> Optional[np.ndarray]:
-        """Synthesize ``text`` to float32 samples, or ``None`` on any failure."""
+        """Synthesize ``text`` to float32 samples, or ``None`` on any failure.
+
+        ``speed`` / ``softness`` are optional H.5 refinements. For Hinglish /
+        Mixed they override the bilingual (rumik) engine's configured values; for
+        English / Hindi ``speed`` maps to the approved Kokoro speed control and
+        ``softness`` is ignored (the approved English/Hindi assets are unchanged).
+        """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
         # can otherwise stall the phonemizer.
@@ -316,7 +323,12 @@ class MultilingualTTS:
             normalized = speech_normalize(text, response_lang)
             if not normalized:
                 return None
-            return engine.synthesize(normalized)
+            kwargs: dict = {}
+            if speed is not None:
+                kwargs["speed"] = speed
+            if softness is not None:
+                kwargs["softness"] = softness
+            return engine.synthesize(normalized, **kwargs)
         # English / Hindi keep the approved Kokoro path unchanged.
         if not self.is_available():
             return None

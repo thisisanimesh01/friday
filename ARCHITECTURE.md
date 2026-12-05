@@ -140,3 +140,8 @@ below target (0.632 < 0.80) → H.4 not merged.
 - `app.py`: `localized_ack`, `is_internet_dependent_target`, unambiguous `is_farewell` (EN/HI).
 - `cognition/core.py`: localized safety acks; early negation guard; offline app-launch separation + honest unknown-target clarification; localized farewell.
 - `audio/speech_pipeline.py`: uncertain action-like transcripts clarified (never dispatched).
+
+## H.5 session 3 — Rumik bilingual voice refinement (speed + softness)
+- **Native bilingual engine** `src/friday/audio/engines/rumik.py` (optional `mlx-audio`; lazy, shared, `shutdown`, no playback/mic) synthesizes Hinglish/Mixed; English→Kokoro/Hinata and pure Hindi→Kokoro `hf_beta` are unchanged; no engine → honest text fallback (never silent Kokoro Hinglish). `FRIDAY_HINGLISH_ENGINE=off` disables.
+- **Prosody** `src/friday/audio/prosody.py` (new, pure numpy): `time_stretch` (WSOLA, pitch-preserving; `rate>1` = faster) + `soften` (high-shelf cut, LPF, soft-knee dynamics with make-up gain — softness ≠ lower volume) + `refine`. The rumik engine applies configurable `speed` (default 1.15x, `FRIDAY_RUMIK_SPEED`) and `softness` (default 0.5, `FRIDAY_RUMIK_SOFTNESS`); native `description` (`FRIDAY_RUMIK_DESC`) gives gentle delivery. No numeric native speed scalar exists, so time-stretch is the speed control.
+- **Multilingual guidance** `src/friday/brain.py::_hindi_conversation_guidance` adds on-topic specificity, follow-up continuity and a Roman-only lead for Hinglish; the approved English personality is untouched.
