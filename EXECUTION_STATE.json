@@ -1,6 +1,6 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.1 — Identity and Original Personality Preservation (draft PR #188)",
+  "current_milestone": "Phase 2.1 — CLOSED (merged); Phase 2 milestone OPEN",
   "current_milestone_title": "Phase 2 — Human-like Personality / 2.1 Identity & Original Personality Preservation",
   "completed_milestones": [
     "Phase 1",
@@ -20,7 +20,7 @@
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "Phase 2.1 — Personality Identity and Original Personality Preservation (not started)",
+  "next_milestone": "Phase 2.2 — Natural human-like conversation (not started)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "4739a61d3e7f7cbd152c9506a1e224276f766579",
+  "candidate_sha": "56673631c15821976c421702e0ff961a392f989a",
   "main_sha": "b24584d",
   "branch": "feat/friday-phase-2.1-personality-identity",
-  "issue": "#187",
-  "pr": "#188 (draft)",
-  "ci": "success (run 47563733130, sha 4739a61)",
-  "updated": "2026-12-06 (Phase 2.1 draft)",
+  "issue": "#187 CLOSED",
+  "pr": "#188 MERGED (2026-12-05)",
+  "ci": "main-SHA CI success (run 47564715535, sha bedec3e)",
+  "updated": "2026-12-06 (Phase 2.1 merged & closed)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -361,8 +361,8 @@
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
-  "ci_run_id": "47563733130",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47563733130",
+  "ci_run_id": "47564715535",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47564715535",
   "h5_session_4": {
     "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
@@ -393,10 +393,10 @@
     ],
     "status": "not merged; milestone #3 open; awaiting final merge authorization; Phase 2 not started"
   },
-  "merged_main_sha": "5f98314c449d8ce578a3e3f1153ea1174427b52e",
-  "post_merge_regression": "pytest 2191 passed; ruff/compileall clean (on merged main 5f98314)",
-  "roadmap_progress": "11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed",
-  "milestone": "Phase 2 — Human-like Personality (id 20237574)",
+  "merged_main_sha": "bedec3e96b656cf5e86c1caa1970909d3675265d",
+  "post_merge_regression": "pytest 2204 passed; ruff/compileall clean (merged main bedec3e)",
+  "roadmap_progress": "11/75 milestones (14.67%); Phase 2: 1/5 (20%); multilingual checkpoint 5/5 conditionally closed",
+  "milestone": "Phase 2 — Human-like Personality (number 4, id 20237574) OPEN",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
     "instruction_hierarchy": [
