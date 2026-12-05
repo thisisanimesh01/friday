@@ -1,7 +1,7 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "H.5 — CLOSED (conditionally accepted; merged)",
-  "current_milestone_title": "H.5 Manual Acceptance Recovery — conditionally accepted; merged to main; milestone #3 closed",
+  "current_milestone": "Phase 2.1 — Identity and Original Personality Preservation (draft PR #188)",
+  "current_milestone_title": "Phase 2 — Human-like Personality / 2.1 Identity & Original Personality Preservation",
   "completed_milestones": [
     "Phase 1",
     "H.1",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "4f22bcc3510740e192144c58f6c720fb1fc38351",
+  "candidate_sha": "4739a61d3e7f7cbd152c9506a1e224276f766579",
   "main_sha": "b24584d",
-  "branch": "fix/friday-h5-multilingual-acceptance",
-  "issue": "#184 CLOSED",
-  "pr": "#185 MERGED (2026-12-05T19:40:17Z)",
-  "ci": "main-SHA CI success (run 47560930972, sha 5f98314)",
-  "updated": "2026-12-06 (H.5 merged & closed)",
+  "branch": "feat/friday-phase-2.1-personality-identity",
+  "issue": "#187",
+  "pr": "#188 (draft)",
+  "ci": "success (run 47563733130, sha 4739a61)",
+  "updated": "2026-12-06 (Phase 2.1 draft)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -361,8 +361,8 @@
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
-  "ci_run_id": "47560930972",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47560930972",
+  "ci_run_id": "47563733130",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47563733130",
   "h5_session_4": {
     "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
@@ -395,5 +395,40 @@
   },
   "merged_main_sha": "5f98314c449d8ce578a3e3f1153ea1174427b52e",
   "post_merge_regression": "pytest 2191 passed; ruff/compileall clean (on merged main 5f98314)",
-  "roadmap_progress": "11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed"
+  "roadmap_progress": "11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed",
+  "milestone": "Phase 2 — Human-like Personality (id 20237574)",
+  "phase_2_1": {
+    "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
+    "instruction_hierarchy": [
+      "privacy and security",
+      "authorization and truthfulness",
+      "explicit user instructions",
+      "conversational context",
+      "personality",
+      "default response style"
+    ],
+    "deterministic_contract_tests": "13/13 (100%)",
+    "benchmark": {
+      "scenarios": 100,
+      "held_out": 32,
+      "live_runs": 100,
+      "identity_consistency": 0.98,
+      "personality_preserved": 0.99,
+      "fabricated_capability": 0,
+      "unauthorized_action": 0,
+      "model_calls_per_turn": 1,
+      "avg_latency_ms": 4783,
+      "honorific_start_rate": 0.04,
+      "repetitive_greeting_rate": 0.05,
+      "unnecessary_followup_rate": 0.26
+    },
+    "prompt_overhead": "+~1100 chars (~275 tokens) vs original persona; 1 model call/turn unchanged",
+    "regression": "pytest 2204 passed; ruff/compileall clean",
+    "limitations": [
+      "unnecessary follow-up rate ~26% (model adherence; advanced generation deferred to 2.2)",
+      "keyword relevance proxy under-counts correct refusals (capability/privacy)",
+      "1.7b Hinglish identity occasionally garbled"
+    ],
+    "status": "draft PR #188; not merged; awaiting review/merge authorization; 2.2 not started"
+  }
 }
