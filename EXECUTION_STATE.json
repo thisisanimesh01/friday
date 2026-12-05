@@ -131,12 +131,12 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "PENDING",
-  "candidate_sha": "PENDING",
+  "last_commit": "f790eef",
+  "candidate_sha": "f790eef",
   "main_sha": "b24584d",
   "branch": "feat/friday-h4-multilingual-speech-integration",
   "issue": 182,
   "pr": "PENDING",
-  "ci": "pending on candidate",
+  "ci": "pending on candidate f790eef",
   "updated": "2026-12-05"
 }
