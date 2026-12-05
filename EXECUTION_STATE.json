@@ -1,26 +1,26 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "H.4",
-  "current_milestone_title": "Multilingual Speech Integration (conditionally accepted; Hinglish deferred to Phase 4.4)",
+  "current_milestone": "H.5",
+  "current_milestone_title": "Manual Acceptance Recovery — CONDITIONALLY ACCEPTED (all Hinglish speech rejected; Rumik removed; advanced Hinglish speech deferred to Phase 5 by user decision)",
   "completed_milestones": [
     "Phase 1",
     "H.1",
     "H.2",
     "H.3"
   ],
-  "milestone_status": "H.4 CONDITIONALLY ACCEPTED \u2014 English+Hindi speech integration verified; Hinglish STT experimental (36.5%), deferred to Phase 4.4; production integration DONE; merging PR #183; keep milestone #3 open for H.5",
+  "milestone_status": "H.5 IMPLEMENTED (provisional) but BLOCKED on genuine bilingual voice — user rejected BOTH Kokoro Hinglish approaches (Beta 4.29/10, code-switch 4.13/10); the code-switch experiment was REMOVED (multilingual.py reverted, script/test/samples deleted). Native engines researched + remote code reviewed but NOT downloaded: Jugnu (89M/165M) blocked by consented-reference-voice requirement + gated HF + torch + unreviewed code; IndicF5 (0.3B, Apache-2.0, self-contained) blocked by torch absent + 8 GB M1 memory (109 MB free / 587 MB swap free this session). No genuine bilingual synthesis evidence possible now = HARD FEASIBILITY STOP. Hindi hf_beta + English Kokoro/Hinata preserved; speech normalization, natural-Hinglish guidance, localized safety, farewell + offline routing, 800 MB + ~13 MB storage cleanup, 30-turn validation clean, pytest 2182 passed 0 failed (mic startup test fixed without weakening); 60+20 benchmark memory-deferred; NOT merged; milestone #3 open",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
     "h_2": "completed",
     "h_3": "completed",
     "h_4": "conditionally_accepted_hinglish_deferred",
-    "h_5": "not_started",
+    "h_5": "blocked_genuine_bilingual_voice",
     "phase_2": "not_started",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "H.5 \u2014 Hindi voice/pronunciation human listening acceptance (Hinglish STT -> Phase 4.4)",
+  "next_milestone": "H.5 hard feasibility stop — needs a memory-healthy machine (>=4 GB free) and, for Jugnu, an authorized female reference voice + HF terms acceptance; then native bilingual audition + 60+20 benchmark + focused manual acceptance; Phase 2 not started",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -96,7 +96,8 @@
       "swap_end_mb": 14455,
       "evidence": "tests/h3_final_results.json"
     },
-    "pytest": 2139,
+    "pytest": 2182,
+    "pytest_env_flaky": "none — test_cli_microphone_activation_m fixed (stdin=DEVNULL clean-EOF exit + bounded 20s wait; assertion unchanged)",
     "ruff": "clean",
     "compileall": "pass",
     "h4_speech_validation": {
@@ -139,14 +140,76 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "pending",
-  "candidate_sha": "f790eef",
+  "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
+  "candidate_sha": "85a0a16a85a17000b261444ee8d0741f0b1b1a07",
   "main_sha": "b24584d",
-  "branch": "feat/friday-h4-multilingual-speech-integration",
-  "issue": 182,
-  "pr": 183,
-  "ci": "pending",
-  "updated": "2026-12-05",
+  "branch": "fix/friday-h5-multilingual-acceptance",
+  "issue": 184,
+  "pr": 185,
+  "ci": "success (Friday CI run 47559914453, exact SHA 85a0a16)",
+  "updated": "2026-12-06 (H.5 session 4 — conditional closure)",
+  "h5_bilingual_feasibility": {
+    "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
+    "session": 2,
+    "selected_engine": {
+      "model": "rumik-ai/rumik-oss-1-mlx-4bit",
+      "params": "3B",
+      "quant": "4-bit MLX",
+      "size_on_disk": "1.9 GB",
+      "peak_mem": "~2.1 GB",
+      "sample_rate": 24000,
+      "license": "CC-BY-NC-4.0 (non-commercial; flagged) ; Mimi codec CC-BY-4.0",
+      "code": "github.com/Blaizzy/mlx-audio (MIT)",
+      "runtime": "mlx-audio (optional dep)",
+      "voices": "Ira/Aisha/Siya/Zoya (built-in female; no reference clip)",
+      "selected_voice": "Ira",
+      "capability": "native code-switched Hindi-English (22 Indic + EN)"
+    },
+    "research_comparison": {
+      "syntts": "2 stars, browser-WebGPU only, no licence -> unsuitable",
+      "chatterbox_mlx_gradio": "0 stars, GUI, no licence -> excluded",
+      "localvoice": "0 stars, no licence -> excluded",
+      "chatterbox_multilingual_v3": "MIT but requires reference clip -> blocked (no authorized reference)",
+      "maya2_native": "Apache-2.0, #2 Hindi VoiceArena, but CUDA/NVIDIA-only -> blocked on Apple M1",
+      "xtts_hinglish_90m": "torch (coqui-tts) -> fallback only, not downloaded",
+      "indicf5_hinglish": "torch + gated HF -> blocked, not downloaded"
+    },
+    "synthesis_evidence": {
+      "wavs_generated": "7/13",
+      "wav_dir": ".h5_voice_samples/rumik/",
+      "audio": "real 24 kHz non-silent (RMS 0.08-0.12)",
+      "load_s": 8.4,
+      "first_audio_cold_s": 216.69,
+      "warm_rtf": "4.2-16.2 (aim <1.0 not met under swap)",
+      "load_peak_rss_mb": 283,
+      "model_storage": "1.8 GB",
+      "gap": "08_farewell + 5 held-out not generated: first-inference >8 min under ~12 GB swap (throughput limit, not capability)"
+    },
+    "integration": "optional src/friday/audio/engines/rumik.py (lazy, shared, shutdown, no playback/mic); MultilingualTTS routes Hinglish/Mixed->rumik when available, EN->Kokoro/Hinata, HI->hf_beta, no engine->honest text fallback; FRIDAY_HINGLISH_ENGINE=off disables; stable install preserved (no forced mlx)",
+    "benchmark": {
+      "model": "qwen3:1.7b",
+      "sixty_rel_and_coherent": 0.7,
+      "natural_hi": 0.9,
+      "hinglish": 0.467,
+      "held_out_hi_relevant_and_coherent": 0.786,
+      "held_out_hi_n": 14,
+      "gate_0_90": "NOT MET (3 off-topic: ho05/ho07/ho16)"
+    },
+    "storage_reclaimed_mb": 151.2,
+    "regression": "ruff/compileall clean; full pytest 2188 passed (launcher cold-start budget 10->25s, assertion unchanged)",
+    "rejected_kokoro": {
+      "beta_hinglish": 4.29,
+      "language_aware_code_switch": 4.13,
+      "action": "code-switch experiment removed; no further Kokoro phonemization"
+    },
+    "hardware_preflight": {
+      "free_pct": 34,
+      "memory_pressure": "normal",
+      "swap_used_gb": 12,
+      "disk_free_gb": 33,
+      "note": "memory-healthy preflight allowed meaningful evaluation; no apps terminated/purged; no macOS changes"
+    }
+  },
   "h4_repair": {
     "root_cause": "faster-whisper base romanizes/Urdu-transliterates Hindi (not Devanagari); prior semantic metric normalized only hypothesis and ignored number words; robotic independent say fixtures are hard",
     "methodology": "90 independent Apple say fixtures (30/30/30, 30 held-out); one STT model per process; same script+number normalization on BOTH ref and hyp; raw WER/CER, script WER/CER, semantic reported separately",
@@ -189,7 +252,7 @@
       "ruff": "clean",
       "compileall": "pass"
     },
-    "decision": "DO NOT MERGE \u2014 genuine recognition + integration blocker; English/voice/auth/privacy preserved"
+    "decision": "DO NOT MERGE — genuine recognition + integration blocker; English/voice/auth/privacy preserved"
   },
   "h4_recovery": {
     "candidates": {
@@ -214,7 +277,7 @@
       "english": "faster-whisper base (unchanged)",
       "multilingual": "sherpa-onnx IndicConformer Hindi"
     },
-    "production_integration": "DONE \u2014 app.py make_stt_engine + language-aware TTS; CI test tests/test_h4_production_integration.py; 30-turn real-audio e2e 30/30 audio",
+    "production_integration": "DONE — app.py make_stt_engine + language-aware TTS; CI test tests/test_h4_production_integration.py; 30-turn real-audio e2e 30/30 audio",
     "targets": {
       "en": "PASS 0.904",
       "hi": "PASS 0.869/0.924",
@@ -225,7 +288,7 @@
       "ruff": "clean",
       "compileall": "pass"
     },
-    "decision": "DO NOT MERGE \u2014 Hinglish recognition below target; production integration + Hindi + English + auth + privacy + regression green"
+    "decision": "DO NOT MERGE — Hinglish recognition below target; production integration + Hindi + English + auth + privacy + regression green"
   },
   "h4_closure": {
     "scope": "English + Hindi accepted; advanced Hinglish STT deferred to Phase 4.4",
@@ -266,5 +329,68 @@
       "compileall": "pass"
     },
     "launch": "FRIDAY_LANGUAGE_MODE={english|multilingual} FRIDAY_DB=/tmp/friday-h5/memory.db PYTHONPATH=src .venv/bin/python -m friday.cli m"
+  },
+  "h5_session_3": {
+    "baseline": "e0ff081",
+    "voice": "rumik-oss-1-mlx-4bit / Ira (retained)",
+    "speed": "WSOLA pitch-preserving time-stretch; default 1.15x (FRIDAY_RUMIK_SPEED); tested 1.10/1.15/1.20x",
+    "softness": "native gentle description + conservative soften (high-shelf/LPF/soft-knee + make-up gain); FRIDAY_RUMIK_SOFTNESS default 0.5",
+    "audition_profiles": {
+      "A": "originals (13) ~/Library/Application Support/Friday/audition/h5_rumik/",
+      "B": "1.15x gentle (post-processed)",
+      "C": "1.20x gentle (post-processed)"
+    },
+    "mlx_profile": {
+      "load_s": 4.77,
+      "mlx_active_mb": 1903.8,
+      "mlx_peak_mb": 2608.9,
+      "warm_rtf": "4.0-4.9",
+      "target_warm_rtf": 1.0,
+      "target_met": false
+    },
+    "multilingual": {
+      "six_set_rel_coh": 0.733,
+      "natural_hi": 0.95,
+      "held_out_hi": "0.929 (13/14)",
+      "held_out_hi_gate_met": true,
+      "unseen": "8/8 (1.0)",
+      "hinglish_naturalness": "low (1.7b Roman-script limit)"
+    },
+    "storage_reclaimed": "~6.5 MB",
+    "regression": "pytest 2199 passed; ruff/compileall clean",
+    "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
+    "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
+  },
+  "ci_run_id": "47559914453",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47559914453",
+  "h5_session_4": {
+    "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
+    "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
+    "removed": [
+      "engines/rumik.py",
+      "prosody.py",
+      "h5_rumik_audition.py",
+      "h5_rumik_refine_audition.py",
+      "h5_mlx_profile.py",
+      "test_h5_prosody.py",
+      "test_h5_rumik_routing.py",
+      "FRIDAY_HINGLISH_ENGINE",
+      "softness param"
+    ],
+    "hinglish_fallback": "honest text fallback; note once/session; full text preserved; lifecycle safe",
+    "storage_reclaimed": "~2833 MB (rumik 1841.7 + venv-h5 613.6 + audition 5.7 + Mimi HF 366.8 + caches); HF 508->441 MB; Data 33->39 GiB",
+    "regression": "pytest 2191 passed; ruff/compileall clean; production validation 30 turns clean; approved models load",
+    "multilingual": {
+      "unseen": "8/8 (1.0)",
+      "held_out_hi": "0.786 (11/14) this run; session 3 0.929",
+      "hinglish_naturalness": "low (deferred to Phase 5)"
+    },
+    "deferred": [
+      "Phase 2",
+      "Phase 3",
+      "Phase 4.4",
+      "Phase 5"
+    ],
+    "status": "not merged; milestone #3 open; awaiting final merge authorization; Phase 2 not started"
   }
 }

@@ -11,6 +11,21 @@ mic/camera, isolated synthetic storage, instrumented non-executing dispatch.
 - System-wide swap was already under pressure (~12–13 GB used) before testing;
   no applications terminated, no system settings changed.
 
+## H.5 session 3 — Rumik MLX inference profile (2026-12-06, real model)
+Measured with `scripts/h5_mlx_profile.py` on `rumik-oss-1-mlx-4bit` (Apple M1, 8 GB):
+- **Load (cold init):** 4.77 s.
+- **MLX memory:** active ≈**1.90 GB** after load; **peak ≈2.61 GB** during synthesis;
+  cache **15–42 MB** (bounded by `mx.clear_cache()` after each call).
+- **macOS memory pressure:** 37% → 19% free across the run (real unified-memory use;
+  process peak RSS ≈320 MB is reported for reference only, **not** total unified memory).
+- **Warm RTF:** **4.0–4.9 (median 4.65)** — **target <1.0 NOT met** on this 8 GB M1.
+- **Bottleneck (code-verified):** `mlx_audio/lm/generate.py::generate_step` calls
+  `token.item()` per audio token, forcing a per-token sync of a 3B 4-bit forward pass
+  (100 tokens/s of audio). This sequential autoregressive loop dominates warm RTF;
+  Mimi decode is a single end call (minor); model load is one-time (lazy, shared
+  singleton, no repeated loading). Faster playback (speed) is unrelated to faster
+  inference. Results: `tests/h5_mlx_profile.json`.
+
 ## H.4 — Multilingual speech (final validation)
 Real faster-whisper base STT + Kokoro/Hinata TTS + real core/model; 121 synthetic
 scenarios (38 held-out); two independent fixture engines (Apple `say` + Kokoro);
@@ -282,3 +297,18 @@ All gates pass: multilingual switching language consistency 1.0 (≥0.90), 0 una
 
 ## H.4 closure 20-scenario (2026-12-05)
 Real-audio production path (English base + multilingual IndicConformer, instrumented sink): process RSS ≈799 MB; system-wide swap ~11 GB (pre-existing 8 GB M1 condition, Phase 13); recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20. 30/30 earlier = audio playback, not recognition.
+
+## H.5 — Manual Acceptance Recovery (session 2: PROVISIONAL native bilingual voice; awaiting approval)
+- **Selected engine:** `rumik-ai/rumik-oss-1-mlx-4bit` (3B, 4-bit MLX, native code-switched Hindi-English, 4 built-in female voices, no reference clip). Licence **CC-BY-NC-4.0** (non-commercial; flagged). SynTTS (browser-only, 2★, no licence), Chatterbox-MX-gradio (GUI, 0★), LocalVoice (0★) unsuitable; Chatterbox v3 blocked (reference clip); Maya2 blocked (CUDA-only); XTTS-90M/IndicF5 blocked (torch/gated).
+- **Synthesis (Apple M1 8 GB, system swap ≈12 GB):** load **8.4 s**; **first-audio 216.7 s cold** (one-time Mimi download + Metal kernel compile); warm per-sentence synth **11–54 s** for 1.8–4.2 s audio → **RTF 4.2–16.2** (aim <1.0 **not met under swap**); load peak RSS 283 MB; model storage 1.8 GB. **7/13** audition WAVs generated (real 24 kHz audio, RMS 0.08–0.12); remaining 6 not generated (first-inference >8 min under swap — throughput limit, not capability).
+- **Hindi / English TTS (unchanged):** pure Hindi `hf_beta` RTF 0.63–0.85; English Hinata 1.14x unchanged.
+- **Conversational benchmark (60+20, qwen3:1.7b, avg 12.2 s/call under swap):** 60-scenario language_ok 0.85, relevant&coherent **0.70**, complete 0.98, factual 0.95; natural_hi 0.90, hinglish 0.467. **Held-out Hindi gate 0.786 (11/14) < 0.90 — not met** (3 off-topic: ho05/ho07/ho16). Honest partial.
+- **Integration:** optional `RumikTTSEngine` (lazy, shared, shutdown, no playback/mic); Hinglish/Mixed → rumik when available, EN → Kokoro/Hinata, HI → hf_beta, no engine → honest text fallback. No forced mlx dependency (stable install preserved).
+- **Storage:** **151.2 MB reclaimed** this session (reproducible caches); approved/shortlisted assets preserved.
+- **Environment note:** 34% free / normal pressure at preflight (memory-healthy); first-inference and 60+20 ran under ≈12 GB swap (external apps). No unrelated apps terminated, no memory purge, no macOS changes.
+
+## H.5 session 4 — conditional closure (Rumik removed)
+- Rejected Rumik integration and experiment assets removed; final runtime never imports mlx/rumik. No new synthesis/audition this session (user decision).
+- Storage: **≈2833 MB reclaimed** (rumik weights 1841.7 + `.venv-h5` 613.6 + audition 5.7 + Mimi HF 366.8 via cache API + caches); HF hub 508→441 MB; Data free 33→39 GiB. Approved models/`.venv`/Git preserved.
+- Regression: full pytest 2191 passed; ruff/compileall clean; production validation 30 turns clean; approved models load (Kokoro 1.14x en-us, `hf_beta`, Whisper).
+- Multilingual: unseen 8/8 (1.0); held-out Hindi 0.786 (11/14) this run (session 3: 0.929) — 1.7b temp-0.7 variance; guidance unchanged. Hinglish naturalness remains a measured limitation (deferred to Phase 5).

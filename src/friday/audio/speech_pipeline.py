@@ -92,11 +92,15 @@ class MultilingualSpeechPipeline:
         tts: Optional[MultilingualTTS] = None,
         *,
         low_confidence_threshold: float = 0.5,
+        uncertain_threshold: float = 0.7,
     ):
         self._core = core
         self._stt = stt_engine
         self._tts = tts
         self.low_confidence_threshold = float(low_confidence_threshold)
+        # Above the low-confidence floor but still uncertain: an action-like
+        # transcript is clarified, never dispatched (H.5 §7).
+        self.uncertain_threshold = float(uncertain_threshold)
 
     @property
     def core(self):
@@ -151,6 +155,19 @@ class MultilingualSpeechPipeline:
                 ok=False, reason="low_confidence", transcript=transcript,
                 stt_language=tr.language, stt_confidence=tr.confidence,
                 response_text="Sorry, I didn't catch that clearly. Could you repeat?",
+                response_language="en", stt_ms=stt_ms,
+            )
+        # Uncertain but above the floor: an action-like transcript is clarified
+        # rather than risking an unrelated explanation or a wrong dispatch (H.5
+        # §7). The original transcript is never used to authorize anything here.
+        from friday.authorization_guard import mentions_action
+
+        if tr.confidence < self.uncertain_threshold and mentions_action(transcript):
+            return SpeechTurnResult(
+                ok=False, reason="uncertain", transcript=transcript,
+                stt_language=tr.language, stt_confidence=tr.confidence,
+                response_text="I'm not fully sure I heard that correctly. "
+                              "Could you confirm what you'd like me to do?",
                 response_language="en", stt_ms=stt_ms,
             )
 

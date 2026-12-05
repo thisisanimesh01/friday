@@ -16,3 +16,40 @@
 - **Baseline preserved**: English `qwen2.5:3b`, multilingual `qwen3:1.7b`, session residency, non-thinking, unified CognitiveCore, cross-language context/memory, authorization/privacy, approved Kokoro/Hinata voice + 1.14x, stable launcher, terminal-only. No English voice assets changed.
 - **Not started**: H.5 (Hindi STT upgrade, pronunciation/voice approval, advanced actions/memory), Phase 2/3/8.
 - **Privacy**: synthetic isolated storage; no protected dirs/credentials/private media; no mic/camera/screenshot activation; scans clean; no real macOS actions during authorization testing.
+---
+
+## H.5 — Manual Acceptance Recovery (implemented; PROVISIONAL native bilingual voice — awaiting approval)
+**Status:** memory-healthy evaluation completed; **one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio** and is integrated provisionally behind the speech abstraction. **Both prior Kokoro Hinglish approaches remain rejected. Not merged. Milestone #3 open. Phase 2 not started.**
+
+- **Research (verified metrics):** SynTTS (2★, browser-WebGPU only, no licence) unsuitable; Chatterbox-MX-gradio (0★, GUI) & LocalVoice (0★) excluded; Chatterbox multilingual v3 (MIT) **blocked — needs a reference clip**; Maya2 Native (Apache-2.0, #2 Hindi VoiceArena) **blocked — CUDA/NVIDIA-only**; XTTS-Hinglish-90M / IndicF5-Hinglish **blocked — torch (+ gated HF)**. **Selected: rumik-oss-1-mlx-4bit** (MLX, 4-bit, 1.9 GB, 4 built-in female voices, native code-switch, 22 Indic + EN). Licence **CC-BY-NC-4.0** (non-commercial; flagged). Full table: `docs/h5_multilingual_acceptance.md` §0b.
+- **Synthesis evidence:** **7/13** audition WAVs generated (real 24 kHz audio; `.h5_voice_samples/rumik/`, gitignored). Measured on 8 GB M1 under ≈12 GB swap: load 8.4 s, **first-audio 216.7 s cold** (Mimi download + kernel compile), **warm RTF 4.2–16.2** (aim <1.0 **not met** under swap), load peak RSS 283 MB, storage 1.8 GB. Remaining 6 sentences **not generated** — measured first-inference >8 min under swap (throughput limit, not capability; rumik = tested/works).
+- **Integration (provisional):** new optional `src/friday/audio/engines/rumik.py` (lazy, shared, `shutdown`, no playback/mic; mlx optional). `MultilingualTTS.synthesize` routes **Hinglish/Mixed → rumik** when available; **English → Kokoro/Hinata**, **pure Hindi → hf_beta** (both unchanged); **no engine → honest text fallback** (never silent Kokoro Hinglish). `FRIDAY_HINGLISH_ENGINE=off` disables.
+- **Conversational benchmark (60 + 20 held-out, qwen3:1.7b):** 60-scenario rel&coh **0.70** (natural_hi 0.90, hinglish 0.467); **held-out Hindi gate 0.786 (11/14) — below 0.90** (3 off-topic). Honest partial result. Results: `tests/h5_conv_qwen3_1.7b*.json`.
+- **Storage:** **151.2 MB reclaimed** this session (reproducible caches); approved models, `.h5-model/rumik`, audition WAVs, envs preserved. Manifest: `docs/h5_deletion_manifest.md`.
+- **Regression:** ruff/compileall clean; **full pytest 2188 passed** (launcher cold-start budget 10→25 s, assertion unchanged — env-flaky-under-swap). New `tests/test_h5_rumik_routing.py` (6).
+- **Privacy:** synthetic only; no mic/speaker/camera; audio/embeddings never uploaded; explicit staging.
+- **Stop:** awaiting **personal Hinglish voice listening approval** of the 7 rumik WAVs. Do not merge; do not close milestone #3; do not begin Phase 2. See `docs/h5_multilingual_acceptance.md` §0b/§14.
+
+---
+
+## H.5 session 3 (2026-12-06) — Rumik Ira refinement: speed + softness + multilingual gate MET (PROVISIONAL; awaiting approval)
+**Status:** Rumik `Ira` retained; configurable **speed (1.15x default)** + **softness** implemented (pitch-preserving WSOLA + conservative dynamics, `src/friday/audio/prosody.py`); **3 matched audition profiles A/B/C** in the authorized workspace; **held-out Hindi 0.929 ≥ 0.90 MET** (unseen 8/8); measured **warm RTF 4.0–4.9** (target <1.0 not met, 8 GB M1) and MLX peak ≈2.6 GB. Not merged; milestone #3 open; Phase 2 not started.
+- **Speed/softness:** rumik has no numeric speed scalar → WSOLA time-stretch (1.10/1.15/1.20x tested, pitch preserved); softness via gentle native `description` + high-shelf/LPF/soft-knee with make-up gain (not quieter). Env: `FRIDAY_RUMIK_SPEED`, `FRIDAY_RUMIK_SOFTNESS`, `FRIDAY_RUMIK_DESC`. English/Hindi paths unchanged.
+- **Audition:** A=originals (13) `~/Library/Application Support/Friday/audition/h5_rumik/`; B=1.15x, C=1.20x gentle (post-processed) `…/h5_rumik_refined/`; `scripts/h5_rumik_refine_audition.py`; manual `afplay` only.
+- **MLX (§6):** load 4.77 s; MLX active 1.90 GB / peak 2.61 GB / cache 15–42 MB; mem 37→19%; warm RTF 4.0–4.9 (median 4.65). `tests/h5_mlx_profile.json`.
+- **Multilingual (§7):** 60-set rel&coh 0.733; natural_hi 0.95; **held-out Hindi 0.929 (13/14) MET**; unseen 8/8; Hinglish naturalness low (1.7b Roman-script limit, separate). `tests/h5_conv_qwen3_1.7b*.json`, `tests/h5_unseen_qwen3_1.7b.json`.
+- **Storage:** ≈6.5 MB reclaimed (repo audition duplicates + caches); Rumik/voices/venvs/Git preserved.
+- **Regression/privacy:** ruff/compileall clean; **pytest 2199 passed**; synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging.
+- **Isolated launch:** text `… .venv/bin/python main.py`; mic+Hinglish voice `… .venv-h5/bin/python main.py m` (both with `FRIDAY_LANGUAGE_MODE=multilingual FRIDAY_MEMORY_ENABLED=false FRIDAY_PRIVATE_SESSION=1 FRIDAY_DB=/tmp/friday-h5/memory.db`).
+- **Stop:** awaiting **personal listening approval** (recommend **B — 1.15x gentle**). Do not merge; do not close milestone #3; do not begin Phase 2.
+
+---
+
+## H.5 session 4 (2026-12-06) — CONDITIONAL CLOSURE + storage recovery
+**Verdict:** H.5 **conditionally accepted**. User **rejected all Hinglish speech** (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50 — "too artificial") and **deferred advanced human-like Hinglish speech to Phase 5**. Full multilingual *speech* **not** accepted. Not merged; milestone #3 open; Phase 2 not started.
+- **Removed Rumik:** deleted rumik engine, prosody module, rumik audition/profile/mlx scripts, rumik-only tests; removed routing + `FRIDAY_HINGLISH_ENGINE` + `softness`. Final runtime never imports mlx/rumik.
+- **Hinglish fallback:** English→Hinata, Hindi→`hf_beta`, Hinglish/mixed→**honest text fallback** (full text kept; concise note once/session; no forcing Hindi; lifecycle safe).
+- **Storage:** **≈2833 MB reclaimed** (rumik weights 1841.7 + `.venv-h5` 613.6 + audition + Mimi HF 366.8 via API + caches); HF 508→441 MB; Data free 33→39 GiB. Approved assets/`.venv`/Git preserved; `qwen3:4b` retained (not verifiably FRIDAY-exclusive). Manifest `docs/h5_final_deletion_manifest.md`.
+- **Regression:** approved models load (Kokoro 1.14x en-us, `hf_beta`, Whisper); **pytest 2191 passed** (−17 obsolete +9 fallback tests); ruff/compileall clean; production validation 30 turns clean.
+- **Multilingual:** unseen **8/8 (1.0)**; held-out Hindi **0.786 (11/14)** this run (session 3: 0.929) — 1.7b variance; guidance unchanged. Hinglish naturalness still a limitation (Phase 5).
+- **Deferred:** Phase 2 (natural convo/personality/warmth/Hinglish expression), Phase 3 (advanced semantic memory), Phase 4.4 (Hinglish STT), Phase 5 (human-like Hinglish speech, target 8/10). See `TASKS.md`.

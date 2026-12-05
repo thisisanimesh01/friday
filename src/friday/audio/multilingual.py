@@ -8,8 +8,9 @@ synthesis path:
     response language (``resolve_stt_language`` vs ``detect_response_language``).
   * English synthesis is untouched: ``en-us`` + the approved Hinata embedding +
     the approved 1.14x speed (handled by the existing engine defaults).
-  * Hindi uses a **separate** ``lang="hi"`` phonemization path with the *same*
-    approved embedding (no asset is modified or substituted).
+  * Hindi / natural Hinglish uses a **separate** ``lang="hi"`` phonemization path
+    with a native Kokoro Hindi female voice (``hf_beta`` preferred). No approved
+    English asset is modified or substituted.
   * Romanized Hinglish is handled by bounded, **speech-only** normalization
     (``speech_normalize``); the displayed response text and stored memory are
     never altered.
@@ -21,6 +22,7 @@ plays audio or touches the microphone.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from typing import Optional
@@ -33,6 +35,17 @@ from friday.language_detection import Language, detect_language
 # TTS phonemization languages understood by the existing Kokoro/espeak-ng path.
 TTS_LANG_EN = "en-us"
 TTS_LANG_HI = "hi"
+
+# H.5: native Kokoro Hindi female voice. The approved Hinata embedding is an
+# English style vector and is unsuitable for Hindi, so Hindi uses a *native*
+# Kokoro Hindi voice (no asset is modified; the English path is untouched).
+# The user prefers ``hf_beta`` over ``hf_alpha``, so ``hf_beta`` is the
+# preferred default for natural Hinglish; ``hf_alpha`` is kept only as a
+# matched audition reference. Override with FRIDAY_HINDI_VOICE. Selection stays
+# provisional until the user's listening approval; the English voice is never
+# changed.
+HINDI_VOICE = os.getenv("FRIDAY_HINDI_VOICE", "hf_beta").strip() or "hf_beta"
+HINDI_VOICE_CANDIDATES = ("hf_beta", "hf_alpha")
 
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -170,13 +183,20 @@ def speech_normalize(text: str, response_lang: Language | str) -> str:
 
     Never mutates the input's displayed form or stored memory — callers keep the
     original response text for display/storage and pass this only to the TTS.
+
+    English keeps the approved path unchanged (abbreviation expansion + whitespace
+    collapse). Hindi / Hinglish / mixed responses additionally run the H.5 Hindi
+    speech normalization (danda pauses, numerals, currency, markdown, emoji).
     """
     if not text:
         return ""
     lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-    out = expand_abbrev(text)
     if lang in (Language.HINDI.value, Language.HINGLISH.value, Language.MIXED.value):
-        out, _ = romanized_to_devanagari(out)
+        from friday.audio.hindi_normalization import normalize_hindi_for_speech
+
+        out, _ = romanized_to_devanagari(text)
+        return normalize_hindi_for_speech(out)
+    out = expand_abbrev(text)
     out = re.sub(r"\s+", " ", out).strip()
     return out
 
@@ -222,20 +242,35 @@ def tts_language_for_response(response_lang: Language | str) -> str:
     return TTS_LANG_HI if lang in (Language.HINDI.value, Language.MIXED.value) else TTS_LANG_EN
 
 
+# Honest, concise indication that natural Hinglish speech is temporarily
+# unavailable (H.5 conditional closure). Shown at most once per session; the
+# complete Hinglish text response is always preserved.
+HINGLISH_SPEECH_UNAVAILABLE_NOTE = (
+    "[Natural Hinglish speech is temporarily unavailable; showing the full text reply.]"
+)
+
+
+def is_hinglish_response(response_lang: Language | str) -> bool:
+    """Return True for Hinglish / mixed responses (which use text fallback)."""
+    lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+    return lang in (Language.HINGLISH.value, Language.MIXED.value)
+
+
 class MultilingualTTS:
     """Hindi/English synthesis reusing the shared Kokoro engine (no playback).
 
     English is unchanged (en-us + approved Hinata vector + approved speed).
-    Hindi uses a separate ``lang="hi"`` path with the same approved embedding.
-    Returns ``None`` (honest failure) when the engine is unavailable or a
-    segment fails, so callers can fall back to text.
+    Hindi uses a separate ``lang="hi"`` path with a native Kokoro Hindi female
+    voice (``hf_beta``). Hinglish / mixed responses return ``None`` (honest text
+    fallback): no rejected Kokoro or Rumik Hinglish speech is ever substituted.
     """
 
-    def __init__(self, engine=None, *, gap_ms: int = 120):
+    def __init__(self, engine=None, *, gap_ms: int = 120, hindi_voice: str | None = None):
         from friday.audio.tts import get_shared_neural_engine
 
         self.engine = engine or get_shared_neural_engine()
         self.gap_ms = max(0, int(gap_ms))
+        self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_beta"
 
     def is_available(self) -> bool:
         try:
@@ -254,15 +289,28 @@ class MultilingualTTS:
         *,
         speed: float | None = None,
     ) -> Optional[np.ndarray]:
-        """Synthesize ``text`` to float32 samples, or ``None`` on any failure."""
-        if not self.is_available():
-            return None
+        """Synthesize ``text`` to float32 samples, or ``None`` on any failure.
+
+        ``speed`` is an optional override for the approved Kokoro speed control
+        (English / Hindi); the approved English/Hindi assets are unchanged.
+        Hinglish / mixed responses always return ``None`` so callers fall back to
+        text — no rejected Hinglish speech is ever substituted.
+        """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
         # can otherwise stall the phonemizer.
         if not text or len(text) > _MAX_SYNTH_CHARS:
             return None
         if _ARABIC.search(text) and not _DEVANAGARI.search(text):
+            return None
+        lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+        # Hinglish / mixed responses use an honest text fallback: no rejected
+        # Kokoro or Rumik Hinglish speech is ever substituted. The caller shows
+        # the complete Hinglish text and (once per session) a brief truthful note.
+        if lang in (Language.HINGLISH.value, Language.MIXED.value):
+            return None
+        # English / Hindi keep the approved Kokoro path unchanged.
+        if not self.is_available():
             return None
         normalized = speech_normalize(text, response_lang)
         segments = plan_tts_segments(normalized, response_lang)
@@ -272,7 +320,12 @@ class MultilingualTTS:
         gap = np.zeros(int(24000 * self.gap_ms / 1000.0), dtype=np.float32)
         pieces: list[np.ndarray] = []
         for seg in segments:
-            samples = self.engine.synthesize(seg.text, speed=target_speed, lang=seg.lang)
+            # English keeps the approved Hinata embedding (voice_vector=None).
+            # Hindi uses the native Kokoro Hindi voice (provisional, H.5).
+            voice = self.hindi_voice if seg.lang == TTS_LANG_HI else None
+            samples = self.engine.synthesize(
+                seg.text, speed=target_speed, voice_vector=voice, lang=seg.lang
+            )
             if samples is None:
                 return None
             pieces.append(np.asarray(samples, dtype=np.float32))
@@ -285,4 +338,5 @@ class MultilingualTTS:
         if not self.is_available():
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed
-        return self.engine.synthesize(text, speed=target_speed, lang=lang)
+        voice = self.hindi_voice if lang == TTS_LANG_HI else None
+        return self.engine.synthesize(text, speed=target_speed, voice_vector=voice, lang=lang)

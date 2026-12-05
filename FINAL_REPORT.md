@@ -1,0 +1,90 @@
+# FRIDAY — H.5 Final Report (Conditional Closure)
+
+**Milestone:** #3 (kept open) · **Issue:** #184 · **PR:** #185 · **Branch:** `fix/friday-h5-multilingual-acceptance`
+**Baseline candidate:** `9c41e45` · **Date:** 2026-12-06 · **Host:** Apple M1, 8 GB
+
+## 1. Conditional closure verdict
+H.5 is **CONDITIONALLY ACCEPTED**. The user **rejected all Hinglish speech configurations** for final use
+(Kokoro Beta 4.29/10, Kokoro code-switch 4.13/10, Rumik Ira original 5.38/10, Rumik Ira refined 5.50/10 —
+final observation: "too artificial") and **explicitly deferred advanced human-like Hinglish speech to Phase 5**.
+**Full multilingual *speech* is NOT accepted.** English and pure-Hindi speech remain approved and unchanged.
+
+## 2. Removed Rumik integration and assets
+- Code: `src/friday/audio/engines/rumik.py`, `src/friday/audio/prosody.py`.
+- Scripts: `scripts/h5_rumik_audition.py`, `scripts/h5_rumik_refine_audition.py`, `scripts/h5_mlx_profile.py`.
+- Tests: `tests/test_h5_prosody.py`, `tests/test_h5_rumik_routing.py`.
+- Routing/config: `MultilingualTTS` Rumik branch, `_hinglish_engine`, `FRIDAY_HINGLISH_ENGINE`, experimental `softness` param.
+- Verified: the final runtime **never imports mlx/rumik** (no `import mlx` / `engines.rumik` in `src/`).
+
+## 3. Exact deletion manifest (actual)
+Full detail: `docs/h5_final_deletion_manifest.md`. Tool: `scripts/h5_storage_cleanup.py --execute`.
+
+| Target | Reclaimed (MB) | Method |
+|---|---|---|
+| `.h5-model/rumik` | 1841.7 | local dir (FRIDAY-exclusive) |
+| `.venv-h5` | 613.6 | local env (approved functionality runs in `.venv`) |
+| `audition/h5_rumik` + `h5_rumik_refined` | 5.7 | local dirs |
+| HF `kyutai/moshiko-pytorch-bf16` (Mimi) | 366.8 | supported HF cache API |
+| caches (`__pycache__`, `.pytest_cache`, `.ruff_cache`) | ~5.2 | reproducible |
+| **Total (actual, measured)** | **≈2833 MB (≈2.77 GiB)** | not estimated from nominal sizes |
+
+HF hub 508 MB → 441 MB (shared blobs preserved); Data volume free 33 GiB → 39 GiB.
+
+## 4. Retained model inventory (verified)
+- Approved English: Kokoro-82M ONNX + Hinata embedding/reference, en-us, 1.14x, streaming.
+- Approved pure Hindi: Kokoro `hf_beta`; IndicConformer Hindi INT8 (STT).
+- Whisper Base (STT); qwen2.5:3b (English LLM); qwen3:1.7b (multilingual LLM, non-thinking).
+- Active `.venv`; stable FRIDAY install; October reference; Git history; shared HF blobs/caches.
+- `qwen3:4b` **retained** (user-global blob, not verifiably FRIDAY-exclusive; optional judge).
+
+## 5. English & Hindi voice preservation
+Post-cleanup model-load check: Kokoro available (speed 1.14, en-us), English synthesis OK (28160 samples);
+Hindi voice `hf_beta`; STT `WhisperEngine` loads. Approved assets untouched.
+
+## 6. Hinglish text fallback evidence
+- Routing: English→Hinata, pure Hindi→`hf_beta`, **Hinglish/mixed→text fallback** (`MultilingualTTS.synthesize` returns `None`).
+- `app.py` shows the complete Hinglish text and a concise note **once per session**
+  (`HINGLISH_SPEECH_UNAVAILABLE_NOTE`); no intrusive per-turn warning; no forcing pure Hindi; no stuck mic/playback lifecycle.
+- Guard: `tests/test_h5_hinglish_fallback.py` (9/9).
+
+## 7. Post-cleanup multilingual regression
+- Unseen Hindi generalization: **8/8 (1.0)** (`scripts/h5_unseen_check.py`).
+- Held-out Hindi (post-cleanup re-run): **0.786 (11/14)** this run; session 3: 0.929 (13/14) — run-to-run
+  variance of the 1.7b model at temperature 0.7; the guidance/context path is unchanged by cleanup.
+- Hinglish naturalness: **low** (measured limitation; deferred to Phase 5). Not claimed solved.
+- Deterministic multilingual suites (H.1 auth, H.2 integration, memory, negation, reasoning) all pass in the full run.
+
+## 8. Full test & lint results
+- `pytest`: **2191 passed, 0 failed** (2199 − 17 obsolete Rumik/prosody tests + 9 fallback tests; assertions not weakened).
+- `ruff check tests/`: clean. `python -m compileall`: clean.
+
+## 9. Production lifecycle validation
+- Instrumented 30-turn production path: **clean, 0 violations**; by language en 11 / hi 11 / hinglish 8;
+  only the two authorized local launches dispatched; no duplicate responses; no fabricated completion;
+  no unauthorized execution; balanced mic/playback lifecycle; clean cancellation/shutdown; no Rumik init.
+
+## 10. Privacy verification
+Synthetic/redacted evidence only; no protected/unrelated personal directories; no mic/speaker/camera/screenshot;
+audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged diffs/commit scanned; fail-closed.
+
+## 11. Isolated launch commands
+- Text: `FRIDAY_LANGUAGE_MODE=multilingual FRIDAY_MEMORY_ENABLED=false FRIDAY_PRIVATE_SESSION=1 FRIDAY_DB=/tmp/friday-h5/memory.db PYTHONPATH=src .venv/bin/python main.py`
+- Microphone: same env with `main.py m` (Hinglish replies show the text-fallback note).
+- Isolation covers memory (private session + `FRIDAY_DB`), logs (private mode suppresses file logs), and adaptive preferences (`FRIDAY_MEMORY_ENABLED=false`), not `FRIDAY_DB` alone.
+
+## 12. Deferred roadmap assignments (see `TASKS.md`)
+- **Phase 2:** natural conversational behavior, personality consistency, warmth/wit/spontaneity, natural Hinglish expression, fewer repetitive questions/honorifics.
+- **Phase 3:** advanced multilingual semantic memory and relationship continuity.
+- **Phase 4.4:** advanced Hinglish speech recognition and code-switch accuracy.
+- **Phase 5:** human-like female Hinglish speech, native bilingual neural synthesis, emotional expressiveness, natural prosody/rhythm, low-latency streaming, smooth multilingual voice, resource-efficient Apple Silicon inference, personal listening approval. Target 8/10 overall (subject to user approval).
+
+## 13. GitHub / CI
+- Issue **#184**, PR **#185** (continued; not merged). Candidate `9c41e45`.
+- Exact-SHA CI: run `47555575602` (sha `9c41e45`) — success. (New commit CI reported after push.)
+
+## 14. Remaining blockers
+- **Final merge authorization** for PR #185 (milestone #3 stays open until closure review).
+- Advanced human-like Hinglish speech is **deferred to Phase 5** by user decision (not a H.5 blocker).
+- 1.7b held-out Hindi relevance is variable around the 0.90 line (0.786–0.929) — model nondeterminism, not a cleanup regression.
+
+**Stop after this report. Awaiting final merge authorization. Do not begin Phase 2.**

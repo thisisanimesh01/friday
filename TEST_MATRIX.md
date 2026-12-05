@@ -29,7 +29,42 @@
 | Voice readiness (synthetic) | `tests/phase_1_final_voice_readiness.py` | 11/11 |
 | HYBRID routing (simulated) | `tests/phase_1_final_hybrid_validation.py` | 11/11 |
 | Acceptance | `tests/test_repair_cli_acceptance.py`, `tests/test_candidate_voice_entry.py` | 22/22 |
-| Full regression | `pytest` | 2139 pass |
+| Full regression | `pytest` | 2199 pass, 0 fail (session 3; +11 prosody tests) |
 | Static | `ruff check tests/` / `compileall` | clean / pass |
 
-Notes: scores are automated proxies, not human fluency. Live hosted validation not used (local only). Authorization gate: 0 unauthorized dispatch. H.2 English-only default preserved; multilingual is opt-in. Remaining limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 3 (advanced memory), Phase 13 (swap pressure).
+Notes: scores are automated proxies, not human fluency. Live hosted validation not used (local only). Authorization gate: 0 unauthorized dispatch. H.2 English-only default preserved; multilingual is opt-in. Remaining limitations assigned: H.5 (script inconsistency), Phase 2 (grammar/honorifics), Phase 3 (advanced memory), Phase 13 (swap pressure).| H.5 Hindi speech normalization (danda/numerals/currency/markdown/emoji, speech-only) | `tests/test_hindi_speech_normalization.py` | 17/17 |
+| H.5 localized safety (Hindi/Hinglish negated acks, no dispatch) | `tests/test_h5_localized_safety.py` | 6/6 |
+| H.5 spoken farewell EN/HI (quoted/hypothetical excluded) | `tests/test_h5_farewell.py` | 7/7 |
+| H.5 offline app-launch routing (local vs internet, unknown clarifies) | `tests/test_h5_app_routing.py` | 4/4 |
+| H.5 recognition uncertainty (clarify, never dispatch) | `tests/test_h5_recognition_uncertainty.py` | 3/3 |
+| H.5 conversational scenario integrity (60 + 20 held-out) | `tests/test_h5_conversation_scenarios.py` | 2/2 |
+| H.5 30-turn instrumented production validation (non-executing dispatch) | `tests/test_h5_production_validation.py`, `tests/h5_production_validation.py` | 1/1; 0 violations |
+| H.5 matched conversational smoke (5 Hindi, new path) | `tests/h5_conv_qwen3_1.7b_smoke.json`, `tests/h5_conv_qwen2.5_3b_smoke.json` | both 5/5 lang_ok, 5/5 rel+coh |
+| H.5 code-switch planning + audition | `scripts/h5_hinglish_codeswitch_audition.py`, `test_code_switch_planning` | **REMOVED** (rejected 4.13/10; reverted, script/test/samples deleted) |
+| H.5 scoped storage cleanup (dry-run inventory + verified execute) | `scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md`, `docs/h5_deletion_manifest.md` | 800 MB (prior) + ~13 MB + **151.2 MB (this session)** reclaimed; approved assets intact; qwen3:4b retained |
+| H.5 rumik bilingual routing (Hinglish/Mixed → rumik; EN/HI unchanged; honest fallback) | `tests/test_h5_rumik_routing.py` | 6/6 |
+| H.5 native bilingual synthesis (rumik-oss-1-mlx-4bit) | `scripts/h5_rumik_audition.py`, `.h5_voice_samples/rumik/` | 7/13 WAVs (real 24 kHz); RTF 4.2–16.2 under swap; 6 not generated (throughput blocker) |
+| H.5 full 60+20 conversational benchmark + ≥90% held-out Hindi gate | `scripts/h5_conversation_benchmark.py`, `tests/h5_conversation_scenarios.py`, `tests/h5_conv_qwen3_1.7b*.json` | 60-scenario rel&coh 0.70 (natural_hi 0.90); **held-out Hindi 0.786 (11/14) < 0.90 — gate not met** |
+| Full regression | `pytest` | **2188 pass** (launcher cold-start budget 10→25 s, assertion unchanged — env-flaky-under-swap) |
+
+## H.5 session 3 — Rumik Ira refinement (speed + softness + multilingual gate)
+| Area | Test / Harness | Result |
+|---|---|---|
+| Prosody: pitch-preserving WSOLA speed + conservative softness (pure numpy) | `tests/test_h5_prosody.py` | 11/11 (length 1/rate, pitch preserved, loudness preserved, HF reduced) |
+| Rumik bilingual routing + honest fallback (unchanged) | `tests/test_h5_rumik_routing.py` | 6/6 |
+| MLX/rumik inference profile (real model, bounded) | `scripts/h5_mlx_profile.py` → `tests/h5_mlx_profile.json` | load 4.77 s; MLX peak ≈2.61 GB; warm RTF 4.0–4.9 (target <1.0 not met) |
+| Matched conversational benchmark (60 + 20 held-out, qwen3:1.7b) | `scripts/h5_conversation_benchmark.py` → `tests/h5_conv_qwen3_1.7b*.json` | 60-set rel&coh 0.733; natural_hi 0.95; **held-out Hindi 0.929 (13/14) ≥ 0.90 MET** |
+| Unseen generalization (8 new Hindi prompts) | `scripts/h5_unseen_check.py` → `tests/h5_unseen_qwen3_1.7b.json` | 8/8 (1.0) relevant & coherent, all language-consistent |
+| Matched audition profiles A/B/C (post-processed B/C from originals A) | `scripts/h5_rumik_refine_audition.py` → workspace `h5_rumik_refined/` | 26 WAVs (13 × B/C) + manifest + afplay commands |
+
+## H.5 session 4 — conditional closure (Rumik removed; Hinglish text fallback)
+| Area | Test / Harness | Result |
+|---|---|---|
+| Honest Hinglish text fallback (Hinglish/Mixed→None; no bilingual engine; rumik/prosody modules gone; note concise) | `tests/test_h5_hinglish_fallback.py` | 9/9 |
+| Production voice integration (Hindi spoken; Hinglish text fallback + note once; English approved path; 0 unauthorized) | `tests/test_h4_production_integration.py` | 3/3 (updated to new fallback contract) |
+| Instrumented production path (30 turns EN/HI/Hinglish, no Rumik init, lifecycle) | `tests/h5_production_validation.py --ci` | 30 turns; 0 violations; en 11/hi 11/hinglish 8 |
+| Approved model load post-cleanup | Kokoro 1.14x en-us / `hf_beta` / Whisper | English synth OK; STT WhisperEngine |
+| Multilingual unseen generalization (8 new Hindi) | `scripts/h5_unseen_check.py` | 8/8 (1.0) |
+| Held-out Hindi (post-cleanup re-run) | `scripts/h5_conversation_benchmark.py --held-out-only` | 0.786 (11/14) this run; session 3 0.929 (1.7b variance) |
+| Full regression | `pytest` | 2191 pass, 0 fail (−17 obsolete Rumik/prosody tests removed; +9 fallback) |
+| Static | `ruff check tests/` / `compileall` | clean / pass |

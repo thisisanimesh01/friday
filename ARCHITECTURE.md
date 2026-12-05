@@ -130,3 +130,23 @@ IndicConformer Hindi) and selects language-aware TTS (Hindi/Hinglish → `speak_
 with the approved embedding; English → approved en-us + 1.14x streaming). One STT model is
 resident per session; the existing `AudioLifecycle` is reused. Hinglish recognition remains
 below target (0.632 < 0.80) → H.4 not merged.
+
+## H.5 additions (provisional)
+- `src/friday/audio/hindi_normalization.py`: speech-only Hindi normalization (danda pauses, numerals, currency, markdown/emoji, mixed script); wired into `audio/multilingual.py:speech_normalize` for Hindi/Hinglish/mixed only (English path unchanged).
+- `audio/multilingual.py`: `MultilingualTTS` selects native Kokoro Hindi voice (`HINDI_VOICE`, **default `hf_beta`** preferred; `hf_alpha` reference) for pure-Hindi (`hi`) segments; English keeps the Hinata embedding. One primary language per sentence (no mid-sentence voice change). (A provisional per-script code-switch path was added and then **removed** after the user rejected it — see `docs/h5_multilingual_acceptance.md` §0.)
+- `audio/engines/rumik.py` (H.5 session 2, provisional): optional `RumikTTSEngine` wrapping `rumik-ai/rumik-oss-1-mlx-4bit` (4-bit MLX, native code-switched Hindi-English, 4 built-in female voices, no reference clip). Lazy single shared instance, explicit `shutdown`, no playback/mic; `mlx-audio` is an **optional** dependency (absent in the stable `.venv` → engine unavailable). `MultilingualTTS.synthesize` routes **Hinglish/Mixed → rumik** when available, **English → Kokoro/Hinata**, **pure Hindi → hf_beta**, and **no bilingual engine → honest `None` (text fallback)** — the rejected Kokoro Hinglish path is never silently substituted. `FRIDAY_HINGLISH_ENGINE=off` disables. See `docs/h5_multilingual_acceptance.md` §0b.
+- `brain.py`: `_hindi_conversation_guidance` + plain-text prompt for Hindi-family turns — warm/casual **natural Hinglish** (everyday Hindi + English, English tech terms kept, no formal Hindi, no artificial ratios); English persona/JSON path unchanged.
+- `scripts/h5_storage_cleanup.py`: FRIDAY-only artifact-lifecycle / retention tool (dry-run inventory by default; `--execute` removes verified disposable assets; rejects symlinks/traversal/protected assets). Report: `docs/h5_storage_cleanup.md`.
+- `app.py`: `localized_ack`, `is_internet_dependent_target`, unambiguous `is_farewell` (EN/HI).
+- `cognition/core.py`: localized safety acks; early negation guard; offline app-launch separation + honest unknown-target clarification; localized farewell.
+- `audio/speech_pipeline.py`: uncertain action-like transcripts clarified (never dispatched).
+
+## H.5 session 3 — Rumik bilingual voice refinement (speed + softness)
+- **Native bilingual engine** `src/friday/audio/engines/rumik.py` (optional `mlx-audio`; lazy, shared, `shutdown`, no playback/mic) synthesizes Hinglish/Mixed; English→Kokoro/Hinata and pure Hindi→Kokoro `hf_beta` are unchanged; no engine → honest text fallback (never silent Kokoro Hinglish). `FRIDAY_HINGLISH_ENGINE=off` disables.
+- **Prosody** `src/friday/audio/prosody.py` (new, pure numpy): `time_stretch` (WSOLA, pitch-preserving; `rate>1` = faster) + `soften` (high-shelf cut, LPF, soft-knee dynamics with make-up gain — softness ≠ lower volume) + `refine`. The rumik engine applies configurable `speed` (default 1.15x, `FRIDAY_RUMIK_SPEED`) and `softness` (default 0.5, `FRIDAY_RUMIK_SOFTNESS`); native `description` (`FRIDAY_RUMIK_DESC`) gives gentle delivery. No numeric native speed scalar exists, so time-stretch is the speed control.
+- **Multilingual guidance** `src/friday/brain.py::_hindi_conversation_guidance` adds on-topic specificity, follow-up continuity and a Roman-only lead for Hinglish; the approved English personality is untouched.
+
+## H.5 session 4 — conditional closure (Rumik removed; honest Hinglish text fallback)
+- **Rumik removed:** the optional `engines/rumik.py`, `prosody.py`, and rumik audition/profile scripts/tests are deleted. `MultilingualTTS` no longer routes Hinglish/Mixed to any bilingual engine and no longer imports mlx; the final runtime never attempts to load Rumik.
+- **Hinglish text fallback:** English→approved Hinata (en-us, 1.14x), pure Hindi→Kokoro `hf_beta`, **Hinglish/mixed→`None` (honest text fallback)**. `app.py` shows the complete Hinglish text and a concise `HINGLISH_SPEECH_UNAVAILABLE_NOTE` once per session (no intrusive per-turn warning, no forcing Hindi, no stuck mic/playback lifecycle).
+- **Approved paths untouched:** English personality, terminal UI, startup, streaming, Whisper Base, IndicConformer, qwen2.5:3b/qwen3:1.7b, cross-language memory/reasoning/authorization.

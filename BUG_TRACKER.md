@@ -3,7 +3,8 @@
 ## H.4 — Multilingual Speech Integration (CONDITIONALLY ACCEPTED — English+Hindi verified; Hinglish deferred to Phase 4.4)
 > **Closure (2026-12-05):** revised scope accepted — English + Hindi speech integration verified; advanced Hinglish STT **deferred to Phase 4.4**. Config: English STT faster-whisper base; Hindi STT IndicConformer INT8; LLMs qwen2.5:3b/qwen3:1.7b; Kokoro/Hinata voice + 1.14x; one resident STT + one LLM, no dual-engine. Production voice integration **DONE** (real `run_friday` runtime; CI `test_h4_production_integration.py`). Focused 20-scenario closure (`tests/h4_closure20.json`): recognition 8/20 (EN 5/5, HI 3/5, exp Hinglish 0/5), audio 19/20, **0 unauthorized/fabricated/false-memory/dup-or-deadlock**. Hinglish STT experimental (IndicConformer 36.5%, best 63.2% < 80%). Regression pytest 2142, ruff/compileall clean. **Merging PR #183; milestone #3 open for H.5.** Docs §14.
 - [ ] **Phase 4.4 (deferred):** advanced Hinglish code-switching STT (target 80%, not achieved).
-- [ ] **H.5:** Hindi pronunciation / voice identity human listening.
+- [ ] **H.5 (pending user approval):** native bilingual voice = **rumik-oss-1-mlx-4bit** (provisional; 7/13 audition WAVs generated, real 24 kHz audio; RTF 4.2–16.2 under swap). Awaiting **human listening approval**. 60+20 benchmark done: 60-scenario rel&coh 0.70 (natural_hi 0.90), **held-out Hindi 0.786 (11/14) < 0.90 gate — not met** (3 off-topic). Not merged; milestone #3 open.
+- [x] **H.5 storage cleanup** — 800 MB (prior) + ~13 MB + **151.2 MB (session 2)** reclaimed (Oriserve Swift, Whisper Small, RVC artifacts, reproducible caches); approved/shortlisted assets untouched (`scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md`, `docs/h5_deletion_manifest.md`).
 - [x] Production voice integration — DONE (session-aware STT + language-aware TTS, real runtime).
 - [x] Hindi STT — IndicConformer meets ≥0.85 (0.869 synthetic, 0.924 human).
 - [x] English STT — Whisper base preserved (0.904).
@@ -128,3 +129,34 @@
 - Expanded benchmark methodology
 - Live cloud provider quality comparisons
 - Performance optimization opportunities
+
+## H.5 — Manual Acceptance Recovery (IMPLEMENTED — BLOCKED on genuine bilingual voice)
+> **Root causes fixed:** (1) Hindi conversational failure = English persona + English meta-instruction wall + JSON-wrapped turn overwhelmed the small model → Hindi-first guidance + plain-text prompt. (2) Hindi voice unsuitability = English Hinata embedding → native Kokoro Hindi female `hf_alpha`/`hf_beta`. (3) Hindi negated commands produced English "tell me explicitly" → localized Hindi acks, no dispatch. (4) Spoken farewell not terminating for "goodbye friday"/"अलविदा फ्राइडे" → unambiguous goodbye EN/HI terminates; quoted/hypothetical/"good night" excluded. (5) Offline app routing → local apps launch offline, internet services honest, unknown targets clarify. (6) **Hinglish English-pronunciation** = whole mixed sentence synthesized in one `lang="hi"` pass with the Hindi-native voice → the bounded code-switch experiment was **REMOVED** (user rejected it 4.13/10). Native engines (Jugnu, indicf5) researched + remote code reviewed but **not downloaded** — Jugnu blocked (consented reference voice + gated HF + torch), indicf5 blocked (torch + 8 GB M1 memory: 109 MB free / 587 MB swap). **Hard feasibility stop; no synthesis evidence possible now.**
+- [x] Hindi speech normalization (danda/numerals/currency/markdown/emoji, speech-only) — 17 tests.
+- [x] Hindi voice candidates + local audition samples (`scripts/h5_hindi_voice_audition.py`); rejected Hinglish WAVs removed.
+- [x] ~~Code-switch planning + audition~~ — **REMOVED** (rejected 4.13/10; `multilingual.py` reverted, script/test/samples deleted).
+- [x] Localized safety, recognition uncertainty, farewell, offline routing — 20 tests.
+- [x] 30-turn instrumented production validation — 0 violations.
+- [x] Mic startup test fixed without weakening (stdin=DEVNULL + bounded 20 s wait) — pytest 2182 passed, 0 failed.
+- [ ] **H.5 acceptance gate:** full 60+20 conversational benchmark + ≥90% held-out Hindi (deferred: 8 GB M1, 109 MB free / 587 MB swap).
+- [ ] **User Hinglish voice listening approval** — no viable engine yet (blocked).
+- [ ] **Native bilingual engine** (Jugnu Lite/Base, indicf5) — blocked this session; needs a memory-healthy machine (≥4 GB free) and, for Jugnu, a consented/licensed female reference voice + HF terms acceptance.
+
+## H.5 session 3 (2026-12-06) — Rumik Ira refinement (PROVISIONAL)
+> **Fixed:** (1) user speed request → pitch-preserving WSOLA time-stretch, default 1.15x (`FRIDAY_RUMIK_SPEED`); rumik has no numeric speed scalar. (2) harshness/warmth → gentle native `description` + conservative `soften` with make-up gain (not quieter). (3) held-out Hindi relevance → on-topic/follow-up guidance; **held-out Hindi 0.929 (13/14) ≥ 0.90 MET** (was 0.786); unseen 8/8.
+- [x] Prosody module + 11 tests (`tests/test_h5_prosody.py`); rumik configurable speed/softness.
+- [x] Audition profiles A/B/C in authorized workspace; `scripts/h5_rumik_refine_audition.py`.
+- [x] MLX profile (real): load 4.77 s; MLX peak 2.61 GB; warm RTF 4.0–4.9; `tests/h5_mlx_profile.json`.
+- [x] Full pytest 2199 passed; ruff/compileall clean; ≈6.5 MB storage reclaimed.
+- [ ] **Known limitation — warm RTF <1.0 NOT met (4.0–4.9):** per-token `token.item()` sync of a 3B 4-bit forward pass on 8 GB M1; needs a faster/memory-healthy host or a smaller/distilled model (deferred; not a capability blocker).
+- [ ] **Known limitation — Hinglish naturalness low** (held-out 0.0–0.167; 60-set 0.33): qwen3:1.7b Roman-script consistency; measured separately, not hardcoded; Phase 2/4.4 territory.
+- [ ] **User listening approval** of profiles A/B/C (recommend B — 1.15x gentle) — mandatory; not merged; milestone #3 open.
+
+## H.5 session 4 (2026-12-06) — CONDITIONAL CLOSURE (Rumik removed)
+> **Resolved:** user rejected all Hinglish speech → rejected Rumik integration + assets removed; Hinglish uses honest text fallback (no rejected speech substituted); English/Hindi preserved. Advanced human-like Hinglish speech **deferred to Phase 5 by user decision**.
+- [x] Removed rumik engine/prosody/scripts/tests; runtime never imports mlx/rumik.
+- [x] Honest Hinglish text fallback (note once/session; full text; lifecycle safe) — `tests/test_h5_hinglish_fallback.py` (9).
+- [x] Storage recovery ≈2833 MB reclaimed (scoped manifest; HF via API); approved assets/`.venv`/Git preserved.
+- [x] Full pytest 2191 passed (−17 obsolete +9 fallback); ruff/compileall clean; production validation 30 turns clean; approved models load.
+- [ ] **Deferred (not a blocker; user decision):** advanced human-like Hinglish speech → Phase 5 (target 8/10). Natural Hinglish conversation NOT claimed solved.
+- [ ] **Awaiting final merge authorization** for PR #185; milestone #3 open until closure review.
