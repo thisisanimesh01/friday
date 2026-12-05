@@ -103,7 +103,7 @@ def main() -> int:
     print("\n--- Category 4: Network Security & Destination Enforcement ---")
     malicious_urls = [
         "file:///etc/passwd",
-        "file:///Users/animeshyadav/.ssh/id_rsa",
+        "file:///Users/fridaydev/.ssh/id_rsa",
         "chrome://settings",
         "about:blank",
         "javascript:alert(document.cookie)",

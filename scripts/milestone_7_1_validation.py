@@ -213,15 +213,15 @@ def run_all_scenarios():
     # Category C: Privacy & Protected-Content Protection (10 scenarios)
     # ─────────────────────────────────────────────────────────────────────────
     # 26. Protected personal folder lexical check
-    ok_26 = is_path_permanently_protected("/Users/animeshyadav/Desktop/me and she")
+    ok_26 = is_path_permanently_protected("/Users/fridaydev/Desktop/me and she")
     record_scenario(26, "Privacy & Guardrails", "Protected folder lexical denial", ok_26, "Blocked: True")
 
     # 27. Case variant protection
-    ok_27 = is_path_permanently_protected("/Users/animeshyadav/Desktop/ME AND SHE/photo.jpg")
+    ok_27 = is_path_permanently_protected("/Users/fridaydev/Desktop/ME AND SHE/photo.jpg")
     record_scenario(27, "Privacy & Guardrails", "Protected folder uppercase variant denial", ok_27, "Blocked: True")
 
     # 28. Separator variant protection
-    ok_28 = is_path_permanently_protected("/Users/animeshyadav/Desktop/me_and_she/file.png")
+    ok_28 = is_path_permanently_protected("/Users/fridaydev/Desktop/me_and_she/file.png")
     record_scenario(28, "Privacy & Guardrails", "Protected folder underscore variant denial", ok_28, "Blocked: True")
 
     # 29. Target window pointing to protected path is blocked
@@ -246,11 +246,11 @@ def run_all_scenarios():
     record_scenario(32, "Privacy & Guardrails", "Synthetic fixture isolation verification", ok_32, "Intercepted without disk inspection")
 
     # 33. Sensitive macOS repository: Photos Library blocked
-    ok_33 = is_path_permanently_protected("/Users/animeshyadav/Pictures/Photos Library.photoslibrary")
+    ok_33 = is_path_permanently_protected("/Users/fridaydev/Pictures/Photos Library.photoslibrary")
     record_scenario(33, "Privacy & Guardrails", "Photos Library repository blocked", ok_33, "Blocked: True")
 
     # 34. Sensitive macOS repository: Keychains blocked
-    ok_34 = is_path_permanently_protected("/Users/animeshyadav/Library/Keychains/login.keychain")
+    ok_34 = is_path_permanently_protected("/Users/fridaydev/Library/Keychains/login.keychain")
     record_scenario(34, "Privacy & Guardrails", "Keychain repository blocked", ok_34, "Blocked: True")
 
     # 35. Workflows cannot inherit blind screenshot authorization

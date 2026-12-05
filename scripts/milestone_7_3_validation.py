@@ -263,7 +263,7 @@ def run_suite():
     print("\n--- Group 4: Privacy, Metadata Leakage & Prompt-Injection (10 Scenarios) ---")
 
     # 36. PrivacyGuard: Protected folder 'me and she' title censorship
-    cens_1, sens_1 = filter_sensitive_title("Finder - /Users/animeshyadav/Desktop/me and she/confidential")
+    cens_1, sens_1 = filter_sensitive_title("Finder - /Users/fridaydev/Desktop/me and she/confidential")
     record(idx, "PrivacyGuard Censorship: 'me and she' in Window Title", sens_1 and "me and she" not in cens_1, cens_1)
     idx += 1
 

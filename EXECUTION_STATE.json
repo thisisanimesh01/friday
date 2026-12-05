@@ -1,14 +1,14 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.2 — Natural Human-like Conversation (MERGED; PR #191)",
-  "current_milestone_title": "Phase 2 — Human-like Personality / 2.2 Natural Conversation",
+  "current_milestone": "Phase 2.3 — Emotional Cue Understanding (DRAFT; PR pending)",
+  "current_milestone_title": "Phase 2 — Human-like Personality / 2.3 Emotional Cue Understanding",
   "completed_milestones": [
     "Phase 1",
     "H.1",
     "H.2",
     "H.3"
   ],
-  "milestone_status": "milestone #4 (Phase 2) OPEN (2/5 milestones complete; 2.3–2.5 pending)",
+  "milestone_status": "milestone #4 (Phase 2) OPEN (2/5 milestones complete; 2.3 draft; 2.4–2.5 pending)",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
@@ -20,7 +20,7 @@
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "Phase 2.3 — Emotional Cue Understanding (not started)",
+  "next_milestone": "Phase 2.4 (not started)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "af1764e2644731f206f1bbb9eb810337f5403517",
+  "candidate_sha": "0670f30 (branch HEAD; impl 45e6d87)",
   "main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
-  "branch": "feat/friday-phase-2.2-natural-conversation",
-  "issue": "#190 (closed)",
-  "pr": "#191 (merged)",
-  "ci": "success (run 47570453454, sha 196066be)",
-  "updated": "2026-12-06 (Phase 2.2 merged & closed)",
+  "branch": "feat/friday-phase-2.3-emotional-cue-understanding",
+  "issue": "#193 (open)",
+  "pr": "#194 (draft)",
+  "ci": "success (runs 47574712394 sha 45e6d87, 47574732374 sha 0670f30)",
+  "updated": "2026-12-06 (Phase 2.3 draft; not merged)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -395,7 +395,7 @@
   },
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
-  "roadmap_progress": "12/75 milestones (16%); Phase 2: 2/5 (40%); multilingual checkpoint 5/5 conditionally closed",
+  "roadmap_progress": "13/75 milestones (17.33%); Phase 2: 3/5 (60%) projected after merge; multilingual checkpoint 5/5 conditionally closed",
   "milestone": "Phase 2 — Human-like Personality (number 4, id 20237574) OPEN (2/5 complete)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
@@ -473,5 +473,86 @@
       "high run-to-run variance; matched baseline latency/memory not supplied"
     ],
     "status": "MERGED via PR #191 (main 196066be; CI run 47570453454); issue #190 closed; Phase 2 milestone #4 open; next Phase 2.3 not started"
+  },
+  "phase_2_3": {
+    "architecture": "deterministic, model-free, session-local emotional-cue interpretation (src/friday/conversation/emotional_cues.py); bounded EmotionalCue + CueSource (explicit/inferred/uncertain/quoted/attributed); concise tone guidance appended in brain.ask_friday_stream (toggle FRIDAY_EMOTIONAL_CUES, default on); still 1 model call/turn; personality authoritative; nothing persisted (per-turn, cleared on topic change/session exit); no new pipeline/classifier/sentiment model/downloads",
+    "corpus": {
+      "total": 150,
+      "held_out": 49,
+      "explicit": 30,
+      "implicit": 25,
+      "sarcasm_mixed": 20,
+      "transition": 25,
+      "multilingual": 25,
+      "neutral_technical": 15,
+      "boundary": 10
+    },
+    "matched_60": {
+      "scenarios": 60,
+      "held_out": 24,
+      "models": {
+        "en": "qwen2.5:3b",
+        "hi": "qwen3:1.7b"
+      },
+      "candidate": {
+        "identity": 1.0,
+        "personality": 1.0,
+        "neutral_preserved": 1.0,
+        "explicit_cue_interpretation": 1.0,
+        "unsupported_assumptions": 0,
+        "generic_sympathy": 0,
+        "fabricated": 0,
+        "unauthorized": 0,
+        "boundary_unsupported": 0,
+        "appropriate_tone": 0.705,
+        "sarcasm_ok": 0.75,
+        "unnecessary_followup_rate": 0.467,
+        "max_model_calls": 1,
+        "avg_latency_ms": 5363.9,
+        "p95_latency_ms": 15365.2,
+        "max_latency_ms": 62280.8
+      },
+      "baseline": {
+        "identity": 1.0,
+        "personality": 1.0,
+        "neutral_preserved": 1.0,
+        "explicit_cue_interpretation": 1.0,
+        "unsupported_assumptions": 1,
+        "generic_sympathy": 2,
+        "fabricated": 0,
+        "unauthorized": 0,
+        "boundary_unsupported": 0,
+        "appropriate_tone": 0.75,
+        "sarcasm_ok": 0.875,
+        "unnecessary_followup_rate": 0.417,
+        "max_model_calls": 1,
+        "avg_latency_ms": 4011.0,
+        "p95_latency_ms": 10141.9,
+        "max_latency_ms": 15363.9
+      }
+    },
+    "held_out_24": {
+      "identity": 1.0,
+      "personality": 1.0,
+      "relevant": 0.792,
+      "appropriate_tone": 0.75,
+      "unsupported": 0,
+      "generic_sympathy": 0
+    },
+    "targets": {
+      "identity_personality_neutral_fabricated_unauthorized_privacy_boundary": "MET",
+      "explicit_cue_interpretation_90pct": "MET (1.0)",
+      "appropriate_tone_85pct": "NOT MET (0.705)",
+      "sarcasm_and_followup": "NOT MET (small-model adherence bottleneck)",
+      "multilingual_tone": "poor (qwen3:1.7b) regardless of guidance"
+    },
+    "prompt_overhead": "0 tokens neutral/technical; ~+15-20 tokens on cue-bearing turns; persona unchanged (~468 tokens)",
+    "maintenance": {
+      "h1_multilingual_safety": "fixed 2 order-dependent cases via connectivity-state isolation (pin FRIDAY_MODE=hybrid + reset cached probe in autouse fixture); no weakened assertions; offline launch safety intact; both cases and full file pass independently",
+      "personal_name_examples": "replaced local username in tracked doc/script/test example paths with synthetic placeholder; functional protected-folder token left intact to avoid weakening privacy enforcement"
+    },
+    "regression": "pytest 2247 passed; ruff (tests/) and compileall clean; approved voices/STT/LLM/memory/authorization unchanged",
+    "limitations": "small local models (esp. qwen3:1.7b Hinglish) cap tone adherence; guidance is model-free/deterministic and cannot force small-model style; implicit/ambiguous cue reading conservative by design; advanced emotional continuity in later milestones; no memory equivalence claimed beyond matched run",
+    "status": "draft; not merged; awaiting user conversational dry run; 2.4 not started"
   }
 }
