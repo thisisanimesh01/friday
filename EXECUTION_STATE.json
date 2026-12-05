@@ -1,14 +1,14 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "H.5",
-  "current_milestone_title": "Manual Acceptance Recovery — CONDITIONALLY ACCEPTED (all Hinglish speech rejected; Rumik removed; advanced Hinglish speech deferred to Phase 5 by user decision)",
+  "current_milestone": "H.5 — CLOSED (conditionally accepted; merged)",
+  "current_milestone_title": "H.5 Manual Acceptance Recovery — conditionally accepted; merged to main; milestone #3 closed",
   "completed_milestones": [
     "Phase 1",
     "H.1",
     "H.2",
     "H.3"
   ],
-  "milestone_status": "H.5 IMPLEMENTED (provisional) but BLOCKED on genuine bilingual voice — user rejected BOTH Kokoro Hinglish approaches (Beta 4.29/10, code-switch 4.13/10); the code-switch experiment was REMOVED (multilingual.py reverted, script/test/samples deleted). Native engines researched + remote code reviewed but NOT downloaded: Jugnu (89M/165M) blocked by consented-reference-voice requirement + gated HF + torch + unreviewed code; IndicF5 (0.3B, Apache-2.0, self-contained) blocked by torch absent + 8 GB M1 memory (109 MB free / 587 MB swap free this session). No genuine bilingual synthesis evidence possible now = HARD FEASIBILITY STOP. Hindi hf_beta + English Kokoro/Hinata preserved; speech normalization, natural-Hinglish guidance, localized safety, farewell + offline routing, 800 MB + ~13 MB storage cleanup, 30-turn validation clean, pytest 2182 passed 0 failed (mic startup test fixed without weakening); 60+20 benchmark memory-deferred; NOT merged; milestone #3 open",
+  "milestone_status": "milestone #3 CLOSED (0 open, 10 closed)",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
@@ -20,7 +20,7 @@
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "H.5 hard feasibility stop — needs a memory-healthy machine (>=4 GB free) and, for Jugnu, an authorized female reference voice + HF terms acceptance; then native bilingual audition + 60+20 benchmark + focused manual acceptance; Phase 2 not started",
+  "next_milestone": "Phase 2.1 — Personality Identity and Original Personality Preservation (not started)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "85a0a16a85a17000b261444ee8d0741f0b1b1a07",
+  "candidate_sha": "4f22bcc3510740e192144c58f6c720fb1fc38351",
   "main_sha": "b24584d",
   "branch": "fix/friday-h5-multilingual-acceptance",
-  "issue": 184,
-  "pr": 185,
-  "ci": "success (Friday CI run 47559914453, exact SHA 85a0a16)",
-  "updated": "2026-12-06 (H.5 session 4 — conditional closure)",
+  "issue": "#184 CLOSED",
+  "pr": "#185 MERGED (2026-12-05T19:40:17Z)",
+  "ci": "main-SHA CI success (run 47560930972, sha 5f98314)",
+  "updated": "2026-12-06 (H.5 merged & closed)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -361,8 +361,8 @@
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
-  "ci_run_id": "47559914453",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47559914453",
+  "ci_run_id": "47560930972",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47560930972",
   "h5_session_4": {
     "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
@@ -392,5 +392,8 @@
       "Phase 5"
     ],
     "status": "not merged; milestone #3 open; awaiting final merge authorization; Phase 2 not started"
-  }
+  },
+  "merged_main_sha": "5f98314c449d8ce578a3e3f1153ea1174427b52e",
+  "post_merge_regression": "pytest 2191 passed; ruff/compileall clean (on merged main 5f98314)",
+  "roadmap_progress": "11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed"
 }

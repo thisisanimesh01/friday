@@ -160,3 +160,12 @@
 - [x] Full pytest 2191 passed (−17 obsolete +9 fallback); ruff/compileall clean; production validation 30 turns clean; approved models load.
 - [ ] **Deferred (not a blocker; user decision):** advanced human-like Hinglish speech → Phase 5 (target 8/10). Natural Hinglish conversation NOT claimed solved.
 - [ ] **Awaiting final merge authorization** for PR #185; milestone #3 open until closure review.
+
+
+---
+### H.5 MERGED & CLOSED (2026-12-06)
+- **PR #185 MERGED** (merge commit `5f98314c449d8ce578a3e3f1153ea1174427b52e`); merged tree **identical** to accepted candidate `4f22bcc`.
+- **Issue #184 CLOSED.** **Milestone #3 CLOSED** (0 open, 10 closed).
+- **Main-SHA CI success:** run `47560930972` (sha `5f98314`). Post-merge regression on merged main: **pytest 2191 passed**, ruff/compileall clean.
+- **Conditional acceptance:** all Hinglish voices rejected; Rumik removed; ≈2833 MB reclaimed; English Hinata 1.14x approved; pure Hindi `hf_beta` retained; Hinglish/mixed → honest text fallback; **full multilingual speech NOT accepted**; held-out Hindi 92.9% (prior) → 78.6% (final) — 90% threshold not consistently maintained; advanced multilingual reliability deferred.
+- **Roadmap:** 11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed. **Next: Phase 2.1 — Personality Identity and Original Personality Preservation (not started).**

@@ -83,3 +83,12 @@
 - 30-turn instrumented production validation clean (0 violations; only authorized launches dispatched).
 - Storage optimization: scoped FRIDAY-only cleanup — **800 MB (prior) + ~13 MB (this session) reclaimed**; approved models untouched; Ollama `qwen3:4b` retained (`scripts/h5_storage_cleanup.py`, `docs/h5_storage_cleanup.md`).
 - Regression: pytest **2182 passed, 0 failed** (mic startup test fixed without weakening); ruff/compileall clean. Docs: `docs/h5_multilingual_acceptance.md` §0/§14. **Not merged; milestone #3 open; Phase 2 not started.**
+
+
+---
+### H.5 MERGED & CLOSED (2026-12-06)
+- **PR #185 MERGED** (merge commit `5f98314c449d8ce578a3e3f1153ea1174427b52e`); merged tree **identical** to accepted candidate `4f22bcc`.
+- **Issue #184 CLOSED.** **Milestone #3 CLOSED** (0 open, 10 closed).
+- **Main-SHA CI success:** run `47560930972` (sha `5f98314`). Post-merge regression on merged main: **pytest 2191 passed**, ruff/compileall clean.
+- **Conditional acceptance:** all Hinglish voices rejected; Rumik removed; ≈2833 MB reclaimed; English Hinata 1.14x approved; pure Hindi `hf_beta` retained; Hinglish/mixed → honest text fallback; **full multilingual speech NOT accepted**; held-out Hindi 92.9% (prior) → 78.6% (final) — 90% threshold not consistently maintained; advanced multilingual reliability deferred.
+- **Roadmap:** 11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed. **Next: Phase 2.1 — Personality Identity and Original Personality Preservation (not started).**

@@ -312,3 +312,12 @@ Real-audio production path (English base + multilingual IndicConformer, instrume
 - Storage: **≈2833 MB reclaimed** (rumik weights 1841.7 + `.venv-h5` 613.6 + audition 5.7 + Mimi HF 366.8 via cache API + caches); HF hub 508→441 MB; Data free 33→39 GiB. Approved models/`.venv`/Git preserved.
 - Regression: full pytest 2191 passed; ruff/compileall clean; production validation 30 turns clean; approved models load (Kokoro 1.14x en-us, `hf_beta`, Whisper).
 - Multilingual: unseen 8/8 (1.0); held-out Hindi 0.786 (11/14) this run (session 3: 0.929) — 1.7b temp-0.7 variance; guidance unchanged. Hinglish naturalness remains a measured limitation (deferred to Phase 5).
+
+
+---
+### H.5 MERGED & CLOSED (2026-12-06)
+- **PR #185 MERGED** (merge commit `5f98314c449d8ce578a3e3f1153ea1174427b52e`); merged tree **identical** to accepted candidate `4f22bcc`.
+- **Issue #184 CLOSED.** **Milestone #3 CLOSED** (0 open, 10 closed).
+- **Main-SHA CI success:** run `47560930972` (sha `5f98314`). Post-merge regression on merged main: **pytest 2191 passed**, ruff/compileall clean.
+- **Conditional acceptance:** all Hinglish voices rejected; Rumik removed; ≈2833 MB reclaimed; English Hinata 1.14x approved; pure Hindi `hf_beta` retained; Hinglish/mixed → honest text fallback; **full multilingual speech NOT accepted**; held-out Hindi 92.9% (prior) → 78.6% (final) — 90% threshold not consistently maintained; advanced multilingual reliability deferred.
+- **Roadmap:** 11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed. **Next: Phase 2.1 — Personality Identity and Original Personality Preservation (not started).**

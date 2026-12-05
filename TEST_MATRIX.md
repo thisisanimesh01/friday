@@ -68,3 +68,12 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 | Held-out Hindi (post-cleanup re-run) | `scripts/h5_conversation_benchmark.py --held-out-only` | 0.786 (11/14) this run; session 3 0.929 (1.7b variance) |
 | Full regression | `pytest` | 2191 pass, 0 fail (−17 obsolete Rumik/prosody tests removed; +9 fallback) |
 | Static | `ruff check tests/` / `compileall` | clean / pass |
+
+
+---
+### H.5 MERGED & CLOSED (2026-12-06)
+- **PR #185 MERGED** (merge commit `5f98314c449d8ce578a3e3f1153ea1174427b52e`); merged tree **identical** to accepted candidate `4f22bcc`.
+- **Issue #184 CLOSED.** **Milestone #3 CLOSED** (0 open, 10 closed).
+- **Main-SHA CI success:** run `47560930972` (sha `5f98314`). Post-merge regression on merged main: **pytest 2191 passed**, ruff/compileall clean.
+- **Conditional acceptance:** all Hinglish voices rejected; Rumik removed; ≈2833 MB reclaimed; English Hinata 1.14x approved; pure Hindi `hf_beta` retained; Hinglish/mixed → honest text fallback; **full multilingual speech NOT accepted**; held-out Hindi 92.9% (prior) → 78.6% (final) — 90% threshold not consistently maintained; advanced multilingual reliability deferred.
+- **Roadmap:** 11/75 milestones (14.67%); multilingual checkpoint 5/5 conditionally closed. **Next: Phase 2.1 — Personality Identity and Original Personality Preservation (not started).**
