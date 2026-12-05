@@ -1,6 +1,6 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.2 — Natural Human-like Conversation (draft PR #191)",
+  "current_milestone": "Phase 2.2 — Natural Human-like Conversation (MERGED; PR #191)",
   "current_milestone_title": "Phase 2 — Human-like Personality / 2.2 Natural Conversation",
   "completed_milestones": [
     "Phase 1",
@@ -8,7 +8,7 @@
     "H.2",
     "H.3"
   ],
-  "milestone_status": "milestone #3 CLOSED (0 open, 10 closed)",
+  "milestone_status": "milestone #4 (Phase 2) OPEN (2/5 milestones complete; 2.3–2.5 pending)",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
@@ -16,11 +16,11 @@
     "h_3": "completed",
     "h_4": "conditionally_accepted_hinglish_deferred",
     "h_5": "blocked_genuine_bilingual_voice",
-    "phase_2": "not_started",
+    "phase_2": "in_progress (2/5; 2.1 and 2.2 merged; 2.3–2.5 pending)",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
-  "next_milestone": "Phase 2.2 — Natural human-like conversation (not started)",
+  "next_milestone": "Phase 2.3 — Emotional Cue Understanding (not started)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -141,13 +141,13 @@
     "zero_exposed_thinking_traces": true
   },
   "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "1825ac427d821bada504e4a6441579102cc475b9",
-  "main_sha": "b24584d",
+  "candidate_sha": "af1764e2644731f206f1bbb9eb810337f5403517",
+  "main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "branch": "feat/friday-phase-2.2-natural-conversation",
-  "issue": "#190",
-  "pr": "#191 (draft)",
-  "ci": "success (run 47568555542, sha 1825ac4)",
-  "updated": "2026-12-06 (Phase 2.2 draft)",
+  "issue": "#190 (closed)",
+  "pr": "#191 (merged)",
+  "ci": "success (run 47570453454, sha 196066be)",
+  "updated": "2026-12-06 (Phase 2.2 merged & closed)",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -361,8 +361,8 @@
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
-  "ci_run_id": "47568555542",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47568555542",
+  "ci_run_id": "47570453454",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47570453454",
   "h5_session_4": {
     "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
@@ -393,10 +393,10 @@
     ],
     "status": "not merged; milestone #3 open; awaiting final merge authorization; Phase 2 not started"
   },
-  "merged_main_sha": "bedec3e96b656cf5e86c1caa1970909d3675265d",
-  "post_merge_regression": "pytest 2204 passed; ruff/compileall clean (merged main bedec3e)",
-  "roadmap_progress": "11/75 milestones (14.67%); Phase 2: 1/5 (20%); multilingual checkpoint 5/5 conditionally closed",
-  "milestone": "Phase 2 — Human-like Personality (number 4, id 20237574) OPEN",
+  "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
+  "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
+  "roadmap_progress": "12/75 milestones (16%); Phase 2: 2/5 (40%); multilingual checkpoint 5/5 conditionally closed",
+  "milestone": "Phase 2 — Human-like Personality (number 4, id 20237574) OPEN (2/5 complete)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
     "instruction_hierarchy": [
@@ -472,6 +472,6 @@
       "aggressive follow-up/feedback targets not achievable via lightweight guidance",
       "high run-to-run variance; matched baseline latency/memory not supplied"
     ],
-    "status": "draft PR #191; not merged; awaiting user conversational dry run + merge authorization; 2.3 not started"
+    "status": "MERGED via PR #191 (main 196066be; CI run 47570453454); issue #190 closed; Phase 2 milestone #4 open; next Phase 2.3 not started"
   }
 }
