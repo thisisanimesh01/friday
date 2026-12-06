@@ -1,6 +1,6 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 3.3 \u2014 Multilingual Memory (draft; not merged)",
+  "current_milestone": "Phase 3.3 \u2014 Multilingual Memory (merged)",
   "current_milestone_title": "Phase 3 \u2014 Advanced Memory / 3.3 Multilingual Memory",
   "completed_milestones": [
     "Phase 1",
@@ -17,7 +17,7 @@
     "h_4": "conditionally_accepted_hinglish_deferred",
     "h_5": "blocked_genuine_bilingual_voice",
     "phase_2": "in_progress (3/5 merged; 2.4 draft; 2.5 pending)",
-    "phase_3": "in_progress (3.1, 3.2 merged; 3.3 draft; 3.4-3.5 not started)",
+    "phase_3": "in_progress (3.1, 3.2, 3.3 merged; 3.4-3.5 not started)",
     "phase_8": "not_started"
   },
   "next_milestone": "Phase 3.4 \u2014 Relationship & Context Continuity (not started)",
@@ -395,8 +395,8 @@
   },
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
-  "roadmap_progress": "17/75 milestones (22.67%); Phase 3 3/5 (60%); Phase 3.3 draft (issue #207 / PR #208); multilingual checkpoint 5/5 conditionally closed",
-  "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (3/5; 3.1, 3.2 merged, 3.3 draft)",
+  "roadmap_progress": "18/75 milestones (24%); Phase 3 3/5 (60%); Phase 3.3 merged (PR #208); multilingual checkpoint 5/5 conditionally closed",
+  "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (3/5; 3.1, 3.2, 3.3 merged)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
     "instruction_hierarchy": [
@@ -1027,7 +1027,7 @@
   },
   "phase_3_3": {
     "issue": 207,
-    "pr": "#208 (draft; not merged)",
+    "pr": "#208 (merged)",
     "milestone": "3.3",
     "branch": "feat/friday-phase-3.3-multilingual-memory",
     "baseline_main": "c2503b857735fe6b3239f86575642c216578dbf8",
@@ -1068,7 +1068,7 @@
     "regression": "pytest 2682 passed (2664 + 18); ruff (tests/) / compileall clean; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
     "limitations": "lexical approximation; precision/recall trade-off at threshold; cross-language raw-record correction/deletion is record/text-scoped; live-model quality not measured",
-    "status": "DRAFT; not merged; issue #207; Phase 3.4 not started; do not begin",
+    "status": "MERGED; issue #207 CLOSED; Phase 3.3 CLOSED; Phase 3.4 not started; do not begin",
     "finalization": {
       "normalization_fixes": [
         "Devanagari label inflections (\u092d\u093e\u0937\u093e\u090f\u0901/\u092d\u093e\u0937\u093e\u0913\u0902\u2192language, \u0909\u092a\u092f\u094b\u0917\u2192use, \u2026)",
@@ -1081,6 +1081,13 @@
       "correction_forget": "no stale record exposed",
       "classifier": "non-regressive (English + multilingual)",
       "remaining": "multi-attribute 'languages' query R0.5 at operating threshold (lexical limit)"
-    }
+    },
+    "merged": true,
+    "merge_commit": "0f47ef35f7471f9dd701b949ca554154fa427aaa",
+    "main_ci_run_id": "47705662602",
+    "main_ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47705662602",
+    "main_ci_conclusion": "success",
+    "issue_closed": true,
+    "post_merge_regression": "pytest 2682 passed; ruff (tests/) / compileall clean"
   }
 }
