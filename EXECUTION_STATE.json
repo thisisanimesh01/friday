@@ -919,7 +919,7 @@
     "regression": "pytest 2598 passed (2561 + 37); ruff (tests/) / compileall clean; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
     "limitations": "metadata/foundation only; 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model quality not measured",
-    "status": "draft; candidate 467300f; exact-SHA CI 47666119701 SUCCESS; finalization changes pending CI; left unmerged for technical review; Phase 3.2 not started",
+    "status": "MERGED; issue #201 CLOSED; Phase 3.1 CLOSED; exact-main-SHA CI on 5d27f36 SUCCESS; Phase 3.2 not started",
     "ci_run_id": "47666119701",
     "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47666119701",
     "final_verification": {
@@ -930,6 +930,13 @@
       "residual_data": "SQLite WAL/journal/backups/filesystem remnants out of scope; no secure-erasure claim",
       "metadata": "confidence/provenance distinguish explicit (user-provided) vs inferred",
       "future_schema": "unsupported newer schema versions fail closed (no silent downgrade)"
-    }
+    },
+    "merged": true,
+    "merge_commit": "5d27f36da4fee13278c5df5942cd0ab7145618ea",
+    "main_ci_run_id": "47668341622",
+    "main_ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47668341622",
+    "main_ci_conclusion": "success",
+    "issue_closed": true,
+    "final_head_sha": "11614684a97200b8069671c281c0c1cd7902e699"
   }
 }

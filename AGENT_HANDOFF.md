@@ -166,13 +166,13 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Candidate:** `cff2eb0`; final head `e188382`; PR-head CI run `47655492121` and final-head run `47655779698` SUCCESS; exact-main-SHA CI on merge `e9b6308` SUCCESS.
 - **Next:** Phase 3 — Advanced Memory (advanced multilingual semantic memory and relationship continuity) — **not started; do not begin**. No separate Phase 3.1 breakdown exists yet; 3.1 would be its first sub-milestone.
 
-## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — draft)
+## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — MERGED)
 
-- **Do not begin Phase 3.2.** PR #202 is a **draft, left unmerged** for technical review. Phase 3 milestone in progress (3.1 done, 3.2–3.5 not started).
+- **MERGED; do not begin Phase 3.2.** PR #202 **MERGED** (merge commit `5d27f36da4fee13278c5df5942cd0ab7145618ea`); issue #201 **CLOSED**; exact-main-SHA CI on `5d27f36` **SUCCESS** (run `47668341622`). Phase 3 in progress (3.1 done, 3.2–3.5 not started).
 - **Scope:** structured record layer over the existing local SQLite store — stable `uid`, category, kind (explicit/inferred), provenance, timestamps, confidence, status (active/superseded/deleted). No parallel memory system; records link to `conversations` via `source_conversation_id`.
 - **Implementation:** `src/friday/memory/records.py` (domain: dedup, supersede/correct, soft-delete, epoch cache) + `src/friday/memory/local.py` (additive transactional `memory_records` table under `PRAGMA user_version`, record CRUD, delete-cascade) + minimal additive hooks in `src/friday/memory/memory_manager.py` (record on store, epoch bump on delete/clear/forget). Model-free; no new deps/models.
 - **Isolation:** unchanged fail-closed guard; standalone scripts MUST call `enable_isolation()` before importing `friday`. Physical tests excluded. FRIDAY process isolation, not an OS sandbox.
 - **Verify (safe, no real system calls):** `pytest tests/test_phase_3_1_memory_foundation.py tests/test_intelligent_memory.py tests/test_memory_privacy.py`.
 - **Regression:** **pytest 2598 passed** (2561 + 37); ruff (`tests/`)/compileall clean.
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes are transactional; future schema versions fail closed (no downgrade); soft-delete excludes from active+caches but leaves residual rows (no forensic erasure claimed; WAL/journal/backups out of scope).
-- **Next:** technical review of PR #202; then Phase 3.2 — Semantic Memory (not started; do not begin).
+- **Next:** Phase 3.2 — Semantic Memory (not started; do not begin).
