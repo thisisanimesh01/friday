@@ -347,7 +347,142 @@ def run_hard(k: int = 5) -> int:
     return 0
 
 
+# ── Multilingual set: nine language pairs, distractors, multiple relevant ─────
+ML_LANGS = ("en", "hi", "hinglish")
+ML_FACTS = {
+    "color": {"en": "my favorite color is black", "hi": "मेरा पसंदीदा रंग काला है", "hinglish": "mera pasandida rang kala hai"},
+    "city": {"en": "the city is Delhi", "hi": "शहर दिल्ली है", "hinglish": "sheher delhi hai"},
+    "coffee": {"en": "the coffee is espresso", "hi": "कॉफ़ी एस्प्रेसो है", "hinglish": "coffee espresso hai"},
+    "lang1": {"en": "my favorite language is Python", "hi": "मेरा पसंदीदा भाषा Python है", "hinglish": "mera pasandida bhasha Python hai"},
+    "lang2": {"en": "Rust is used for systems", "hi": "Rust सिस्टम के लिए उपयोग होता है", "hinglish": "Rust systems ke liye use hota hai"},
+}
+ML_QUERIES = {
+    "color": {"en": "what is my favorite color", "hi": "मेरा पसंदीदा रंग क्या है", "hinglish": "mera pasandida rang kya hai"},
+    "languages": {"en": "which languages are used", "hi": "कौन सी भाषाएँ उपयोग होती हैं", "hinglish": "kaun si bhasha use hoti hai"},
+    "city": {"en": "what is the city", "hi": "शहर क्या है", "hinglish": "sheher kya hai"},
+    "ambiguous": {"en": "kal kya hai", "hi": "कल क्या है", "hinglish": "kal kya hai"},
+}
+ML_RELEVANT = {"color": {"color"}, "languages": {"lang1", "lang2"}, "city": {"city"}, "ambiguous": set()}
+
+
+def _reset_preproc():
+    with retrieval._PREPROC_LOCK:
+        retrieval._PREPROC_SIG = None
+        retrieval._PREPROC_CANDS = []
+
+
+def _set_multilingual(on: bool) -> None:
+    retrieval._MULTILINGUAL_ENABLED = on
+    _reset_preproc()
+
+
+def run_multilingual(k: int = 5, min_relevance: float = 0.10) -> int:
+    """Matched-threshold multilingual benchmark.
+
+    Baseline and candidate use the SAME relevance threshold, top-K and dataset;
+    the only difference is multilingual token mapping (FRIDAY_MEMORY_MULTILINGUAL
+    off vs on). Both are the Phase 3.2 hybrid engine, so the comparison isolates
+    the Phase 3.3 multilingual normalization.
+    """
+    matrix = []
+    overall = {
+        "baseline": {"precision": [], "recall": [], "f1": [], "latency": []},
+        "candidate": {"precision": [], "recall": [], "f1": [], "latency": []},
+    }
+
+    def _prf(ret, rel_ids):
+        ret_set = set(ret)
+        rel = ret_set & rel_ids
+        prec = len(rel) / len(ret_set) if ret_set else 0.0
+        rec = (len(rel) / len(rel_ids)) if rel_ids else None
+        f1 = (2 * prec * rec / (prec + rec)) if (rec and (prec + rec) > 0) else 0.0
+        return round(prec, 4), (round(rec, 4) if rec is not None else None), round(f1, 4)
+
+    for doc_lang in ML_LANGS:
+        local.clear_all_memory()
+        records.invalidate()
+        _reset_preproc()
+        ids: dict[str, int] = {}
+        for key, per_lang in ML_FACTS.items():
+            ids[key] = local.save_local(per_lang[doc_lang], "ok", json.dumps(embed(per_lang[doc_lang])))
+        records.invalidate()
+
+        for query_lang in ML_LANGS:
+            row = {"doc_lang": doc_lang, "query_lang": query_lang, "cases": {}}
+            for qtype, per_lang in ML_QUERIES.items():
+                query = per_lang[query_lang]
+                rel_ids = {ids[f] for f in ML_RELEVANT[qtype]}
+
+                _set_multilingual(False)
+                t0 = time.perf_counter()
+                b_ids = [h.id for h in retrieval.hybrid_retrieve(query, top_k=k, min_relevance=min_relevance)]
+                b_ms = (time.perf_counter() - t0) * 1000.0
+
+                _set_multilingual(True)
+                t0 = time.perf_counter()
+                c_ids = [h.id for h in retrieval.hybrid_retrieve(query, top_k=k, min_relevance=min_relevance)]
+                c_ms = (time.perf_counter() - t0) * 1000.0
+
+                bp, br, bf = _prf(b_ids, rel_ids)
+                cp, cr, cf = _prf(c_ids, rel_ids)
+                overall["baseline"]["precision"].append(bp)
+                overall["candidate"]["precision"].append(cp)
+                if br is not None:
+                    overall["baseline"]["recall"].append(br)
+                    overall["baseline"]["f1"].append(bf)
+                if cr is not None:
+                    overall["candidate"]["recall"].append(cr)
+                    overall["candidate"]["f1"].append(cf)
+                overall["baseline"]["latency"].append(b_ms)
+                overall["candidate"]["latency"].append(c_ms)
+                row["cases"][qtype] = {
+                    "baseline": {"precision": bp, "recall": br, "f1": bf, "retrieved": b_ids},
+                    "candidate": {"precision": cp, "recall": cr, "f1": cf, "retrieved": c_ids},
+                }
+            matrix.append(row)
+
+    def _avg(xs):
+        return round(sum(xs) / len(xs), 4) if xs else 0.0
+
+    out = {
+        "phase": "3.3-multilingual",
+        "methodology": (
+            "Matched-threshold comparison: baseline and candidate use the SAME "
+            "relevance threshold, top-K and dataset; only multilingual token "
+            "mapping differs (FRIDAY_MEMORY_MULTILINGUAL off vs on). Both are the "
+            "Phase 3.2 hybrid engine. Difficult same-topic distractors and multiple "
+            "relevant records per query. Synthetic only; isolated temp DB; "
+            "fail-closed; offline. Overall = micro-average over all case-level "
+            "scores (each of the 9 pairs contributes 4 cases; no-relevant cases are "
+            "excluded from recall/F1)."
+        ),
+        "k": k,
+        "min_relevance": min_relevance,
+        "baseline": {
+            "precision_at_k": _avg(overall["baseline"]["precision"]),
+            "recall_at_k": _avg(overall["baseline"]["recall"]),
+            "f1_at_k": _avg(overall["baseline"]["f1"]),
+            "latency_ms_avg": _avg(overall["baseline"]["latency"]),
+        },
+        "candidate": {
+            "precision_at_k": _avg(overall["candidate"]["precision"]),
+            "recall_at_k": _avg(overall["candidate"]["recall"]),
+            "f1_at_k": _avg(overall["candidate"]["f1"]),
+            "latency_ms_avg": _avg(overall["candidate"]["latency"]),
+        },
+        "matrix": matrix,
+    }
+    out_path = os.path.join(os.path.dirname(__file__), "..", "tests", "phase_3_3_benchmark.json")
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=2)
+    print(json.dumps({kk: vv for kk, vv in out.items() if kk != "matrix"}, indent=2))
+    print(f"Wrote {out_path}")
+    return 0
+
+
 if __name__ == "__main__":
     if "--hard" in sys.argv:
         raise SystemExit(run_hard())
+    if "--multi" in sys.argv:
+        raise SystemExit(run_multilingual())
     raise SystemExit(main())

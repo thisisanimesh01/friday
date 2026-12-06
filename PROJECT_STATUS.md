@@ -193,3 +193,13 @@
 - **Hard benchmark (`tests/phase_3_2_benchmark_hard.json`):** difficult distractors + ambiguous queries + multiple relevant; precision@5 **0.46** vs baseline **0.23**; recall@5 **0.90** vs **0.95**.
 - **Regression:** **pytest 2643 passed** (2598 + 26 + 19); ruff (`tests/`)/compileall clean. **Milestone count reconciled:** Phase 3 = 5 defined (3.1–3.5), reported as 2/5 (40%).
 - **MERGED:** PR #205 squash merge commit `fdaf3f9477d43dc688934436e731d43378b278dd`; issue #204 CLOSED; exact-main-SHA CI run `47702004579` SUCCESS; post-merge **pytest 2643 passed**; ruff/compileall clean. Phase 3 2/5 (40%). Phase 3.3 not started.
+
+## Phase 3.3 — Multilingual Memory (issue #207 / PR #208 — DRAFT, not merged)
+
+- **Scope:** cross-language retrieval (English / Hindi Devanagari / Roman Hinglish) over the shared store + records + Phase 3.2 hybrid engine. No new models/downloads/translation APIs/paid services/deps; retrieval model-free; one LLM call/turn; local & offline.
+- **Implementation:** retrieval tokenizer spans Latin + Devanagari and maps curated multilingual label tokens (`normalize._MULTILINGUAL_LABEL`) + conservative transliteration variants to canonical English; multilingual filler stopwords added (negation preserved); values/names/numbers/technical terms/code preserved. `FRIDAY_MEMORY_MULTILINGUAL=off` = Phase 3.2 baseline. Fixed two over-broad `intelligence.py` classifier patterns harming memory correctness.
+- **Focused tests (`tests/test_phase_3_3_multilingual_memory.py`, 21):** nine language pairs, transliteration, mixed scripts, ambiguous/unrelated no-false-match, negation/numbers/technical, cross-language correction, deletion, restart, private isolation, untrusted+budgeted block.
+- **Benchmark (`tests/phase_3_3_benchmark.json`):** nine-pair matrix, difficult distractors + multiple relevant; precision@5 **0.54** vs baseline **0.20**; recall@5 **0.81** vs **1.0**; latency 0.66 vs 0.23 ms/query.
+- **30-turn dry run (`tests/phase_3_3_dry_run.json`):** PASS; 0 model calls, 0 real system actions.
+- **Regression:** **pytest 2664 passed** (2643 + 21); ruff/compileall clean. **Roadmap 17/75 (22.67%); Phase 3 3/5.** Draft; not merged; Phase 3.4 not started.
+- **Finalization (matched threshold 0.10, top-5, same dataset):** precision **0.208 → 0.639**, recall **0.296 → 0.926**, F1 **0.272 → 0.852**; latency ~0.9 ms both. Fixed conservatively: Devanagari label inflections + filler stopwords, "es" stemming (languages→language), cross-script zero-trigram dilution. Held-out transliteration/queries verified; negation/names/numbers/technical/code preserved; correction/forget no stale; classifier fixes non-regressive. **pytest 2682 passed** (2664 + 18). Remaining: multi-attribute "languages" R0.5 (lexical limit).
