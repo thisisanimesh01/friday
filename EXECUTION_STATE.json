@@ -906,7 +906,7 @@
     "milestone": "3.1",
     "branch": "feat/friday-phase-3.1-advanced-memory-foundation",
     "baseline_main": "7374f8de2fbbb29fdc958d23baf5650ce1db5b8b",
-    "candidate_sha": "PENDING",
+    "candidate_sha": "467300ff5415926c6b2fae5133ca908a20fbdd6e",
     "scope": "Advanced Memory Foundation: structured record layer over existing local SQLite; stable uid, category, kind (explicit/inferred), provenance, timestamps, confidence, status; no parallel memory system; no new models/downloads/paid services/deps; one LLM call/turn",
     "storage": "additive transactional memory_records table in local.init_db under PRAGMA user_version (schema v1); idempotent; legacy data preserved; failed migration rolls back atomically",
     "lifecycle": "records.correct (supersede); normalized-content dedup; soft-delete cascade from conversation deletes; clear-all purge; epoch-based cache invalidation prevents stale reappearance",
@@ -919,6 +919,8 @@
     "regression": "pytest 2582 passed (2561 + 21); ruff (tests/) / compileall clean; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
     "limitations": "metadata/foundation only; 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model quality not measured",
-    "status": "draft; left unmerged for technical review; Phase 3.2 not started"
+    "status": "draft; candidate 467300f; PR-head exact-SHA CI 47666119701 SUCCESS; left unmerged for technical review; Phase 3.2 not started",
+    "ci_run_id": "47666119701",
+    "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47666119701"
   }
 }
