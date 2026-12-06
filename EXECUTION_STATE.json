@@ -1,7 +1,7 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.4 — Humour, Wit and Spontaneity (draft; not merged)",
-  "current_milestone_title": "Phase 2 — Human-like Personality / 2.4 Humour, Wit and Spontaneity",
+  "current_milestone": "Phase 2.5 — Human-like Personality Consolidation (draft; not merged)",
+  "current_milestone_title": "Phase 2 — Human-like Personality / 2.5 Consolidation",
   "completed_milestones": [
     "Phase 1",
     "H.1",
@@ -395,7 +395,7 @@
   },
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
-  "roadmap_progress": "13/75 milestones (17.33%); Phase 2 3/5 (60%); projected after 2.4 merge 14/75 (18.67%), Phase 2 4/5 (80%); multilingual checkpoint 5/5 conditionally closed",
+  "roadmap_progress": "14/75 milestones (18.67%); Phase 2 4/5 (80%); Phase 2.5 draft (PR #199); projected after 2.5 merge 15/75 (20%), Phase 2 5/5 (100%); multilingual checkpoint 5/5 conditionally closed",
   "milestone": "Phase 2 — Human-like Personality (number 4, id 20237574) OPEN (2/5 complete)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
@@ -848,7 +848,11 @@
       "isolation_regression": 53,
       "conversational": 65,
       "continuous_30_turn_production_path": true,
-      "languages": ["en", "hi", "hinglish"],
+      "languages": [
+        "en",
+        "hi",
+        "hinglish"
+      ],
       "streaming_chunk_boundaries": true,
       "quoted_technical_preservation": true
     },
@@ -858,5 +862,30 @@
     "ci_run_id": "47648307243",
     "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47648307243",
     "status": "draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started; exact-SHA CI success"
+  },
+  "phase_2_5": {
+    "issue": 198,
+    "pr": 199,
+    "milestone": 4,
+    "branch": "feat/friday-phase-2.5-personality-consolidation",
+    "baseline_main": "5053f20b0344d1bbb39b04a8449b64777283b176",
+    "candidate_sha": "cff2eb0487e1e47be3cba9d8991b26fe7818dc85",
+    "ci_run_id": "47655492121",
+    "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47655492121",
+    "scope": "final Human-like Personality consolidation; consolidate existing behaviour; no new capability, no architectural change, no new models/downloads, no paid services; one model call/turn",
+    "consolidation": "bounded session-local model-free repetition / robotic-acknowledgement detection over bounded earlier replies; concise anti-repetition / no-reflexive-follow-up guidance only when a real signal is present (zero overhead ordinary turns); complaint honoured immediately",
+    "consistency": "single _build_turn_messages guidance path used by both ask_friday_stream and ask_friday; identical guidance and honourific suppression",
+    "new_tests": {
+      "file": "tests/test_phase_2_5_consolidation.py",
+      "count": 16,
+      "continuous_30_turn_production_path": true,
+      "streaming_non_streaming_consistency": true
+    },
+    "dry_run": "30-turn simulated production-path (fake model, fail-closed isolation): PASS; 1 call/turn; 0 real system actions; 0 output diffs baseline-vs-candidate",
+    "metrics": "model calls 1/turn (unchanged); token overhead 0 ordinary turns, ~44 tokens only on repetition/robotic/complaint turns (clean 18-turn sample ~5 tokens/turn avg); guidance-assembly candidate 0.711 ms vs baseline 0.750 ms (fake model); live-model latency/quality not measured",
+    "regression": "pytest 2561 passed (2545 + 16); ruff (tests/) / compileall clean; order-independent; real system-changing calls = 0",
+    "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
+    "limitations": "small local models cap live adherence; live-stream characters filtered before display (not rewritten after); bounded nudge, not a guarantee of model style",
+    "status": "draft; left unmerged for final technical review; Phase 2 milestone #4 OPEN; Phase 3 not started; PR-head exact-SHA CI success"
   }
 }

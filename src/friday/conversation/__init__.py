@@ -1,5 +1,10 @@
 """FRIDAY conversation helpers (Phase 2.2 expression; 2.3 emotional cues; 2.4 humour)."""
 
+from friday.conversation.consolidation import (
+    RepetitionReport,
+    consolidation_guidance,
+    detect_repetition,
+)
 from friday.conversation.emotional_cues import (
     CueSource,
     EmotionalCue,
@@ -63,8 +68,11 @@ __all__ = [
     "ConversationalPreferences",
     "HonorificStreamFilter",
     "NegativeFeedback",
+    "RepetitionReport",
     "apply_turn",
     "assess_humour",
+    "consolidation_guidance",
+    "detect_repetition",
     "classify_turn",
     "contains_unsupported_human_experience",
     "correct_unsupported_claims",

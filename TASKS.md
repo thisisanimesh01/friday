@@ -105,3 +105,13 @@ explicit user decision (all Hinglish speech configurations rejected as "too arti
 - **Regression:** **pytest 2427 passed** (2388 + 39); ruff (`tests/`) / compileall clean; voices/STT/LLM/memory/authorization unchanged; isolation guard preserved.
 - **Manual evaluation:** `docs/phase_2_4_manual_conversation.md`. User to conduct; acceptance not claimed.
 - **Remaining (Phase 2.5 / later):** small-model humour/tone/honorific adherence; live-stream rewriting/buffering; advanced humour continuity. **Next: Phase 2.5 (not started).**
+
+## Phase 2.5 — Human-like Personality Consolidation (issue #198 / draft PR #199)
+
+- **Scope:** final *Human-like Personality* milestone — **consolidation** of existing behaviour; no new capability, no architectural change, no new models/downloads, no paid services; one model call/turn.
+- **Consolidation module:** `src/friday/conversation/consolidation.py` (bounded, session-local, model-free repetition / robotic-ack detection; concise anti-repetition / no-reflexive-follow-up guidance only when a real signal is present; complaint honoured immediately).
+- **Consistency:** single `_build_turn_messages` in `src/friday/brain.py` used by both `ask_friday_stream` and `ask_friday`; identical guidance and honourific suppression.
+- **Focused validation:** `tests/test_phase_2_5_consolidation.py` (16) incl. 30-turn production path (fake model). **30-turn simulated dry run** (fail-closed isolation, fake model; casual/technical/emotional/humour/corrections/topic-change/multilingual): PASS; 1 call/turn; 0 real system actions.
+- **Metrics (deterministic):** model calls 1/turn; token overhead 0 ordinary turns, ~44 tokens only on repetition turns (clean 18-turn sample ~5 tokens/turn avg); guidance-assembly candidate 0.711 ms vs baseline 0.750 ms (fake model); live-model latency/quality not measured.
+- **Regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`)/compileall clean; zero real system-changing calls.
+- **Candidate/CI:** `cff2eb0`; PR-head CI run `47655492121` SUCCESS. **Draft; left unmerged for final technical review; Phase 3 not started.**

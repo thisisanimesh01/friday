@@ -157,3 +157,14 @@
 - **Focused validation:** `tests/test_isolation_regression.py` (53) + `tests/test_phase_2_4_1_conversation.py` (65 incl. 30-turn production path, EN/HI/Hinglish, streaming, quoted/technical). Deterministic correctness separate from live-model adherence.
 - **Regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean; order-independent; zero real system-changing calls; 1 model call/turn; bounded prompt overhead.
 - **Limitations:** small-model live adherence; stream filtered before display; exact path unproven. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
+
+## Phase 2.5 — Human-like Personality Consolidation (issue #198 / draft PR #199)
+
+- **Scope:** final *Human-like Personality* milestone — **consolidates** existing behaviour (expression, emotional cues, humour/wit, honourific control, preferences, negative-feedback, humour continuity); no new capability, no architectural change, no new models/downloads, no paid services; one model call/turn.
+- **Consolidation:** `src/friday/conversation/consolidation.py` — bounded, session-local, model-free repetition / robotic-ack detection; concise guidance only when a real signal is present (zero overhead ordinary turns); complaint honoured immediately.
+- **Consistency:** single `_build_turn_messages` guidance path in `src/friday/brain.py` used by both streaming and non-streaming; identical guidance and honourific suppression.
+- **Focused validation:** `tests/test_phase_2_5_consolidation.py` (16) incl. 30-turn production path (fake model). **30-turn simulated dry run** (fail-closed isolation, fake model; casual/technical/emotional/humour/corrections/topic-change/multilingual): PASS; 1 call/turn; 0 real system actions.
+- **Metrics (deterministic):** model calls 1/turn; token overhead 0 ordinary turns, ~44 tokens only on repetition turns; guidance-assembly candidate 0.711 ms vs baseline 0.750 ms (fake model); live-model latency/quality not measured.
+- **Regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`)/compileall clean; zero real system-changing calls.
+- **Candidate/CI:** `cff2eb0`; PR-head CI run `47655492121` SUCCESS.
+- **Limitations:** small-model live adherence; stream filtered pre-display; bounded nudge. **Draft; left unmerged for final technical review; Phase 2 milestone #4 OPEN; Phase 3 not started.**
