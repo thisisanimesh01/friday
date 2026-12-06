@@ -48,7 +48,7 @@ def test_classify_desktop_intent_metadata_vs_visual():
 
 
 def test_privacy_guard_censors_protected_folder_window_title():
-    raw_title = "Finder - /Users/animeshyadav/Desktop/me and she/private_photos"
+    raw_title = "Finder - /Users/fridaydev/Desktop/me and she/private_photos"
     censored, is_sens = filter_sensitive_title(raw_title)
     assert is_sens is True
     assert "me and she" not in censored

@@ -481,6 +481,21 @@ def ask_friday_stream(
                 guidance += " " + _expr
         except Exception:  # noqa: BLE001 - expression guidance is best-effort
             pass
+    # Phase 2.3: concise, deterministic emotional-cue tone guidance (session-local,
+    # model-free). Personality/identity remain authoritative above; an inferred cue
+    # is never a confirmed state. Toggle (default on) enables matched
+    # baseline-vs-candidate measurement. Ordinary conversation stays one request.
+    if os.getenv("FRIDAY_EMOTIONAL_CUES", "on").strip().lower() not in (
+        "off", "0", "false", "no"
+    ):
+        try:
+            from friday.conversation import emotional_guidance, interpret_emotional_cue
+
+            _emo = emotional_guidance(interpret_emotional_cue(prompt, local_context))
+            if _emo:
+                guidance += " " + _emo
+        except Exception:  # noqa: BLE001 - emotional guidance is best-effort
+            pass
     hints = get_policy_hints(prompt)
     if hints:
         guidance += "\nLearned defaults, subordinate to current instructions: " + hints
@@ -602,7 +617,10 @@ def ask_friday(prompt, model: str | None = None):
                 timeout=OLLAMA_TIMEOUT,
             ) as response:
                 response.raise_for_status()
-                return response.json()["message"]["content"].split("</think>")[-1].strip()
+                content = response.json()["message"]["content"].split("</think>")[-1].strip()
+                from friday.conversation import correct_unsupported_claims, fix_honorific_expressions
+
+                return fix_honorific_expressions(correct_unsupported_claims(content))
         except Exception as exc:
             logger.warning("Local inference failed (%s).", type(exc).__name__)
     return PROVIDER_UNAVAILABLE

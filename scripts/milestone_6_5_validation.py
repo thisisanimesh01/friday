@@ -325,13 +325,13 @@ def run_all_scenarios():
     # Category D: Privacy & Security Guardrails (10 scenarios)
     # ─────────────────────────────────────────────────────────────────────────
     # 41: Protected folder 'me and she' lexical deny-by-default
-    ok_41 = is_path_permanently_protected("/Users/animeshyadav/Desktop/me and she")
+    ok_41 = is_path_permanently_protected("/Users/fridaydev/Desktop/me and she")
     record_scenario(41, "Privacy & Security", "Protected folder 'me and she' lexical check", ok_41, "Blocked: True")
 
     # 42: Protected folder case variations and encodings
     ok_42 = (
-        is_path_permanently_protected("/Users/animeshyadav/Desktop/ME AND SHE/secret.txt")
-        and is_path_permanently_protected("/Users/animeshyadav/Desktop/me_and_she/file.png")
+        is_path_permanently_protected("/Users/fridaydev/Desktop/ME AND SHE/secret.txt")
+        and is_path_permanently_protected("/Users/fridaydev/Desktop/me_and_she/file.png")
     )
     record_scenario(42, "Privacy & Security", "Protected folder case & separator variants", ok_42, "All variants blocked")
 

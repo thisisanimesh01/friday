@@ -20,6 +20,7 @@ __all__ = [
     "detect_style_feedback",
     "scan_feedback",
     "expression_guidance",
+    "fix_honorific_expressions",
 ]
 
 
@@ -171,3 +172,26 @@ def expression_guidance(turn_type: TurnType, feedbacks: list[StyleFeedback] | No
     }
     parts = [base] + [overrides[f] for f in (feedbacks or []) if f in overrides]
     return " ".join(p for p in parts if p)
+
+
+# ── Honorific formatting (Phase 2.3 minor correction) ────────────────────────
+# Prevent malformed honorific expressions ("You boss.", "Sir/Boss.", "You sir.")
+# while preserving occasional, natural use of the approved honorifics.
+_HONORIFIC_SLASH = re.compile(r"\b(sir|boss)\s*/\s*(?:sir|boss)\b", re.IGNORECASE)
+# Sentence-initial malformed address only ("You boss." / "You sir."); a mid-sentence
+# "thank you boss" is natural and intentionally left untouched.
+_YOU_HONORIFIC = re.compile(r"(?im)((?:^|(?<=[.!?]))\s*)you\s+(boss|sir)\b")
+
+
+def fix_honorific_expressions(text: str) -> str:
+    """Return ``text`` with malformed honorific expressions corrected.
+
+    Collapses doubled forms such as ``Sir/Boss`` to a single honorific and drops
+    a sentence-initial ``You`` before ``boss`` / ``sir``. Natural honorific use
+    elsewhere is preserved; this is not a personality rewrite.
+    """
+    if not text:
+        return text
+    text = _HONORIFIC_SLASH.sub(lambda m: m.group(1), text)
+    text = _YOU_HONORIFIC.sub(lambda m: m.group(1) + m.group(2), text)
+    return text

@@ -198,6 +198,7 @@ class ActionRegistry:
 
 # ── Audit Logging ─────────────────────────────────────────────────────────────
 AUDIT_LOG_FILE = Path.home() / "Library" / "Application Support" / "Friday" / "logs" / "macos_actions.jsonl"
+_DEFAULT_AUDIT_LOG_FILE = AUDIT_LOG_FILE
 
 
 def record_audit_log(
@@ -247,8 +248,21 @@ def record_audit_log(
             "error": error,
             "duration_s": round(duration_s, 4),
         }
-        AUDIT_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(AUDIT_LOG_FILE, "a", encoding="utf-8") as f:
+        # During automated-testing isolation, keep the real home audit log clean
+        # by redirecting only the *default* path to a temp file. An explicitly
+        # overridden AUDIT_LOG_FILE (e.g. a test tmp_path) is honoured as-is.
+        target_file = AUDIT_LOG_FILE
+        try:
+            from friday.isolation import is_test_mode
+
+            if is_test_mode() and target_file == _DEFAULT_AUDIT_LOG_FILE:
+                import tempfile
+
+                target_file = Path(tempfile.gettempdir()) / "friday_test_audit.jsonl"
+        except Exception:
+            pass
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(target_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
     except Exception as e:
         logger.debug(f"Failed to record audit log: {e}")

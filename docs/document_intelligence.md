@@ -83,6 +83,6 @@ friday --benchmark-doc "documents/report.pdf"
 
 ## Natural Language Routing
 
-- *"inspect document /Users/animeshyadav/Desktop/friday workspace/documents/notes.txt"*
-- *"summarize doc /Users/animeshyadav/Desktop/friday workspace/documents/sample.pdf"*
-- *"document summarize karo /Users/animeshyadav/Desktop/friday workspace/documents/report.pdf"*
+- *"inspect document /Users/fridaydev/Desktop/friday workspace/documents/notes.txt"*
+- *"summarize doc /Users/fridaydev/Desktop/friday workspace/documents/sample.pdf"*
+- *"document summarize karo /Users/fridaydev/Desktop/friday workspace/documents/report.pdf"*

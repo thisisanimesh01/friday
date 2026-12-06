@@ -1,5 +1,25 @@
 # FRIDAY Development Instructions
 
+## Mandatory Non-Disruptive Development & Test Isolation (permanent)
+
+All automated development, testing, CI, benchmarks and unattended dry runs must
+be non-disruptive. Never modify the user's physical macOS environment. Use
+simulated adapters and fail-closed isolation. Real physical system-control tests
+require separate explicit user authorization and supervised execution.
+
+- Never change the Mac's appearance, volume, mute state, brightness, Wi-Fi /
+  Bluetooth, apps, windows, Terminal, notifications, camera, microphone,
+  speakers, clipboard, power, or scheduled actions during development or testing.
+- Do not temporarily change a setting and restore it afterward. Prevent the
+  change entirely.
+- Auto approval does not authorize physical system actions.
+- The centralized guard in `src/friday/isolation.py` is enabled automatically
+  by `tests/conftest.py` (`FRIDAY_TEST_MODE=1`) and inherited by child
+  processes. Do not bypass it with direct agent shell commands.
+- Unknown or unclassified system-changing operations fail closed.
+- Physical integration tests are excluded from the default suite and require
+  explicit, separate, supervised user authorization.
+
 ## Permanent Privacy & Publication Policy
 
 Auto Approval authorizes routine development operations only, never unrestricted
