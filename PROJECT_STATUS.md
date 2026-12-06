@@ -216,7 +216,7 @@
 - **Finalization:** entity resolution accuracy **1.0** (8/8), coverage 1.0, false assoc 0, abstain 3/3; retrieval ON P0.352/R0.938/F1 0.582 vs OFF P0.333/R0.875/F1 0.546; boost no threshold bypass. Verified migration v1→v2 (legacy/rollback/future-reject), direct-API privacy fail-closed, explicit-only provenance, permanent forget (no indirect recall), correction/shared-delete/orphan cleanup, concurrency. **pytest 2714 passed** (2700 + 14). Pre-merge roadmap 18/75 (24%), Phase 3 3/5.
 - **MERGED:** PR #211 (squash) merge commit `8d144169f49477e8e903cbada557fcc9fac8139e`; issue #210 CLOSED; main CI run `47709144221` SUCCESS; post-merge pytest 2714 passed; ruff/compile clean. Roadmap 19/75 (25.33%); Phase 3 4/5 (80%). Phase 3.5 not started.
 
-## Phase 3.5 — Memory Consolidation (issue #213 / PR #214 — DRAFT, not merged)
+## Phase 3.5 — Memory Consolidation (issue #213 / PR #214 — MERGED)
 
 - **Consolidation:** conservative canonical-key grouping (preferences by label; exact content duplicates only); keep best (explicit/confidence/newest), supersede rest (history kept); verified permanent forget across all stores (fail closed).
 - **Index:** additive inverted index + bounded candidate selection + per-epoch cache; config `FRIDAY_MEMORY_INDEX`/`FRIDAY_MEMORY_MAX_CANDIDATES`; stale-safe (rebuild on epoch); fixed superseded-record fallback leak.
@@ -224,3 +224,4 @@
 - **60-turn dry run (`tests/phase_3_5_dry_run.json`):** 6 sessions, 3 restarts, 0 model calls, 0 system actions.
 - **Regression:** pytest 2725 passed (2714 + 11); ruff/compile clean. Roadmap 19/75 (25.33%); Phase 3 4/5. Draft; not merged. Phase 4 scope undefined (confirm before starting).
 - **Finalization:** incremental append index (alternating write→retrieve p50 1.4/3.9/30 ms at 100/1k/10k, 0 full rebuilds; broad warm 3/23/211 vs 8/68/717; update 222 ms at 10k; peak ~88 MB; parity 0 mismatches). Consolidation exact-key only (no distinct-entity merge); corrections no stale fallback; permanent forget all tables/caches; rollback/concurrency/privacy verified. Aggregation micro (TP/FP/FN) + macro (per-case) separated. pytest 2726 passed (2725 + 1). Roadmap 19/75 (25.33%), Phase 3 4/5.
+- **MERGED & CLOSED:** PR #214 (squash) merge commit `7f2d901c0b1f3ac22aa5123702bfb318f3bedd52`; issue #213 CLOSED; main CI run `47714346692` SUCCESS; post-merge pytest 2726 passed; ruff/compile clean. **Phase 3 complete (5/5); Roadmap 20/75 (26.67%).** Phase 4 scope undefined (confirm before starting).
