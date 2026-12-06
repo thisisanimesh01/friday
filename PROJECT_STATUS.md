@@ -178,7 +178,7 @@
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes transactional; future schema fails closed (no downgrade). **Deletion:** soft-delete excludes from active+caches but leaves residual rows; clear-all hard-deletes; no forensic erasure claimed (WAL/journal/backups out of scope).
 - **Limitations:** foundation/metadata only; 3.2–3.5 not implemented; live-model quality not measured. **MERGED** — PR #202 merge commit `5d27f36da4fee13278c5df5942cd0ab7145618ea`; issue #201 CLOSED; exact-main-SHA CI on `5d27f36` SUCCESS (run `47668341622`). **Phase 3.1 CLOSED.** Next: Phase 3.2 — Semantic Memory (not started).
 
-## Phase 3.2 — Semantic Memory (issue #204 / PR #205 — DRAFT, not merged)
+## Phase 3.2 — Semantic Memory (issue #204 / PR #205 — MERGED)
 
 - **Scope:** hybrid semantic retrieval/ranking layer over the existing store + Phase 3.1 records. No parallel memory system, no new model/download/paid service/dependency; retrieval model-free; one LLM call/turn unchanged; local & offline.
 - **Algorithm (`src/friday/memory/retrieval.py`):** lexical (token + char-trigram + bounded synonym lexicon + light stemming) + semantic (offline hashing-embedder cosine, centred) → `relevance = 0.6·sem + 0.4·lex`; ranked by `relevance·(0.6+0.4·confidence)·provenance·recency` (30-day half-life, floor 0.5). `MatchType` LEXICAL/EMBEDDER(approx)/HYBRID; `GENUINE_SEMANTIC_UNDERSTANDING=False`.
@@ -192,3 +192,4 @@
 - **Finalization verification (`tests/test_phase_3_2_finalization.py`, 19):** prompt-injection resistance, privacy gates incl. cache-access denial, deletion/correction + restart consistency, concurrent cache invalidation (no stale reads), token-budget enforcement, single retrieval/turn (no duplicate). Fixed one confirmed defect: retrieval-layer injection hardening (untrusted block neutralises instruction openers / role spoofing; stored content untouched).
 - **Hard benchmark (`tests/phase_3_2_benchmark_hard.json`):** difficult distractors + ambiguous queries + multiple relevant; precision@5 **0.46** vs baseline **0.23**; recall@5 **0.90** vs **0.95**.
 - **Regression:** **pytest 2643 passed** (2598 + 26 + 19); ruff (`tests/`)/compileall clean. **Milestone count reconciled:** Phase 3 = 5 defined (3.1–3.5), reported as 2/5 (40%).
+- **MERGED:** PR #205 squash merge commit `fdaf3f9477d43dc688934436e731d43378b278dd`; issue #204 CLOSED; exact-main-SHA CI run `47702004579` SUCCESS; post-merge **pytest 2643 passed**; ruff/compileall clean. Phase 3 2/5 (40%). Phase 3.3 not started.
