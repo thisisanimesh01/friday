@@ -617,7 +617,10 @@ def ask_friday(prompt, model: str | None = None):
                 timeout=OLLAMA_TIMEOUT,
             ) as response:
                 response.raise_for_status()
-                return response.json()["message"]["content"].split("</think>")[-1].strip()
+                content = response.json()["message"]["content"].split("</think>")[-1].strip()
+                from friday.conversation import correct_unsupported_claims, fix_honorific_expressions
+
+                return fix_honorific_expressions(correct_unsupported_claims(content))
         except Exception as exc:
             logger.warning("Local inference failed (%s).", type(exc).__name__)
     return PROVIDER_UNAVAILABLE

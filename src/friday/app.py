@@ -420,23 +420,47 @@ _DO_ANYTHING = ("do anything", "do something", "do something interesting", "do s
                 "say something", "tell me something", "i'm bored", "i am bored", "im bored")
 
 
-_FAREWELL = ("goodbye", "good bye", "bye", "good night", "goodnight", "alvida", "sayonara",
-             "see you", "later friday")
-# Non-executable shapes that merely mention a farewell must NOT terminate.
+_FAREWELL = ("goodbye", "good bye", "bye", "bye for now", "good night", "goodnight",
+             "see you", "see you later", "talk to you later", "i'm leaving now",
+             "end this session", "alvida", "sayonara", "phir milte hain", "later friday")
+# Non-executable shapes that merely mention a farewell must NOT terminate:
+# quotations, explanations / translations, hypotheticals, negated exit requests,
+# another person's farewell, and ambiguous requests for temporary space.
 _FAREWELL_GUARD = re.compile(
-    r"[\"'`“”‘’]|\b(?:what\s+does|what\s+is\s+the\s+meaning|meaning\s+of|matlab|"
+    r"[\"“”]|‘[^’]+’|(?:^|\s)'[^']+'(?=\s|$|[.,!?])"
+    r"|\b(?:what\s+does|what\s+is\s+the\s+meaning|meaning\s+of|matlab|"
     r"translate|anuvad|how\s+to\s+say|kehte\s+hain|explain|define|hypothetical|"
     r"what\s+if|suppose|imagine|agar|example|quote|quoted|say\s+the\s+word)\b"
+    r"|\b(?:i'?m\s+not|i\s+am\s+not|am\s+not|not\s+leaving|not\s+going|"
+    r"don'?t\s+say|do\s+not\s+say|never\s+say|not\s+yet|isn'?t\s+leaving|"
+    r"aren'?t\s+leaving|not\s+goodbye|not\s+bye)\b"
+    r"|\b(?:he|she|they|someone|everybody|everyone)\s+(?:said|says|told|say|tell)\b"
+    r"|\bmy\s+\w+\s+(?:said|says|told)\b"
+    r"|\bleave\s+me\s+alone\b"
     r"|मतलब|अनुवाद|कहते\s+हैं|समझाओ|अगर|मान\s+लो|उदाहरण",
     re.IGNORECASE,
 )
-# A farewell, optionally addressed to Friday / the assistant. "Good night" is a
-# social turn (not an unambiguous goodbye) and is intentionally excluded.
+# An unambiguous farewell, optionally addressed to Friday / the assistant, in
+# English, Devanagari Hindi or Romanized Hinglish. A bare "good night" is a
+# social turn (not an unambiguous goodbye) and is intentionally excluded; it is a
+# farewell only when addressed to Friday ("good night, Friday").
 _FAREWELL_RE = re.compile(
-    r"^(?:(?:good\s*bye|bye|alvida|sayonara|see\s+you|"
-    r"later|thank\s+you\s+and\s+goodbye|अलविदा|फिर\s+मिलेंगे|बाय)"
-    r"(?:\s+(?:friday|bot|assistant|फ़्राइडे|फ्राइडे))?|"
-    r"(?:friday|bot|assistant|फ़्राइडे|फ्राइडे)\s*,?\s*(?:good\s*bye|bye|alvida|बाय|अलविदा))$",
+    r"^(?:"
+    # Self-contained farewells (no addressee required).
+    r"(?:good\s*bye|bye|bye\s+for\s+now|see\s+you(?:\s+later)?|"
+    r"talk\s+to\s+you\s+later|i['’]?m\s+leaving\s+now|end\s+this\s+session|"
+    r"alvida|sayonara|phir\s+milte\s+hain|later|"
+    r"अलविदा|फिर\s+मिलेंगे|फिर\s+मिलते\s+हैं|बाय)"
+    r"(?:\s*,?\s*(?:friday|bot|assistant|फ़्राइडे|फ्राइडे))?"
+    r"|"
+    # "Good night" counts only when addressed to Friday.
+    r"good\s*night\s*,?\s*(?:friday|bot|assistant|फ़्राइडे|फ्राइडे)"
+    r"|"
+    # Addressee-first forms ("Friday, good night").
+    r"(?:friday|bot|assistant|फ़्राइडे|फ्राइडे)\s*,?\s*"
+    r"(?:good\s*bye|bye|good\s*night|see\s+you(?:\s+later)?|"
+    r"talk\s+to\s+you\s+later|alvida|बाय|अलविदा|phir\s+milte\s+hain)"
+    r")$",
     re.IGNORECASE,
 )
 _CONTRIBUTIONS = [
@@ -473,6 +497,20 @@ def is_farewell(user_input: str) -> bool:
     if not q or _FAREWELL_GUARD.search(q):
         return False
     return bool(_FAREWELL_RE.match(q))
+
+
+def postprocess_model_response(text: str) -> str:
+    """Apply narrow, deterministic expression safeguards to a model reply.
+
+    Corrects malformed honorifics and neutralises unsupported claims of physical
+    tiredness / bodily sensations / human experiences, while preserving the
+    approved personality, warmth and humour. No AI disclaimer is introduced.
+    """
+    if not text:
+        return text
+    from friday.conversation import correct_unsupported_claims, fix_honorific_expressions
+
+    return fix_honorific_expressions(correct_unsupported_claims(text))
 
 
 _HINGLISH_HINT = re.compile(
@@ -1053,7 +1091,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
                 print("\n")
-                response = "".join(response_chunks).strip()
+                response = postprocess_model_response("".join(response_chunks).strip())
                 # H.5: Hinglish / mixed responses use an honest text fallback
                 # (no rejected Hinglish speech); show a concise note once.
                 from friday.audio.multilingual import (
@@ -1106,7 +1144,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             display_response(response)
 
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
-            record_turn(response)
+            record_turn(postprocess_model_response(response))
 
 if __name__ == "__main__":
     run_friday()

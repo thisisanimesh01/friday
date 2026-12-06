@@ -1,6 +1,6 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.3 — Emotional Cue Understanding (DRAFT; PR pending)",
+  "current_milestone": "Phase 2.3 — Emotional Cue Understanding (FINAL CORRECTION; draft PR #194 pending merge authorization)",
   "current_milestone_title": "Phase 2 — Human-like Personality / 2.3 Emotional Cue Understanding",
   "completed_milestones": [
     "Phase 1",
@@ -8,7 +8,7 @@
     "H.2",
     "H.3"
   ],
-  "milestone_status": "milestone #4 (Phase 2) OPEN (2/5 milestones complete; 2.3 draft; 2.4–2.5 pending)",
+  "milestone_status": "milestone #4 (Phase 2) OPEN (2/5 milestones complete; 2.3 final correction; 2.4–2.5 pending)",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
@@ -16,7 +16,7 @@
     "h_3": "completed",
     "h_4": "conditionally_accepted_hinglish_deferred",
     "h_5": "blocked_genuine_bilingual_voice",
-    "phase_2": "in_progress (2/5; 2.1 and 2.2 merged; 2.3–2.5 pending)",
+    "phase_2": "in_progress (2/5; 2.1 and 2.2 merged; 2.3 final correction; 2.4–2.5 pending)",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
@@ -566,5 +566,61 @@
     "real_system_changing_calls": 0,
     "phase_2_3_preserved": true,
     "phase_2_4_started": false
+  },
+  "phase_2_3_final_correction": {
+    "issue": 193,
+    "pr": 194,
+    "milestone": 4,
+    "scope": "narrow correction only; emotional intelligence implementation not reopened",
+    "farewell_detection": {
+      "file": "src/friday/app.py",
+      "function": "is_farewell",
+      "supports": ["bye", "goodbye", "good night, Friday", "see you later", "talk to you later", "i'm leaving now", "end this session", "bye for now", "alvida", "phir milte hain"],
+      "languages": ["en", "hi", "hinglish"],
+      "prevents_exit_for": ["quoted", "hypothetical", "meaning questions", "negated exit", "another person's farewell", "temporary space (leave me alone for a while)"],
+      "bare_social_good_night_stays_social": true,
+      "new_model_calls": 0,
+      "single_natural_farewell": true,
+      "releases_session_resources": true,
+      "completes_authorized_speech_before_exit": true
+    },
+    "emotional_truthfulness": {
+      "file": "src/friday/conversation/truthfulness.py",
+      "functions": ["contains_unsupported_human_experience", "correct_unsupported_claims"],
+      "corrects": ["physical tiredness", "bodily sensations", "personal human experiences", "genuine human emotions"],
+      "repetitive_ai_disclaimers": false,
+      "personality_replaced": false,
+      "honest_and_neutral_preserved": true,
+      "wired_into": ["src/friday/app.py postprocess_model_response", "src/friday/brain.py ask_friday"]
+    },
+    "honorific_formatting": {
+      "file": "src/friday/conversation/expression.py",
+      "function": "fix_honorific_expressions",
+      "corrects": ["You boss.", "Sir/Boss.", "You sir."],
+      "natural_use_preserved": true
+    },
+    "acceptance_tests": {
+      "file": "tests/test_phase_2_3_final_correction.py",
+      "new_tests": 71,
+      "synthetic_scenarios_min": 40,
+      "covers": ["natural farewells", "farewell false positives", "en/hi/hinglish farewells", "clean session shutdown", "single-response guarantee", "emotional truthfulness", "honorific formatting", "neutral conversation preservation", "real CLI termination (isolated synthetic state)", "instrumented audio sink shutdown"],
+      "local_model_emotional_check": "bounded; skips without a local model; not a model-level guarantee"
+    },
+    "user_evaluation": {
+      "emotional_understanding": 8,
+      "natural_responses": 8,
+      "warmth_and_empathy": 8,
+      "sarcasm_understanding": 8,
+      "context_awareness": 9,
+      "personality": 8,
+      "response_speed": 9,
+      "overall_satisfaction": "not tested",
+      "average": 8.29,
+      "mac_disruption": "none, personally confirmed"
+    },
+    "regression": "pytest 2388 passed (2317 + 71); ruff (tests/) and compileall clean",
+    "non_disruptive_testing": "centralized isolation guard preserved; real system-changing calls = 0; physical integration excluded",
+    "limitations": "occasional excessive honorifics and unnecessary follow-up questions deferred to 2.4/2.5; small-model tone adherence; correctors apply to stored history and spoken text, live streamed characters are not rewritten (persona guidance is the real-time safeguard); isolation guard is not a complete OS sandbox",
+    "status": "draft; not merged; awaiting final merge authorization; milestone #4 OPEN; 2.4 not started"
   }
 }

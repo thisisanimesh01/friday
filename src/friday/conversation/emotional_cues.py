@@ -293,7 +293,8 @@ _GUIDANCE: dict[EmotionalCue, str] = {
         "Keep it calm and manageable; offer at most one practical next step; do not pile on."
     ),
     EmotionalCue.TIRED: (
-        "Keep the reply short and low-effort for the user; avoid extra complexity."
+        "Keep the reply short and low-effort for the user; do not claim you "
+        "feel physically tired yourself; stay warm without pretending."
     ),
     EmotionalCue.CONFUSED: "Explain clearly and patiently, one step at a time.",
     EmotionalCue.ANGRY: "Stay calm and neutral; do not be patronizing or match the heat.",
