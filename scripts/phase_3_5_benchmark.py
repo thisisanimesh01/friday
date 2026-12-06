@@ -138,6 +138,56 @@ def _consolidation() -> dict:
     return {"before": before, "after": after, "superseded": res["superseded"]}
 
 
+def _alternating(n: int) -> dict:
+    """Realistic write-then-retrieve loop: measures per-turn latency + rebuilds."""
+    _build(n)
+    retrieval.hybrid_retrieve("topic1 keyword1", top_k=5, min_relevance=0.05)  # warm
+    r0 = retrieval._FULL_REBUILDS
+    ms = []
+    for i in range(30):
+        store_memory(f"synthetic fact {n + i} uid{n + i} about topic{i % 50} keyword{i % 7}", "ok")
+        t0 = time.perf_counter()
+        retrieval.hybrid_retrieve(f"uid{n + i}", top_k=5, min_relevance=0.05)
+        ms.append((time.perf_counter() - t0) * 1000.0)
+    return {
+        "records": n,
+        "turns": len(ms),
+        "p50_ms": _pct(ms, 0.5),
+        "p95_ms": _pct(ms, 0.95),
+        "mean_ms": round(statistics.mean(ms), 2),
+        "full_rebuilds": retrieval._FULL_REBUILDS - r0,
+    }
+
+
+def _micro_macro() -> dict:
+    """True micro (TP/FP/FN totals) vs macro (per-case average) on a labelled set."""
+    _build(200)
+    labelled = []
+    for i in range(0, 200, 2):
+        cid = local.get_all()[i][0]
+        labelled.append((f"topic{i % 20} keyword{i % 5}", {cid}))
+    tp = fp = fn = 0
+    per_p, per_r = [], []
+    k = 5
+    for q, rel in labelled:
+        ret = [h.id for h in retrieval.hybrid_retrieve(q, config=retrieval.RetrievalConfig(index=True), top_k=k, min_relevance=0.05)]
+        rs = set(ret)
+        tp += len(rs & rel)
+        fp += len(rs - rel)
+        fn += len(rel - rs)
+        p = len(rs & rel) / len(rs) if rs else 0.0
+        r = len(rs & rel) / len(rel) if rel else 0.0
+        per_p.append(p); per_r.append(r)
+    micro_p = tp / (tp + fp) if (tp + fp) else 0.0
+    micro_r = tp / (tp + fn) if (tp + fn) else 0.0
+    micro_f = 2 * micro_p * micro_r / (micro_p + micro_r) if (micro_p + micro_r) else 0.0
+    return {
+        "tp": tp, "fp": fp, "fn": fn,
+        "micro": {"precision": round(micro_p, 4), "recall": round(micro_r, 4), "f1": round(micro_f, 4)},
+        "macro": {"precision": round(statistics.mean(per_p), 4), "recall": round(statistics.mean(per_r), 4)},
+    }
+
+
 def _reconcile(path: str, pair_field: str | None) -> dict:
     if not os.path.isfile(path):
         return {"file": os.path.basename(path), "missing": True}
@@ -191,10 +241,12 @@ def main() -> int:
             "separately. Synthetic only; isolated temp DB; fail-closed; offline."
         ),
         "latency": lat,
+        "alternating": [_alternating(n) for n in (100, 1000, 10000)],
         "peak_memory_mb": round(peak / (1024 * 1024), 2),
         "index_accuracy_parity": _accuracy_parity(),
         "consolidation": _consolidation(),
         "aggregation_reconciliation": {
+            "actual_micro_macro": _micro_macro(),
             "phase_3_3": _reconcile(os.path.join(os.path.dirname(__file__), "..", "tests", "phase_3_3_benchmark.json"), "doc_lang"),
             "phase_3_4": _reconcile(os.path.join(os.path.dirname(__file__), "..", "tests", "phase_3_4_benchmark.json"), None),
         },

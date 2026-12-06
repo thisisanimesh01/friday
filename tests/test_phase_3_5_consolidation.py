@@ -183,3 +183,18 @@ def test_schema_version_stable(temp_db):
     v = sqlite3.connect(temp_db).execute("PRAGMA user_version").fetchone()[0]
     assert v == 2
     assert local.schema_supported()
+
+
+def test_incremental_append_parity(temp_db):
+    for i in range(100):
+        _add(f"synthetic fact {i} about topic{i % 10}")
+    records.invalidate()
+    base = [h.id for h in hybrid_retrieve("topic5", config=retrieval.RetrievalConfig(index=True), top_k=5, min_relevance=0.05)]
+    # Append one row (write-then-retrieve) -> incremental append path.
+    _add("synthetic fact 100 about topic5")
+    records.invalidate()
+    after = [h.id for h in hybrid_retrieve("topic5", config=retrieval.RetrievalConfig(index=True), top_k=5, min_relevance=0.05)]
+    full = [h.id for h in hybrid_retrieve("topic5", config=retrieval.RetrievalConfig(index=False), top_k=5, min_relevance=0.05)]
+    # Incremental result matches a full scan exactly.
+    assert after == full
+    assert isinstance(base, list)

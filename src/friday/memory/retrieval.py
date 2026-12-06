@@ -421,9 +421,14 @@ def _match_type(sem_norm: float, lex: float, cfg: RetrievalConfig) -> str:
 _PREPROC_LOCK = __import__("threading").Lock()
 _PREPROC_SIG: Optional[tuple] = None
 _PREPROC_CANDS: list[dict] = []
+_PREPROC_IDS: list[int] = []
+_PREPROC_DB: Optional[str] = None
 # Lightweight inverted index: token -> candidate indices (built with the preproc
 # cache). Used for bounded candidate selection; rebuilt whenever the cache is.
 _INDEX: dict[str, list[int]] = {}
+# Count of full candidate rebuilds (observability/benchmark). Incremental appends
+# do not increment this.
+_FULL_REBUILDS: int = 0
 
 
 def _preprocess(emb_raw, text: str) -> tuple:
@@ -441,6 +446,30 @@ def _preprocess(emb_raw, text: str) -> tuple:
     return emb, set(tokenize(text)), char_trigrams(text)
 
 
+def _build_candidate(row, meta, status_by_source) -> Optional[dict]:
+    """Build one preprocessed candidate dict, or None if it must be skipped."""
+    conv_id, user, bot = row[0], row[1], row[2]
+    emb_raw, created_at = row[3], row[4]
+    rec = meta.get(conv_id)
+    if rec is not None and rec.status != records.Status.ACTIVE:
+        return None
+    st = status_by_source.get(conv_id)
+    if st is not None and st != records.Status.ACTIVE:
+        return None
+    content = rec.content if (rec is not None and rec.content) else (user or "")
+    emb, tokens, trigrams = _preprocess(emb_raw, content)
+    return {
+        "id": conv_id,
+        "user": content,
+        "bot": bot if isinstance(bot, str) else str(bot),
+        "emb": emb,
+        "tokens": tokens,
+        "trigrams": trigrams,
+        "created_at": created_at,
+        "record": rec,
+    }
+
+
 def _load_candidates() -> list[dict]:
     """Load candidate memories from SQLite with active-record metadata.
 
@@ -449,21 +478,58 @@ def _load_candidates() -> list[dict]:
     an *active-only* status check so a stale record can never resurrect a
     superseded or deleted memory. Results are cached per structural signature.
     """
-    global _PREPROC_SIG, _PREPROC_CANDS, _INDEX
+    global _PREPROC_SIG, _PREPROC_CANDS, _PREPROC_IDS, _PREPROC_DB, _INDEX, _FULL_REBUILDS
 
     rows = local.get_all()
     if not rows:
         with _PREPROC_LOCK:
-            _PREPROC_SIG, _PREPROC_CANDS, _INDEX = (0, 0, records.epoch()), [], {}
+            _PREPROC_SIG, _PREPROC_CANDS, _PREPROC_IDS, _PREPROC_DB, _INDEX = (0, 0, records.epoch()), [], [], local.DB, {}
         return []
 
-    sig = (len(rows), rows[-1][0], records.epoch())
+    ids = [r[0] for r in rows]
+    sig = (len(rows), ids[-1], records.epoch())
+
     with _PREPROC_LOCK:
-        if _PREPROC_SIG == sig and _PREPROC_CANDS:
+        if _PREPROC_SIG == sig and _PREPROC_CANDS and _PREPROC_DB == local.DB:
+            return list(_PREPROC_CANDS)
+        # Incremental append: same DB, existing prefix unchanged, rows only appended.
+        if (
+            _PREPROC_CANDS
+            and _PREPROC_DB == local.DB
+            and len(rows) > len(_PREPROC_CANDS)
+            and ids[: len(_PREPROC_CANDS)] == _PREPROC_IDS
+        ):
+            new_rows = rows[len(_PREPROC_CANDS):]
+            new_ids = {r[0] for r in new_rows}
+            meta: dict[int, records.MemoryRecord] = {}
+            status_by_source: dict[int, str] = {}
+            try:
+                for rec in records.list_records():
+                    sid = rec.source_conversation_id
+                    if sid not in new_ids:
+                        continue
+                    if rec.status == records.Status.ACTIVE:
+                        meta[sid] = rec
+                    if status_by_source.get(sid) != records.Status.ACTIVE:
+                        status_by_source[sid] = rec.status
+            except Exception:
+                meta, status_by_source = {}, {}
+            for row in new_rows:
+                cand = _build_candidate(row, meta, status_by_source)
+                if cand is None:
+                    continue
+                idx = len(_PREPROC_CANDS)
+                _PREPROC_CANDS.append(cand)
+                for tok in cand["tokens"]:
+                    _INDEX.setdefault(tok, []).append(idx)
+            _PREPROC_IDS = ids
+            _PREPROC_SIG = sig
+            _PREPROC_DB = local.DB
             return list(_PREPROC_CANDS)
 
-    # Map source_conversation_id -> active record (metadata only).
-    meta: dict[int, records.MemoryRecord] = {}
+    # Full rebuild (heavy work outside the lock).
+    _FULL_REBUILDS += 1
+    meta = {}
     try:
         for rec in records.active_records():
             if rec.source_conversation_id is not None:
@@ -471,9 +537,7 @@ def _load_candidates() -> list[dict]:
     except Exception:
         meta = {}
 
-    # Status of *any* record per conversation (active wins). A conversation whose
-    # only record is superseded/deleted must not leak via the text fallback.
-    status_by_source: dict[int, str] = {}
+    status_by_source = {}
     try:
         for rec in records.list_records():
             sid = rec.source_conversation_id
@@ -486,36 +550,12 @@ def _load_candidates() -> list[dict]:
 
     candidates: list[dict] = []
     for row in rows:
-        conv_id, user, bot = row[0], row[1], row[2]
-        emb_raw, created_at = row[3], row[4]
-        rec = meta.get(conv_id)
-        # If a structured record exists it must be active (belt-and-braces).
-        if rec is not None and rec.status != records.Status.ACTIVE:
-            continue
-        # A conversation whose only record is superseded/deleted must not leak.
-        st = status_by_source.get(conv_id)
-        if st is not None and st != records.Status.ACTIVE:
-            continue
-        # Prefer the active record's content: a correction supersedes the old
-        # record and writes new content under the same source conversation id, so
-        # the record content is authoritative and superseded text never leaks.
-        content = rec.content if (rec is not None and rec.content) else (user or "")
-        emb, tokens, trigrams = _preprocess(emb_raw, content)
-        candidates.append(
-            {
-                "id": conv_id,
-                "user": content,
-                "bot": bot if isinstance(bot, str) else str(bot),
-                "emb": emb,
-                "tokens": tokens,
-                "trigrams": trigrams,
-                "created_at": created_at,
-                "record": rec,
-            }
-        )
+        cand = _build_candidate(row, meta, status_by_source)
+        if cand is not None:
+            candidates.append(cand)
 
     with _PREPROC_LOCK:
-        _PREPROC_SIG, _PREPROC_CANDS = sig, candidates
+        _PREPROC_SIG, _PREPROC_CANDS, _PREPROC_IDS, _PREPROC_DB = sig, candidates, ids, local.DB
         _INDEX = {}
         for idx, cand in enumerate(candidates):
             for tok in cand["tokens"]:
