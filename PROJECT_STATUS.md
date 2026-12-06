@@ -178,7 +178,7 @@
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes transactional; future schema fails closed (no downgrade). **Deletion:** soft-delete excludes from active+caches but leaves residual rows; clear-all hard-deletes; no forensic erasure claimed (WAL/journal/backups out of scope).
 - **Limitations:** foundation/metadata only; 3.2–3.5 not implemented; live-model quality not measured. **MERGED** — PR #202 merge commit `5d27f36da4fee13278c5df5942cd0ab7145618ea`; issue #201 CLOSED; exact-main-SHA CI on `5d27f36` SUCCESS (run `47668341622`). **Phase 3.1 CLOSED.** Next: Phase 3.2 — Semantic Memory (not started).
 
-## Phase 3.2 — Semantic Memory (issue #204 / linked PR — DRAFT, not merged)
+## Phase 3.2 — Semantic Memory (issue #204 / PR #205 — DRAFT, not merged)
 
 - **Scope:** hybrid semantic retrieval/ranking layer over the existing store + Phase 3.1 records. No parallel memory system, no new model/download/paid service/dependency; retrieval model-free; one LLM call/turn unchanged; local & offline.
 - **Algorithm (`src/friday/memory/retrieval.py`):** lexical (token + char-trigram + bounded synonym lexicon + light stemming) + semantic (offline hashing-embedder cosine, centred) → `relevance = 0.6·sem + 0.4·lex`; ranked by `relevance·(0.6+0.4·confidence)·provenance·recency` (30-day half-life, floor 0.5). `MatchType` LEXICAL/EMBEDDER(approx)/HYBRID; `GENUINE_SEMANTIC_UNDERSTANDING=False`.

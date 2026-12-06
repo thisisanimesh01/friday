@@ -941,7 +941,7 @@
   },
   "phase_3_2": {
     "issue": 204,
-    "pr": "linked (draft; not merged)",
+    "pr": "#205 (draft; not merged)",
     "milestone": "3.2",
     "branch": "feat/friday-phase-3.2-semantic-memory",
     "baseline_main": "d15ca44c88f52b2eb0a4947c35a9c989c2cf3b81",

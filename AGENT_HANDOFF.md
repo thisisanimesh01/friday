@@ -177,7 +177,7 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes are transactional; future schema versions fail closed (no downgrade); soft-delete excludes from active+caches but leaves residual rows (no forensic erasure claimed; WAL/journal/backups out of scope).
 - **Next:** Phase 3.2 — Semantic Memory (not started; do not begin).
 
-## Phase 3.2 — Semantic Memory (issue #204 / linked PR — DRAFT, not merged)
+## Phase 3.2 — Semantic Memory (issue #204 / PR #205 — DRAFT, not merged)
 
 - **Status:** implemented + validated; **PR left unmerged**; **do not begin Phase 3.3.** Branch `feat/friday-phase-3.2-semantic-memory` from main `d15ca44`. Phase 3 in progress (3.1 done, 3.2 done pending merge, 3.3–3.5 not started). Roadmap **16/75 (21.33%)**.
 - **Implementation:** new `src/friday/memory/retrieval.py` (hybrid lexical+embedder retrieval, ranking by relevance/confidence/provenance/recency, bounded top-K + relevance threshold + token budget, fail-closed privacy gate, per-epoch preprocessing cache, untrusted-data prompt block). `memory_manager.retrieve_memory` re-ranked via hybrid engine (contract preserved) + new `hybrid_retrieve` / `build_memory_prompt_block` / `memory_context_token_cost`. `brain.handle_input` injects the bounded, sanitized, untrusted block. Model-free; no new deps/models/downloads; one LLM call/turn unchanged.
