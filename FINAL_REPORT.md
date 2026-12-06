@@ -203,3 +203,15 @@ audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged 
 - **Merge:** PR #199 **MERGED** (merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`); issue #198 **CLOSED**; exact-main-SHA CI on `e9b6308` **SUCCESS** (Ruff Lint / Pytest / Python Syntax). **Phase 2 milestone #4 CLOSED (5/5, 100%); roadmap 15/75 (20%).**
 - **Remaining limitations:** small-model live adherence; stream filtered pre-display; bounded nudge, not a model-style guarantee. **Next: Phase 3 — Advanced Memory (advanced multilingual semantic memory and relationship continuity) — not started; Phase 3.1 not yet broken down. Do not begin Phase 3.**
 
+## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — draft)
+
+- **Scope:** first Phase 3 milestone — structured *record* layer over the existing local SQLite store (no parallel system, no architectural change): stable `uid`, category, kind (explicit vs inferred), provenance, timestamps, bounded confidence, status (active/superseded/deleted); records link to `conversations` via `source_conversation_id`.
+- **Storage/migration:** additive, transactional `memory_records` table in `local.init_db` under `PRAGMA user_version` (v1); idempotent; legacy data preserved; failed migration rolls back atomically.
+- **Lifecycle:** `records.correct` (supersede), normalized-content dedup, soft-delete cascade from conversation deletes, clear-all purge, epoch-based cache invalidation (deleted/superseded cannot reappear).
+- **Privacy:** private-session / memory-disable / forget unchanged; memory-disabled = zero persistent writes; sensitive turns rejected; local/offline; no new models/downloads/paid/deps; one LLM call/turn unchanged (record layer model-free).
+- **Focused regression:** `tests/test_phase_3_1_memory_foundation.py` (21) — migration/rollback, legacy preservation, explicit vs inferred, identity, dedup, correction/supersede, soft-delete + stale-cache, delete/clear cascade, private & disabled isolation, sensitive rejection, malformed rows, corrupt-DB fail-closed, concurrency (20 threads), restart persistence.
+- **30-turn multi-session dry run:** 3 synthetic sessions, 2 restarts, fake model, fail-closed isolation — PASS; retrieval ~0.47 ms/query; ~86 KB single-file storage; 0 model calls in memory path; 0 prompt-token overhead; 0 real system actions.
+- **Full regression:** **pytest 2582 passed** (2561 + 21); ruff (`tests/`)/compileall clean; zero real system-changing calls.
+- **Privacy/hygiene:** synthetic data only; explicit staging allowlist; no `git add .`/`-A`; no logs/db/recordings/weights/venv committed.
+- **Remaining limitations:** metadata/foundation only — 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model conversational quality not measured (deterministic tests only). **Draft; left unmerged; Phase 3.2 not started.**
+

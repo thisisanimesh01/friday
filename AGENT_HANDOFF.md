@@ -165,3 +165,13 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`)/compileall clean.
 - **Candidate:** `cff2eb0`; final head `e188382`; PR-head CI run `47655492121` and final-head run `47655779698` SUCCESS; exact-main-SHA CI on merge `e9b6308` SUCCESS.
 - **Next:** Phase 3 — Advanced Memory (advanced multilingual semantic memory and relationship continuity) — **not started; do not begin**. No separate Phase 3.1 breakdown exists yet; 3.1 would be its first sub-milestone.
+
+## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — draft)
+
+- **Do not begin Phase 3.2.** PR #202 is a **draft, left unmerged** for technical review. Phase 3 milestone in progress (3.1 done, 3.2–3.5 not started).
+- **Scope:** structured record layer over the existing local SQLite store — stable `uid`, category, kind (explicit/inferred), provenance, timestamps, confidence, status (active/superseded/deleted). No parallel memory system; records link to `conversations` via `source_conversation_id`.
+- **Implementation:** `src/friday/memory/records.py` (domain: dedup, supersede/correct, soft-delete, epoch cache) + `src/friday/memory/local.py` (additive transactional `memory_records` table under `PRAGMA user_version`, record CRUD, delete-cascade) + minimal additive hooks in `src/friday/memory/memory_manager.py` (record on store, epoch bump on delete/clear/forget). Model-free; no new deps/models.
+- **Isolation:** unchanged fail-closed guard; standalone scripts MUST call `enable_isolation()` before importing `friday`. Physical tests excluded. FRIDAY process isolation, not an OS sandbox.
+- **Verify (safe, no real system calls):** `pytest tests/test_phase_3_1_memory_foundation.py tests/test_intelligent_memory.py tests/test_memory_privacy.py`.
+- **Regression:** **pytest 2582 passed** (2561 + 21); ruff (`tests/`)/compileall clean.
+- **Next:** technical review of PR #202; then Phase 3.2 — Semantic Memory (not started; do not begin).

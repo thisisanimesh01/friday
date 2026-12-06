@@ -12,10 +12,12 @@ explicit user decision (all Hinglish speech configurations rejected as "too arti
 - Reduction of repetitive questions and honorifics.
 - Preserve approved English personality; no regression.
 
-## Phase 3 — Advanced multilingual memory
-- Advanced multilingual semantic memory.
-- Relationship continuity across sessions.
-- Cross-language recall quality beyond current verified readback.
+## Phase 3 — Advanced Memory (in progress)
+- **3.1 Advanced Memory Foundation** — structured records (stable IDs, categories, provenance, timestamps, confidence), explicit vs inferred, correction/dedup/deletion, stale-cache safety, transactional migration. **Implemented (issue #201 / PR #202).**
+- **3.2 Semantic Memory** — advanced semantic retrieval/ranking. Not started.
+- **3.3 Multilingual Memory** — cross-language recall beyond current verified readback. Not started.
+- **3.4 Relationship & Context Continuity** — relationship continuity across sessions. Not started.
+- **3.5 Memory Consolidation** — consolidation/summarization into durable knowledge. Not started.
 
 ## Phase 4.4 — Advanced Hinglish speech recognition
 - Advanced Hinglish (code-switch) STT.

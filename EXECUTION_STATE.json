@@ -899,5 +899,26 @@
     "phase_2_status": "CLOSED (5/5, 100%)",
     "roadmap": "15/75 milestones (20%)",
     "next": "Phase 3 \u2014 Advanced Memory (advanced multilingual semantic memory and relationship continuity) \u2014 not started; Phase 3.1 not yet broken down; do not begin"
+  },
+  "phase_3_1": {
+    "issue": 201,
+    "pr": 202,
+    "milestone": "3.1",
+    "branch": "feat/friday-phase-3.1-advanced-memory-foundation",
+    "baseline_main": "7374f8de2fbbb29fdc958d23baf5650ce1db5b8b",
+    "candidate_sha": "PENDING",
+    "scope": "Advanced Memory Foundation: structured record layer over existing local SQLite; stable uid, category, kind (explicit/inferred), provenance, timestamps, confidence, status; no parallel memory system; no new models/downloads/paid services/deps; one LLM call/turn",
+    "storage": "additive transactional memory_records table in local.init_db under PRAGMA user_version (schema v1); idempotent; legacy data preserved; failed migration rolls back atomically",
+    "lifecycle": "records.correct (supersede); normalized-content dedup; soft-delete cascade from conversation deletes; clear-all purge; epoch-based cache invalidation prevents stale reappearance",
+    "privacy": "private-session/memory-disable/forget unchanged; memory-disabled = zero persistent writes; sensitive turns rejected; local/offline",
+    "new_tests": {
+      "file": "tests/test_phase_3_1_memory_foundation.py",
+      "count": 21
+    },
+    "dry_run": "30-turn multi-session (3 sessions, 2 restarts, fake model, fail-closed isolation): PASS; retrieval ~0.47 ms/query; ~86 KB storage; 0 model calls memory path; 0 prompt-token overhead; 0 real system actions",
+    "regression": "pytest 2582 passed (2561 + 21); ruff (tests/) / compileall clean; real system-changing calls = 0",
+    "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
+    "limitations": "metadata/foundation only; 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model quality not measured",
+    "status": "draft; left unmerged for technical review; Phase 3.2 not started"
   }
 }
