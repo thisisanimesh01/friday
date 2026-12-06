@@ -140,14 +140,14 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "6659af7 Phase 2.3: fail-closed macOS test isolation (issue #193)",
-  "candidate_sha": "6659af70b881548f6f79e418d014a1c4101e7f0d",
+  "last_commit": "b0221d6 Phase 2.3: final correction — farewell detection, emotional truthfulness, honorifics (issue #193)",
+  "candidate_sha": "b0221d6f5c304ad4acdf18d0eb57c8184792af4b",
   "main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "branch": "feat/friday-phase-2.3-emotional-cue-understanding",
   "issue": "#193 (open)",
   "pr": "#194 (draft)",
-  "ci": "success (run 47614834632 sha 6659af7: Ruff/Syntax/Pytest all SUCCESS)",
-  "updated": "2026-12-06T05:47:52Z",
+  "ci": "success (run 47618839297 sha b0221d6: Ruff Lint / Pytest / Python Syntax all SUCCESS)",
+  "updated": "2026-12-06T06:38:30Z",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -619,8 +619,9 @@
       "mac_disruption": "none, personally confirmed"
     },
     "regression": "pytest 2388 passed (2317 + 71); ruff (tests/) and compileall clean",
+    "exact_ci": "run 47618839297 sha b0221d6 SUCCESS (Ruff Lint / Pytest / Python Syntax)",
     "non_disruptive_testing": "centralized isolation guard preserved; real system-changing calls = 0; physical integration excluded",
     "limitations": "occasional excessive honorifics and unnecessary follow-up questions deferred to 2.4/2.5; small-model tone adherence; correctors apply to stored history and spoken text, live streamed characters are not rewritten (persona guidance is the real-time safeguard); isolation guard is not a complete OS sandbox",
-    "status": "draft; not merged; awaiting final merge authorization; milestone #4 OPEN; 2.4 not started"
+    "status": "draft; not merged; awaiting final merge authorization; milestone #4 OPEN; 2.4 not started; exact-SHA CI green"
   }
 }
