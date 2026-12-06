@@ -185,7 +185,7 @@ audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged 
 - **Full regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean.
 - **Performance:** 1 model call/turn; 0-token overhead on neutral/technical; bounded streaming buffer; latency not re-measured (guidance-only; Phase 2.4 showed no regression).
 - **Privacy/hygiene:** synthetic data only; explicit staging allowlist; no `git add .`/`-A`; no logs/db/recordings/weights/venv committed.
-- **Candidate SHA / exact-SHA CI:** recorded in `EXECUTION_STATE.json` after commit/push.
+- **Candidate SHA / exact-SHA CI:** candidate `3fb98dcd9379414874a523895adfd448206ec94b`; exact-SHA CI run **47648307243** (success: Ruff Lint / Pytest / Python Syntax).
 - **Remaining limitations:** small-model live adherence; stream filtered pre-display; exact escaped path unproven. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
 - **Safe targeted manual verification:** `pytest tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_phase_2_4_1_conversation.py` (no real system calls).
 

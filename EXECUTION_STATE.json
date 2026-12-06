@@ -854,8 +854,9 @@
     },
     "regression": "pytest 2545 passed (2427 + 53 + 65); ruff (new files) clean; compileall clean; order-independent; real system-changing calls = 0",
     "performance": "1 model call/turn; 0-token overhead neutral/technical; bounded streaming buffer; latency not re-measured (guidance-only; Phase 2.4 showed no regression)",
-    "candidate_sha": "pending (set after commit)",
-    "ci_run_id": "pending (set after push)",
-    "status": "draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started"
+    "candidate_sha": "3fb98dcd9379414874a523895adfd448206ec94b",
+    "ci_run_id": "47648307243",
+    "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47648307243",
+    "status": "draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started; exact-SHA CI success"
   }
 }
