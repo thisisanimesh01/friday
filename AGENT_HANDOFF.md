@@ -155,13 +155,13 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean.
 - **Next:** user conversational evaluation of the draft; then Phase 2.5 (not started).
 
-## Phase 2.5 — Agent Handoff (issue #198 / draft PR #199)
+## Phase 2.5 — Agent Handoff (issue #198 / PR #199 — MERGED)
 
-- **Do not merge; do not begin Phase 3.** PR #199 is a **draft, left unmerged** for final technical review. Phase 2 milestone #4 remains OPEN.
+- **MERGED; Phase 2 CLOSED; do not begin Phase 3.** PR #199 **MERGED** (merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`); issue #198 **CLOSED**; exact-main-SHA CI on `e9b6308` **SUCCESS** (Ruff Lint / Pytest / Python Syntax). Phase 2 milestone #4 **CLOSED (5/5, 100%)**; roadmap **15/75 (20%)**.
 - **Scope:** final *Human-like Personality* consolidation milestone. Consolidates existing behaviour (expression, emotional cues, humour/wit, honourific control, preferences, negative-feedback, humour continuity); no new capability, no architectural change, no new models/downloads, no paid services; one model call/turn.
 - **Implementation:** `src/friday/conversation/consolidation.py` (bounded, session-local, model-free repetition / robotic-ack detection; concise guidance only when a real signal is present; complaint honoured immediately) + `src/friday/brain.py` single `_build_turn_messages` used by both streaming and non-streaming (consistency).
 - **Isolation:** unchanged fail-closed guard (`src/friday/isolation.py`) + `scripts/safe_entrypoint.py`; standalone scripts MUST call `enable_isolation()` before importing `friday`. Physical tests excluded by default. FRIDAY process isolation, not an OS sandbox.
 - **Verify (safe, no real system calls):** `pytest tests/test_phase_2_5_consolidation.py tests/test_phase_2_4_1_conversation.py tests/test_isolation_enforcement.py tests/test_isolation_regression.py`.
 - **Regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`)/compileall clean.
-- **Candidate:** `cff2eb0`; PR-head CI run `47655492121` SUCCESS (Ruff Lint / Pytest / Python Syntax).
-- **Next:** final technical review of PR #199; merge authorization is separate. Phase 3 not started.
+- **Candidate:** `cff2eb0`; final head `e188382`; PR-head CI run `47655492121` and final-head run `47655779698` SUCCESS; exact-main-SHA CI on merge `e9b6308` SUCCESS.
+- **Next:** Phase 3 — Advanced Memory (advanced multilingual semantic memory and relationship continuity) — **not started; do not begin**. No separate Phase 3.1 breakdown exists yet; 3.1 would be its first sub-milestone.

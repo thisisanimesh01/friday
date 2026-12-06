@@ -158,7 +158,7 @@
 - **Regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean; order-independent; zero real system-changing calls; 1 model call/turn; bounded prompt overhead.
 - **Limitations:** small-model live adherence; stream filtered before display; exact path unproven. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
 
-## Phase 2.5 — Human-like Personality Consolidation (issue #198 / draft PR #199)
+## Phase 2.5 — Human-like Personality Consolidation (issue #198 / PR #199 — MERGED)
 
 - **Scope:** final *Human-like Personality* milestone — **consolidates** existing behaviour (expression, emotional cues, humour/wit, honourific control, preferences, negative-feedback, humour continuity); no new capability, no architectural change, no new models/downloads, no paid services; one model call/turn.
 - **Consolidation:** `src/friday/conversation/consolidation.py` — bounded, session-local, model-free repetition / robotic-ack detection; concise guidance only when a real signal is present (zero overhead ordinary turns); complaint honoured immediately.
@@ -167,4 +167,4 @@
 - **Metrics (deterministic):** model calls 1/turn; token overhead 0 ordinary turns, ~44 tokens only on repetition turns; guidance-assembly candidate 0.711 ms vs baseline 0.750 ms (fake model); live-model latency/quality not measured.
 - **Regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`)/compileall clean; zero real system-changing calls.
 - **Candidate/CI:** `cff2eb0`; PR-head CI run `47655492121` SUCCESS.
-- **Limitations:** small-model live adherence; stream filtered pre-display; bounded nudge. **Draft; left unmerged for final technical review; Phase 2 milestone #4 OPEN; Phase 3 not started.**
+- **Limitations:** small-model live adherence; stream filtered pre-display; bounded nudge. **MERGED** — PR #199 merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`; issue #198 CLOSED; exact-main-SHA CI on `e9b6308` SUCCESS. **Phase 2 milestone #4 CLOSED (5/5, 100%); roadmap 15/75 (20%).** Next: Phase 3 — Advanced Memory (not started; Phase 3.1 not yet broken down).
