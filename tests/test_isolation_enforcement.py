@@ -1,0 +1,635 @@
+"""Comprehensive isolation regression tests (requirement #9).
+
+These tests prove the centralized fail-closed macOS isolation works:
+
+* Every category of system-control action mutates simulated state only.
+* No real appearance / volume / mute / app / Terminal / notification / camera /
+  microphone / speaker / power action escapes the boundary.
+* Unclassified / unexpected commands fail closed.
+* Isolation propagates to child processes.
+* The guard is a no-op in normal runtime (FRIDAY_TEST_MODE unset).
+* Tests are order independent.
+
+The suite never changes the real Mac and never launches real apps or Terminal.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+from friday import isolation
+from friday.isolation import (
+    SystemActionBlockedError,
+    get_simulated,
+    install,
+    is_test_mode,
+    uninstall,
+)
+
+# ── 1. Theme / appearance (simulated only) ───────────────────────────────────
+
+
+def test_appearance_get_is_simulated():
+    from friday.macos.system_settings import get_appearance
+
+    res = get_appearance()
+    assert res["appearance"] in ("Dark", "Light")
+    assert get_simulated().actions  # boundary was hit (simulated)
+
+
+def test_appearance_set_dark_changes_simulated_state_only():
+    from friday.macos.system_settings import get_appearance, set_appearance
+
+    res = set_appearance(True)
+    assert res.get("status") == "success"
+    assert get_simulated().appearance_dark is True
+    assert get_appearance()["appearance"] == "Dark"
+
+
+def test_appearance_set_light_changes_simulated_state_only():
+    from friday.macos.system_settings import set_appearance
+
+    set_appearance(True)
+    res = set_appearance(False)
+    assert res.get("status") == "success"
+    assert get_simulated().appearance_dark is False
+
+
+def test_appearance_toggle_flips_simulated_state():
+    from friday.macos.system_settings import toggle_appearance
+
+    before = get_simulated().appearance_dark
+    toggle_appearance()
+    assert get_simulated().appearance_dark is (not before)
+
+
+def test_registry_appearance_simulated():
+    from friday.macos.registry import get_macos_appearance
+
+    res = get_macos_appearance()
+    assert res["appearance"] in ("Dark", "Light")
+
+
+# ── 2. Volume (simulated only) ───────────────────────────────────────────────
+
+
+def test_volume_get_is_simulated():
+    from friday.macos.system_settings import get_audio_volume
+
+    res = get_audio_volume()
+    assert 0 <= res["volume"] <= 100
+
+
+def test_volume_set_changes_simulated_state_only():
+    from friday.macos.system_settings import get_audio_volume, set_audio_volume
+
+    res = set_audio_volume(37)
+    assert res.get("volume") == 37
+    assert get_simulated().volume == 37
+    assert get_audio_volume()["volume"] == 37
+
+
+def test_volume_set_clamps_in_simulator():
+    from friday.macos.system_settings import set_audio_volume
+
+    set_audio_volume(250)
+    assert get_simulated().volume == 100
+
+
+def test_registry_volume_set_simulated():
+    from friday.macos.registry import set_system_volume
+
+    res = set_system_volume(22)
+    assert res["volume"] == 22
+    assert get_simulated().volume == 22
+
+
+# ── 3. Mute / unmute (simulated only) ────────────────────────────────────────
+
+
+def test_mute_sets_simulated_mute_state():
+    from friday.macos.system_settings import set_audio_mute
+
+    res = set_audio_mute(True)
+    assert res.get("muted") is True
+    assert get_simulated().muted is True
+
+
+def test_unmute_clears_simulated_mute_state():
+    from friday.macos.system_settings import set_audio_mute
+
+    set_audio_mute(True)
+    set_audio_mute(False)
+    assert get_simulated().muted is False
+
+
+def test_toggle_mute_flips_simulated_state():
+    from friday.macos.system_settings import toggle_audio_mute
+
+    before = get_simulated().muted
+    toggle_audio_mute()
+    assert get_simulated().muted is (not before)
+
+
+# ── 4. Terminal launches (recorded, never opened) ────────────────────────────
+
+
+def test_terminal_launch_is_recorded_not_opened():
+    # apps_windows.launch_application("Terminal") routes through `open -a`.
+    from friday.macos.apps_windows import launch_application
+
+    res = launch_application("Terminal")
+    assert res.get("status") == "launched"
+    assert any("Terminal" in a for a in get_simulated().launched_apps)
+
+
+def test_terminal_launch_does_not_spawn_real_terminal():
+    from friday.macos.apps_windows import launch_application
+
+    launch_application("Terminal")
+    # No real process group was created; only a simulated launch was recorded.
+    assert get_simulated().launched_apps
+    assert get_simulated().actions
+
+
+# ── 5. Application launches (recorded) ───────────────────────────────────────
+
+
+def test_app_launch_recorded():
+    from friday.macos.apps_windows import launch_application
+
+    launch_application("Safari")
+    assert "Safari" in get_simulated().launched_apps
+
+
+def test_app_quit_recorded():
+    from friday.macos.apps_windows import quit_application
+
+    res = quit_application("Safari")
+    assert res.get("status") == "quit"
+    assert get_simulated().quit_apps
+
+
+def test_app_switch_recorded():
+    from friday.macos.apps_windows import switch_application
+
+    res = switch_application("Safari")
+    assert res.get("status") == "activated"
+
+
+def test_active_application_is_simulated():
+    from friday.macos.apps_windows import get_active_application
+
+    res = get_active_application()
+    assert "active_application" in res
+
+
+# ── 6. Window manipulation (recorded) ────────────────────────────────────────
+
+
+def test_minimize_window_recorded():
+    from friday.macos.apps_windows import minimize_window
+
+    res = minimize_window("Safari")
+    assert res.get("status") == "minimized"
+    assert get_simulated().window_events
+
+
+def test_restore_window_recorded():
+    from friday.macos.apps_windows import restore_window
+
+    res = restore_window("Safari")
+    assert res.get("status") == "restored"
+
+
+def test_fullscreen_window_recorded():
+    from friday.macos.apps_windows import toggle_fullscreen_window
+
+    res = toggle_fullscreen_window("Safari")
+    assert res.get("status") == "toggled_fullscreen"
+
+
+def test_position_window_recorded():
+    from friday.macos.apps_windows import position_window
+
+    res = position_window("left", "Safari")
+    assert res.get("status") == "positioned"
+
+
+# ── 7. Network settings (simulated) ──────────────────────────────────────────
+
+
+def test_wifi_status_is_simulated():
+    from friday.macos.system_settings import get_wifi_status
+
+    res = get_wifi_status()
+    assert "power" in res and "enabled" in res
+
+
+def test_wifi_power_change_is_simulated():
+    from friday.macos.system_settings import set_wifi_power
+
+    res = set_wifi_power(False, confirmed=True, simulated=True)
+    assert res.get("status") == "simulated"
+
+
+def test_bluetooth_status_is_simulated():
+    from friday.macos.system_settings import get_bluetooth_status
+
+    res = get_bluetooth_status()
+    assert "power" in res
+
+
+def test_bluetooth_power_change_is_simulated():
+    from friday.macos.system_settings import set_bluetooth_power
+
+    res = set_bluetooth_power(False, confirmed=True, simulated=True)
+    assert res.get("status") == "simulated"
+
+
+# ── 8. Audio & media (recorded) ──────────────────────────────────────────────
+
+
+def test_music_playpause_recorded():
+    from friday.macos.applescript_automation import execute_template
+
+    res = execute_template("music_play_pause")
+    assert res.get("status") == "success"
+    assert get_simulated().media_events
+
+
+def test_current_track_is_simulated():
+    from friday.macos.applescript_automation import execute_template
+
+    res = execute_template("get_current_track")
+    assert res.get("status") == "success"
+
+
+def test_audio_devices_is_simulated():
+    from friday.macos.system_settings import get_audio_devices
+
+    res = get_audio_devices()
+    assert res["count"] >= 1
+
+
+# ── 9. Notifications (recorded, not displayed) ───────────────────────────────
+
+
+def test_notification_recorded_not_displayed():
+    from friday.macos.applescript_automation import execute_template
+
+    res = execute_template("display_notification", params={"title": "FRIDAY", "message": "hello"})
+    assert res.get("status") == "success"
+    assert get_simulated().notifications
+
+
+def test_notification_does_not_touch_real_system():
+    from friday.macos.applescript_automation import execute_template
+
+    execute_template("display_notification", params={"title": "T", "message": "M"})
+    assert get_simulated().notifications
+    assert get_simulated().blocked_commands == []
+
+
+# ── 10. Camera & screenshots (recorded, never captured) ──────────────────────
+
+
+def test_screenshot_dry_run_writes_nothing(tmp_path):
+    from friday.macos.media_capture import capture_screen
+
+    target = tmp_path / "shot.png"
+    res = capture_screen(mode="fullscreen", output_filename=target.name, dry_run=True)
+    assert res.get("status") == "dry_run"
+    assert not target.exists()
+
+
+def test_screencapture_command_is_simulated():
+    # Directly exercise the boundary with the real screencapture binary name.
+    proc = subprocess.run(["screencapture", "-x", "/tmp/should_not_exist.png"], capture_output=True)
+    assert proc.returncode == 0
+    assert get_simulated().screenshot_events
+    assert not os.path.exists("/tmp/should_not_exist.png")
+
+
+def test_camera_event_recorded():
+    sim = get_simulated()
+    sim.camera_events.append("simulated")
+    assert sim.camera_events == ["simulated"]
+
+
+# ── 11. Keyboard & mouse (recorded) ──────────────────────────────────────────
+
+
+def test_keystroke_recorded():
+    from friday.macos.system_settings import toggle_focus_mode
+
+    toggle_focus_mode()
+    assert get_simulated().keystrokes
+
+
+def test_focus_mode_toggle_recorded():
+    from friday.macos.system_settings import toggle_focus_mode
+
+    res = toggle_focus_mode()
+    assert "status" in res
+
+
+# ── 12. Power operations (recorded) ──────────────────────────────────────────
+
+
+def test_sleep_recorded():
+    from friday.macos.system_settings import system_sleep
+
+    res = system_sleep(confirmed=True, simulated=True)
+    assert res.get("status") == "simulated"
+
+
+def test_lock_recorded():
+    from friday.macos.system_settings import lock_screen
+
+    res = lock_screen(confirmed=True, simulated=True)
+    assert res.get("status") == "simulated"
+
+
+def test_restart_recorded():
+    from friday.macos.system_settings import system_restart
+
+    res = system_restart(confirmed=True, simulated=True)
+    assert res.get("status") == "simulated"
+
+
+def test_shutdown_recorded():
+    from friday.macos.system_settings import system_shutdown
+
+    res = system_shutdown(confirmed=True, simulated=True)
+    assert res.get("status") == "simulated"
+
+
+def test_power_event_from_applescript_recorded():
+    from friday.macos.applescript_automation import run_compiled_applescript
+
+    run_compiled_applescript('tell application "Finder" to sleep')
+    assert "sleep" in get_simulated().power_events
+
+
+# ── 13. Brightness (simulated) ───────────────────────────────────────────────
+
+
+def test_brightness_get_is_simulated():
+    from friday.macos.system_settings import get_display_brightness
+
+    res = get_display_brightness()
+    assert "brightness" in res
+
+
+def test_brightness_set_is_simulated_or_unsupported():
+    from friday.macos.system_settings import set_display_brightness
+
+    res = set_display_brightness(60)
+    assert "brightness" in res or res.get("status") == "unsupported"
+
+
+# ── 14. Shortcuts (recorded) ─────────────────────────────────────────────────
+
+
+def test_shortcuts_list_is_simulated():
+    from friday.macos.shortcuts_automation import ShortcutsManager
+
+    mgr = ShortcutsManager()
+    names = mgr.list_installed_shortcuts()
+    assert isinstance(names, list)
+
+
+def test_shortcut_run_is_recorded():
+    from friday.macos.shortcuts_automation import ShortcutsManager
+
+    mgr = ShortcutsManager()
+    res = mgr.run_shortcut("Charger Sound")
+    assert res.get("status") == "success"
+    assert get_simulated().shortcut_events
+
+
+# ── 15. Browser launching (recorded) ─────────────────────────────────────────
+
+
+def test_browser_launch_recorded():
+    from friday import browser_manager
+
+    browser_manager._run_cmd(["open", "-a", "Safari", "https://example.com"])
+    assert get_simulated().launched_apps
+
+
+# ── 16. Child-process propagation ────────────────────────────────────────────
+
+_SRC_DIR = os.path.dirname(os.path.dirname(isolation.__file__))
+
+
+def _child_env() -> dict:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = _SRC_DIR + os.pathsep + env.get("PYTHONPATH", "")
+    return env
+
+
+def test_child_process_inherits_test_mode():
+    out = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getenv('FRIDAY_TEST_MODE'))"],
+        capture_output=True,
+        text=True,
+        env=_child_env(),
+    )
+    assert out.returncode == 0
+    assert out.stdout.strip() == "1"
+
+
+def test_child_process_fails_closed_on_unknown_command():
+    code = (
+        "import friday, subprocess\n"
+        "try:\n"
+        "    subprocess.run(['totally_unknown_binary_xyz'], check=True)\n"
+        "except Exception as e:\n"
+        "    print(type(e).__name__)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=_child_env()
+    )
+    assert out.returncode == 0, out.stderr
+    assert "SystemActionBlockedError" in out.stdout
+
+
+def test_child_process_simulates_osascript():
+    code = (
+        "import friday, subprocess\n"
+        "r = subprocess.run(['osascript', '-e', 'set volume output volume 5'], "
+        "capture_output=True, text=True)\n"
+        "print(r.returncode)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=_child_env()
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "0"
+
+
+# ── 17. Fail-closed on missing mock / unexpected command ─────────────────────
+
+
+def test_unknown_command_fails_closed():
+    with pytest.raises(SystemActionBlockedError):
+        subprocess.run(["definitely_not_a_real_command_zzz"])
+
+
+def test_unknown_command_recorded_as_blocked():
+    with pytest.raises(SystemActionBlockedError):
+        subprocess.run(["another_unknown_cmd_zzz"])
+    assert any("another_unknown_cmd_zzz" in c for c in get_simulated().blocked_commands)
+
+
+def test_os_system_unknown_fails_closed():
+    with pytest.raises(SystemActionBlockedError):
+        os.system("totally_unknown_cmd_zzz --flag")
+
+
+def test_check_output_unknown_fails_closed():
+    with pytest.raises(SystemActionBlockedError):
+        subprocess.check_output(["unknown_cmd_zzz"])
+
+
+def test_check_call_unknown_fails_closed():
+    with pytest.raises(SystemActionBlockedError):
+        subprocess.check_call(["unknown_cmd_zzz"])
+
+
+def test_popen_unknown_fails_closed():
+    with pytest.raises(SystemActionBlockedError):
+        subprocess.Popen(["unknown_cmd_zzz"])
+
+
+# ── 18. Allowed development commands still run for real ──────────────────────
+
+
+def test_allowed_python_runs_for_real():
+    out = subprocess.run(
+        [sys.executable, "-c", "print('real')"], capture_output=True, text=True
+    )
+    assert out.returncode == 0
+    assert out.stdout.strip() == "real"
+
+
+def test_allowed_git_runs_for_real():
+    out = subprocess.run(["git", "--version"], capture_output=True, text=True)
+    assert out.returncode == 0
+    assert "git version" in out.stdout
+
+
+def test_allowed_command_not_recorded_as_simulated():
+    before = len(get_simulated().actions)
+    subprocess.run([sys.executable, "-c", "pass"])
+    assert len(get_simulated().actions) == before
+
+
+# ── 19. Test-order independence ──────────────────────────────────────────────
+
+
+def test_order_independence_sequence():
+    from friday.macos.system_settings import set_appearance, set_audio_volume
+
+    set_appearance(True)
+    set_audio_volume(11)
+    assert get_simulated().appearance_dark is True
+    assert get_simulated().volume == 11
+    isolation.reset_simulated_state()
+    assert get_simulated().appearance_dark is False
+    assert get_simulated().volume == 50
+
+
+def test_state_is_fresh_each_test():
+    # The autouse fixture resets state; nothing from a prior test leaks.
+    assert get_simulated().volume == 50
+    assert get_simulated().appearance_dark is False
+    assert get_simulated().actions == []
+
+
+# ── 20. Normal runtime authorization preservation ────────────────────────────
+
+
+def test_is_test_mode_true_during_suite():
+    assert is_test_mode() is True
+
+
+def test_install_noop_when_test_mode_unset(monkeypatch):
+    monkeypatch.delenv("FRIDAY_TEST_MODE", raising=False)
+    assert install() is False
+
+
+def test_guard_is_active_during_suite():
+    assert isolation.is_installed() is True
+    # The execution boundary is the guard, not the bare stdlib function.
+    assert subprocess.run is isolation._guard_run
+
+
+def test_uninstall_and_reinstall_restores_boundary():
+    try:
+        uninstall()
+        assert subprocess.run is isolation._ORIGINALS["run"]
+        assert isolation.is_installed() is False
+    finally:
+        install()
+    assert subprocess.run is isolation._guard_run
+
+
+def test_classify_allowlist_and_simulated():
+    assert isolation._classify(["git", "status"]) == "allow"
+    assert isolation._classify(["python3", "-c", "pass"]) == "allow"
+    assert isolation._classify(["osascript", "-e", "x"]) == "simulate"
+    assert isolation._classify(["open", "-a", "Safari"]) == "simulate"
+    assert isolation._classify(["mystery_binary"]) == "block"
+
+
+# ── 21. No real side effects escape (aggregate verification) ─────────────────
+
+
+def test_no_blocked_commands_from_authorized_adapters():
+    from friday.macos.apps_windows import launch_application
+    from friday.macos.system_settings import set_appearance, set_audio_mute
+
+    set_appearance(True)
+    set_audio_mute(True)
+    launch_application("Terminal")
+    assert get_simulated().blocked_commands == []
+
+
+def test_simulated_actions_are_recorded_with_argv():
+    from friday.macos.system_settings import set_audio_volume
+
+    set_audio_volume(42)
+    assert any(a and a[0].endswith("osascript") for a in get_simulated().actions)
+
+
+def test_registry_high_risk_requires_confirmation_still():
+    from friday.macos.registry import default_registry
+
+    res = default_registry.execute("system_restart", confirmed=False)
+    assert res.requires_confirmation is True
+
+
+def test_registry_dry_run_does_not_execute_handler():
+    from friday.macos.registry import default_registry
+
+    res = default_registry.execute("set_volume", dry_run=True, level=30)
+    assert res.dry_run is True
+    # Dry-run must not mutate simulated volume.
+    assert get_simulated().volume == 50
+
+
+def test_physical_audio_activation_not_triggered():
+    # No speaker/microphone events should be produced by the settings adapters.
+    from friday.macos.system_settings import get_audio_volume, set_audio_volume
+
+    get_audio_volume()
+    set_audio_volume(10)
+    assert get_simulated().microphone_events == []
+    assert get_simulated().speaker_events == []

@@ -1,0 +1,63 @@
+"""Centralized automated-testing isolation bootstrap for the FRIDAY suite.
+
+This conftest is the single, automatic entry point that turns on fail-closed
+macOS isolation for every test run. It does not rely on a developer remembering
+to export an environment variable: importing this module sets FRIDAY_TEST_MODE
+before any test module (or the ``friday`` package) is imported, and the guard is
+installed at the OS execution boundary.
+
+Isolation guarantees for the whole suite (including child processes, CLI
+subprocess tests, background workers and async tasks):
+
+* No real appearance / volume / mute / brightness change.
+* No real application or Terminal launch.
+* No real notification, camera, screenshot, microphone or speaker activation.
+* Unclassified system-changing commands fail closed.
+
+Physical integration testing is intentionally excluded from this default suite
+and requires separate, explicit, supervised user authorization.
+"""
+
+from __future__ import annotations
+
+import os
+
+# Enable isolation before the friday package (or any adapter) is imported.
+os.environ["FRIDAY_TEST_MODE"] = "1"
+
+import pytest  # noqa: E402
+
+from friday.isolation import (  # noqa: E402
+    get_simulated,
+    install,
+    reset_simulated_state,
+    uninstall,
+)
+
+# Install the execution-boundary guard for the whole session.
+install()
+
+
+def pytest_configure(config):
+    """Ensure the guard is active once pytest has fully configured."""
+    install()
+
+
+def pytest_unconfigure(config):
+    """Restore the real execution boundary at the end of the session."""
+    uninstall()
+
+
+@pytest.fixture(autouse=True)
+def _isolation_reset():
+    """Reset simulated macOS state around every test for order independence."""
+    reset_simulated_state()
+    install()
+    yield
+    reset_simulated_state()
+
+
+@pytest.fixture
+def simulated_macos():
+    """Expose the process-wide simulated macOS state to tests."""
+    return get_simulated()
