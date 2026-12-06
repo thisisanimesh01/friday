@@ -434,18 +434,33 @@ def _child_env() -> dict:
     return env
 
 
-def test_child_process_inherits_test_mode():
-    out = subprocess.run(
-        [sys.executable, "-c", "import os; print(os.getenv('FRIDAY_TEST_MODE'))"],
+def _run_child_script(tmp_path, code: str) -> subprocess.CompletedProcess:
+    """Run ``code`` in a child Python via a temp *script file*.
+
+    The guard rejects ``python -c`` payloads that contain nested-execution
+    tokens (a child could otherwise escape via ``os.system``/``subprocess``).
+    Running from a file keeps the child-process isolation assertions intact
+    without weakening the boundary.
+    """
+    script = tmp_path / "child_probe.py"
+    script.write_text(code, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(script)],
         capture_output=True,
         text=True,
         env=_child_env(),
+    )
+
+
+def test_child_process_inherits_test_mode(tmp_path):
+    out = _run_child_script(
+        tmp_path, "import os\nprint(os.getenv('FRIDAY_TEST_MODE'))\n"
     )
     assert out.returncode == 0
     assert out.stdout.strip() == "1"
 
 
-def test_child_process_fails_closed_on_unknown_command():
+def test_child_process_fails_closed_on_unknown_command(tmp_path):
     code = (
         "import friday, subprocess\n"
         "try:\n"
@@ -453,23 +468,19 @@ def test_child_process_fails_closed_on_unknown_command():
         "except Exception as e:\n"
         "    print(type(e).__name__)\n"
     )
-    out = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, env=_child_env()
-    )
+    out = _run_child_script(tmp_path, code)
     assert out.returncode == 0, out.stderr
     assert "SystemActionBlockedError" in out.stdout
 
 
-def test_child_process_simulates_osascript():
+def test_child_process_simulates_osascript(tmp_path):
     code = (
         "import friday, subprocess\n"
         "r = subprocess.run(['osascript', '-e', 'set volume output volume 5'], "
         "capture_output=True, text=True)\n"
         "print(r.returncode)\n"
     )
-    out = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, env=_child_env()
-    )
+    out = _run_child_script(tmp_path, code)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "0"
 

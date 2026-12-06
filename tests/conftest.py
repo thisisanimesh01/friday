@@ -53,8 +53,22 @@ def _isolation_reset():
     """Reset simulated macOS state around every test for order independence."""
     reset_simulated_state()
     install()
+    # Reset bounded session-local conversational preferences too, so no preference
+    # leaks between tests (order independence).
+    try:
+        from friday.conversation import reset_preferences
+
+        reset_preferences()
+    except Exception:  # noqa: BLE001 - preferences are best-effort
+        pass
     yield
     reset_simulated_state()
+    try:
+        from friday.conversation import reset_preferences
+
+        reset_preferences()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @pytest.fixture

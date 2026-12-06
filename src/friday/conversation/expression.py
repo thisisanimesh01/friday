@@ -73,7 +73,10 @@ _ACK = re.compile(r"^\s*(ok|okay|k|kk|hmm|mm|yes|yeah|yep|no|nope|sure|thanks|"
 _FEEDBACK = {
     StyleFeedback.KEEP_SHORT: re.compile(r"\b(short|brief|concise|chhota|chhota sa|संक्षिप्त)\b", re.I),
     StyleFeedback.ANSWER_DIRECTLY: re.compile(r"\b(direct|directly|seedha|just answer|answer directly)\b", re.I),
-    StyleFeedback.NO_HONORIFIC: re.compile(r"(don'?t call me (boss|sir)|no (boss|sir)|bina (boss|sir)|boss/sir mat)", re.I),
+    StyleFeedback.NO_HONORIFIC: re.compile(
+        r"(don'?t (?:call me |use )?(?:'?(?:boss|sir)'?|honorifics?)"
+        r"|no (?:honorifics?|boss|sir)|bina (?:boss|sir)|boss/sir mat"
+        r"|don'?t (?:'boss'|'sir'|boss|sir) me)", re.I),
     StyleFeedback.EXPLAIN_DETAIL: re.compile(r"\b(detail|detailed|explain more|elaborate|vistaar|विस्तार)\b", re.I),
     StyleFeedback.TALK_NORMALLY: re.compile(r"\b(talk normally|normal baat|natural|normally|seedhi baat)\b", re.I),
     StyleFeedback.STOP_QUESTIONS: re.compile(r"(stop asking|don'?t ask (so many|more)|no questions|kam sawaal|सवाल मत)", re.I),

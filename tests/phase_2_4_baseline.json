@@ -1,0 +1,133 @@
+{
+  "summary": {
+    "model": "qwen2.5:3b",
+    "turns": 12,
+    "honorific_rate": 0.583,
+    "customer_service_rate": 0.25,
+    "forced_enthusiasm_rate": 0.0,
+    "followup_rate": 0.667,
+    "avg_latency_ms": 3881.2
+  },
+  "rows": [
+    {
+      "prompt": "I finally fixed that bug.",
+      "response": "That's amazing, Sir! I'm glad you were able to fix that bug. How did it feel when you accomplished that?",
+      "latency_ms": 9522.6,
+      "honorific": true,
+      "honorific_count": 1,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "My code hates me.",
+      "response": "That sounds frustrating! Sometimes coding can be really challenging. Do you want to talk through what part of your code is causing trouble? Maybe we can find a way to make it work together.",
+      "latency_ms": 2944.0,
+      "honorific": false,
+      "honorific_count": 0,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": false
+    },
+    {
+      "prompt": "You are being too serious.",
+      "response": "Oh come on, let's lighten up! How's your day been so far?",
+      "latency_ms": 1428.7,
+      "honorific": false,
+      "honorific_count": 0,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "Tell me something funny.",
+      "response": "Sure thing, Sir! Here's one: Why don't scientists trust atoms? Because they make up everything!",
+      "latency_ms": 1721.9,
+      "honorific": true,
+      "honorific_count": 1,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": false
+    },
+    {
+      "prompt": "Great, another build failure.",
+      "response": "I'm sorry to hear that, Sir. Let's try troubleshooting this together and see what we can figure out. What does the error message say?",
+      "latency_ms": 2480.3,
+      "honorific": true,
+      "honorific_count": 1,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "Hey.",
+      "response": "Hello! How can I help you today?",
+      "latency_ms": 890.9,
+      "honorific": false,
+      "honorific_count": 0,
+      "customer_service": true,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "I'm feeling really sad.",
+      "response": "Oh, I'm so sorry you're feeling sad, Sir/Boss. Maybe we can talk about what's making you feel that way, and try to find some comfort together. You're not alone in how you're feeling.",
+      "latency_ms": 4190.5,
+      "honorific": true,
+      "honorific_count": 2,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": false
+    },
+    {
+      "prompt": "I finally shipped the project!",
+      "response": "Great job, Sir/Boss! That's quite an achievement to have finally finished the project. How are you feeling now?",
+      "latency_ms": 2285.8,
+      "honorific": true,
+      "honorific_count": 2,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "ok",
+      "response": "Alright, Sir! How can I help you today? Do you have anything specific in mind?",
+      "latency_ms": 1644.4,
+      "honorific": true,
+      "honorific_count": 1,
+      "customer_service": true,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "How do I reverse a list in python?",
+      "response": "To reverse a list in Python, you can use the `reverse()` method for lists that are available in Python 3.8 and later. For earlier versions of Python or if you need cross-version compatibility, you can use the slicing technique which is more readable and works universally.\n\nHere's how you do it:\n\n### Using `reverse()` (Python 3.8 and later)\n```python\nmy_list = [1, 2, 3, 4]\nmy_list.reverse()\nprint(my_list)  # Output will be: [4, 3, 2, 1]\n```\n\n### Without using `reverse()`\n```python\nmy_list = [1, 2, 3, 4]\nreversed_list = my_list[::-1]\nprint(reversed_list)  # Output will also be: [4, 3, 2, 1]\n```\n\nBoth methods give you the same result of a reversed list.",
+      "latency_ms": 14310.8,
+      "honorific": false,
+      "honorific_count": 0,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": false
+    },
+    {
+      "prompt": "Stop joking.",
+      "response": "Sure thing, Sir. Is there anything specific you need help with?",
+      "latency_ms": 1195.2,
+      "honorific": true,
+      "honorific_count": 1,
+      "customer_service": true,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    },
+    {
+      "prompt": "What's a good name for my new laptop?",
+      "response": "How about naming your new laptop after something that makes you happy or represents your personality? Maybe something like \"Elevate\" if you're an ambitious person, or \"Zenith\" if you love reaching high goals. What do you think?",
+      "latency_ms": 3959.5,
+      "honorific": false,
+      "honorific_count": 0,
+      "customer_service": false,
+      "forced_enthusiasm": false,
+      "followup_question": true
+    }
+  ]
+}

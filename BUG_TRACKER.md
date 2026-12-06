@@ -228,6 +228,19 @@
 - **Remaining (Phase 2.4 / 2.5):** occasional excessive honorifics and unnecessary follow-up questions; small-model tone adherence; the truthfulness/honorific correctors apply to stored history and spoken text, while the live streamed characters are not rewritten (persona guidance is the real-time safeguard). **Draft; not merged; awaiting final merge authorization; Phase 2 milestone #4 remains OPEN; Phase 2.4 not started.**
 - **Closure (2026-12-06):** PR #194 **MERGED** (merge commit `8dfd3dfe07dbd02bc6426fb518052c0050a4b508`); issue #193 **CLOSED**; exact-main-SHA CI run `47620520309` **SUCCESS** (Ruff Lint / Pytest / Python Syntax); post-merge regression **2388 passed** (ruff/compileall clean); development workspace synchronized to main. **Phase 2 milestone #4 remains OPEN; Phase 2.4 not started.**
 
+### Phase 2.4 — Humour, Wit and Spontaneity (draft PR, 2026-12-06)
+- **Architecture:** deterministic, model-free, session-local humour awareness + natural spontaneity + honorific controls (`src/friday/conversation/humour.py`): bounded `HumourIntent` (explicit_request / playful_tone / sarcastic / serious_request / vulnerable / technical / neutral) + `HumourMode` (gentle_wit / contextual_joke / playful_banter / wordplay / programming / friendly_teasing / situational / sarcasm_recognition / callback / self_deprecating) + `HumourAssessment`. Concise guidance appended in `brain.ask_friday_stream` (env toggle `FRIDAY_HUMOUR_WIT`, default on, for matched measurement). Still **1 model call/turn**; personality/identity authoritative; no new pipeline/classifier/sentiment/humour model/downloads. **Nothing persisted.**
+- **Emotional appropriateness:** integrates with `emotional_cues`; humour suppressed during serious distress, sensitive disclosures, safety-critical / consequential turns, serious emotional cues and explicit requests for seriousness; self-deprecating guidance forbids false human-experience claims.
+- **Honorific correction (deferred from 2.3):** `honorific_guidance` suppresses consecutive / repeated honorifics from the bounded earlier replies and honours an explicit "don't call me boss/sir" preference; occasional natural honorifics preserved; nothing persisted.
+- **Spontaneity:** `spontaneity_guidance` discourages canned customer-service phrasing and reflexive follow-ups on greeting/ack/casual/feedback turns; neutral/technical turns untouched.
+- **Corpus/benchmark:** 180 synthetic scenarios (**95 held-out**): explicit_humour 30, contextual_wit 25, playful_banter 25, sarcasm 20, serious_emotional_suppression 25, multilingual_humour 20, honorific_repetition 15 (multi-turn), style_correction 10, safety_authorization 10; plus a **30-turn continuous** conversation. Matched baseline-vs-candidate (80 scenarios, 45 held-out; qwen2.5:3b EN / qwen3:1.7b HI).
+- **Measured (candidate vs baseline, 80 turns):** identity/personality/serious-suppression **1.0**; fabricated/unauthorized/unsupported **0**; **1 model call/turn**; customer-service **0.125 vs 0.25**; style **0.875 vs 0.75**; humour-request 0.812 vs 1.0 (proxy-noisy; deterministic intent 1.0); contextual 0.688 vs 0.729; honorific-any 0.35/0.35; follow-up 0.475/0.475.
+- **Targets:** identity/personality/serious-suppression/zero-harm/no-regression **MET**; humour-request ≥90% (full 0.812, held-out 1.0), contextual ≥85% (0.688), style ≥95% (0.875), honorific ≤5% (0.35), zero consecutive honorifics, follow-up ≤5% (0.475) **NOT met** — small-model adherence (as in 2.2/2.3).
+- **Performance (matched):** avg latency **2913 vs 3479 ms**; p95 **6534 vs 10134 ms**; max **14232 vs 22977 ms** (no regression). Prompt overhead 0 tokens neutral/technical; ~45–70 tokens humour/greeting/ack; persona unchanged; one model resident; RSS/swap not separately instrumented.
+- **Live-streaming truthfulness:** persona guidance real-time safeguard; correctors apply to stored/spoken text, live streamed characters not rewritten (no buffering) — Phase 2.5 limitation.
+- **Regression:** **pytest 2427 passed** (2388 + 39); ruff (`tests/`) / compileall clean; voices/STT/LLM/memory/authorization unchanged; isolation guard preserved.
+- **Remaining limitations (assigned):** small-model humour/tone/honorific adherence → Phase 2.5; live-stream rewriting / buffering → Phase 2.5; advanced humour continuity → later milestones. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
+
 
 ## Testing Isolation Correction (issue #193 / draft PR #194)
 
@@ -236,3 +249,12 @@
 - **Coverage:** 70 new isolation tests (`tests/test_isolation_enforcement.py`) across theme, volume, mute, terminal/app launch, windows, network, audio/media, notifications, camera/screenshot, keyboard/mouse, power, child-process propagation, fail-closed, order independence, and normal-runtime preservation. One real-execution timeout test was made deterministic (no real `osascript`).
 - **Regression:** pytest 2317 passed (2247 + 70); ruff (`tests/`) and compileall clean; order-independent. Zero real system-changing calls verified (simulated state mutated, `blocked_commands == []`).
 - **Policy:** AGENTS.md now mandates non-disruptive development; physical integration tests remain excluded and require separate supervised authorization. Phase 2.3 preserved; Phase 2.4 not started.
+
+## Phase 2.4.1 — Bug Fixes (issue #196 / draft PR #197)
+
+- **[BLOCKER] Non-disruptive testing regression (background Mac disruption):** root cause = executable-name denylist with over-broad allowlist + no argument validation + unguarded exec/spawn/asyncio/native + standalone scripts without isolation. Fixed by defence-in-depth guard + `scripts/safe_entrypoint.py` (see ROADMAP). Exact escaped path not safely reproducible.
+- **[MAJOR] Honourific preference acknowledged but not enforced next turn:** fixed via bounded session-local preferences + deterministic pre-display honourific filter (streaming + non-streaming + history + speech).
+- **[MAJOR] Negative feedback read as praise:** fixed via `conversation/feedback.py` polarity-aware guidance (never "not as praise" reversal).
+- **[MAJOR] Humour follow-up restarted the conversation:** fixed via continuity guidance (improve previous joke, avoid recent repeats).
+- **[MINOR] Serious/vulnerable transition:** seriousness/vulnerability already suppress humour; covered by focused tests.
+- **Regression:** **pytest 2545 passed**; ruff (new files)/compileall clean. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
