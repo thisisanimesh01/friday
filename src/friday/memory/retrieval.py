@@ -116,6 +116,8 @@ class RetrievalConfig:
     max_chars_per_field: int = 500
     relationships: bool = True
     relationship_boost: float = 1.15
+    index: bool = True
+    max_candidates: int = 5000
 
     @classmethod
     def from_env(cls) -> "RetrievalConfig":
@@ -142,6 +144,13 @@ class RetrievalConfig:
         )
         try:
             cfg.relationship_boost = max(1.0, min(1.5, float(os.getenv("FRIDAY_MEMORY_RELATIONSHIP_BOOST", str(cfg.relationship_boost)))))
+        except (TypeError, ValueError):
+            pass
+        cfg.index = os.getenv("FRIDAY_MEMORY_INDEX", "true").strip().lower() not in (
+            "0", "false", "no", "off",
+        )
+        try:
+            cfg.max_candidates = max(50, min(20000, int(os.getenv("FRIDAY_MEMORY_MAX_CANDIDATES", str(cfg.max_candidates)))))
         except (TypeError, ValueError):
             pass
         return cfg
@@ -412,6 +421,9 @@ def _match_type(sem_norm: float, lex: float, cfg: RetrievalConfig) -> str:
 _PREPROC_LOCK = __import__("threading").Lock()
 _PREPROC_SIG: Optional[tuple] = None
 _PREPROC_CANDS: list[dict] = []
+# Lightweight inverted index: token -> candidate indices (built with the preproc
+# cache). Used for bounded candidate selection; rebuilt whenever the cache is.
+_INDEX: dict[str, list[int]] = {}
 
 
 def _preprocess(emb_raw, text: str) -> tuple:
@@ -437,12 +449,12 @@ def _load_candidates() -> list[dict]:
     an *active-only* status check so a stale record can never resurrect a
     superseded or deleted memory. Results are cached per structural signature.
     """
-    global _PREPROC_SIG, _PREPROC_CANDS
+    global _PREPROC_SIG, _PREPROC_CANDS, _INDEX
 
     rows = local.get_all()
     if not rows:
         with _PREPROC_LOCK:
-            _PREPROC_SIG, _PREPROC_CANDS = (0, 0, records.epoch()), []
+            _PREPROC_SIG, _PREPROC_CANDS, _INDEX = (0, 0, records.epoch()), [], {}
         return []
 
     sig = (len(rows), rows[-1][0], records.epoch())
@@ -459,6 +471,19 @@ def _load_candidates() -> list[dict]:
     except Exception:
         meta = {}
 
+    # Status of *any* record per conversation (active wins). A conversation whose
+    # only record is superseded/deleted must not leak via the text fallback.
+    status_by_source: dict[int, str] = {}
+    try:
+        for rec in records.list_records():
+            sid = rec.source_conversation_id
+            if sid is None:
+                continue
+            if status_by_source.get(sid) != records.Status.ACTIVE:
+                status_by_source[sid] = rec.status
+    except Exception:
+        status_by_source = {}
+
     candidates: list[dict] = []
     for row in rows:
         conv_id, user, bot = row[0], row[1], row[2]
@@ -466,6 +491,10 @@ def _load_candidates() -> list[dict]:
         rec = meta.get(conv_id)
         # If a structured record exists it must be active (belt-and-braces).
         if rec is not None and rec.status != records.Status.ACTIVE:
+            continue
+        # A conversation whose only record is superseded/deleted must not leak.
+        st = status_by_source.get(conv_id)
+        if st is not None and st != records.Status.ACTIVE:
             continue
         # Prefer the active record's content: a correction supersedes the old
         # record and writes new content under the same source conversation id, so
@@ -487,7 +516,27 @@ def _load_candidates() -> list[dict]:
 
     with _PREPROC_LOCK:
         _PREPROC_SIG, _PREPROC_CANDS = sig, candidates
+        _INDEX = {}
+        for idx, cand in enumerate(candidates):
+            for tok in cand["tokens"]:
+                _INDEX.setdefault(tok, []).append(idx)
     return list(candidates)
+
+
+def _select_candidates(candidates: list[dict], q_tokens: set, cfg: "RetrievalConfig") -> list[dict]:
+    """Bounded candidate selection via the inverted index (Phase 3.5).
+
+    Returns the union of postings for the query tokens when it is non-empty and
+    within ``max_candidates``; otherwise falls back to a full scan so relevance
+    is never sacrificed for latency.
+    """
+    if not cfg.index or not q_tokens or not _INDEX:
+        return candidates
+    with _PREPROC_LOCK:
+        postings = {i for tok in q_tokens if (lst := _INDEX.get(tok)) for i in lst}
+    if not postings or len(postings) > cfg.max_candidates or len(postings) >= len(candidates):
+        return candidates
+    return [candidates[i] for i in sorted(postings)]
 
 
 def _is_sensitive(*texts: str) -> bool:
@@ -535,6 +584,10 @@ def hybrid_rank(
     candidates = _load_candidates()
     if not candidates:
         return []
+
+    # Phase 3.5: bounded candidate selection via the inverted index (falls back
+    # to a full scan whenever the posting set is empty/too large).
+    candidates = _select_candidates(candidates, q_tokens, cfg)
 
     # Phase 3.4: resolve the query entity (conservative; abstains on ambiguity)
     # and compute the set of record uids associated with it. Only these records

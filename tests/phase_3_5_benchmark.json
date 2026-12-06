@@ -1,0 +1,102 @@
+{
+  "phase": "3.5-consolidation-index",
+  "methodology": "Synthetic datasets (100/1000/10000). Retrieval latency measured cold (includes index build), warm p50/p95 (index ON vs OFF), update/rebuild cost, peak memory. Index accuracy parity on a labelled set. Conservative consolidation of exact duplicates / contradictory preferences. Aggregation reconciliation reports micro (case-level mean) and macro (per-pair mean) separately. Synthetic only; isolated temp DB; fail-closed; offline.",
+  "latency": [
+    {
+      "records": 100,
+      "cold_ms": 41.64,
+      "warm_on": {
+        "p50": 3.306,
+        "p95": 4.217,
+        "mean": 3.51
+      },
+      "warm_off": {
+        "p50": 8.094,
+        "p95": 8.368,
+        "mean": 8.1
+      },
+      "warm_selective_on": {
+        "p50": 2.351,
+        "p95": 2.894,
+        "mean": 2.47
+      },
+      "update_rebuild_ms": 14.82
+    },
+    {
+      "records": 1000,
+      "cold_ms": 126.01,
+      "warm_on": {
+        "p50": 23.072,
+        "p95": 28.638,
+        "mean": 24.05
+      },
+      "warm_off": {
+        "p50": 69.632,
+        "p95": 176.782,
+        "mean": 90.05
+      },
+      "warm_selective_on": {
+        "p50": 11.697,
+        "p95": 13.908,
+        "mean": 12.13
+      },
+      "update_rebuild_ms": 139.76
+    },
+    {
+      "records": 10000,
+      "cold_ms": 1302.39,
+      "warm_on": {
+        "p50": 211.129,
+        "p95": 212.429,
+        "mean": 211.81
+      },
+      "warm_off": {
+        "p50": 717.41,
+        "p95": 740.272,
+        "mean": 724.65
+      },
+      "warm_selective_on": {
+        "p50": 114.987,
+        "p95": 116.975,
+        "mean": 115.27
+      },
+      "update_rebuild_ms": 1375.55
+    }
+  ],
+  "peak_memory_mb": 153.29,
+  "index_accuracy_parity": {
+    "queries": 100,
+    "mismatches": 0,
+    "identical": true
+  },
+  "consolidation": {
+    "before": 4,
+    "after": 2,
+    "superseded": 2
+  },
+  "aggregation_reconciliation": {
+    "phase_3_3": {
+      "file": "phase_3_3_benchmark.json",
+      "cases": 36,
+      "micro": {
+        "precision": 0.6389,
+        "recall": 0.9259,
+        "f1": 0.6389
+      },
+      "macro": {
+        "precision": 0.6389,
+        "recall": 0.9259
+      }
+    },
+    "phase_3_4": {
+      "file": "phase_3_4_benchmark.json",
+      "cases": 11,
+      "micro": {
+        "precision": 0.3515,
+        "recall": 0.9375,
+        "f1": 0.4234
+      },
+      "macro": null
+    }
+  }
+}

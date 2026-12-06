@@ -1105,3 +1105,26 @@ def related_record_uids(eid: str, max_hops: int = 1) -> set:
     from friday.memory import relationships
 
     return relationships.related_record_uids(eid, max_hops)
+
+
+# ── Phase 3.5 consolidation / verified permanent forget ───────────────────────
+
+def consolidate_memory() -> dict:
+    """Consolidate exact duplicates / contradictory preferences conservatively."""
+    from friday.memory import consolidate
+
+    return consolidate.consolidate()
+
+
+def permanent_forget_all() -> dict:
+    """Permanently forget everything and verify all stores are empty."""
+    from friday.memory import consolidate
+
+    return consolidate.permanent_forget_all()
+
+
+def verify_memory_counts() -> dict:
+    """Return counts for every memory store (verification/audit)."""
+    from friday.memory import consolidate
+
+    return consolidate.verify_counts()

@@ -215,3 +215,11 @@
 - **Regression:** **pytest 2700 passed** (2682 + 18); ruff/compile clean. **Roadmap 19/75 (25.33%); Phase 3 4/5.** Draft; not merged. Phase 3.5 review item: reconcile 3.3 benchmark aggregation.
 - **Finalization:** entity resolution accuracy **1.0** (8/8), coverage 1.0, false assoc 0, abstain 3/3; retrieval ON P0.352/R0.938/F1 0.582 vs OFF P0.333/R0.875/F1 0.546; boost no threshold bypass. Verified migration v1→v2 (legacy/rollback/future-reject), direct-API privacy fail-closed, explicit-only provenance, permanent forget (no indirect recall), correction/shared-delete/orphan cleanup, concurrency. **pytest 2714 passed** (2700 + 14). Pre-merge roadmap 18/75 (24%), Phase 3 3/5.
 - **MERGED:** PR #211 (squash) merge commit `8d144169f49477e8e903cbada557fcc9fac8139e`; issue #210 CLOSED; main CI run `47709144221` SUCCESS; post-merge pytest 2714 passed; ruff/compile clean. Roadmap 19/75 (25.33%); Phase 3 4/5 (80%). Phase 3.5 not started.
+
+## Phase 3.5 — Memory Consolidation (issue #213 / PR pending — DRAFT, not merged)
+
+- **Consolidation:** conservative canonical-key grouping (preferences by label; exact content duplicates only); keep best (explicit/confidence/newest), supersede rest (history kept); verified permanent forget across all stores (fail closed).
+- **Index:** additive inverted index + bounded candidate selection + per-epoch cache; config `FRIDAY_MEMORY_INDEX`/`FRIDAY_MEMORY_MAX_CANDIDATES`; stale-safe (rebuild on epoch); fixed superseded-record fallback leak.
+- **Benchmark (`tests/phase_3_5_benchmark.json`):** warm p50 ON 3/23/211 ms vs OFF 8/68/717 ms (100/1k/10k; 3.4× at 10k); cold 42/126/1302; update 15/140/1376; peak ~153 MB; accuracy parity 0 mismatches; consolidation 4→2. Aggregation: 3.3 micro=macro P0.639/R0.926; 3.4 micro P0.352/R0.938.
+- **60-turn dry run (`tests/phase_3_5_dry_run.json`):** 6 sessions, 3 restarts, 0 model calls, 0 system actions.
+- **Regression:** pytest 2725 passed (2714 + 11); ruff/compile clean. Roadmap 19/75 (25.33%); Phase 3 4/5. Draft; not merged. Phase 4 scope undefined (confirm before starting).
