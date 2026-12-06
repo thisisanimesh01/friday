@@ -176,3 +176,15 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Regression:** **pytest 2598 passed** (2561 + 37); ruff (`tests/`)/compileall clean.
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes are transactional; future schema versions fail closed (no downgrade); soft-delete excludes from active+caches but leaves residual rows (no forensic erasure claimed; WAL/journal/backups out of scope).
 - **Next:** Phase 3.2 — Semantic Memory (not started; do not begin).
+
+## Phase 3.2 — Semantic Memory (issue #204 / linked PR — DRAFT, not merged)
+
+- **Status:** implemented + validated; **PR left unmerged**; **do not begin Phase 3.3.** Branch `feat/friday-phase-3.2-semantic-memory` from main `d15ca44`. Phase 3 in progress (3.1 done, 3.2 done pending merge, 3.3–3.5 not started). Roadmap **16/75 (21.33%)**.
+- **Implementation:** new `src/friday/memory/retrieval.py` (hybrid lexical+embedder retrieval, ranking by relevance/confidence/provenance/recency, bounded top-K + relevance threshold + token budget, fail-closed privacy gate, per-epoch preprocessing cache, untrusted-data prompt block). `memory_manager.retrieve_memory` re-ranked via hybrid engine (contract preserved) + new `hybrid_retrieve` / `build_memory_prompt_block` / `memory_context_token_cost`. `brain.handle_input` injects the bounded, sanitized, untrusted block. Model-free; no new deps/models/downloads; one LLM call/turn unchanged.
+- **Honest capability:** `GENUINE_SEMANTIC_UNDERSTANDING = False`; the hashing embedder is a **lexical approximation**, not genuine semantic understanding; `MatchType` = LEXICAL / EMBEDDER (approximate) / HYBRID.
+- **Isolation:** unchanged fail-closed guard; standalone scripts MUST call `enable_isolation()` before importing `friday` (both `scripts/phase_3_2_*` do). Physical tests excluded. FRIDAY process isolation, not an OS sandbox.
+- **Verify (safe, no real system calls):** `pytest tests/test_phase_3_2_semantic_retrieval.py tests/test_phase_3_1_memory_foundation.py tests/test_contextual_memory.py tests/test_intelligent_memory.py tests/test_memory_privacy.py tests/test_privacy_boundaries_end_to_end.py`.
+- **Benchmark:** `.venv/bin/python scripts/phase_3_2_benchmark.py` → `tests/phase_3_2_benchmark.json`. **Dry run:** `.venv/bin/python scripts/phase_3_2_dry_run.py` → `tests/phase_3_2_dry_run.json`.
+- **Regression:** **pytest 2624 passed** (2598 + 26); ruff (`tests/`) / compileall clean; zero real system-changing calls.
+- **Known limits:** lexical-approximation embedder; O(N) per-query scan (cached per epoch); pre-existing `intelligence.py` preference-classifier over-broad patterns (case-insensitive `[A-Z]` name; broad language) unchanged and out of scope; live-model quality not measured.
+- **Next:** Phase 3.3 — Multilingual Memory (not started; do not begin).

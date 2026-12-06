@@ -177,3 +177,15 @@
 - **Regression:** **pytest 2598 passed** (2561 + 37); ruff (`tests/`)/compileall clean.
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes transactional; future schema fails closed (no downgrade). **Deletion:** soft-delete excludes from active+caches but leaves residual rows; clear-all hard-deletes; no forensic erasure claimed (WAL/journal/backups out of scope).
 - **Limitations:** foundation/metadata only; 3.2–3.5 not implemented; live-model quality not measured. **MERGED** — PR #202 merge commit `5d27f36da4fee13278c5df5942cd0ab7145618ea`; issue #201 CLOSED; exact-main-SHA CI on `5d27f36` SUCCESS (run `47668341622`). **Phase 3.1 CLOSED.** Next: Phase 3.2 — Semantic Memory (not started).
+
+## Phase 3.2 — Semantic Memory (issue #204 / linked PR — DRAFT, not merged)
+
+- **Scope:** hybrid semantic retrieval/ranking layer over the existing store + Phase 3.1 records. No parallel memory system, no new model/download/paid service/dependency; retrieval model-free; one LLM call/turn unchanged; local & offline.
+- **Algorithm (`src/friday/memory/retrieval.py`):** lexical (token + char-trigram + bounded synonym lexicon + light stemming) + semantic (offline hashing-embedder cosine, centred) → `relevance = 0.6·sem + 0.4·lex`; ranked by `relevance·(0.6+0.4·confidence)·provenance·recency` (30-day half-life, floor 0.5). `MatchType` LEXICAL/EMBEDDER(approx)/HYBRID; `GENUINE_SEMANTIC_UNDERSTANDING=False`.
+- **Bounds/safety:** bounded top-K (≤50), `min_relevance` (default 0.15), `token_budget` (default 400), per-field char cap; **no memory** when insufficient/disabled/private/unhealthy (fail closed); sanitized **untrusted** prompt block (never instructions); per-epoch preprocessing cache (privacy gate before cache read).
+- **Wiring:** `retrieve_memory` re-ranked (contract preserved) + `hybrid_retrieve`/`build_memory_prompt_block`/`memory_context_token_cost`; `brain.handle_input` injects bounded untrusted block.
+- **Focused validation:** `tests/test_phase_3_2_semantic_retrieval.py` (26): retrieval/ranking/paraphrase/ambiguity/irrelevant/threshold/top-K/token-budget/cache-invalidation/injection/privacy/honest-distinction.
+- **Benchmark (baseline vs candidate, 100/1000/10000 synthetic; `tests/phase_3_2_benchmark.json`):** precision@5 **0.20** vs **0.18–0.20**; recall@5 **1.0** vs **0.90–0.99**; latency ~equal (10k: 678.6 vs 630.6 ms/query); peak mem 0.15/1.47/13.33 MB; token overhead ≤ baseline; irrelevant → nothing.
+- **30-turn dry run (3 sessions, 2 restarts; `tests/phase_3_2_dry_run.json`):** PASS — corrections/deletion/restart/private/disabled/sensitive verified; **0 model calls**, **0 real system actions**.
+- **Regression:** **pytest 2624 passed** (2598 + 26); ruff (`tests/`)/compileall clean.
+- **Limitations:** lexical-approximation embedder; O(N) per-query scan (cached per epoch); pre-existing `intelligence.py` classifier over-broad patterns unchanged (out of scope); live-model quality not measured. **Draft; not merged; Phase 3.3 not started. Roadmap 16/75 (21.33%).**

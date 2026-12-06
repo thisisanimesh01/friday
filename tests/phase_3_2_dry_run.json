@@ -1,0 +1,248 @@
+{
+  "phase": "3.2",
+  "sessions": 3,
+  "restarts": 2,
+  "turns": 30,
+  "model_calls": 0,
+  "real_system_actions": 0,
+  "checks": "all passed",
+  "evidence": [
+    {
+      "session": "s1",
+      "turn": 0,
+      "user": "the name is Anvesh",
+      "hits": 1,
+      "block_tokens": 47
+    },
+    {
+      "session": "s1",
+      "turn": 1,
+      "user": "the programming language is Python",
+      "hits": 1,
+      "block_tokens": 55
+    },
+    {
+      "session": "s1",
+      "turn": 2,
+      "user": "the project is called Project Helios",
+      "hits": 1,
+      "block_tokens": 56
+    },
+    {
+      "session": "s1",
+      "turn": 3,
+      "user": "the theme is dark mode",
+      "hits": 1,
+      "block_tokens": 49
+    },
+    {
+      "session": "s1",
+      "turn": 4,
+      "user": "hiking on weekends is enjoyable",
+      "hits": 1,
+      "block_tokens": 53
+    },
+    {
+      "session": "s1",
+      "turn": 5,
+      "user": "the coffee is espresso",
+      "hits": 1,
+      "block_tokens": 49
+    },
+    {
+      "session": "s1",
+      "turn": 6,
+      "user": "the editor is Neovim",
+      "hits": 1,
+      "block_tokens": 48
+    },
+    {
+      "session": "s1",
+      "turn": 7,
+      "user": "Rust is used for a side project",
+      "hits": 1,
+      "block_tokens": 53
+    },
+    {
+      "session": "s1",
+      "turn": 8,
+      "user": "the database is PostgreSQL",
+      "hits": 1,
+      "block_tokens": 51
+    },
+    {
+      "session": "s1",
+      "turn": 9,
+      "user": "science fiction novels are read often",
+      "hits": 1,
+      "block_tokens": 56
+    },
+    {
+      "event": "restart_1",
+      "continuity": "ok"
+    },
+    {
+      "session": "s2",
+      "turn": 0,
+      "user": "the color is blue",
+      "hits": 1,
+      "block_tokens": 46
+    },
+    {
+      "session": "s2",
+      "turn": 1,
+      "user": "the company is Acme",
+      "hits": 1,
+      "block_tokens": 47
+    },
+    {
+      "session": "s2",
+      "turn": 2,
+      "user": "the city is Delhi",
+      "hits": 1,
+      "block_tokens": 46
+    },
+    {
+      "session": "s2",
+      "turn": 3,
+      "user": "the editor is Vim",
+      "hits": 2,
+      "block_tokens": 70
+    },
+    {
+      "session": "s2",
+      "turn": 4,
+      "user": "the theme is light mode",
+      "hits": 2,
+      "block_tokens": 74
+    },
+    {
+      "session": "s2",
+      "turn": 5,
+      "user": "the book is Dune",
+      "hits": 1,
+      "block_tokens": 46
+    },
+    {
+      "session": "s2",
+      "turn": 6,
+      "user": "the laptop is a MacBook Pro",
+      "hits": 1,
+      "block_tokens": 51
+    },
+    {
+      "session": "s2",
+      "turn": 7,
+      "user": "the tea is green tea",
+      "hits": 1,
+      "block_tokens": 48
+    },
+    {
+      "session": "s2",
+      "turn": 8,
+      "user": "the hobby is photography",
+      "hits": 1,
+      "block_tokens": 50
+    },
+    {
+      "session": "s2",
+      "turn": 9,
+      "user": "the commute is by bicycle",
+      "hits": 1,
+      "block_tokens": 50
+    },
+    {
+      "event": "correction",
+      "superseded": true,
+      "new_uid": "mem_104e0f9caab540c6"
+    },
+    {
+      "event": "deletion",
+      "deleted": "Delhi"
+    },
+    {
+      "event": "restart_2",
+      "continuity": "ok",
+      "deletion_persisted": true
+    },
+    {
+      "session": "s3",
+      "turn": 0,
+      "user": "the sport is cricket",
+      "hits": 1,
+      "block_tokens": 48
+    },
+    {
+      "session": "s3",
+      "turn": 1,
+      "user": "the drink is tea",
+      "hits": 2,
+      "block_tokens": 69
+    },
+    {
+      "session": "s3",
+      "turn": 2,
+      "user": "the project is Project Zephyr",
+      "hits": 1,
+      "block_tokens": 52
+    },
+    {
+      "session": "s3",
+      "turn": 3,
+      "user": "the phone is Android",
+      "hits": 1,
+      "block_tokens": 48
+    },
+    {
+      "session": "s3",
+      "turn": 4,
+      "user": "the music is jazz",
+      "hits": 1,
+      "block_tokens": 46
+    },
+    {
+      "session": "s3",
+      "turn": 5,
+      "user": "the season is winter",
+      "hits": 1,
+      "block_tokens": 48
+    },
+    {
+      "session": "s3",
+      "turn": 6,
+      "user": "the trip is to Japan",
+      "hits": 1,
+      "block_tokens": 48
+    },
+    {
+      "session": "s3",
+      "turn": 7,
+      "user": "the seat is a window seat",
+      "hits": 1,
+      "block_tokens": 50
+    },
+    {
+      "session": "s3",
+      "turn": 8,
+      "user": "the food is spicy",
+      "hits": 1,
+      "block_tokens": 46
+    },
+    {
+      "session": "s3",
+      "turn": 9,
+      "user": "the goal is a marathon",
+      "hits": 1,
+      "block_tokens": 49
+    },
+    {
+      "event": "private_session",
+      "read_blocked": true,
+      "write_blocked": true
+    },
+    {
+      "event": "sensitive_blocked",
+      "blocked": true
+    }
+  ]
+}
