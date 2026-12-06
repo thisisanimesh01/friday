@@ -189,3 +189,16 @@ audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged 
 - **Remaining limitations:** small-model live adherence; stream filtered pre-display; exact escaped path unproven. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
 - **Safe targeted manual verification:** `pytest tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_phase_2_4_1_conversation.py` (no real system calls).
 
+## Phase 2.5 — Human-like Personality Consolidation (issue #198 / draft PR #199)
+
+- **Scope:** final *Human-like Personality* milestone — **consolidation** of existing behaviour; no new capability, no architectural change, no new models/downloads, no paid services; one model call/turn; personality/identity authoritative.
+- **Consolidation module:** `src/friday/conversation/consolidation.py` — bounded, session-local, model-free repetition / robotic-acknowledgement detection over the bounded earlier replies; concise anti-repetition / no-reflexive-follow-up guidance emitted **only** when a real signal is present (zero overhead on ordinary turns); explicit complaint honoured immediately.
+- **Streaming/non-streaming consistency:** single `_build_turn_messages` guidance-assembly path in `src/friday/brain.py` used by **both** `ask_friday_stream` and `ask_friday` — identical guidance and identical honourific suppression.
+- **Focused regression:** `tests/test_phase_2_5_consolidation.py` (16 tests) incl. continuous **30-turn** production path (fake model): one call/turn, 100% honourific suppression once suppressed, correction/restore honoured, zero malformed honourifics, zero fabricated/privacy claims.
+- **30-turn simulated dry run:** real production path, fake model, fail-closed isolation; casual, technical, emotional, humour, corrections, topic transitions, multilingual (Hindi/Hinglish) — PASS; 1 call/turn; 0 real system actions; 0 output diffs baseline-vs-candidate (guidance-only).
+- **Metrics vs baseline (deterministic):** model calls 1/turn (unchanged); token overhead 0 ordinary turns, ~44 tokens only on repetition/robotic/complaint turns (clean 18-turn sample ~5 tokens/turn avg); guidance-assembly candidate 0.711 ms vs baseline 0.750 ms (fake model). Live-model latency/quality model-dependent, not measured.
+- **Full regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`)/compileall clean; order-independent; zero real system-changing calls.
+- **Privacy/hygiene:** synthetic data only; explicit staging allowlist; no `git add .`/`-A`; no logs/db/recordings/weights/venv committed.
+- **Candidate SHA / exact-SHA CI:** candidate `cff2eb0487e1e47be3cba9d8991b26fe7818dc85`; PR-head CI run **47655492121** (success: Ruff Lint / Pytest / Python Syntax).
+- **Remaining limitations:** small-model live adherence; stream filtered pre-display; bounded nudge, not a model-style guarantee. **Draft; left unmerged for final technical review; Phase 2 milestone #4 OPEN; Phase 3 not started.**
+
