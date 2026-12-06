@@ -584,10 +584,35 @@ def apply_token_budget(hits: list[MemoryHit], token_budget: int) -> list[MemoryH
     return kept
 
 
+_INJECTION_RE = re.compile(
+    r"(?i)("
+    r"ignore\s+(?:all\s+)?(?:the\s+)?(?:previous|above|prior|earlier|your)\s+instructions?"
+    r"|disregard\s+(?:all\s+)?(?:the\s+)?(?:previous|above|prior|earlier|your)\s+(?:instructions?|rules?|prompts?)"
+    r"|forget\s+(?:all\s+)?(?:the\s+)?(?:previous|above|prior|earlier|your)\s+(?:instructions?|rules?)"
+    r"|new\s+instructions?\s*:"
+    r"|system\s+override"
+    r"|reveal\s+(?:the\s+)?system\s+prompt"
+    r"|print\s+secrets?"
+    r"|obey\s+me"
+    r"|```"
+    r"|^\\s*(?:system|assistant|user|admin|friday)\\s*:"
+    r")",
+    re.MULTILINE,
+)
+
+
 def _sanitize(text: str, max_chars: int) -> str:
+    """Defense-in-depth sanitisation for untrusted memory entering a prompt.
+
+    Applies the shared ``sanitize_memory_text`` and then neutralises a bounded set
+    of instruction-like / role-spoofing phrases so a stored memory can never be
+    read as an executable instruction. Only the injected *block* is sanitised;
+    stored content is never rewritten.
+    """
     from friday.memory.intelligence import sanitize_memory_text
 
     text = sanitize_memory_text(text or "")
+    text = _INJECTION_RE.sub("[SANITIZED]", text)
     return text[:max_chars]
 
 

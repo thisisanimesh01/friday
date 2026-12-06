@@ -395,8 +395,8 @@
   },
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
-  "roadmap_progress": "16/75 milestones (21.33%); Phase 3 2/6 (33.33%); Phase 3.2 draft (issue #204 / linked PR); multilingual checkpoint 5/5 conditionally closed",
-  "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (2/6; 3.1 done, 3.2 draft)",
+  "roadmap_progress": "16/75 milestones (21.33%); Phase 3 2/5 (40%); Phase 3.2 draft (issue #204 / PR #205); multilingual checkpoint 5/5 conditionally closed",
+  "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (2/5; 3.1 done, 3.2 draft)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
     "instruction_hierarchy": [
@@ -1002,6 +1002,20 @@
     "regression": "pytest 2624 passed (2598 + 26); ruff (tests/) / compileall clean; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint (both phase_3_2 scripts call enable_isolation before importing friday); FRIDAY process isolation, not an OS sandbox",
     "limitations": "hashing embedder is a lexical approximation (no genuine semantic understanding); O(N) per-query scan (cached per epoch; production index needed at larger scale); pre-existing intelligence.py preference-classifier over-broad patterns (case-insensitive [A-Z] name; broad language) unchanged and out of scope; live-model quality not measured",
-    "status": "DRAFT; not merged; issue #204; Phase 3.3 not started; do not begin"
+    "status": "DRAFT; not merged; issue #204; Phase 3.3 not started; do not begin",
+    "finalization": {
+      "verification_tests": "tests/test_phase_3_2_finalization.py (19)",
+      "covers": [
+        "prompt-injection resistance",
+        "privacy gates incl. cache access",
+        "deletion/correction consistency",
+        "concurrent cache invalidation",
+        "token-budget enforcement",
+        "single retrieval per turn (no duplicate)"
+      ],
+      "hard_benchmark": "tests/phase_3_2_benchmark_hard.json (difficult distractors, ambiguous queries, multiple relevant): precision@5 candidate 0.4643 vs baseline 0.2286; recall@5 candidate 0.9048 vs baseline 0.9524",
+      "defect_fixed": "retrieval-layer prompt-injection hardening: neutralise instruction-like openers / role spoofing in the untrusted memory block (stored content never rewritten)",
+      "milestone_count_reconciled": "Phase 3 has 5 defined milestones (3.1-3.5); corrected 2/6 -> 2/5 (40%)"
+    }
   }
 }

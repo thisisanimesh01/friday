@@ -252,5 +252,102 @@ def main() -> int:
     return 0
 
 
+# ── Hard set: difficult distractors, ambiguous queries, multiple relevant ─────
+HARD_RECORDS = [
+    "the project is called Project Helios",          # 0
+    "the project uses PostgreSQL as the database",   # 1  (distractor for name)
+    "the project is written in Python",              # 2  (relevant: languages)
+    "the favorite language is Python",               # 3  (relevant: languages)
+    "Rust is also used for systems work",            # 4  (relevant: languages)
+    "the editor is Neovim",                          # 5
+    "the theme is dark mode",                        # 6
+    "the coffee is espresso",                        # 7
+    "the city is Delhi",                             # 8
+    "the name is Anvesh",                            # 9
+]
+
+# (query, relevant record indices, recent_context or None)
+HARD_QUERIES = [
+    ("what is the project called", {0}, None),
+    ("which programming languages are used", {2, 3, 4}, None),
+    ("what database does the project use", {1}, None),
+    ("what editor is used", {5}, None),
+    ("what about the project", {0}, "we discussed the project name"),
+    ("the city name", {8}, None),
+    ("coffee preference", {7}, None),
+]
+
+
+def _candidate_retrieve_ctx(query: str, limit: int, ctx: str) -> list[int]:
+    hits = retrieval.hybrid_retrieve(
+        query, top_k=limit, min_relevance=0.0, recent_context=ctx or ""
+    )
+    return [h.id for h in hits]
+
+
+def run_hard(k: int = 5) -> int:
+    local.clear_all_memory()
+    records.invalidate()
+    ids: list[int] = []
+    for text in HARD_RECORDS:
+        ids.append(local.save_local(text, "ok", json.dumps(embed(text))))
+    records.invalidate()
+    rows = local.get_all()
+    rows_by_id = {r[0]: r for r in rows}
+    idx_id = {i: ids[i] for i in range(len(ids))}
+
+    details = []
+    base_p, base_r, cand_p, cand_r = [], [], [], []
+    for query, rel_idx, ctx in HARD_QUERIES:
+        rel_ids = {idx_id[i] for i in rel_idx}
+        b_ids = _baseline_retrieve(query, rows, k)
+        c_ids = _candidate_retrieve_ctx(query, k, ctx or "")
+
+        def _pr(ret):
+            ret_set = set(ret)
+            rel = ret_set & rel_ids
+            prec = len(rel) / len(ret_set) if ret_set else 0.0
+            rec = len(rel) / len(rel_ids) if rel_ids else 0.0
+            return round(prec, 4), round(rec, 4)
+
+        bp, br = _pr(b_ids)
+        cp, cr = _pr(c_ids)
+        base_p.append(bp); base_r.append(br); cand_p.append(cp); cand_r.append(cr)
+        details.append(
+            {
+                "query": query,
+                "relevant": sorted(rel_idx),
+                "baseline": {"retrieved": b_ids, "precision": bp, "recall": br},
+                "candidate": {"retrieved": c_ids, "precision": cp, "recall": cr},
+            }
+        )
+
+    def _avg(xs):
+        return round(sum(xs) / len(xs), 4) if xs else 0.0
+
+    out = {
+        "phase": "3.2-hard",
+        "methodology": (
+            "Difficult distractors (same-topic, different-attribute), ambiguous "
+            "queries (contextual reference), and multiple relevant records per "
+            "query. Baseline = existing raw embedder cosine top-K (no context); "
+            "candidate = Phase 3.2 hybrid + contextual reference. Synthetic only; "
+            "isolated temp DB; fail-closed isolation; offline."
+        ),
+        "k": k,
+        "baseline": {"precision_at_k": _avg(base_p), "recall_at_k": _avg(base_r)},
+        "candidate": {"precision_at_k": _avg(cand_p), "recall_at_k": _avg(cand_r)},
+        "details": details,
+    }
+    out_path = os.path.join(os.path.dirname(__file__), "..", "tests", "phase_3_2_benchmark_hard.json")
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=2)
+    print(json.dumps({kk: vv for kk, vv in out.items() if kk != "details"}, indent=2))
+    print(f"Wrote {out_path}")
+    return 0
+
+
 if __name__ == "__main__":
+    if "--hard" in sys.argv:
+        raise SystemExit(run_hard())
     raise SystemExit(main())
