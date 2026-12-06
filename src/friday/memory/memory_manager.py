@@ -17,6 +17,7 @@ import numpy as np
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
+from friday.memory import records
 from friday.memory.embedder import embed
 from friday.memory.intelligence import (
     extract_preference_category,
@@ -150,6 +151,17 @@ def save_personality(data: dict):
 
 # ── Core memory operations ─────────────────────────────────────────────────────
 
+def _record_category(preference_category: str | None, user_text: str) -> str:
+    """Map a detected preference category (or text) to a record Category."""
+    if preference_category == "name":
+        return records.Category.IDENTITY
+    if preference_category == "project":
+        return records.Category.PROJECT
+    if preference_category:
+        return records.Category.PREFERENCE
+    return records.Category.FACT
+
+
 def store_memory(
     user: str,
     bot,
@@ -219,6 +231,10 @@ def store_memory(
             delete_memory_by_id(conflict_id)
         if conflicts:
             reload_memory_store()
+            try:
+                records.bump()
+            except Exception:
+                pass
 
     # Deduplication check: check if the exact same turn or near-identical query exists
     if deduplicate and memory_store:
@@ -232,6 +248,22 @@ def store_memory(
 
     new_id = save_local(user_clean, bot_text, emb_arr.tolist())
     memory_store.append((new_id, user_clean, emb_arr))
+
+    # Phase 3.1: attach a structured memory record (additive, model-free). The
+    # explicit/inferred distinction is derived from whether the turn asserted a
+    # preference/fact. Wrapped so record-keeping can never break persistence.
+    try:
+        record_category = _record_category(category, user_clean)
+        records.record_turn(
+            user=user_clean,
+            bot=bot_text,
+            source_conversation_id=new_id,
+            category=record_category,
+            explicit=bool(category),
+            embedding=json.dumps(emb_arr.tolist()) if emb_arr.size else None,
+        )
+    except Exception as e:  # pragma: no cover - defensive
+        logger.debug(f"Structured memory record skipped: {e}")
 
     # Also update full_history in personality for context building
     try:
@@ -599,6 +631,10 @@ def delete_memory(identifier: str) -> bool:
 
     if success:
         reload_memory_store()
+        try:
+            records.bump()
+        except Exception:
+            pass
         # Invalidate active session full_history to prevent recalling deleted text in the same session
         try:
             data = load_personality()
@@ -643,6 +679,10 @@ def forget_memory(command_type: str, target: str | None = None, confirmed: bool 
         delete_preference(target)
         delete_memory_by_text(target)
         reload_memory_store()
+        try:
+            records.bump()
+        except Exception:
+            pass
         return True, f"I have forgotten your {target.replace('_', ' ')} preference."
 
     if command_type == "forget_query" and target:
@@ -734,6 +774,10 @@ def clear_memory() -> int:
     global memory_store
     cnt = clear_all_memory()
     memory_store = []
+    try:
+        records.clear_all()
+    except Exception:
+        pass
     data = load_personality()
     data["history"] = []
     data["full_history"] = []
@@ -992,3 +1036,15 @@ def update_context(user_input: str) -> dict:
         data["history"] = data["history"][-20:]
     save_personality(data)
     return data
+
+
+# ── Phase 3.1 structured-record observability ─────────────────────────────────
+
+def memory_epoch() -> int:
+    """Return the structured-record mutation epoch (stale-cache guard)."""
+    return records.epoch()
+
+
+def memory_record_stats() -> dict:
+    """Return structured-record counts (active/superseded/deleted) + epoch."""
+    return records.stats()

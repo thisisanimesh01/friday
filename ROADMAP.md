@@ -46,7 +46,12 @@
 - Hindi STT model upgrade, pronunciation/voice approval (human listening), advanced multilingual action support and memory consistency. Phase 2/3/8 not started.
 
 ## Phase 2 — Personality & Conversational Style (not started)
-## Phase 3 — Advanced Memory (not started)
+## Phase 3 — Advanced Memory (in progress)
+- **3.1 Advanced Memory Foundation** — structured memory records (stable IDs, categories, provenance, timestamps, confidence); explicit vs inferred; safe correction/replacement/dedup/deletion; session-local vs persistent boundaries; stale-cache safety; backward-compatible transactional migration. **Implemented (issue #201 / PR #202).**
+- **3.2 Semantic Memory** — advanced semantic retrieval/ranking over records. Not started.
+- **3.3 Multilingual Memory** — cross-language record normalization/recall beyond current verified readback. Not started.
+- **3.4 Relationship & Context Continuity** — relationship continuity across sessions. Not started.
+- **3.5 Memory Consolidation** — consolidation/summarization of records into durable knowledge. Not started.
 ## Phase 8 — Advanced Factual Verification (not started)
 ## Hindi/Hinglish production integration (not started)
 ## H.5 — CONDITIONAL CLOSURE (session 4, 2026-12-06; not merged; milestone #3 open)
@@ -198,4 +203,16 @@
 - **Metrics vs baseline (deterministic):** model calls 1/turn (unchanged); token overhead 0 on ordinary turns, ~44 tokens only on repetition/robotic/complaint turns (clean 18-turn sample ~5 tokens/turn avg); guidance-assembly overhead below noise (candidate 0.711 ms vs baseline 0.750 ms, fake model). Live-model latency/quality is model-dependent and not measured.
 - **Regression:** **pytest 2561 passed** (2545 + 16); ruff (`tests/`) / compileall clean; order-independent; zero real system-changing calls.
 - **Limitations:** small local models cap live adherence; live-stream characters filtered before display (not rewritten after); consolidation is a bounded nudge, not a guarantee of model style.
-- **Closure (2026-12-06):** PR #199 **MERGED** (merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`); issue #198 **CLOSED**; exact-main-SHA CI run on `e9b6308` **SUCCESS** (Ruff Lint / Pytest / Python Syntax); final-head `e188382` CI run `47655779698` **SUCCESS**. **Phase 2 milestone #4 CLOSED (5/5, 100%).** **Roadmap: 15/75 milestones (20%).** **Next: Phase 3 — Advanced Memory (advanced multilingual semantic memory and relationship continuity) — not started; Phase 3.1 not yet broken down.**
+- **Closure (2026-12-06):** PR #199 **MERGED** (merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`); issue #198 **CLOSED**; exact-main-SHA CI run on `e9b6308` **SUCCESS** (Ruff Lint / Pytest / Python Syntax); final-head `e188382` CI run `47655779698` **SUCCESS**. **Phase 2 milestone #4 CLOSED (5/5, 100%).** **Roadmap: 15/75 milestones (20%).**
+
+## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — draft)
+
+- **Scope:** first Phase 3 milestone. Adds a structured *record* layer over the existing local SQLite store (no parallel memory system, no architectural change): stable `uid`, category, **kind** (explicit vs inferred), provenance, timestamps, bounded confidence, and status (active/superseded/deleted). Reuses `conversations`/`user_preferences`; records link back via `source_conversation_id`.
+- **Storage/migration:** additive, transactional `memory_records` table added in `local.init_db` under `PRAGMA user_version` (schema v1); idempotent; legacy data preserved; failed migration rolls back atomically.
+- **Lifecycle:** safe correction/replacement (`records.correct` → supersede), dedup (normalized-content), deletion (soft-delete cascades from conversation deletes; clear-all purges), and epoch-based cache invalidation so deleted/superseded records cannot reappear through stale caches.
+- **Privacy:** unchanged private-session / memory-disable / forget controls; memory-disabled mode performs zero persistent writes; sensitive turns rejected by the existing filter; local & offline only; no new models/embedding downloads/paid services/deps; one LLM call/turn unchanged (record layer is model-free).
+- **Focused validation:** `tests/test_phase_3_1_memory_foundation.py` (37 tests): migration + rollback, legacy preservation, explicit vs inferred, identity category, dedup, correction/supersede, soft-delete + stale-cache safety, delete/clear cascade, private-session & memory-disabled isolation, sensitive rejection, malformed rows, corrupt-DB fail-closed, concurrency (20 threads), restart persistence, **direct record-layer write-path enforcement (sensitive/private/disabled), atomic legacy↔record cascade, permanent-forget plaintext exclusion, future-schema fail-closed (no downgrade)**.
+- **30-turn multi-session dry run** (3 synthetic sessions, 2 restarts, fake model, fail-closed isolation): PASS; retrieval ~0.47 ms/query; storage ~86 KB single file; 0 model calls in memory path; 0 prompt-token overhead; 0 real system actions.
+- **Regression:** **pytest 2598 passed** (2561 + 37); ruff (`tests/`) / compileall clean; zero real system-changing calls.
+- **Final verification (finalization):** all structured-memory write paths (including direct `records.record_turn`/`records.correct`) enforce sensitive-data filtering and the private-session / memory-disabled gates; legacy↔record deletes/clears are transactional; unsupported future schema versions fail closed (no silent downgrade); confidence/provenance distinguish explicit vs inferred.
+- **Limitations:** record layer is metadata/foundation only — semantic ranking (3.2), multilingual recall (3.3), relationship continuity (3.4) and consolidation (3.5) are not implemented; live-model conversational quality not measured (deterministic tests only). **Deletion/erasure:** soft-delete removes records from the active set and application caches but leaves residual plaintext rows in the SQLite file; clear-all hard-deletes record rows. No forensic/secure erasure is claimed — SQLite WAL, journal, backups and filesystem-level remnants are outside scope. **Draft; left unmerged for technical review; Phase 3.2 not started.**
