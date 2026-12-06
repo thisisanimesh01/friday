@@ -203,3 +203,14 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Next:** Phase 3.4 — Relationship & Context Continuity (not started; do not begin).
 - **Finalization:** matched-threshold benchmark (0.10, top-5, same dataset) baseline→candidate: P 0.208→0.639, R 0.296→0.926, F1 0.272→0.852; latency ~0.9 ms. Fixed confirmed normalization defects (Devanagari inflections/stopwords, "es" stemming, cross-script dilution); held-out variants/queries pass; preservation + correction/forget + classifier non-regression verified. **pytest 2682 passed** (2664 + 18). Remaining limitation: multi-attribute "languages" R0.5.
 - **MERGED & CLOSED:** PR #208 squash merge commit `0f47ef35f7471f9dd701b949ca554154fa427aaa`; issue #207 CLOSED; exact-main-SHA CI run `47705662602` SUCCESS; post-merge **pytest 2682 passed**. Roadmap **18/75 (24%)**; Phase 3 3/5 (60%). **Do not begin Phase 3.4.**
+
+## Phase 3.4 — Relationship & Context Continuity (issue #210 / PR #211 — DRAFT, not merged)
+
+- **Status:** implemented + validated; **PR to be left unmerged**; **do not begin Phase 3.5.** Branch `feat/friday-phase-3.4-relationship-continuity` from main `f89a3ca`. Roadmap **18/75 (24%)**; Phase 3 3/5.
+- **Implementation:** new `src/friday/memory/relationships.py` (explicit-only entities/links, stable eids, alias + multilingual + cross-session resolution, conservative abstention, entity-scoped association); additive schema v2 in `local.py` (`memory_entities`, `memory_links`) with transactional cascade on delete/clear/prune; hooks in `memory_manager.store_memory` and `records.correct`; entity-scoped boost in `retrieval.hybrid_rank` (config `FRIDAY_MEMORY_RELATIONSHIPS`, `FRIDAY_MEMORY_RELATIONSHIP_BOOST`).
+- **Verify (safe):** `pytest tests/test_phase_3_4_relationship_continuity.py tests/test_phase_3_3_multilingual_memory.py tests/test_phase_3_2_semantic_retrieval.py`. **Benchmark:** `.venv/bin/python scripts/phase_3_4_benchmark.py`. **Dry run:** `.venv/bin/python scripts/phase_3_4_dry_run.py`.
+- **Regression:** **pytest 2700 passed** (2682 + 18); ruff (`tests/`)/compileall clean; 0 real system-changing calls.
+- **Limitations:** explicit-only; lexical resolution; raw-record cross-language correction record-scoped; live-model quality not measured.
+- **Phase 3.5 review item:** reconcile Phase 3.3 benchmark aggregation (micro vs macro).
+- **Next:** Phase 3.5 — Memory Consolidation (not started; do not begin).
+- **Finalization:** matched benchmark entity accuracy 1.0 / false assoc 0 / abstain 3/3; retrieval ON F1 0.582 vs OFF 0.546; boost no threshold bypass. Verified schema v1→v2 migration+rollback+future-reject, direct entity/link API fail-closed, explicit-only provenance, permanent forget no indirect recall, correction/shared-delete/orphan cleanup, concurrent invalidation. **pytest 2714 passed** (2700 + 14). Pre-merge roadmap 18/75 (24%), Phase 3 3/5.

@@ -254,7 +254,7 @@ def store_memory(
     # preference/fact. Wrapped so record-keeping can never break persistence.
     try:
         record_category = _record_category(category, user_clean)
-        records.record_turn(
+        _record_uid = records.record_turn(
             user=user_clean,
             bot=bot_text,
             source_conversation_id=new_id,
@@ -262,6 +262,11 @@ def store_memory(
             explicit=bool(category),
             embedding=json.dumps(emb_arr.tolist()) if emb_arr.size else None,
         )
+        # Phase 3.4: attach explicit-only entities/relationships (best-effort).
+        if _record_uid:
+            from friday.memory import relationships
+
+            relationships.record_from_text(user_clean, _record_uid)
     except Exception as e:  # pragma: no cover - defensive
         logger.debug(f"Structured memory record skipped: {e}")
 
@@ -1077,3 +1082,26 @@ def memory_epoch() -> int:
 def memory_record_stats() -> dict:
     """Return structured-record counts (active/superseded/deleted) + epoch."""
     return records.stats()
+
+
+# ── Phase 3.4 relationship / context-continuity observability ─────────────────
+
+def relationship_stats() -> dict:
+    """Return active entity/link counts + epoch (observability/tests)."""
+    from friday.memory import relationships
+
+    return relationships.stats()
+
+
+def resolve_entity(query: str, recent_context: str = ""):
+    """Resolve the entity a query refers to (conservative; abstains on ambiguity)."""
+    from friday.memory import relationships
+
+    return relationships.resolve_query_entity(query, recent_context)
+
+
+def related_record_uids(eid: str, max_hops: int = 1) -> set:
+    """Return record uids associated with *eid* (never merges distinct entities)."""
+    from friday.memory import relationships
+
+    return relationships.related_record_uids(eid, max_hops)
