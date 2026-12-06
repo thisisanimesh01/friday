@@ -1,6 +1,6 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.3 — Emotional Cue Understanding (FINAL CORRECTION; draft PR #194 pending merge authorization)",
+  "current_milestone": "Phase 2.3 — Emotional Cue Understanding (MERGED to main; closed)",
   "current_milestone_title": "Phase 2 — Human-like Personality / 2.3 Emotional Cue Understanding",
   "completed_milestones": [
     "Phase 1",
@@ -8,7 +8,7 @@
     "H.2",
     "H.3"
   ],
-  "milestone_status": "milestone #4 (Phase 2) OPEN (2/5 milestones complete; 2.3 final correction; 2.4–2.5 pending)",
+  "milestone_status": "milestone #4 (Phase 2) OPEN (3/5 milestones complete — 2.1, 2.2, 2.3 merged; 2.4–2.5 pending)",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
@@ -16,7 +16,7 @@
     "h_3": "completed",
     "h_4": "conditionally_accepted_hinglish_deferred",
     "h_5": "blocked_genuine_bilingual_voice",
-    "phase_2": "in_progress (2/5; 2.1 and 2.2 merged; 2.3 final correction; 2.4–2.5 pending)",
+    "phase_2": "in_progress (3/5; 2.1, 2.2 and 2.3 merged; 2.4–2.5 pending)",
     "phase_3": "not_started",
     "phase_8": "not_started"
   },
@@ -140,14 +140,14 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "b0221d6 Phase 2.3: final correction — farewell detection, emotional truthfulness, honorifics (issue #193)",
+  "last_commit": "8dfd3df Merge pull request #194 from thisisanimesh01/feat/friday-phase-2.3-emotional-cue-understanding",
   "candidate_sha": "b0221d6f5c304ad4acdf18d0eb57c8184792af4b",
-  "main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
+  "main_sha": "8dfd3dfe07dbd02bc6426fb518052c0050a4b508",
   "branch": "feat/friday-phase-2.3-emotional-cue-understanding",
-  "issue": "#193 (open)",
-  "pr": "#194 (draft)",
-  "ci": "success (run 47618839297 sha b0221d6: Ruff Lint / Pytest / Python Syntax all SUCCESS)",
-  "updated": "2026-12-06T06:38:30Z",
+  "issue": "#193 (closed)",
+  "pr": "#194 (merged)",
+  "ci": "success (main run 47620520309 sha 8dfd3df: Ruff Lint / Pytest / Python Syntax all SUCCESS; PR-head run 47619010005 sha 65d5d39 SUCCESS)",
+  "updated": "2026-12-06T07:02:00Z",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
@@ -619,9 +619,19 @@
       "mac_disruption": "none, personally confirmed"
     },
     "regression": "pytest 2388 passed (2317 + 71); ruff (tests/) and compileall clean",
-    "exact_ci": "run 47618839297 sha b0221d6 SUCCESS (Ruff Lint / Pytest / Python Syntax)",
+    "exact_ci": "run 47618839297 sha b0221d6 SUCCESS (Ruff Lint / Pytest / Python Syntax); main run 47620520309 sha 8dfd3df SUCCESS",
     "non_disruptive_testing": "centralized isolation guard preserved; real system-changing calls = 0; physical integration excluded",
     "limitations": "occasional excessive honorifics and unnecessary follow-up questions deferred to 2.4/2.5; small-model tone adherence; correctors apply to stored history and spoken text, live streamed characters are not rewritten (persona guidance is the real-time safeguard); isolation guard is not a complete OS sandbox",
-    "status": "draft; not merged; awaiting final merge authorization; milestone #4 OPEN; 2.4 not started; exact-SHA CI green"
+    "merge": {
+      "pr": 194,
+      "method": "merge_commit",
+      "merge_commit": "8dfd3dfe07dbd02bc6426fb518052c0050a4b508",
+      "issue_closed": 193,
+      "milestone": 4,
+      "milestone_state": "open",
+      "post_merge_regression": "pytest 2388 passed; ruff (tests/) and compileall clean",
+      "main_ci_run": 47620520309
+    },
+    "status": "MERGED to main (8dfd3df); issue #193 closed; milestone #4 OPEN; exact-main-SHA CI green; post-merge regression 2388 passed; 2.4 not started"
   }
 }
