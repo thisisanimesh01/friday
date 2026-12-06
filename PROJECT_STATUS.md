@@ -205,7 +205,7 @@
 - **Finalization (matched threshold 0.10, top-5, same dataset):** precision **0.208 → 0.639**, recall **0.296 → 0.926**, F1 **0.272 → 0.852**; latency ~0.9 ms both. Fixed conservatively: Devanagari label inflections + filler stopwords, "es" stemming (languages→language), cross-script zero-trigram dilution. Held-out transliteration/queries verified; negation/names/numbers/technical/code preserved; correction/forget no stale; classifier fixes non-regressive. **pytest 2682 passed** (2664 + 18). Remaining: multi-attribute "languages" R0.5 (lexical limit).
 - **MERGED:** PR #208 (squash) merge commit `0f47ef35f7471f9dd701b949ca554154fa427aaa`; issue #207 CLOSED; exact-main-SHA CI run `47705662602` SUCCESS; post-merge **pytest 2682 passed**; ruff/compileall clean. Roadmap **18/75 (24%)**; Phase 3 3/5 (60%). Phase 3.4 not started.
 
-## Phase 3.4 — Relationship & Context Continuity (issue #210 / PR pending — DRAFT, not merged)
+## Phase 3.4 — Relationship & Context Continuity (issue #210 / PR #211 — DRAFT, not merged)
 
 - **Scope:** explicit-only entity/relationship layer (people/projects/preferences/goals/activities) in the same SQLite DB (additive schema v2), reusing records + multilingual normalization + hybrid retrieval. No new models/downloads/APIs/paid services/graph DB/deps; model-free; one LLM call/turn; local & offline.
 - **Methodology:** stable `eid` from (type, canonical name) → cross-session + multilingual continuity; `resolve_query_entity` explicit name/alias → unique type keyword → unique pronoun+context, **abstains on ambiguity**; entity-scoped retrieval boost (no cross-attribution). Entities/links carry provenance+confidence and cascade on correction/deletion; permanent forget removes links.
