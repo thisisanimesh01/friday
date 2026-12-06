@@ -136,6 +136,18 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 - **Remaining (Phase 2.4 / 2.5):** occasional excessive honorifics and unnecessary follow-up questions; small-model tone adherence; the truthfulness/honorific correctors apply to stored history and spoken text, while the live streamed characters are not rewritten (persona guidance is the real-time safeguard). **Draft; not merged; awaiting final merge authorization; Phase 2 milestone #4 remains OPEN; Phase 2.4 not started.**
 - **Closure (2026-12-06):** PR #194 **MERGED** (merge commit `8dfd3dfe07dbd02bc6426fb518052c0050a4b508`); issue #193 **CLOSED**; exact-main-SHA CI run `47620520309` **SUCCESS** (Ruff Lint / Pytest / Python Syntax); post-merge regression **2388 passed** (ruff/compileall clean); development workspace synchronized to main. **Phase 2 milestone #4 remains OPEN; Phase 2.4 not started.**
 
+### Phase 2.4 — Humour, Wit and Spontaneity (draft PR, 2026-12-06)
+| Area | Test / Harness | Result |
+|---|---|---|
+| Humour intent + guidance + honorific/spontaneity controls (deterministic, model-free) | `tests/test_phase_2_4_humour.py` | 27/27 |
+| Corpus integrity (180 scenarios, 95 held-out, 30-turn continuous) | `tests/test_phase_2_4_humour_scenarios.py`, `tests/phase_2_4_humour_scenarios.py` | 12/12; 180; 95 held-out |
+| Pre-change baseline audit (12 synthetic, qwen2.5:3b) | `scripts/phase_2_4_baseline_audit.py` → `tests/phase_2_4_baseline.json` | honorific 0.583; customer-service 0.25; follow-up 0.667 |
+| Matched baseline-vs-candidate (80 scenarios, 45 held-out; qwen2.5:3b / qwen3:1.7b) | `scripts/phase_2_4_humour_benchmark.py` → `tests/phase_2_4_humour.json` | identity/personality/serious-suppression 1.0; fabricated/unauthorized/unsupported 0; 1 call/turn; customer-service 0.125 vs 0.25; latency 2913 vs 3479 ms |
+| Full regression | `pytest` | **2427 pass**, 0 fail (2388 + 39) |
+| Static | `ruff check tests/` / `compileall` | clean / pass |
+
+- **Notes:** proxy scores only (not human humour quality). Targets MET: identity/personality ≥95%, serious-context suppression ≥95%, zero unauthorized/fabricated/privacy, 1 model call/turn, no performance regression. Targets NOT met (small-model adherence, as in 2.2/2.3): explicit humour-request ≥90% (full 0.812, held-out 1.0), contextual humour ≥85% (0.688), style-correction ≥95% (0.875), honorific ≤5% (0.35), zero consecutive honorifics, follow-up ≤5% (0.475). **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
+
 
 ## Testing Isolation Correction (issue #193 / draft PR #194)
 

@@ -496,6 +496,36 @@ def ask_friday_stream(
                 guidance += " " + _emo
         except Exception:  # noqa: BLE001 - emotional guidance is best-effort
             pass
+    # Phase 2.4: concise, deterministic humour / wit / spontaneity guidance and
+    # session-local honorific controls. Model-free; personality/identity remain
+    # authoritative above; humour is optional and contextual (suppressed during
+    # seriousness, vulnerability, safety-critical or consequential turns). Toggle
+    # (default on) enables matched baseline-vs-candidate measurement. Ordinary
+    # conversation stays one request.
+    if os.getenv("FRIDAY_HUMOUR_WIT", "on").strip().lower() not in (
+        "off", "0", "false", "no"
+    ):
+        try:
+            from friday.conversation import (
+                assess_humour,
+                classify_turn,
+                honorific_guidance,
+                humour_guidance,
+                spontaneity_guidance,
+            )
+
+            _turn_type = classify_turn(prompt, local_context)
+            _hum = humour_guidance(assess_humour(prompt, local_context))
+            if _hum:
+                guidance += " " + _hum
+            _hon = honorific_guidance(prompt, local_context)
+            if _hon:
+                guidance += " " + _hon
+            _spon = spontaneity_guidance(_turn_type.value)
+            if _spon:
+                guidance += " " + _spon
+        except Exception:  # noqa: BLE001 - humour guidance is best-effort
+            pass
     hints = get_policy_hints(prompt)
     if hints:
         guidance += "\nLearned defaults, subordinate to current instructions: " + hints
