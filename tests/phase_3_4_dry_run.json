@@ -1,0 +1,52 @@
+{
+  "phase": "3.4",
+  "sessions": 4,
+  "restarts": 3,
+  "turns": 40,
+  "model_calls": 0,
+  "real_system_actions": 0,
+  "checks": "all passed",
+  "evidence": [
+    {
+      "session": 1,
+      "lang": "en",
+      "entities": 5
+    },
+    {
+      "event": "restart_1"
+    },
+    {
+      "session": 2,
+      "lang": "hi",
+      "entities": 5
+    },
+    {
+      "event": "deletion",
+      "ok": true
+    },
+    {
+      "event": "restart_2"
+    },
+    {
+      "session": 3,
+      "lang": "hinglish",
+      "entities": 5
+    },
+    {
+      "event": "restart_3"
+    },
+    {
+      "session": 4,
+      "lang": "en",
+      "entities": 5
+    },
+    {
+      "event": "private_session",
+      "blocked": true
+    },
+    {
+      "event": "memory_disabled",
+      "blocked": true
+    }
+  ]
+}

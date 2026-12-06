@@ -7,9 +7,11 @@ db_lock = threading.Lock()      # ensure thread safety when accessing the databa
 
 # Schema version for the local memory database. Bumped only for additive,
 # backward-compatible migrations (Phase 3.1 introduced the structured
-# ``memory_records`` foundation at version 1). Older databases at version 0 are
-# upgraded in-place inside the same transaction as ``init_db``.
-SCHEMA_VERSION = 1
+# ``memory_records`` foundation at version 1; Phase 3.4 adds the additive
+# ``memory_entities`` / ``memory_links`` relationship layer at version 2). Older
+# databases at version 0 are upgraded in-place inside the same transaction as
+# ``init_db``.
+SCHEMA_VERSION = 2
 
 # Set True when the on-disk schema is *newer* than this build understands. In
 # that case the structured-record layer fails closed (no reads/writes, treated as
@@ -65,6 +67,65 @@ def _apply_schema_migrations(c, current_version: int) -> int:
             "ON memory_records (source_conversation_id)"
         )
         version = 1
+
+    if version < 2:
+        # Phase 3.4 — additive relationship/context-continuity layer. Entities are
+        # explicitly stated people/projects/preferences/goals/activities; links
+        # associate them. Both link back to the originating structured record via
+        # ``record_uid`` / ``source_record_uid`` so deletion/supersession cascade.
+        c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS memory_entities (
+                eid TEXT PRIMARY KEY,
+                entity_type TEXT,
+                canonical_name TEXT,
+                aliases TEXT,
+                record_uid TEXT,
+                confidence REAL,
+                provenance TEXT,
+                status TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memory_entities_status "
+            "ON memory_entities (status)"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memory_entities_record "
+            "ON memory_entities (record_uid)"
+        )
+        c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS memory_links (
+                link_id TEXT PRIMARY KEY,
+                subject_eid TEXT,
+                object_eid TEXT,
+                relation TEXT,
+                confidence REAL,
+                provenance TEXT,
+                status TEXT,
+                source_record_uid TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memory_links_status "
+            "ON memory_links (status)"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memory_links_subject "
+            "ON memory_links (subject_eid)"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memory_links_object "
+            "ON memory_links (object_eid)"
+        )
+        version = 2
 
     return version
 
@@ -208,6 +269,7 @@ def delete_memory_by_id(memory_id: int) -> bool:
             "WHERE source_conversation_id = ?",
             (memory_id,),
         )
+        _soft_delete_relationships_by_source(c, memory_id)
     conn.commit()
     conn.close()
     return deleted
@@ -229,6 +291,7 @@ def delete_memory_by_text(query: str) -> int:
             "WHERE content LIKE ?",
             (pattern,),
         )
+        _soft_delete_relationships_by_content(c, pattern)
     conn.commit()
     conn.close()
     return deleted_count
@@ -253,6 +316,7 @@ def prune_memories_older_than(days: int) -> int:
             "WHERE created_at < datetime('now', ?)",
             (modifier,),
         )
+        _soft_delete_relationships_by_created(c, modifier)
     conn.commit()
     conn.close()
     return deleted_count
@@ -266,6 +330,8 @@ def clear_all_memory() -> int:
     deleted_count = c.rowcount
     c.execute("DELETE FROM user_preferences")
     c.execute("DELETE FROM memory_records")
+    c.execute("DELETE FROM memory_entities")
+    c.execute("DELETE FROM memory_links")
     conn.commit()
     conn.close()
     return deleted_count
@@ -482,3 +548,215 @@ def check_database_healthy() -> bool:
         return False
     except Exception:
         return False
+
+
+# ── Relationship / context-continuity storage (Phase 3.4) ────────────────────
+# Low-level, transactional SQL for ``memory_entities`` and ``memory_links``.
+# Domain logic (conservative extraction, alias resolution) lives in
+# ``friday.memory.relationships``; this module owns the schema and connections.
+
+_ENTITY_COLUMNS = (
+    "eid, entity_type, canonical_name, aliases, record_uid, confidence, "
+    "provenance, status, created_at, updated_at"
+)
+_LINK_COLUMNS = (
+    "link_id, subject_eid, object_eid, relation, confidence, provenance, "
+    "status, source_record_uid, created_at, updated_at"
+)
+
+
+def _row_to_entity(row) -> dict:
+    keys = (
+        "eid", "entity_type", "canonical_name", "aliases", "record_uid",
+        "confidence", "provenance", "status", "created_at", "updated_at",
+    )
+    return dict(zip(keys, row))
+
+
+def _row_to_link(row) -> dict:
+    keys = (
+        "link_id", "subject_eid", "object_eid", "relation", "confidence",
+        "provenance", "status", "source_record_uid", "created_at", "updated_at",
+    )
+    return dict(zip(keys, row))
+
+
+def _soft_delete_relationships_by_source(c, source_conversation_id: int) -> int:
+    """Soft-delete entities/links tied to a conversation (same transaction)."""
+    c.execute(
+        "UPDATE memory_entities SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+        "WHERE record_uid IN (SELECT uid FROM memory_records WHERE source_conversation_id = ?)",
+        (source_conversation_id,),
+    )
+    c.execute(
+        "UPDATE memory_links SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+        "WHERE source_record_uid IN "
+        "(SELECT uid FROM memory_records WHERE source_conversation_id = ?) "
+        "OR subject_eid IN "
+        "(SELECT eid FROM memory_entities WHERE record_uid IN "
+        " (SELECT uid FROM memory_records WHERE source_conversation_id = ?)) "
+        "OR object_eid IN "
+        "(SELECT eid FROM memory_entities WHERE record_uid IN "
+        " (SELECT uid FROM memory_records WHERE source_conversation_id = ?))",
+        (source_conversation_id, source_conversation_id, source_conversation_id),
+    )
+    return 0
+
+
+def _soft_delete_relationships_by_content(c, pattern: str) -> int:
+    c.execute(
+        "UPDATE memory_entities SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+        "WHERE record_uid IN (SELECT uid FROM memory_records WHERE content LIKE ?)",
+        (pattern,),
+    )
+    c.execute(
+        "UPDATE memory_links SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+        "WHERE source_record_uid IN "
+        "(SELECT uid FROM memory_records WHERE content LIKE ?) "
+        "OR subject_eid IN "
+        "(SELECT eid FROM memory_entities WHERE record_uid IN "
+        " (SELECT uid FROM memory_records WHERE content LIKE ?)) "
+        "OR object_eid IN "
+        "(SELECT eid FROM memory_entities WHERE record_uid IN "
+        " (SELECT uid FROM memory_records WHERE content LIKE ?))",
+        (pattern, pattern, pattern),
+    )
+    return 0
+
+
+def _soft_delete_relationships_by_created(c, modifier: str) -> int:
+    c.execute(
+        "UPDATE memory_entities SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+        "WHERE record_uid IN "
+        "(SELECT uid FROM memory_records WHERE created_at < datetime('now', ?))",
+        (modifier,),
+    )
+    c.execute(
+        "UPDATE memory_links SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+        "WHERE source_record_uid IN "
+        "(SELECT uid FROM memory_records WHERE created_at < datetime('now', ?))",
+        (modifier,),
+    )
+    return 0
+
+
+def create_entity(eid, entity_type, canonical_name, aliases, record_uid, confidence, provenance) -> bool:
+    if _schema_unsupported:
+        return False
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(
+            f"INSERT OR REPLACE INTO memory_entities ({_ENTITY_COLUMNS}) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            (eid, entity_type, canonical_name, aliases, record_uid,
+             float(confidence) if confidence is not None else None, provenance),
+        )
+        conn.commit()
+        return True
+
+
+def get_entity(eid):
+    if _schema_unsupported:
+        return None
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(f"SELECT {_ENTITY_COLUMNS} FROM memory_entities WHERE eid = ?", (eid,))
+        row = c.fetchone()
+        return _row_to_entity(row) if row else None
+
+
+def list_entities(status=None, entity_type=None):
+    if _schema_unsupported:
+        return []
+    query = f"SELECT {_ENTITY_COLUMNS} FROM memory_entities"
+    clauses, params = [], []
+    if status is not None:
+        clauses.append("status = ?"); params.append(status)
+    if entity_type is not None:
+        clauses.append("entity_type = ?"); params.append(entity_type)
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY created_at ASC"
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(query, params)
+        return [_row_to_entity(r) for r in c.fetchall()]
+
+
+def update_entity_status(eid, status) -> bool:
+    if _schema_unsupported:
+        return False
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(
+            "UPDATE memory_entities SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE eid = ?",
+            (status, eid),
+        )
+        found = c.rowcount > 0
+        conn.commit()
+        return found
+
+
+def delete_all_entities() -> int:
+    if _schema_unsupported:
+        return 0
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM memory_entities")
+        n = c.rowcount
+        conn.commit()
+        return n
+
+
+def create_link(link_id, subject_eid, object_eid, relation, confidence, provenance, source_record_uid) -> bool:
+    if _schema_unsupported:
+        return False
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(
+            f"INSERT OR REPLACE INTO memory_links ({_LINK_COLUMNS}) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            (link_id, subject_eid, object_eid, relation,
+             float(confidence) if confidence is not None else None, provenance, source_record_uid),
+        )
+        conn.commit()
+        return True
+
+
+def list_links(status=None):
+    if _schema_unsupported:
+        return []
+    query = f"SELECT {_LINK_COLUMNS} FROM memory_links"
+    params = []
+    if status is not None:
+        query += " WHERE status = ?"; params.append(status)
+    query += " ORDER BY created_at ASC"
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(query, params)
+        return [_row_to_link(r) for r in c.fetchall()]
+
+
+def update_link_status(link_id, status) -> bool:
+    if _schema_unsupported:
+        return False
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(
+            "UPDATE memory_links SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE link_id = ?",
+            (status, link_id),
+        )
+        found = c.rowcount > 0
+        conn.commit()
+        return found
+
+
+def delete_all_links() -> int:
+    if _schema_unsupported:
+        return 0
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM memory_links")
+        n = c.rowcount
+        conn.commit()
+        return n

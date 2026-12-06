@@ -114,6 +114,8 @@ class RetrievalConfig:
     recency_half_life_days: float = 30.0
     recency_floor: float = 0.5
     max_chars_per_field: int = 500
+    relationships: bool = True
+    relationship_boost: float = 1.15
 
     @classmethod
     def from_env(cls) -> "RetrievalConfig":
@@ -135,6 +137,13 @@ class RetrievalConfig:
         cfg.top_k = _int("FRIDAY_MEMORY_TOP_K", cfg.top_k)
         cfg.token_budget = _int("FRIDAY_MEMORY_TOKEN_BUDGET", cfg.token_budget)
         cfg.min_relevance = _float("FRIDAY_MEMORY_MIN_RELEVANCE", cfg.min_relevance)
+        cfg.relationships = os.getenv("FRIDAY_MEMORY_RELATIONSHIPS", "true").strip().lower() not in (
+            "0", "false", "no", "off",
+        )
+        try:
+            cfg.relationship_boost = max(1.0, min(1.5, float(os.getenv("FRIDAY_MEMORY_RELATIONSHIP_BOOST", str(cfg.relationship_boost)))))
+        except (TypeError, ValueError):
+            pass
         return cfg
 
 
@@ -527,6 +536,20 @@ def hybrid_rank(
     if not candidates:
         return []
 
+    # Phase 3.4: resolve the query entity (conservative; abstains on ambiguity)
+    # and compute the set of record uids associated with it. Only these records
+    # receive a relationship boost, so facts are never attributed across entities.
+    rel_uids: set = set()
+    if cfg.relationships:
+        try:
+            from friday.memory import relationships
+
+            res = relationships.resolve_query_entity(effective_query, recent_context)
+            if res.ok and res.eid:
+                rel_uids = relationships.related_record_uids(res.eid, 2)
+        except Exception:
+            rel_uids = set()
+
     hits: list[MemoryHit] = []
     for cand in candidates:
         user, bot = cand["user"], cand["bot"]
@@ -558,6 +581,11 @@ def hybrid_rank(
             * _recency_factor(cand["created_at"], cfg.recency_half_life_days, cfg.recency_floor)
         )
         final = max(0.0, min(1.0, final))
+
+        # Associate memories linked to the resolved entity (one hop). This never
+        # merges distinct entities and never boosts unrelated records.
+        if rel_uids and rec is not None and rec.uid in rel_uids:
+            final = max(0.0, min(1.0, final * cfg.relationship_boost))
 
         hits.append(
             MemoryHit(

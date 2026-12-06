@@ -314,6 +314,14 @@ def correct(
         return None
     if new_uid != uid:
         supersede(uid, new_uid)
+    # Phase 3.4: keep explicit entities/links in step with the corrected content
+    # (best-effort; the old record is already superseded so no stale link is read).
+    try:
+        from friday.memory import relationships
+
+        relationships.record_from_text(new_content, new_uid)
+    except Exception:
+        pass
     return new_uid
 
 

@@ -1,0 +1,30 @@
+{
+  "phase": "3.4-relationships",
+  "methodology": "Synthetic dataset with difficult distractors (similar names, overlapping projects, conflicting facts). Entity resolution is explicit-only and abstains on ambiguity. Retrieval ON vs OFF uses identical threshold (0.10), top-K (5) and dataset. Synthetic only; isolated temp DB; fail-closed; offline.",
+  "entity_resolution": {
+    "accuracy": 0.75,
+    "false_associations": 0,
+    "abstain_correct": 3,
+    "total": 12
+  },
+  "retrieval": {
+    "relationships_on": {
+      "precision_at_k": 0.4472,
+      "recall_at_k": 1.0,
+      "f1_at_k": 0.7037,
+      "latency_ms_avg": 1.5832,
+      "prompt_tokens_avg": 61.4167
+    },
+    "relationships_off": {
+      "precision_at_k": 0.4472,
+      "recall_at_k": 1.0,
+      "f1_at_k": 0.7037,
+      "latency_ms_avg": 0.9276
+    }
+  },
+  "relationship_stats": {
+    "entities": 9,
+    "links": 0,
+    "epoch": 41
+  }
+}
