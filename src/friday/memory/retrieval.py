@@ -176,6 +176,10 @@ _STOPWORDS = {
     "which", "who", "whom", "whose", "kaun", "kaunsi", "kaun_si", "si", "sa",
     "ko", "hoti", "hote", "hota", "karta", "karti", "liye", "par", "pe", "se",
     "mein", "me", "aur", "ya", "yaani", "kyoon", "kyun", "kab", "kahan",
+    # Devanagari interrogative / light fillers (negation is never dropped).
+    "कौन", "सी", "होती", "होते", "होता", "हैं", "को", "में", "से", "पर",
+    "लिए", "और", "या", "कब", "कहाँ", "क्यों", "क्योँ", "मैं", "हम", "आप",
+    "वह", "यह",
 }
 
 # Cross-script token pattern: Latin, digits and Devanagari.
@@ -211,7 +215,10 @@ def _stem(token: str) -> str:
     if len(token) > 4 and token.endswith("ed"):
         return token[:-2]
     if len(token) > 4 and token.endswith("es"):
-        return token[:-2]
+        # Only strip "es" when the stem ends in s/x/z/ch/sh (boxes, dishes);
+        # otherwise strip just the plural "s" (languages -> language).
+        if token[-3] in "sxzht":
+            return token[:-2]
     if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
         return token[:-1]
     return token
@@ -266,6 +273,10 @@ def _lexical_from_features(q_tokens: set, q_tri: set, d_tokens: set, d_tri: set)
     tri_score = 0.0
     if q_tri and d_tri:
         tri_score = len(q_tri & d_tri) / len(q_tri)
+    if tri_score == 0.0 and token_score > 0.0:
+        # Cross-script (or synonym) match: character trigrams cannot overlap, so
+        # do not dilute a genuine token match with a zero trigram term.
+        return max(0.0, min(1.0, token_score))
     return max(0.0, min(1.0, 0.75 * token_score + 0.25 * tri_score))
 
 

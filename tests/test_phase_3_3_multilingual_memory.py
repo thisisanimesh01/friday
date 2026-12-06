@@ -167,3 +167,88 @@ def test_multilingual_prompt_block_untrusted(temp_db):
     assert block
     assert "Untrusted Memory Context" in block
     assert retrieval.estimate_tokens(block) <= retrieval.RetrievalConfig.from_env().token_budget + 120
+
+
+# ── Held-out transliteration variants (not in the benchmark) ──────────────────
+
+@pytest.mark.parametrize(
+    "variant,canonical",
+    [
+        ("pasandeeda", "favorite"),
+        ("rung", "color"),
+        ("khaana", "food"),
+        ("bhaasha", "language"),
+        ("kitab", "book"),
+        ("gana", "song"),
+        ("sheher", "city"),
+        ("khel", "sport"),
+        ("phal", "fruit"),
+        ("peene", "drink"),
+        ("lekhak", "author"),
+    ],
+)
+def test_unseen_transliteration_variant_maps(variant, canonical):
+    assert canonical in retrieval.tokenize(variant)
+
+
+def test_heldout_query_retrieval(temp_db):
+    # Held-out phrasing not used in the benchmark.
+    store_memory("mera pasandida rang kala hai", "noted")
+    for q in ("rang kya hai", "pasandida rang", "mera rang black"):
+        assert hybrid_retrieve(q, top_k=3, min_relevance=0.1), q
+
+
+# ── Preservation of code / technical terms / names / numbers ──────────────────
+
+def test_code_and_technical_terms_preserved():
+    toks = retrieval.tokenize("run `git commit -m msg` on the REST api v2")
+    assert "rest" in toks
+    assert "api" in toks
+    assert "v2" in toks
+
+
+def test_names_preserved_not_transliterated():
+    toks = retrieval.tokenize("mera naam Anvesh hai")
+    assert "anvesh" in toks  # name value preserved (not mapped/transliterated)
+
+
+# ── Cross-language correction / permanent forget expose no stale record ───────
+
+def test_correction_exposes_no_stale_old_value(temp_db):
+    store_memory("my favorite color is black", "noted")
+    rec = [r for r in records.active_records() if "black" in r.content.lower()][0]
+    records.correct(rec.uid, "mera pasandida rang laal hai")
+    records.invalidate()
+    contents = [h.user.lower() for h in hybrid_retrieve("mera pasandida rang", top_k=5, min_relevance=0.1)]
+    assert all("black" not in c for c in contents)
+    assert any("laal" in c for c in contents)
+
+
+def test_permanent_forget_exposes_no_stale_variants(temp_db):
+    store_memory("my favorite color is black", "noted")
+    store_memory("mera pasandida rang black hai", "noted")
+    for variant in ("black",):
+        delete_memory(variant)
+    records.invalidate()
+    assert hybrid_retrieve("mera pasandida rang", top_k=5) == []
+    assert build_memory_prompt_block("mera pasandida rang") == ""
+
+
+# ── Preference-classifier fixes do not regress English/multilingual ───────────
+
+def test_classifier_english_still_works():
+    from friday.memory.intelligence import extract_preference_category
+
+    assert extract_preference_category("My favorite programming language is Python") == (
+        "programming_language",
+        "Python",
+    )
+
+
+def test_classifier_no_longer_over_broad():
+    from friday.memory.intelligence import extract_preference_category
+
+    # Lowercase verb after "i am" must not be read as a name.
+    assert extract_preference_category("I am learning Rust for systems work")[0] != "name"
+    # "prefer dark mode" must not be read as a programming language.
+    assert extract_preference_category("I prefer dark mode theme")[0] != "programming_language"

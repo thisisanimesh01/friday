@@ -167,6 +167,9 @@ _MULTILINGUAL_LABEL: dict[str, str] = {
     "desh": "country", "देश": "country",
     # language
     "bhasha": "language", "भाषा": "language",
+    "भाषाएँ": "language", "भाषाओं": "language",
+    # use / usage (label-side verb, high precision)
+    "उपयोग": "use",
     # editor
     "editor": "editor", "एडिटर": "editor", "sampaadak": "editor",
     # project
@@ -186,11 +189,14 @@ _MULTILINGUAL_LABEL: dict[str, str] = {
     # subject
     "vishay": "subject", "विषय": "subject", "subject": "subject",
     # song
-    "gaana": "song", "gana": "song", "गाना": "song", "song": "song",
+    "gaana": "song", "gana": "song", "गाना": "song", "song": "song", "गाने": "song",
     # author
-    "lekhak": "author", "लेखक": "author", "author": "author",
+    "lekhak": "author", "लेखक": "author", "author": "author", "लेखकों": "author",
     # brand
     "brand": "brand", "ब्रांड": "brand",
+    # common inflected / alternate label forms (conservative, high precision)
+    "किताबें": "book", "शहरों": "city", "फलों": "fruit", "खाने": "food",
+    "पीना": "drink", "रंगों": "color", "खेलों": "sport",
 }
 
 # Possessive / copula / postposition filler dropped from a fact *label* only.

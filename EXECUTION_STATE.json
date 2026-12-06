@@ -395,7 +395,7 @@
   },
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
-  "roadmap_progress": "17/75 milestones (22.67%); Phase 3 3/5 (60%); Phase 3.3 draft (issue #207 / PR pending); multilingual checkpoint 5/5 conditionally closed",
+  "roadmap_progress": "17/75 milestones (22.67%); Phase 3 3/5 (60%); Phase 3.3 draft (issue #207 / PR #208); multilingual checkpoint 5/5 conditionally closed",
   "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (3/5; 3.1, 3.2 merged, 3.3 draft)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
@@ -1036,22 +1036,24 @@
     "honest_capability": "lexical approximation; GENUINE_SEMANTIC_UNDERSTANDING=False; no genuine multilingual semantics claimed",
     "new_tests": {
       "file": "tests/test_phase_3_3_multilingual_memory.py",
-      "count": 21,
+      "count": 39,
       "nine_language_pairs": true
     },
     "benchmark": {
       "file": "tests/phase_3_3_benchmark.json",
-      "precision_at_5": {
-        "baseline": 0.2,
-        "candidate": 0.5417
+      "matched_threshold": 0.1,
+      "top_k": 5,
+      "baseline": {
+        "precision": 0.2083,
+        "recall": 0.2963,
+        "f1": 0.2716,
+        "latency_ms": 0.9097
       },
-      "recall_at_5": {
-        "baseline": 1.0,
-        "candidate": 0.8148
-      },
-      "latency_ms_avg": {
-        "baseline": 0.2297,
-        "candidate": 0.6615
+      "candidate": {
+        "precision": 0.6389,
+        "recall": 0.9259,
+        "f1": 0.8519,
+        "latency_ms": 0.8084
       }
     },
     "dry_run": {
@@ -1063,9 +1065,22 @@
       "real_system_actions": 0,
       "checks": "all passed"
     },
-    "regression": "pytest 2664 passed (2643 + 21); ruff (tests/) / compileall clean; real system-changing calls = 0",
+    "regression": "pytest 2682 passed (2664 + 18); ruff (tests/) / compileall clean; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
     "limitations": "lexical approximation; precision/recall trade-off at threshold; cross-language raw-record correction/deletion is record/text-scoped; live-model quality not measured",
-    "status": "DRAFT; not merged; issue #207; Phase 3.4 not started; do not begin"
+    "status": "DRAFT; not merged; issue #207; Phase 3.4 not started; do not begin",
+    "finalization": {
+      "normalization_fixes": [
+        "Devanagari label inflections (\u092d\u093e\u0937\u093e\u090f\u0901/\u092d\u093e\u0937\u093e\u0913\u0902\u2192language, \u0909\u092a\u092f\u094b\u0917\u2192use, \u2026)",
+        "Devanagari filler stopwords",
+        "es-stemming fix (languages\u2192language)",
+        "cross-script zero-trigram dilution"
+      ],
+      "held_out": "unseen transliteration variants + held-out queries verified",
+      "preservation": "negation/names/numbers/technical/code preserved",
+      "correction_forget": "no stale record exposed",
+      "classifier": "non-regressive (English + multilingual)",
+      "remaining": "multi-attribute 'languages' query R0.5 at operating threshold (lexical limit)"
+    }
   }
 }

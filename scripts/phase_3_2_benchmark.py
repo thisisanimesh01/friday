@@ -376,22 +376,36 @@ def _set_multilingual(on: bool) -> None:
     _reset_preproc()
 
 
-def run_multilingual(k: int = 5) -> int:
+def run_multilingual(k: int = 5, min_relevance: float = 0.10) -> int:
+    """Matched-threshold multilingual benchmark.
+
+    Baseline and candidate use the SAME relevance threshold, top-K and dataset;
+    the only difference is multilingual token mapping (FRIDAY_MEMORY_MULTILINGUAL
+    off vs on). Both are the Phase 3.2 hybrid engine, so the comparison isolates
+    the Phase 3.3 multilingual normalization.
+    """
     matrix = []
     overall = {
-        "baseline": {"precision": [], "recall": [], "latency": []},
-        "candidate": {"precision": [], "recall": [], "latency": []},
+        "baseline": {"precision": [], "recall": [], "f1": [], "latency": []},
+        "candidate": {"precision": [], "recall": [], "f1": [], "latency": []},
     }
+
+    def _prf(ret, rel_ids):
+        ret_set = set(ret)
+        rel = ret_set & rel_ids
+        prec = len(rel) / len(ret_set) if ret_set else 0.0
+        rec = (len(rel) / len(rel_ids)) if rel_ids else None
+        f1 = (2 * prec * rec / (prec + rec)) if (rec and (prec + rec) > 0) else 0.0
+        return round(prec, 4), (round(rec, 4) if rec is not None else None), round(f1, 4)
+
     for doc_lang in ML_LANGS:
         local.clear_all_memory()
         records.invalidate()
         _reset_preproc()
         ids: dict[str, int] = {}
         for key, per_lang in ML_FACTS.items():
-            text = per_lang[doc_lang]
-            ids[key] = local.save_local(text, "ok", json.dumps(embed(text)))
+            ids[key] = local.save_local(per_lang[doc_lang], "ok", json.dumps(embed(per_lang[doc_lang])))
         records.invalidate()
-        rows = local.get_all()
 
         for query_lang in ML_LANGS:
             row = {"doc_lang": doc_lang, "query_lang": query_lang, "cases": {}}
@@ -400,37 +414,30 @@ def run_multilingual(k: int = 5) -> int:
                 rel_ids = {ids[f] for f in ML_RELEVANT[qtype]}
 
                 _set_multilingual(False)
-                b_ids = _baseline_retrieve(query, rows, k)
                 t0 = time.perf_counter()
-                _baseline_retrieve(query, rows, k)
+                b_ids = [h.id for h in retrieval.hybrid_retrieve(query, top_k=k, min_relevance=min_relevance)]
                 b_ms = (time.perf_counter() - t0) * 1000.0
 
                 _set_multilingual(True)
-                c_ids = _candidate_retrieve(query, k)
                 t0 = time.perf_counter()
-                _candidate_retrieve(query, k)
+                c_ids = [h.id for h in retrieval.hybrid_retrieve(query, top_k=k, min_relevance=min_relevance)]
                 c_ms = (time.perf_counter() - t0) * 1000.0
 
-                def _pr(ret):
-                    ret_set = set(ret)
-                    rel = ret_set & rel_ids
-                    prec = len(rel) / len(ret_set) if ret_set else 0.0
-                    rec = (len(rel) / len(rel_ids)) if rel_ids else None
-                    return round(prec, 4), (round(rec, 4) if rec is not None else None)
-
-                bp, br = _pr(b_ids)
-                cp, cr = _pr(c_ids)
+                bp, br, bf = _prf(b_ids, rel_ids)
+                cp, cr, cf = _prf(c_ids, rel_ids)
                 overall["baseline"]["precision"].append(bp)
+                overall["candidate"]["precision"].append(cp)
                 if br is not None:
                     overall["baseline"]["recall"].append(br)
-                overall["baseline"]["latency"].append(b_ms)
-                overall["candidate"]["precision"].append(cp)
+                    overall["baseline"]["f1"].append(bf)
                 if cr is not None:
                     overall["candidate"]["recall"].append(cr)
+                    overall["candidate"]["f1"].append(cf)
+                overall["baseline"]["latency"].append(b_ms)
                 overall["candidate"]["latency"].append(c_ms)
                 row["cases"][qtype] = {
-                    "baseline": {"precision": bp, "recall": br},
-                    "candidate": {"precision": cp, "recall": cr},
+                    "baseline": {"precision": bp, "recall": br, "f1": bf, "retrieved": b_ids},
+                    "candidate": {"precision": cp, "recall": cr, "f1": cf, "retrieved": c_ids},
                 }
             matrix.append(row)
 
@@ -440,21 +447,27 @@ def run_multilingual(k: int = 5) -> int:
     out = {
         "phase": "3.3-multilingual",
         "methodology": (
-            "Nine storage->retrieval language pairs (en/hi/hinglish). Baseline = "
-            "Phase 3.2 hybrid with English-only tokenisation "
-            "(FRIDAY_MEMORY_MULTILINGUAL off); candidate = Phase 3.3 multilingual "
-            "token mapping. Difficult same-topic distractors and multiple relevant "
-            "records per query. Synthetic only; isolated temp DB; fail-closed; offline."
+            "Matched-threshold comparison: baseline and candidate use the SAME "
+            "relevance threshold, top-K and dataset; only multilingual token "
+            "mapping differs (FRIDAY_MEMORY_MULTILINGUAL off vs on). Both are the "
+            "Phase 3.2 hybrid engine. Difficult same-topic distractors and multiple "
+            "relevant records per query. Synthetic only; isolated temp DB; "
+            "fail-closed; offline. Overall = micro-average over all case-level "
+            "scores (each of the 9 pairs contributes 4 cases; no-relevant cases are "
+            "excluded from recall/F1)."
         ),
         "k": k,
+        "min_relevance": min_relevance,
         "baseline": {
             "precision_at_k": _avg(overall["baseline"]["precision"]),
             "recall_at_k": _avg(overall["baseline"]["recall"]),
+            "f1_at_k": _avg(overall["baseline"]["f1"]),
             "latency_ms_avg": _avg(overall["baseline"]["latency"]),
         },
         "candidate": {
             "precision_at_k": _avg(overall["candidate"]["precision"]),
             "recall_at_k": _avg(overall["candidate"]["recall"]),
+            "f1_at_k": _avg(overall["candidate"]["f1"]),
             "latency_ms_avg": _avg(overall["candidate"]["latency"]),
         },
         "matrix": matrix,

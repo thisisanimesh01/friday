@@ -1,16 +1,19 @@
 {
   "phase": "3.3-multilingual",
-  "methodology": "Nine storage->retrieval language pairs (en/hi/hinglish). Baseline = Phase 3.2 hybrid with English-only tokenisation (FRIDAY_MEMORY_MULTILINGUAL off); candidate = Phase 3.3 multilingual token mapping. Difficult same-topic distractors and multiple relevant records per query. Synthetic only; isolated temp DB; fail-closed; offline.",
+  "methodology": "Matched-threshold comparison: baseline and candidate use the SAME relevance threshold, top-K and dataset; only multilingual token mapping differs (FRIDAY_MEMORY_MULTILINGUAL off vs on). Both are the Phase 3.2 hybrid engine. Difficult same-topic distractors and multiple relevant records per query. Synthetic only; isolated temp DB; fail-closed; offline. Overall = micro-average over all case-level scores (each of the 9 pairs contributes 4 cases; no-relevant cases are excluded from recall/F1).",
   "k": 5,
+  "min_relevance": 0.1,
   "baseline": {
-    "precision_at_k": 0.2,
-    "recall_at_k": 1.0,
-    "latency_ms_avg": 0.2297
+    "precision_at_k": 0.2083,
+    "recall_at_k": 0.2963,
+    "f1_at_k": 0.2716,
+    "latency_ms_avg": 0.9097
   },
   "candidate": {
-    "precision_at_k": 0.5417,
-    "recall_at_k": 0.8148,
-    "latency_ms_avg": 0.6615
+    "precision_at_k": 0.6389,
+    "recall_at_k": 0.9259,
+    "f1_at_k": 0.8519,
+    "latency_ms_avg": 0.8084
   },
   "matrix": [
     {
@@ -19,42 +22,72 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              1,
+              4
+            ]
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              1,
+              4
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 0.5,
+            "f1": 0.6667,
+            "retrieved": [
+              4
+            ]
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 0.5
+            "recall": 0.5,
+            "f1": 0.6667,
+            "retrieved": [
+              4
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              2
+            ]
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              2
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -65,42 +98,66 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              1,
+              4
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
-            "precision": 0.0,
-            "recall": 0.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              4,
+              5
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              2
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -111,42 +168,64 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
-            "precision": 0.5,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              1
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 0.5,
+            "f1": 0.6667,
+            "retrieved": [
+              4
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              2
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -157,42 +236,66 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              6,
+              9
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
-            "precision": 0.0,
-            "recall": 0.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              9,
+              10
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              7
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -203,42 +306,72 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              6,
+              9
+            ]
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              6,
+              9
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 0.5,
+            "f1": 0.6667,
+            "retrieved": [
+              10
+            ]
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 0.5
+            "recall": 0.5,
+            "f1": 0.6667,
+            "retrieved": [
+              10
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              7
+            ]
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              7
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -249,42 +382,66 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              6,
+              9
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 0.5
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              9,
+              10
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              7
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -295,42 +452,65 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              11,
+              14
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 0.5
+            "recall": 0.5,
+            "f1": 0.6667,
+            "retrieved": [
+              14
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              12
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -341,42 +521,66 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              11,
+              14
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
-            "precision": 0.0,
-            "recall": 0.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              14,
+              15
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              12
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }
@@ -387,42 +591,74 @@
       "cases": {
         "color": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              11,
+              14
+            ]
           },
           "candidate": {
             "precision": 0.5,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 0.6667,
+            "retrieved": [
+              11,
+              14
+            ]
           }
         },
         "languages": {
           "baseline": {
-            "precision": 0.4,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              14,
+              15
+            ]
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              14,
+              15
+            ]
           }
         },
         "city": {
           "baseline": {
-            "precision": 0.2,
-            "recall": 1.0
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              12
+            ]
           },
           "candidate": {
             "precision": 1.0,
-            "recall": 1.0
+            "recall": 1.0,
+            "f1": 1.0,
+            "retrieved": [
+              12
+            ]
           }
         },
         "ambiguous": {
           "baseline": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           },
           "candidate": {
             "precision": 0.0,
-            "recall": null
+            "recall": null,
+            "f1": 0.0,
+            "retrieved": []
           }
         }
       }

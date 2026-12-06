@@ -201,3 +201,4 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Regression:** **pytest 2664 passed** (2643 + 21); ruff (`tests/`)/compileall clean; 0 real system-changing calls.
 - **Limitations:** lexical approximation; precision/recall trade-off at threshold; cross-language raw-record correction/deletion is record/text-scoped; live-model quality not measured.
 - **Next:** Phase 3.4 — Relationship & Context Continuity (not started; do not begin).
+- **Finalization:** matched-threshold benchmark (0.10, top-5, same dataset) baseline→candidate: P 0.208→0.639, R 0.296→0.926, F1 0.272→0.852; latency ~0.9 ms. Fixed confirmed normalization defects (Devanagari inflections/stopwords, "es" stemming, cross-script dilution); held-out variants/queries pass; preservation + correction/forget + classifier non-regression verified. **pytest 2682 passed** (2664 + 18). Remaining limitation: multi-attribute "languages" R0.5.
