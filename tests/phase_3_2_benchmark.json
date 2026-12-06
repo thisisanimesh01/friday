@@ -1,0 +1,63 @@
+{
+  "phase": "3.2",
+  "methodology": "Identical synthetic datasets; ground-truth single relevant record per query; baseline = existing raw embedder cosine top-K; candidate = Phase 3.2 hybrid (lexical + embedder, confidence/provenance/recency ranking). Synthetic only; isolated temp DB; fail-closed isolation; offline.",
+  "results": [
+    {
+      "dataset_size": 100,
+      "queries": 100,
+      "k": 5,
+      "baseline": {
+        "precision_at_k": 0.198,
+        "recall_at_k": 0.99,
+        "latency_ms_avg": 6.8859,
+        "prompt_tokens_avg": 92.26
+      },
+      "candidate": {
+        "precision_at_k": 0.2,
+        "recall_at_k": 1.0,
+        "latency_ms_avg": 6.9993,
+        "prompt_tokens_avg": 88.69
+      },
+      "memory_peak_mb": 0.152,
+      "irrelevant_query_returns_nothing": true
+    },
+    {
+      "dataset_size": 1000,
+      "queries": 100,
+      "k": 5,
+      "baseline": {
+        "precision_at_k": 0.2,
+        "recall_at_k": 1.0,
+        "latency_ms_avg": 62.1674,
+        "prompt_tokens_avg": 105.43
+      },
+      "candidate": {
+        "precision_at_k": 0.2,
+        "recall_at_k": 1.0,
+        "latency_ms_avg": 64.7957,
+        "prompt_tokens_avg": 82.28
+      },
+      "memory_peak_mb": 1.465,
+      "irrelevant_query_returns_nothing": true
+    },
+    {
+      "dataset_size": 10000,
+      "queries": 40,
+      "k": 5,
+      "baseline": {
+        "precision_at_k": 0.18,
+        "recall_at_k": 0.9,
+        "latency_ms_avg": 630.5871,
+        "prompt_tokens_avg": 107.925
+      },
+      "candidate": {
+        "precision_at_k": 0.2,
+        "recall_at_k": 1.0,
+        "latency_ms_avg": 678.5644,
+        "prompt_tokens_avg": 83.675
+      },
+      "memory_peak_mb": 13.332,
+      "irrelevant_query_returns_nothing": true
+    }
+  ]
+}

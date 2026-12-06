@@ -19,6 +19,7 @@ from friday.macos.router import format_action_result, route_macos_intent
 from friday.memory.intelligence import sanitize_memory_text
 from friday.memory.local import get_all
 from friday.memory.memory_manager import (
+    build_memory_prompt_block,
     forget_memory,
     get_user_preferences,
     handle_explicit_memory,
@@ -182,15 +183,6 @@ def handle_input(user_input):
         pref_lines = [f"- {sanitize_memory_text(k)}: {sanitize_memory_text(v)}" for k, v in user_prefs.items()]
         pref_context = "\n[User Preferences & Profile]:\n" + "\n".join(pref_lines)
 
-    # 2. Check for relevant semantic memories from persistent storage
-    relevant_memories = retrieve_memory(user_input, limit=3, min_similarity=0.35)
-    context_hint = ""
-    if relevant_memories:
-        context_hint = "\n[Relevant Past Context]:\n" + "\n".join(
-            f"- When you asked '{sanitize_memory_text(m[1])}', Friday answered: '{sanitize_memory_text(m[2])}'"
-            for m in relevant_memories
-        )
-
     # 3. Extract recent conversation turns from session personality
     p_data = load_personality()
     full_history = p_data.get("full_history", [])
@@ -201,6 +193,20 @@ def handle_input(user_input):
             f"User: {sanitize_memory_text(p['user'])}\nFriday: {sanitize_memory_text(p['bot'])}"
             for p in recent_history
         )
+
+    # 2. Relevant long-term memories (Phase 3.2): hybrid retrieval, bounded
+    # top-K, relevance threshold and token budget, sanitized and framed as
+    # untrusted reference data. Returns "" when nothing is relevant enough or
+    # memory is disabled/private — never unrelated/superseded/deleted/sensitive.
+    context_hint = ""
+    try:
+        _mem_block = build_memory_prompt_block(
+            user_input, recent_context=recent_context
+        )
+        if _mem_block:
+            context_hint = "\n" + _mem_block
+    except Exception:  # noqa: BLE001 - memory context is best-effort
+        context_hint = ""
 
     enhanced_prompt = (
         f"{pref_context}\n{recent_context}\n{context_hint}\n\nUser: {user_input}\nFriday:".strip()

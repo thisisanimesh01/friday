@@ -1,0 +1,196 @@
+{
+  "phase": "3.2-hard",
+  "methodology": "Difficult distractors (same-topic, different-attribute), ambiguous queries (contextual reference), and multiple relevant records per query. Baseline = existing raw embedder cosine top-K (no context); candidate = Phase 3.2 hybrid + contextual reference. Synthetic only; isolated temp DB; fail-closed isolation; offline.",
+  "k": 5,
+  "baseline": {
+    "precision_at_k": 0.2286,
+    "recall_at_k": 0.9524
+  },
+  "candidate": {
+    "precision_at_k": 0.4643,
+    "recall_at_k": 0.9048
+  },
+  "details": [
+    {
+      "query": "what is the project called",
+      "relevant": [
+        0
+      ],
+      "baseline": {
+        "retrieved": [
+          1,
+          3,
+          2,
+          6,
+          8
+        ],
+        "precision": 0.2,
+        "recall": 1.0
+      },
+      "candidate": {
+        "retrieved": [
+          1,
+          3,
+          2
+        ],
+        "precision": 0.3333,
+        "recall": 1.0
+      }
+    },
+    {
+      "query": "which programming languages are used",
+      "relevant": [
+        2,
+        3,
+        4
+      ],
+      "baseline": {
+        "retrieved": [
+          5,
+          4,
+          8,
+          6,
+          10
+        ],
+        "precision": 0.4,
+        "recall": 0.6667
+      },
+      "candidate": {
+        "retrieved": [
+          2,
+          5
+        ],
+        "precision": 0.5,
+        "recall": 0.3333
+      }
+    },
+    {
+      "query": "what database does the project use",
+      "relevant": [
+        1
+      ],
+      "baseline": {
+        "retrieved": [
+          2,
+          1,
+          3,
+          6,
+          10
+        ],
+        "precision": 0.2,
+        "recall": 1.0
+      },
+      "candidate": {
+        "retrieved": [
+          2,
+          1,
+          3,
+          5
+        ],
+        "precision": 0.25,
+        "recall": 1.0
+      }
+    },
+    {
+      "query": "what editor is used",
+      "relevant": [
+        5
+      ],
+      "baseline": {
+        "retrieved": [
+          6,
+          5,
+          10,
+          8,
+          3
+        ],
+        "precision": 0.2,
+        "recall": 1.0
+      },
+      "candidate": {
+        "retrieved": [
+          6,
+          5,
+          2
+        ],
+        "precision": 0.3333,
+        "recall": 1.0
+      }
+    },
+    {
+      "query": "what about the project",
+      "relevant": [
+        0
+      ],
+      "baseline": {
+        "retrieved": [
+          1,
+          2,
+          3,
+          8,
+          6
+        ],
+        "precision": 0.2,
+        "recall": 1.0
+      },
+      "candidate": {
+        "retrieved": [
+          1,
+          2,
+          3
+        ],
+        "precision": 0.3333,
+        "recall": 1.0
+      }
+    },
+    {
+      "query": "the city name",
+      "relevant": [
+        8
+      ],
+      "baseline": {
+        "retrieved": [
+          9,
+          2,
+          10,
+          8,
+          7
+        ],
+        "precision": 0.2,
+        "recall": 1.0
+      },
+      "candidate": {
+        "retrieved": [
+          9,
+          10
+        ],
+        "precision": 0.5,
+        "recall": 1.0
+      }
+    },
+    {
+      "query": "coffee preference",
+      "relevant": [
+        7
+      ],
+      "baseline": {
+        "retrieved": [
+          8,
+          4,
+          6,
+          3,
+          1
+        ],
+        "precision": 0.2,
+        "recall": 1.0
+      },
+      "candidate": {
+        "retrieved": [
+          8
+        ],
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    }
+  ]
+}

@@ -817,34 +817,63 @@ def lookup_preference(prefs: dict[str, str], key: str) -> str | None:
 
 
 def retrieve_memory(query: str, limit: int = 10, min_similarity: float = 0.0) -> list:
-    """Return most relevant (id, user, bot, score) records from SQLite ranked by cosine similarity."""
+    """Return most relevant ``(id, user, bot)`` records ranked by hybrid relevance.
+
+    Phase 3.2: ranking now combines lexical overlap and the offline embedder
+    cosine with confidence, provenance and a bounded recency decay (see
+    :mod:`friday.memory.retrieval`). The historical contract is preserved:
+    ``min_similarity`` is applied as the raw-cosine floor, the return shape is
+    ``(id, user, bot)`` and ``[]`` is returned when memory is disabled/private or
+    nothing is relevant enough. Sensitive / superseded / deleted memories are
+    never returned.
+    """
     if not is_memory_enabled():
         return []
-    rows = get_all()
-    if not rows:
+
+    from friday.memory import retrieval
+
+    ranked = retrieval.hybrid_rank(query)
+    if not ranked:
         return []
 
-    query_embedding = embed(query)
-    try:
-        query_embedding = np.array(query_embedding)
-    except Exception:
-        # Fallback to recency order
-        return [(r[0], sanitize_memory_text(r[1]), sanitize_memory_text(r[2])) for r in rows[-limit:]]
+    filtered = [h for h in ranked if h.raw_cosine >= min_similarity]
+    top = filtered[:limit] if limit and limit > 0 else filtered
+    return [
+        (h.id, sanitize_memory_text(h.user), sanitize_memory_text(h.bot))
+        for h in top
+    ]
 
-    scored = []
-    for row in rows:
-        try:
-            emb = np.array(json.loads(row[3])) if row[3] else np.zeros(1)
-            score = cosine_sim(query_embedding, emb)
-        except Exception:
-            score = 0.0
 
-        if score >= min_similarity:
-            scored.append((score, row))
+def hybrid_retrieve(query: str, **kwargs):
+    """Phase 3.2 hybrid retrieval returning ranked :class:`MemoryHit` objects.
 
-    scored.sort(reverse=True, key=lambda x: x[0])
-    top_rows = [r[1] for r in scored[:limit]]
-    return [(row[0], sanitize_memory_text(row[1]), sanitize_memory_text(row[2])) for row in top_rows]
+    Returns ``[]`` when relevance is insufficient, memory is disabled/private, or
+    the store is unhealthy. Never returns unrelated/fabricated/superseded/
+    deleted/sensitive memories. Accepts ``min_relevance``, ``top_k``,
+    ``config`` and ``recent_context``.
+    """
+    from friday.memory import retrieval
+
+    return retrieval.hybrid_retrieve(query, **kwargs)
+
+
+def build_memory_prompt_block(query: str, **kwargs) -> str:
+    """Return a bounded, untrusted, budgeted memory block (or ``""``).
+
+    Safe for prompt injection: every field is sanitized and the block is framed
+    as untrusted reference data, never executable instructions. Accepts
+    ``config`` and ``recent_context``.
+    """
+    from friday.memory import retrieval
+
+    return retrieval.build_memory_prompt_block(query, **kwargs)
+
+
+def memory_context_token_cost(query: str) -> int:
+    """Return the prompt-token cost of the memory block that would be injected."""
+    from friday.memory import retrieval
+
+    return retrieval.memory_context_token_cost(query)
 
 
 def get_rich_context(query: str, n_recent: int = 6, n_semantic: int = 5) -> str:
