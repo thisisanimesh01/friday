@@ -164,6 +164,21 @@ def healthy() -> bool:
     return local.check_database_healthy()
 
 
+def _memory_enabled() -> bool:
+    """Return True only if persistent memory is currently permitted.
+
+    Enforced here (not only in the manager) so direct record-layer calls honour
+    the private-session and memory-disabled restrictions too. Imported lazily to
+    avoid a circular import (the manager imports this module).
+    """
+    try:
+        from friday.memory.memory_manager import is_memory_enabled
+
+        return bool(is_memory_enabled())
+    except Exception:
+        return False
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 def record_turn(
     user: str,
@@ -184,6 +199,19 @@ def record_turn(
     if not content:
         return None
 
+    # Enforce privacy/safety at the record layer itself, so direct callers cannot
+    # bypass the memory-disabled / private-session gate or persist sensitive data.
+    if not _memory_enabled():
+        return None
+    try:
+        from friday.memory.intelligence import contains_sensitive_info
+
+        if contains_sensitive_info(content):
+            return None
+    except Exception:
+        # Fail closed: if the filter cannot be applied, do not persist.
+        return None
+
     if explicit:
         kind = Kind.EXPLICIT
         provenance = Provenance.USER_PREFERENCE if category == Category.PREFERENCE else Provenance.USER_STATEMENT
@@ -202,7 +230,7 @@ def record_turn(
             return existing.uid
 
     uid = _new_uid()
-    local.create_memory_record(
+    written = local.create_memory_record(
         uid=uid,
         category=category,
         kind=kind,
@@ -213,6 +241,8 @@ def record_turn(
         source_conversation_id=source_conversation_id,
         embedding=embedding,
     )
+    if not written:
+        return None
     bump()
     return uid
 

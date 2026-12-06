@@ -11,6 +11,11 @@ db_lock = threading.Lock()      # ensure thread safety when accessing the databa
 # upgraded in-place inside the same transaction as ``init_db``.
 SCHEMA_VERSION = 1
 
+# Set True when the on-disk schema is *newer* than this build understands. In
+# that case the structured-record layer fails closed (no reads/writes, treated as
+# unavailable) rather than silently downgrading or corrupting a future database.
+_schema_unsupported = False
+
 # DB path anchored to project root (parent of memory/) — works regardless of CWD.
 # FRIDAY_DB overrides it for isolated runtime storage (H.5 manual testing); the
 # default is unchanged so the stable installation is unaffected.
@@ -65,6 +70,7 @@ def _apply_schema_migrations(c, current_version: int) -> int:
 
 
 def init_db():
+    global _schema_unsupported
     with db_lock, closing(sqlite3.connect(DB, check_same_thread=False)) as conn:
         conn.execute("BEGIN IMMEDIATE")
         c = conn.cursor()
@@ -96,12 +102,24 @@ def init_db():
         """)
 
         # Additive, transactional schema migrations (Phase 3.1 foundation).
+        _schema_unsupported = False
         current_version = c.execute("PRAGMA user_version").fetchone()[0]
+        if current_version > SCHEMA_VERSION:
+            # Fail closed: a newer on-disk schema is not understood by this build.
+            # Do not downgrade or write; mark the structured layer unsupported.
+            _schema_unsupported = True
+            conn.commit()
+            return
         new_version = _apply_schema_migrations(c, current_version)
         if new_version != current_version:
             c.execute(f"PRAGMA user_version = {int(new_version)}")
 
         conn.commit()
+
+
+def schema_supported() -> bool:
+    """Return True if the on-disk schema is supported (not a future version)."""
+    return not _schema_unsupported
 
 
 def _connect():
@@ -321,6 +339,8 @@ def create_memory_record(
     embedding,
 ) -> bool:
     """Insert one structured memory record. Returns True on success."""
+    if _schema_unsupported:
+        return False
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         c.execute(
@@ -339,6 +359,8 @@ def create_memory_record(
 
 def get_memory_record(uid: str):
     """Return one record as a dict, or None."""
+    if _schema_unsupported:
+        return None
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         c.execute(
@@ -350,6 +372,8 @@ def get_memory_record(uid: str):
 
 def list_memory_records(status: str | None = None, category: str | None = None):
     """Return records (dicts), optionally filtered by status and category."""
+    if _schema_unsupported:
+        return []
     query = f"SELECT {_RECORD_COLUMNS} FROM memory_records"
     clauses = []
     params: list = []
@@ -370,6 +394,8 @@ def list_memory_records(status: str | None = None, category: str | None = None):
 
 def update_memory_record_status(uid: str, status: str, supersedes_uid: str | None = None) -> bool:
     """Update a record's status (and optional supersedes link). Returns True if found."""
+    if _schema_unsupported:
+        return False
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         c.execute(
@@ -384,6 +410,8 @@ def update_memory_record_status(uid: str, status: str, supersedes_uid: str | Non
 
 def soft_delete_records_by_source(source_conversation_id: int) -> int:
     """Soft-delete all active records linked to a conversation id."""
+    if _schema_unsupported:
+        return 0
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         c.execute(
@@ -398,6 +426,8 @@ def soft_delete_records_by_source(source_conversation_id: int) -> int:
 
 def soft_delete_records_by_content(query: str) -> int:
     """Soft-delete active records whose content matches a substring."""
+    if _schema_unsupported:
+        return 0
     pattern = f"%{query}%"
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
@@ -413,6 +443,8 @@ def soft_delete_records_by_content(query: str) -> int:
 
 def delete_all_memory_records() -> int:
     """Hard-delete every structured record (used by clear-all)."""
+    if _schema_unsupported:
+        return 0
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         c.execute("DELETE FROM memory_records")
@@ -423,6 +455,8 @@ def delete_all_memory_records() -> int:
 
 def count_memory_records(status: str | None = None) -> int:
     """Count records, optionally filtered by status."""
+    if _schema_unsupported:
+        return 0
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         if status is None:
@@ -438,6 +472,8 @@ def check_database_healthy() -> bool:
     Used to fail closed on corruption: callers treat a False result as
     "no memory available" rather than risking a partial/incorrect read.
     """
+    if _schema_unsupported:
+        return False
     try:
         with db_lock, closing(_connect()) as conn:
             conn.execute("SELECT 1").fetchone()

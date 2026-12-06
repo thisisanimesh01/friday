@@ -173,5 +173,6 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Implementation:** `src/friday/memory/records.py` (domain: dedup, supersede/correct, soft-delete, epoch cache) + `src/friday/memory/local.py` (additive transactional `memory_records` table under `PRAGMA user_version`, record CRUD, delete-cascade) + minimal additive hooks in `src/friday/memory/memory_manager.py` (record on store, epoch bump on delete/clear/forget). Model-free; no new deps/models.
 - **Isolation:** unchanged fail-closed guard; standalone scripts MUST call `enable_isolation()` before importing `friday`. Physical tests excluded. FRIDAY process isolation, not an OS sandbox.
 - **Verify (safe, no real system calls):** `pytest tests/test_phase_3_1_memory_foundation.py tests/test_intelligent_memory.py tests/test_memory_privacy.py`.
-- **Regression:** **pytest 2582 passed** (2561 + 21); ruff (`tests/`)/compileall clean.
+- **Regression:** **pytest 2598 passed** (2561 + 37); ruff (`tests/`)/compileall clean.
+- **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes are transactional; future schema versions fail closed (no downgrade); soft-delete excludes from active+caches but leaves residual rows (no forensic erasure claimed; WAL/journal/backups out of scope).
 - **Next:** technical review of PR #202; then Phase 3.2 — Semantic Memory (not started; do not begin).

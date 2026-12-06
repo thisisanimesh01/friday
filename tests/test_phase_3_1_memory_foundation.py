@@ -12,10 +12,11 @@ import threading
 
 import pytest
 
-from friday.memory import local, records
+from friday.memory import local, memory_manager, records
 from friday.memory.memory_manager import (
     clear_memory,
     delete_memory,
+    forget_memory,
     is_memory_enabled,
     memory_epoch,
     memory_record_stats,
@@ -303,3 +304,183 @@ def test_persistence_across_restart(temp_db):
     recs = _active()
     assert [r.uid for r in recs] == [uid]
     assert recs[0].content == "My name is Anvesh"
+
+
+# ── Final verification: direct record-layer write-path enforcement ────────────
+
+def test_direct_record_call_rejects_sensitive(temp_db):
+    """Direct record-layer writes must apply sensitive-data filtering."""
+    uid = records.record_turn("My password is SuperSecret123!", "ok",
+                              source_conversation_id=1)
+    assert uid is None
+    assert _active() == []
+    assert local.count_memory_records() == 0
+
+
+def test_direct_record_call_respects_memory_disabled(temp_db):
+    """Direct record-layer writes must honour the memory-disabled gate."""
+    set_memory_enabled(False)
+    uid = records.record_turn("I like Python", "ok", source_conversation_id=1)
+    assert uid is None
+    assert local.count_memory_records() == 0
+    set_memory_enabled(True)
+
+
+def test_direct_record_call_respects_private_session(temp_db):
+    """Direct record-layer writes must honour private-session isolation."""
+    set_private_session(True)
+    uid = records.record_turn("My name is Anvesh", "ok", source_conversation_id=1)
+    assert uid is None
+    assert local.count_memory_records() == 0
+    set_private_session(False)
+
+
+def test_direct_correct_respects_disabled(temp_db):
+    """records.correct must not write when memory is disabled."""
+    uid = records.record_turn("I use Vim", "ok", source_conversation_id=1,
+                              category=records.Category.PREFERENCE, explicit=True)
+    set_memory_enabled(False)
+    assert records.correct(uid, "I use Neovim") is None
+    set_memory_enabled(True)
+    # Original still active and unchanged.
+    assert records.get(uid).content == "I use Vim"
+
+
+# ── Atomic consistency between legacy tables and records ──────────────────────
+
+def test_delete_cascade_is_atomic(temp_db):
+    """Conversation delete and record soft-delete commit together (DB level)."""
+    store_memory("My project is Apollo", "Acknowledged.")
+    assert len(local.get_all()) == 1
+    conv_id = local.get_all()[0][0]
+    assert local.delete_memory_by_id(conv_id) is True
+    # Both legacy row and structured record reflect the deletion in the DB.
+    assert local.get_all() == []
+    assert local.list_memory_records(status=records.Status.ACTIVE) == []
+    assert local.count_memory_records(records.Status.DELETED) >= 1
+
+
+def test_record_write_failure_keeps_legacy(temp_db, monkeypatch):
+    """If record creation fails, the legacy conversation write still stands."""
+    def _boom(*a, **k):
+        raise RuntimeError("record layer down")
+
+    monkeypatch.setattr(records, "record_turn", _boom)
+    mid = store_memory("I enjoy hiking", "Nice.")
+    assert mid is not None  # legacy write succeeded
+    assert len(local.get_all()) == 1
+
+
+def test_clear_all_is_atomic(temp_db):
+    store_memory("I like tea", "ok")
+    store_memory("I like coffee", "ok")
+    clear_memory()
+    assert local.get_all() == []
+    assert local.get_all_preferences() == {}
+    assert local.count_memory_records() == 0
+
+
+# ── Soft-deletion / permanent forget plaintext semantics ──────────────────────
+
+def test_soft_delete_excludes_from_active_and_cache(temp_db):
+    uid = records.record_turn("I work at Acme", "ok", source_conversation_id=1)
+    assert uid in [r.uid for r in _active()]  # populate cache
+    records.soft_delete(uid)
+    assert uid not in [r.uid for r in _active()]
+    assert all(r.content != "I work at Acme" for r in _active())
+
+
+def test_forget_query_leaves_no_active_or_cached_plaintext(temp_db):
+    store_memory("My city is Delhi", "Noted.")
+    ok, _ = forget_memory("forget_query", "Delhi")
+    assert ok is True
+    # Not in active records, not in the in-memory conversation cache, not in
+    # the session full_history.
+    assert all("delhi" not in r.content.lower() for r in _active())
+    assert all("delhi" not in str(row[1]).lower() for row in memory_manager.memory_store)
+    fh = memory_manager.load_personality().get("full_history", [])
+    assert all("delhi" not in (t.get("user", "") + t.get("bot", "")).lower() for t in fh)
+
+
+def test_clear_all_removes_record_plaintext_rows(temp_db):
+    store_memory("I like rain", "ok")
+    store_memory("I like snow", "ok")
+    clear_memory()
+    # Clear-all hard-deletes record rows (no recoverable plaintext rows remain).
+    assert local.count_memory_records() == 0
+    assert local.list_memory_records() == []
+
+
+def test_soft_deleted_rows_are_not_active_but_remain_residual(temp_db):
+    """Documents (does not claim erasure of) residual soft-deleted plaintext."""
+    uid = records.record_turn("I like pizza", "ok", source_conversation_id=1)
+    records.soft_delete(uid)
+    # Active view excludes it ...
+    assert _active() == []
+    # ... but the row physically remains (residual data) — no forensic erasure
+    # is claimed. This test pins that documented behaviour.
+    assert local.count_memory_records() == 1
+    assert local.count_memory_records(records.Status.DELETED) == 1
+
+
+# ── Stale-cache prevention across restarts / concurrent connections ───────────
+
+def test_cache_reloads_after_restart(temp_db):
+    uid = records.record_turn("I like green", "ok", source_conversation_id=1)
+    assert uid in [r.uid for r in _active()]
+    # Restart: new process would reimport; simulate by clearing caches + re-init.
+    records.invalidate()
+    local.init_db()
+    assert uid in [r.uid for r in _active()]
+
+
+def test_concurrent_connections_see_committed_writes(temp_db):
+    """A write on one connection is visible to a fresh connection/epoch."""
+    uid = records.record_turn("I like blue", "ok", source_conversation_id=1)
+    # Fresh read path (new epoch view) must see the committed record.
+    records.invalidate()
+    assert uid in [r.uid for r in _active()]
+
+
+# ── Confidence / provenance accuracy ──────────────────────────────────────────
+
+def test_provenance_and_confidence_explicit_vs_inferred(temp_db):
+    exp = records.record_turn("My favorite color is blue", "ok",
+                              source_conversation_id=1,
+                              category=records.Category.PREFERENCE, explicit=True)
+    inf = records.record_turn("I like long walks", "ok",
+                              source_conversation_id=2, explicit=False)
+    e = records.get(exp)
+    i = records.get(inf)
+    assert e.kind == records.Kind.EXPLICIT
+    assert e.provenance == records.Provenance.USER_PREFERENCE
+    assert i.kind == records.Kind.INFERRED
+    assert i.provenance == records.Provenance.INFERRED
+    assert e.confidence > i.confidence
+
+
+def test_correction_preserves_explicit_kind(temp_db):
+    uid = records.record_turn("I use Vim", "ok", source_conversation_id=1,
+                              category=records.Category.PREFERENCE, explicit=True)
+    new_uid = records.correct(uid, "I use Neovim")
+    new = records.get(new_uid)
+    assert new.kind == records.Kind.EXPLICIT
+    assert new.provenance == records.Provenance.USER_PREFERENCE
+
+
+# ── Unsupported future schema fails closed (no silent downgrade) ──────────────
+
+def test_future_schema_version_fails_closed(temp_db):
+    # Simulate a database written by a newer build.
+    with local.closing(sqlite3.connect(temp_db)) as conn:
+        conn.execute("PRAGMA user_version = 99")
+        conn.commit()
+    local.init_db()  # must not downgrade or write
+    assert local.schema_supported() is False
+    assert local.check_database_healthy() is False
+    # Record layer is inert (fail closed).
+    assert records.record_turn("I like cake", "ok", source_conversation_id=1) is None
+    assert _active() == []
+    # Version was not silently downgraded.
+    with local.closing(sqlite3.connect(temp_db)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 99

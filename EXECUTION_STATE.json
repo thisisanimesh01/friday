@@ -913,14 +913,23 @@
     "privacy": "private-session/memory-disable/forget unchanged; memory-disabled = zero persistent writes; sensitive turns rejected; local/offline",
     "new_tests": {
       "file": "tests/test_phase_3_1_memory_foundation.py",
-      "count": 21
+      "count": 37
     },
     "dry_run": "30-turn multi-session (3 sessions, 2 restarts, fake model, fail-closed isolation): PASS; retrieval ~0.47 ms/query; ~86 KB storage; 0 model calls memory path; 0 prompt-token overhead; 0 real system actions",
-    "regression": "pytest 2582 passed (2561 + 21); ruff (tests/) / compileall clean; real system-changing calls = 0",
+    "regression": "pytest 2598 passed (2561 + 37); ruff (tests/) / compileall clean; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
     "limitations": "metadata/foundation only; 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model quality not measured",
-    "status": "draft; candidate 467300f; PR-head exact-SHA CI 47666119701 SUCCESS; left unmerged for technical review; Phase 3.2 not started",
+    "status": "draft; candidate 467300f; exact-SHA CI 47666119701 SUCCESS; finalization changes pending CI; left unmerged for technical review; Phase 3.2 not started",
     "ci_run_id": "47666119701",
-    "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47666119701"
+    "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47666119701",
+    "final_verification": {
+      "write_path_enforcement": "all structured-memory writes incl. direct records.record_turn/records.correct enforce sensitive-data filtering + private-session + memory-disabled gates",
+      "atomicity": "legacy conversations/preferences and structured records use the same transaction for delete/clear; a failed record write never corrupts the legacy write",
+      "stale_cache": "epoch cache invalidated on every mutation; reload on restart; committed writes visible across connections",
+      "deletion": "permanent forget/clear leave no plaintext in active records or app caches; clear-all hard-deletes rows; soft-delete leaves residual rows (no forensic erasure claimed)",
+      "residual_data": "SQLite WAL/journal/backups/filesystem remnants out of scope; no secure-erasure claim",
+      "metadata": "confidence/provenance distinguish explicit (user-provided) vs inferred",
+      "future_schema": "unsupported newer schema versions fail closed (no silent downgrade)"
+    }
   }
 }
