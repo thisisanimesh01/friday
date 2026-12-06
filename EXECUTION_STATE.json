@@ -140,13 +140,13 @@
     "no_unnecessary_model_switching": true,
     "zero_exposed_thinking_traces": true
   },
-  "last_commit": "df5e3c8 (baseline; session-2 changes staged on branch, not yet committed)",
-  "candidate_sha": "0670f30 (branch HEAD; impl 45e6d87)",
+  "last_commit": "6659af7 Phase 2.3: fail-closed macOS test isolation (issue #193)",
+  "candidate_sha": "6659af70b881548f6f79e418d014a1c4101e7f0d",
   "main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "branch": "feat/friday-phase-2.3-emotional-cue-understanding",
   "issue": "#193 (open)",
   "pr": "#194 (draft)",
-  "ci": "success (runs 47574712394 sha 45e6d87, 47574732374 sha 0670f30)",
+  "ci": "success (run 47614834632 sha 6659af7: Ruff/Syntax/Pytest all SUCCESS)",
   "updated": "2026-12-06T05:47:52Z",
   "h5_bilingual_feasibility": {
     "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
@@ -361,8 +361,8 @@
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
     "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
-  "ci_run_id": "47570453454",
-  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47570453454",
+  "ci_run_id": "47614834632",
+  "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47614834632",
   "h5_session_4": {
     "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
