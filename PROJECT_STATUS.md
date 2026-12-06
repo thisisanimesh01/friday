@@ -216,7 +216,7 @@
 - **Finalization:** entity resolution accuracy **1.0** (8/8), coverage 1.0, false assoc 0, abstain 3/3; retrieval ON P0.352/R0.938/F1 0.582 vs OFF P0.333/R0.875/F1 0.546; boost no threshold bypass. Verified migration v1→v2 (legacy/rollback/future-reject), direct-API privacy fail-closed, explicit-only provenance, permanent forget (no indirect recall), correction/shared-delete/orphan cleanup, concurrency. **pytest 2714 passed** (2700 + 14). Pre-merge roadmap 18/75 (24%), Phase 3 3/5.
 - **MERGED:** PR #211 (squash) merge commit `8d144169f49477e8e903cbada557fcc9fac8139e`; issue #210 CLOSED; main CI run `47709144221` SUCCESS; post-merge pytest 2714 passed; ruff/compile clean. Roadmap 19/75 (25.33%); Phase 3 4/5 (80%). Phase 3.5 not started.
 
-## Phase 3.5 — Memory Consolidation (issue #213 / PR pending — DRAFT, not merged)
+## Phase 3.5 — Memory Consolidation (issue #213 / PR #214 — DRAFT, not merged)
 
 - **Consolidation:** conservative canonical-key grouping (preferences by label; exact content duplicates only); keep best (explicit/confidence/newest), supersede rest (history kept); verified permanent forget across all stores (fail closed).
 - **Index:** additive inverted index + bounded candidate selection + per-epoch cache; config `FRIDAY_MEMORY_INDEX`/`FRIDAY_MEMORY_MAX_CANDIDATES`; stale-safe (rebuild on epoch); fixed superseded-record fallback leak.

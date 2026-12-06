@@ -216,7 +216,7 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Finalization:** matched benchmark entity accuracy 1.0 / false assoc 0 / abstain 3/3; retrieval ON F1 0.582 vs OFF 0.546; boost no threshold bypass. Verified schema v1→v2 migration+rollback+future-reject, direct entity/link API fail-closed, explicit-only provenance, permanent forget no indirect recall, correction/shared-delete/orphan cleanup, concurrent invalidation. **pytest 2714 passed** (2700 + 14). Pre-merge roadmap 18/75 (24%), Phase 3 3/5.
 - **MERGED & CLOSED:** PR #211 merge commit `8d144169f49477e8e903cbada557fcc9fac8139e`; issue #210 CLOSED; main CI `47709144221` SUCCESS; post-merge pytest 2714 passed. Roadmap 19/75 (25.33%); Phase 3 4/5. **Do not begin Phase 3.5.**
 
-## Phase 3.5 — Memory Consolidation (issue #213 / PR pending — DRAFT, not merged)
+## Phase 3.5 — Memory Consolidation (issue #213 / PR #214 — DRAFT, not merged)
 
 - **Status:** implemented; **PR to be left unmerged**; **do not begin Phase 4 (scope undefined).** Branch `feat/friday-phase-3.5-memory-consolidation` from main `2612e56`. Roadmap 19/75 (25.33%); Phase 3 4/5.
 - **Implementation:** `src/friday/memory/consolidate.py` (conservative consolidation + verified permanent forget); `local.py` (count_conversations); `retrieval.py` (inverted index + bounded selection + status-aware candidate loading); manager wrappers `consolidate_memory`/`permanent_forget_all`/`verify_memory_counts`.

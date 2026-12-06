@@ -1161,7 +1161,7 @@
   },
   "phase_3_5": {
     "issue": 213,
-    "pr": "pending (draft; not merged)",
+    "pr": "#214 (draft; not merged)",
     "milestone": "3.5",
     "branch": "feat/friday-phase-3.5-memory-consolidation",
     "baseline_main": "2612e569de5da2d5037cd14eae365b7ccf092cf0",
