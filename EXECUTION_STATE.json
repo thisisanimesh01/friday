@@ -1,14 +1,14 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 2.5 — Human-like Personality Consolidation (draft; not merged)",
-  "current_milestone_title": "Phase 2 — Human-like Personality / 2.5 Consolidation",
+  "current_milestone": "Phase 2.5 \u2014 Human-like Personality Consolidation (draft; not merged)",
+  "current_milestone_title": "Phase 2 \u2014 Human-like Personality / 2.5 Consolidation",
   "completed_milestones": [
     "Phase 1",
     "H.1",
     "H.2",
     "H.3"
   ],
-  "milestone_status": "milestone #4 (Phase 2) OPEN (3/5 merged — 2.1, 2.2, 2.3; 2.4 draft pending user evaluation; 2.5 pending)",
+  "milestone_status": "milestone #4 (Phase 2) OPEN (3/5 merged \u2014 2.1, 2.2, 2.3; 2.4 draft pending user evaluation; 2.5 pending)",
   "phase_status": {
     "phase_1": "closed_conditional",
     "h_1": "completed",
@@ -97,7 +97,7 @@
       "evidence": "tests/h3_final_results.json"
     },
     "pytest": 2182,
-    "pytest_env_flaky": "none — test_cli_microphone_activation_m fixed (stdin=DEVNULL clean-EOF exit + bounded 20s wait; assertion unchanged)",
+    "pytest_env_flaky": "none \u2014 test_cli_microphone_activation_m fixed (stdin=DEVNULL clean-EOF exit + bounded 20s wait; assertion unchanged)",
     "ruff": "clean",
     "compileall": "pass",
     "h4_speech_validation": {
@@ -149,7 +149,7 @@
   "ci": "success (main run 47620520309 sha 8dfd3df: Ruff Lint / Pytest / Python Syntax all SUCCESS; PR-head run 47619010005 sha 65d5d39 SUCCESS)",
   "updated": "2026-12-06T07:02:00Z",
   "h5_bilingual_feasibility": {
-    "verdict": "PROVISIONAL — one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
+    "verdict": "PROVISIONAL \u2014 one native bilingual engine (rumik-oss-1-mlx-4bit) produces real code-switched Hinglish audio and is integrated provisionally behind the speech abstraction; awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started",
     "session": 2,
     "selected_engine": {
       "model": "rumik-ai/rumik-oss-1-mlx-4bit",
@@ -252,7 +252,7 @@
       "ruff": "clean",
       "compileall": "pass"
     },
-    "decision": "DO NOT MERGE — genuine recognition + integration blocker; English/voice/auth/privacy preserved"
+    "decision": "DO NOT MERGE \u2014 genuine recognition + integration blocker; English/voice/auth/privacy preserved"
   },
   "h4_recovery": {
     "candidates": {
@@ -277,7 +277,7 @@
       "english": "faster-whisper base (unchanged)",
       "multilingual": "sherpa-onnx IndicConformer Hindi"
     },
-    "production_integration": "DONE — app.py make_stt_engine + language-aware TTS; CI test tests/test_h4_production_integration.py; 30-turn real-audio e2e 30/30 audio",
+    "production_integration": "DONE \u2014 app.py make_stt_engine + language-aware TTS; CI test tests/test_h4_production_integration.py; 30-turn real-audio e2e 30/30 audio",
     "targets": {
       "en": "PASS 0.904",
       "hi": "PASS 0.869/0.924",
@@ -288,7 +288,7 @@
       "ruff": "clean",
       "compileall": "pass"
     },
-    "decision": "DO NOT MERGE — Hinglish recognition below target; production integration + Hindi + English + auth + privacy + regression green"
+    "decision": "DO NOT MERGE \u2014 Hinglish recognition below target; production integration + Hindi + English + auth + privacy + regression green"
   },
   "h4_closure": {
     "scope": "English + Hindi accepted; advanced Hinglish STT deferred to Phase 4.4",
@@ -359,12 +359,12 @@
     "storage_reclaimed": "~6.5 MB",
     "regression": "pytest 2199 passed; ruff/compileall clean",
     "privacy": "synthetic only; no mic/speaker/camera; audio never uploaded; explicit staging",
-    "status": "PROVISIONAL — awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
+    "status": "PROVISIONAL \u2014 awaiting user listening approval; not merged; milestone #3 open; Phase 2 not started"
   },
   "ci_run_id": "47614834632",
   "ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47614834632",
   "h5_session_4": {
-    "verdict": "CONDITIONALLY ACCEPTED — full multilingual speech NOT accepted",
+    "verdict": "CONDITIONALLY ACCEPTED \u2014 full multilingual speech NOT accepted",
     "user_decision": "all Hinglish speech rejected (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50); advanced human-like Hinglish speech deferred to Phase 5",
     "removed": [
       "engines/rumik.py",
@@ -396,7 +396,7 @@
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
   "roadmap_progress": "14/75 milestones (18.67%); Phase 2 4/5 (80%); Phase 2.5 draft (PR #199); projected after 2.5 merge 15/75 (20%), Phase 2 5/5 (100%); multilingual checkpoint 5/5 conditionally closed",
-  "milestone": "Phase 2 — Human-like Personality (number 4, id 20237574) OPEN (2/5 complete)",
+  "milestone": "Phase 2 \u2014 Human-like Personality (number 4, id 20237574) OPEN (2/5 complete)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
     "instruction_hierarchy": [
@@ -815,7 +815,7 @@
       "followup_le_5pct": "NOT MET 0.475"
     },
     "prompt_overhead": "0 tokens neutral/technical; ~45-70 tokens humour/greeting/ack; persona unchanged (~468 tokens)",
-    "streaming_truthfulness": "persona guidance real-time safeguard; correctors apply to stored/spoken text, live streamed characters not rewritten (no buffering added) — Phase 2.5 limitation",
+    "streaming_truthfulness": "persona guidance real-time safeguard; correctors apply to stored/spoken text, live streamed characters not rewritten (no buffering added) \u2014 Phase 2.5 limitation",
     "regression": "pytest 2427 passed (2388 + 39); ruff (tests/) and compileall clean; voices/STT/LLM residency/memory/authorization unchanged; isolation guard preserved",
     "evidence": [
       "tests/phase_2_4_humour.json",
@@ -886,6 +886,18 @@
     "regression": "pytest 2561 passed (2545 + 16); ruff (tests/) / compileall clean; order-independent; real system-changing calls = 0",
     "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
     "limitations": "small local models cap live adherence; live-stream characters filtered before display (not rewritten after); bounded nudge, not a guarantee of model style",
-    "status": "draft; left unmerged for final technical review; Phase 2 milestone #4 OPEN; Phase 3 not started; PR-head exact-SHA CI success"
+    "status": "MERGED; issue #198 CLOSED; Phase 2 milestone #4 CLOSED (5/5, 100%); exact-main-SHA CI success; Phase 3 not started",
+    "final_head_sha": "e188382adf9205a8d4e8cd92bca104fea1d8ad7a",
+    "final_head_ci_run_id": "47655779698",
+    "final_head_ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47655779698",
+    "merged": true,
+    "merge_commit": "e9b63080c526ab5895f4dbb2fcfc00606d758081",
+    "main_ci_run_id": "47663221141",
+    "main_ci_url": "https://github.com/thisisanimesh01/friday/actions/runs/47663221141",
+    "main_ci_conclusion": "success",
+    "issue_closed": true,
+    "phase_2_status": "CLOSED (5/5, 100%)",
+    "roadmap": "15/75 milestones (20%)",
+    "next": "Phase 3 \u2014 Advanced Memory (advanced multilingual semantic memory and relationship continuity) \u2014 not started; Phase 3.1 not yet broken down; do not begin"
   }
 }
