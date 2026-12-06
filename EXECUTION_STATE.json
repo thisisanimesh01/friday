@@ -1027,7 +1027,7 @@
   },
   "phase_3_3": {
     "issue": 207,
-    "pr": "pending (draft; not merged)",
+    "pr": "#208 (draft; not merged)",
     "milestone": "3.3",
     "branch": "feat/friday-phase-3.3-multilingual-memory",
     "baseline_main": "c2503b857735fe6b3239f86575642c216578dbf8",

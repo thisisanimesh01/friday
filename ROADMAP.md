@@ -49,7 +49,7 @@
 ## Phase 3 — Advanced Memory (in progress)
 - **3.1 Advanced Memory Foundation** — structured memory records (stable IDs, categories, provenance, timestamps, confidence); explicit vs inferred; safe correction/replacement/dedup/deletion; session-local vs persistent boundaries; stale-cache safety; backward-compatible transactional migration. **Implemented (issue #201 / PR #202).**
 - **3.2 Semantic Memory** — hybrid (lexical + embedder) retrieval/ranking over records with relevance/confidence/provenance/recency, bounded top-K, relevance thresholds, token budgets, untrusted-data framing and fail-closed privacy gates. **MERGED (issue #204 / PR #205; merge commit fdaf3f9).**
-- **3.3 Multilingual Memory** — cross-language retrieval across English / Hindi (Devanagari) / Roman Hinglish reusing the multilingual label lexicon + transliteration variants; one shared memory system; cross-language correction/dedup/deletion/recall; false-match protection; names/numbers/technical terms/code/negation preserved. **Implemented (issue #207 / PR pending; draft, not merged).**
+- **3.3 Multilingual Memory** — cross-language retrieval across English / Hindi (Devanagari) / Roman Hinglish reusing the multilingual label lexicon + transliteration variants; one shared memory system; cross-language correction/dedup/deletion/recall; false-match protection; names/numbers/technical terms/code/negation preserved. **Implemented (issue #207 / PR #208; draft, not merged).**
 - **3.4 Relationship & Context Continuity** — relationship continuity across sessions. Not started.
 - **3.5 Memory Consolidation** — consolidation/summarization of records into durable knowledge. Not started.
 ## Phase 8 — Advanced Factual Verification (not started)
@@ -234,7 +234,7 @@
 - **Roadmap:** 16/75 milestones (21.33%); Phase 3 2/5 (40%). **Next: Phase 3.3 — Multilingual Memory (not started; do not begin).**
 - **Merged:** PR #205 squash-merged (merge commit `fdaf3f9477d43dc688934436e731d43378b278dd`); issue #204 CLOSED; exact-main-SHA CI run `47702004579` SUCCESS (Ruff Lint / Pytest / Python Syntax); post-merge regression **pytest 2643 passed**; Phase 3 2/5 (40%); **Phase 3.3 not started.**
 
-## Phase 3.3 — Multilingual Memory (issue #207 / PR pending — DRAFT, not merged)
+## Phase 3.3 — Multilingual Memory (issue #207 / PR #208 — DRAFT, not merged)
 
 - **Scope:** cross-language retrieval over the existing shared store + Phase 3.1 records + Phase 3.2 hybrid engine. No new model/download/translation API/paid service/dependency; retrieval model-free; one LLM call/turn unchanged; local & offline.
 - **Implementation (`src/friday/memory/retrieval.py`):** tokenizer now spans Latin + Devanagari (`[a-z0-9\u0900-\u097F]+`) and maps curated multilingual label tokens (reused from `normalize._MULTILINGUAL_LABEL`) plus conservative transliteration variants (e.g., `rung`→`rang`→color, `khaana`→`khana`→food) to canonical English tokens; added multilingual interrogative/filler stopwords (negation is never dropped). Values, names, numbers, technical terms and code are preserved (never transliterated). `FRIDAY_MEMORY_MULTILINGUAL=off` restores Phase 3.2 English-only tokenisation (benchmark baseline). `intelligence.py`: fixed two over-broad classifier patterns that directly harmed memory correctness (case-insensitive `[A-Z]` name capture; over-broad "prefer X" language pattern).

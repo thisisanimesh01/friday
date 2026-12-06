@@ -194,7 +194,7 @@
 - **Regression:** **pytest 2643 passed** (2598 + 26 + 19); ruff (`tests/`)/compileall clean. **Milestone count reconciled:** Phase 3 = 5 defined (3.1–3.5), reported as 2/5 (40%).
 - **MERGED:** PR #205 squash merge commit `fdaf3f9477d43dc688934436e731d43378b278dd`; issue #204 CLOSED; exact-main-SHA CI run `47702004579` SUCCESS; post-merge **pytest 2643 passed**; ruff/compileall clean. Phase 3 2/5 (40%). Phase 3.3 not started.
 
-## Phase 3.3 — Multilingual Memory (issue #207 / PR pending — DRAFT, not merged)
+## Phase 3.3 — Multilingual Memory (issue #207 / PR #208 — DRAFT, not merged)
 
 - **Scope:** cross-language retrieval (English / Hindi Devanagari / Roman Hinglish) over the shared store + records + Phase 3.2 hybrid engine. No new models/downloads/translation APIs/paid services/deps; retrieval model-free; one LLM call/turn; local & offline.
 - **Implementation:** retrieval tokenizer spans Latin + Devanagari and maps curated multilingual label tokens (`normalize._MULTILINGUAL_LABEL`) + conservative transliteration variants to canonical English; multilingual filler stopwords added (negation preserved); values/names/numbers/technical terms/code preserved. `FRIDAY_MEMORY_MULTILINGUAL=off` = Phase 3.2 baseline. Fixed two over-broad `intelligence.py` classifier patterns harming memory correctness.
