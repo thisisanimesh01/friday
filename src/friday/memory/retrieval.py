@@ -47,7 +47,7 @@ from enum import Enum
 from typing import Optional
 
 from friday.logger import get_logger
-from friday.memory import local, records
+from friday.memory import local, normalize, records
 
 logger = get_logger("MemoryRetrieval")
 
@@ -168,9 +168,38 @@ _STOPWORDS = {
     "a", "an", "the", "is", "are", "was", "were", "be", "to", "of", "and", "or",
     "in", "on", "at", "for", "with", "my", "your", "i", "you", "it", "that",
     "this", "what", "whats", "how", "do", "does", "did", "me", "we", "us",
+    # Hindi / Hinglish label fillers (label side only; negation is NOT dropped).
+    "mera", "meri", "mere", "मेरा", "मेरी", "मेरे",
+    "hai", "है", "hoon", "हूँ", "ho",
+    "ka", "ki", "ke", "का", "की", "के", "kya", "क्या",
+    # Interrogative / light fillers (multilingual); negation is never dropped.
+    "which", "who", "whom", "whose", "kaun", "kaunsi", "kaun_si", "si", "sa",
+    "ko", "hoti", "hote", "hota", "karta", "karti", "liye", "par", "pe", "se",
+    "mein", "me", "aur", "ya", "yaani", "kyoon", "kyun", "kab", "kahan",
 }
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+# Cross-script token pattern: Latin, digits and Devanagari.
+_TOKEN_RE = re.compile(r"[a-z0-9\u0900-\u097F]+")
+
+# Multilingual label lexicon (reused from normalize) + conservative transliteration
+# variants. Only high-precision, curated label tokens are mapped; values, names,
+# numbers, technical terms and code are never transliterated or merged.
+_MULTI_LABEL: dict[str, str] = dict(normalize._MULTILINGUAL_LABEL)
+_TRANSLIT: dict[str, str] = {
+    "rung": "rang", "khaana": "khana", "khaane": "khane",
+    "bhaasha": "bhasha", "bhaasaa": "bhasha", "shahar": "sheher",
+    "gana": "gaana", "kitab": "kitaab",
+}
+# Merge transliteration variants into the multilingual label map (variant -> canonical).
+for _v, _canon in _TRANSLIT.items():
+    _MULTI_LABEL.setdefault(_v, _MULTI_LABEL.get(_canon, _canon))
+
+# Phase 3.3 toggle: multilingual token mapping (default on). Set
+# FRIDAY_MEMORY_MULTILINGUAL=off to restore Phase 3.2 English-only tokenisation
+# (used by the benchmark baseline).
+_MULTILINGUAL_ENABLED = os.getenv("FRIDAY_MEMORY_MULTILINGUAL", "true").strip().lower() not in (
+    "0", "false", "no", "off",
+)
 
 
 def _stem(token: str) -> str:
@@ -188,8 +217,25 @@ def _stem(token: str) -> str:
     return token
 
 
+def _canonical_token(tok: str) -> str:
+    """Map a token to a canonical form (alias / multilingual label), else stem."""
+    t = tok.casefold()
+    if _MULTILINGUAL_ENABLED:
+        mapped = _MULTI_LABEL.get(t)
+        if mapped is not None:
+            return _stem(mapped)
+    canon = _ALIAS_LOOKUP.get(t, t)
+    return _stem(canon)
+
+
 def tokenize(text: str) -> list[str]:
-    """Lowercase, split, drop stopwords, alias-normalise and stem tokens."""
+    """Lowercase, split (Latin + Devanagari), drop fillers, canonicalise, stem.
+
+    Multilingual label tokens (Hinglish / Devanagari) are mapped to canonical
+    English tokens when ``FRIDAY_MEMORY_MULTILINGUAL`` is on, so an equivalent
+    fact expressed in any supported language shares lexical features. Values,
+    names, numbers, technical terms, code and negation are preserved.
+    """
     if not text:
         return []
     raw = _TOKEN_RE.findall(text.lower())
@@ -197,8 +243,7 @@ def tokenize(text: str) -> list[str]:
     for tok in raw:
         if tok in _STOPWORDS:
             continue
-        canon = _ALIAS_LOOKUP.get(tok, tok)
-        canon = _stem(canon)
+        canon = _canonical_token(tok)
         if canon and canon not in _STOPWORDS:
             out.append(canon)
     return out

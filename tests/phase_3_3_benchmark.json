@@ -1,0 +1,431 @@
+{
+  "phase": "3.3-multilingual",
+  "methodology": "Nine storage->retrieval language pairs (en/hi/hinglish). Baseline = Phase 3.2 hybrid with English-only tokenisation (FRIDAY_MEMORY_MULTILINGUAL off); candidate = Phase 3.3 multilingual token mapping. Difficult same-topic distractors and multiple relevant records per query. Synthetic only; isolated temp DB; fail-closed; offline.",
+  "k": 5,
+  "baseline": {
+    "precision_at_k": 0.2,
+    "recall_at_k": 1.0,
+    "latency_ms_avg": 0.2297
+  },
+  "candidate": {
+    "precision_at_k": 0.5417,
+    "recall_at_k": 0.8148,
+    "latency_ms_avg": 0.6615
+  },
+  "matrix": [
+    {
+      "doc_lang": "en",
+      "query_lang": "en",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 0.5
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "en",
+      "query_lang": "hi",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": 0.0
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "en",
+      "query_lang": "hinglish",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "hi",
+      "query_lang": "en",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": 0.0
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "hi",
+      "query_lang": "hi",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 0.5
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "hi",
+      "query_lang": "hinglish",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 0.5
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "hinglish",
+      "query_lang": "en",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 0.5
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "hinglish",
+      "query_lang": "hi",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": 0.0
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    },
+    {
+      "doc_lang": "hinglish",
+      "query_lang": "hinglish",
+      "cases": {
+        "color": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 0.5,
+            "recall": 1.0
+          }
+        },
+        "languages": {
+          "baseline": {
+            "precision": 0.4,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "city": {
+          "baseline": {
+            "precision": 0.2,
+            "recall": 1.0
+          },
+          "candidate": {
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "ambiguous": {
+          "baseline": {
+            "precision": 0.0,
+            "recall": null
+          },
+          "candidate": {
+            "precision": 0.0,
+            "recall": null
+          }
+        }
+      }
+    }
+  ]
+}

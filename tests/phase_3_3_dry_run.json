@@ -1,0 +1,214 @@
+{
+  "phase": "3.3",
+  "sessions": 3,
+  "restarts": 2,
+  "turns": 30,
+  "language_pairs": [
+    "en->hi",
+    "hi->hinglish",
+    "hinglish->en"
+  ],
+  "model_calls": 0,
+  "real_system_actions": 0,
+  "checks": "all passed",
+  "evidence": [
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "color",
+      "hits": 1
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "city",
+      "hits": 1
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "food",
+      "hits": 1
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "language",
+      "hits": 1
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "book",
+      "hits": 2
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "sport",
+      "hits": 2
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "drink",
+      "hits": 2
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "fruit",
+      "hits": 2
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "song",
+      "hits": 2
+    },
+    {
+      "session": 1,
+      "pair": "en->hi",
+      "fact": "author",
+      "hits": 2
+    },
+    {
+      "event": "restart_1"
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "color",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "city",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "food",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "language",
+      "hits": 2
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "book",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "sport",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "drink",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "fruit",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "song",
+      "hits": 3
+    },
+    {
+      "session": 2,
+      "pair": "hi->hinglish",
+      "fact": "author",
+      "hits": 3
+    },
+    {
+      "event": "correction",
+      "ok": true
+    },
+    {
+      "event": "deletion",
+      "ok": true
+    },
+    {
+      "event": "restart_2"
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "color",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "city",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "food",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "language",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "book",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "sport",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "drink",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "fruit",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "song",
+      "hits": 3
+    },
+    {
+      "session": 3,
+      "pair": "hinglish->en",
+      "fact": "author",
+      "hits": 3
+    },
+    {
+      "event": "private_session",
+      "blocked": true
+    }
+  ]
+}

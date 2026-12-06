@@ -1,7 +1,7 @@
 {
   "project": "FRIDAY",
-  "current_milestone": "Phase 3.2 \u2014 Semantic Memory (merged)",
-  "current_milestone_title": "Phase 3 \u2014 Advanced Memory / 3.2 Semantic Memory",
+  "current_milestone": "Phase 3.3 \u2014 Multilingual Memory (draft; not merged)",
+  "current_milestone_title": "Phase 3 \u2014 Advanced Memory / 3.3 Multilingual Memory",
   "completed_milestones": [
     "Phase 1",
     "H.1",
@@ -17,10 +17,10 @@
     "h_4": "conditionally_accepted_hinglish_deferred",
     "h_5": "blocked_genuine_bilingual_voice",
     "phase_2": "in_progress (3/5 merged; 2.4 draft; 2.5 pending)",
-    "phase_3": "in_progress (3.1, 3.2 merged; 3.3-3.5 not started)",
+    "phase_3": "in_progress (3.1, 3.2 merged; 3.3 draft; 3.4-3.5 not started)",
     "phase_8": "not_started"
   },
-  "next_milestone": "Phase 3.3 \u2014 Multilingual Memory (not started)",
+  "next_milestone": "Phase 3.4 \u2014 Relationship & Context Continuity (not started)",
   "baseline_preserved": {
     "english_default_model": "qwen2.5:3b",
     "multilingual_model": "qwen3:1.7b",
@@ -395,8 +395,8 @@
   },
   "merged_main_sha": "196066befc10e77e6bbd4fcb3578245fb26a7029",
   "post_merge_regression": "pytest 2217 passed; ruff/compileall clean (merged main 196066be)",
-  "roadmap_progress": "16/75 milestones (21.33%); Phase 3 2/5 (40%); Phase 3.2 merged (PR #205); multilingual checkpoint 5/5 conditionally closed",
-  "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (2/5; 3.1, 3.2 merged)",
+  "roadmap_progress": "17/75 milestones (22.67%); Phase 3 3/5 (60%); Phase 3.3 draft (issue #207 / PR pending); multilingual checkpoint 5/5 conditionally closed",
+  "milestone": "Phase 3 \u2014 Advanced Memory (number 5, id 20502582) OPEN (3/5; 3.1, 3.2 merged, 3.3 draft)",
   "phase_2_1": {
     "architecture": "single authoritative persona (original approved identity verbatim) + instruction hierarchy + expression baseline in personality/prompts.py; language guidance language-only; personality defined once",
     "instruction_hierarchy": [
@@ -1024,5 +1024,48 @@
     "main_ci_conclusion": "success",
     "issue_closed": true,
     "post_merge_regression": "pytest 2643 passed; ruff (tests/) / compileall clean"
+  },
+  "phase_3_3": {
+    "issue": 207,
+    "pr": "pending (draft; not merged)",
+    "milestone": "3.3",
+    "branch": "feat/friday-phase-3.3-multilingual-memory",
+    "baseline_main": "c2503b857735fe6b3239f86575642c216578dbf8",
+    "scope": "cross-language retrieval (en/hi/hinglish) over the shared store + records + Phase 3.2 hybrid; no new models/downloads/translation APIs/paid services/deps; retrieval model-free; one LLM call/turn",
+    "implementation": "retrieval tokenizer cross-script (Latin + Devanagari) + curated multilingual label map (normalize._MULTILINGUAL_LABEL) + conservative transliteration variants -> canonical English; multilingual filler stopwords (negation preserved); values/names/numbers/technical/code preserved; FRIDAY_MEMORY_MULTILINGUAL=off = Phase 3.2 baseline; fixed two over-broad intelligence.py classifier patterns",
+    "honest_capability": "lexical approximation; GENUINE_SEMANTIC_UNDERSTANDING=False; no genuine multilingual semantics claimed",
+    "new_tests": {
+      "file": "tests/test_phase_3_3_multilingual_memory.py",
+      "count": 21,
+      "nine_language_pairs": true
+    },
+    "benchmark": {
+      "file": "tests/phase_3_3_benchmark.json",
+      "precision_at_5": {
+        "baseline": 0.2,
+        "candidate": 0.5417
+      },
+      "recall_at_5": {
+        "baseline": 1.0,
+        "candidate": 0.8148
+      },
+      "latency_ms_avg": {
+        "baseline": 0.2297,
+        "candidate": 0.6615
+      }
+    },
+    "dry_run": {
+      "file": "tests/phase_3_3_dry_run.json",
+      "sessions": 3,
+      "restarts": 2,
+      "turns": 30,
+      "model_calls": 0,
+      "real_system_actions": 0,
+      "checks": "all passed"
+    },
+    "regression": "pytest 2664 passed (2643 + 21); ruff (tests/) / compileall clean; real system-changing calls = 0",
+    "isolation": "unchanged fail-closed guard + scripts/safe_entrypoint; FRIDAY process isolation, not an OS sandbox",
+    "limitations": "lexical approximation; precision/recall trade-off at threshold; cross-language raw-record correction/deletion is record/text-scoped; live-model quality not measured",
+    "status": "DRAFT; not merged; issue #207; Phase 3.4 not started; do not begin"
   }
 }

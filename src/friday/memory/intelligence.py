@@ -112,7 +112,7 @@ def is_ephemeral_or_transient(text: str) -> bool:
 # ── 3. Preference Recognition & Classification ───────────────────────────────
 PREFERENCE_CATEGORIES: dict[str, list[re.Pattern]] = {
     "name": [
-        re.compile(r"(?i)\b(?:my\s+name\s+is|call\s+me|i\s+am)\s+([A-Z][a-zA-Z0-9_\-]+)\b"),
+        re.compile(        r"\b(?i:my\s+name\s+is|call\s+me|i\s+am)\s+([A-Z][a-zA-Z0-9_\-]+)\b"),
     ],
     "role": [
         re.compile(r"(?i)\bi\s+(?:work\s+as|am)\s+(?:a|an)\s+([a-zA-Z\s]+?)(?:\.|$|,|\band\b)"),
@@ -126,9 +126,6 @@ PREFERENCE_CATEGORIES: dict[str, list[re.Pattern]] = {
         ),
         re.compile(
             r"(?i)\bi\s+(?:primarily\s+)?(?:code|program|develop|write)\s+in\s+([a-zA-Z0-9#+]+)\b"
-        ),
-        re.compile(
-            r"(?i)\bi\s+(?:prefer|like|love)\s+([a-zA-Z0-9#+]+)\s+(?:for\s+[a-zA-Z0-9\s]+)?(?:over\s+[a-zA-Z0-9#+]+)?"
         ),
     ],
     "database": [
