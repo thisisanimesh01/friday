@@ -169,11 +169,11 @@
 - **Candidate/CI:** `cff2eb0`; PR-head CI run `47655492121` SUCCESS.
 - **Limitations:** small-model live adherence; stream filtered pre-display; bounded nudge. **MERGED** — PR #199 merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`; issue #198 CLOSED; exact-main-SHA CI on `e9b6308` SUCCESS. **Phase 2 milestone #4 CLOSED (5/5, 100%); roadmap 15/75 (20%).**
 
-## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — draft)
+## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — MERGED)
 
 - **Scope:** structured record layer over existing local SQLite (stable uid, category, kind explicit/inferred, provenance, timestamps, confidence, status); no parallel memory system; additive transactional migration (schema v1).
 - **Lifecycle:** correction/supersede, dedup, soft-delete cascade, clear-all purge, epoch cache (no stale reappearance); private-session/memory-disable/forget preserved; memory-disabled = zero writes.
 - **Focused validation:** `tests/test_phase_3_1_memory_foundation.py` (37). **30-turn multi-session dry run** (3 sessions, 2 restarts, fake model, fail-closed): PASS; retrieval ~0.47 ms/query; ~86 KB storage; 0 model calls (mem path); 0 prompt-token overhead.
 - **Regression:** **pytest 2598 passed** (2561 + 37); ruff (`tests/`)/compileall clean.
 - **Final verification:** direct record-layer writes enforce sensitive/private/disabled gates; legacy↔record deletes transactional; future schema fails closed (no downgrade). **Deletion:** soft-delete excludes from active+caches but leaves residual rows; clear-all hard-deletes; no forensic erasure claimed (WAL/journal/backups out of scope).
-- **Limitations:** foundation/metadata only; 3.2–3.5 not implemented; live-model quality not measured. **Draft; left unmerged; Phase 3.2 not started.**
+- **Limitations:** foundation/metadata only; 3.2–3.5 not implemented; live-model quality not measured. **MERGED** — PR #202 merge commit `5d27f36da4fee13278c5df5942cd0ab7145618ea`; issue #201 CLOSED; exact-main-SHA CI on `5d27f36` SUCCESS (run `47668341622`). **Phase 3.1 CLOSED.** Next: Phase 3.2 — Semantic Memory (not started).

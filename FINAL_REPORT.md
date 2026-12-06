@@ -203,7 +203,7 @@ audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged 
 - **Merge:** PR #199 **MERGED** (merge commit `e9b63080c526ab5895f4dbb2fcfc00606d758081`); issue #198 **CLOSED**; exact-main-SHA CI on `e9b6308` **SUCCESS** (Ruff Lint / Pytest / Python Syntax). **Phase 2 milestone #4 CLOSED (5/5, 100%); roadmap 15/75 (20%).**
 - **Remaining limitations:** small-model live adherence; stream filtered pre-display; bounded nudge, not a model-style guarantee. **Next: Phase 3 — Advanced Memory (advanced multilingual semantic memory and relationship continuity) — not started; Phase 3.1 not yet broken down. Do not begin Phase 3.**
 
-## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — draft)
+## Phase 3.1 — Advanced Memory Foundation (issue #201 / PR #202 — MERGED)
 
 - **Scope:** first Phase 3 milestone — structured *record* layer over the existing local SQLite store (no parallel system, no architectural change): stable `uid`, category, kind (explicit vs inferred), provenance, timestamps, bounded confidence, status (active/superseded/deleted); records link to `conversations` via `source_conversation_id`.
 - **Storage/migration:** additive, transactional `memory_records` table in `local.init_db` under `PRAGMA user_version` (v1); idempotent; legacy data preserved; failed migration rolls back atomically.
@@ -215,5 +215,6 @@ audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged 
 - **Final verification:** all structured-memory write paths (incl. direct `records.record_turn`/`records.correct`) enforce sensitive-data filtering and private-session/memory-disabled gates; legacy↔record writes/corrections/deletes are transactional; stale-cache prevented across restarts and concurrent connections; confidence/provenance distinguish explicit vs inferred; unsupported future schema versions fail closed (no silent downgrade).
 - **Deletion guarantees & limits:** permanent forget/clear leave no plaintext in active records or application-managed caches; clear-all hard-deletes record rows. Soft-delete leaves residual plaintext rows in the SQLite file; **no forensic/secure erasure is claimed** — SQLite WAL, journal, backups and filesystem remnants are out of scope.
 - **Privacy/hygiene:** synthetic data only; explicit staging allowlist; no `git add .`/`-A`; no logs/db/recordings/weights/venv committed.
-- **Remaining limitations:** metadata/foundation only — 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model conversational quality not measured (deterministic tests only). **Draft; left unmerged; Phase 3.2 not started.**
+- **Remaining limitations:** metadata/foundation only — 3.2 semantic ranking, 3.3 multilingual recall, 3.4 relationship continuity, 3.5 consolidation not implemented; live-model conversational quality not measured (deterministic tests only). Soft-delete leaves residual rows; no forensic erasure claimed (WAL/journal/backups out of scope).
+- **Merge:** PR #202 **MERGED** (merge commit `5d27f36da4fee13278c5df5942cd0ab7145618ea`); issue #201 **CLOSED**; exact-main-SHA CI on `5d27f36` **SUCCESS** (Ruff Lint / Pytest / Python Syntax; run `47668341622`). **Phase 3.1 CLOSED. Next: Phase 3.2 — Semantic Memory (not started; do not begin).**
 
