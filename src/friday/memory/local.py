@@ -779,3 +779,12 @@ def delete_all_links() -> int:
         n = c.rowcount
         conn.commit()
         return n
+
+
+def count_conversations() -> int:
+    """Count conversation rows (for verification/audit)."""
+    try:
+        with db_lock, closing(_connect()) as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0])
+    except Exception:
+        return 0

@@ -1,0 +1,142 @@
+{
+  "phase": "3.5-consolidation-index",
+  "methodology": "Synthetic datasets (100/1000/10000). Retrieval latency measured cold (includes index build), warm p50/p95 (index ON vs OFF), update/rebuild cost, peak memory. Index accuracy parity on a labelled set. Conservative consolidation of exact duplicates / contradictory preferences. Aggregation reconciliation reports micro (case-level mean) and macro (per-pair mean) separately. Synthetic only; isolated temp DB; fail-closed; offline.",
+  "latency": [
+    {
+      "records": 100,
+      "cold_ms": 42.36,
+      "warm_on": {
+        "p50": 3.392,
+        "p95": 4.135,
+        "mean": 3.54
+      },
+      "warm_off": {
+        "p50": 8.304,
+        "p95": 8.683,
+        "mean": 8.31
+      },
+      "warm_selective_on": {
+        "p50": 2.391,
+        "p95": 3.086,
+        "mean": 2.52
+      },
+      "update_rebuild_ms": 3.86
+    },
+    {
+      "records": 1000,
+      "cold_ms": 179.27,
+      "warm_on": {
+        "p50": 21.936,
+        "p95": 24.91,
+        "mean": 22.66
+      },
+      "warm_off": {
+        "p50": 69.215,
+        "p95": 73.633,
+        "mean": 69.86
+      },
+      "warm_selective_on": {
+        "p50": 12.249,
+        "p95": 12.515,
+        "mean": 12.16
+      },
+      "update_rebuild_ms": 21.78
+    },
+    {
+      "records": 10000,
+      "cold_ms": 1419.61,
+      "warm_on": {
+        "p50": 221.426,
+        "p95": 225.108,
+        "mean": 222.09
+      },
+      "warm_off": {
+        "p50": 748.7,
+        "p95": 813.409,
+        "mean": 759.94
+      },
+      "warm_selective_on": {
+        "p50": 121.607,
+        "p95": 134.639,
+        "mean": 123.43
+      },
+      "update_rebuild_ms": 245.52
+    }
+  ],
+  "alternating": [
+    {
+      "records": 100,
+      "turns": 30,
+      "p50_ms": 1.452,
+      "p95_ms": 2.013,
+      "mean_ms": 1.52,
+      "full_rebuilds": 0
+    },
+    {
+      "records": 1000,
+      "turns": 30,
+      "p50_ms": 3.824,
+      "p95_ms": 4.744,
+      "mean_ms": 3.97,
+      "full_rebuilds": 0
+    },
+    {
+      "records": 10000,
+      "turns": 30,
+      "p50_ms": 30.482,
+      "p95_ms": 32.348,
+      "mean_ms": 30.58,
+      "full_rebuilds": 0
+    }
+  ],
+  "peak_memory_mb": 87.68,
+  "index_accuracy_parity": {
+    "queries": 100,
+    "mismatches": 0,
+    "identical": true
+  },
+  "consolidation": {
+    "before": 4,
+    "after": 2,
+    "superseded": 2
+  },
+  "aggregation_reconciliation": {
+    "actual_micro_macro": {
+      "tp": 20,
+      "fp": 480,
+      "fn": 80,
+      "micro": {
+        "precision": 0.04,
+        "recall": 0.2,
+        "f1": 0.0667
+      },
+      "macro": {
+        "precision": 0.04,
+        "recall": 0.2
+      }
+    },
+    "phase_3_3": {
+      "file": "phase_3_3_benchmark.json",
+      "cases": 36,
+      "micro": {
+        "precision": 0.6389,
+        "recall": 0.9259,
+        "f1": 0.6389
+      },
+      "macro": {
+        "precision": 0.6389,
+        "recall": 0.9259
+      }
+    },
+    "phase_3_4": {
+      "file": "phase_3_4_benchmark.json",
+      "cases": 11,
+      "micro": {
+        "precision": 0.3515,
+        "recall": 0.9375,
+        "f1": 0.4234
+      },
+      "macro": null
+    }
+  }
+}
