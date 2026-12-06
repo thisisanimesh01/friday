@@ -640,8 +640,27 @@ def _soft_delete_relationships_by_created(c, modifier: str) -> int:
     return 0
 
 
-def create_entity(eid, entity_type, canonical_name, aliases, record_uid, confidence, provenance) -> bool:
+def _rel_gate() -> bool:
+    """Fail-closed gate for direct entity/link APIs (private/disabled/unhealthy)."""
     if _schema_unsupported:
+        return False
+    try:
+        from friday.memory.memory_manager import is_memory_enabled
+
+        if not is_memory_enabled():
+            return False
+    except Exception:
+        return False
+    try:
+        if not check_database_healthy():
+            return False
+    except Exception:
+        return False
+    return True
+
+
+def create_entity(eid, entity_type, canonical_name, aliases, record_uid, confidence, provenance) -> bool:
+    if not _rel_gate():
         return False
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
@@ -656,7 +675,7 @@ def create_entity(eid, entity_type, canonical_name, aliases, record_uid, confide
 
 
 def get_entity(eid):
-    if _schema_unsupported:
+    if not _rel_gate():
         return None
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
@@ -666,7 +685,7 @@ def get_entity(eid):
 
 
 def list_entities(status=None, entity_type=None):
-    if _schema_unsupported:
+    if not _rel_gate():
         return []
     query = f"SELECT {_ENTITY_COLUMNS} FROM memory_entities"
     clauses, params = [], []
@@ -684,7 +703,7 @@ def list_entities(status=None, entity_type=None):
 
 
 def update_entity_status(eid, status) -> bool:
-    if _schema_unsupported:
+    if not _rel_gate():
         return False
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
@@ -709,7 +728,7 @@ def delete_all_entities() -> int:
 
 
 def create_link(link_id, subject_eid, object_eid, relation, confidence, provenance, source_record_uid) -> bool:
-    if _schema_unsupported:
+    if not _rel_gate():
         return False
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
@@ -724,7 +743,7 @@ def create_link(link_id, subject_eid, object_eid, relation, confidence, provenan
 
 
 def list_links(status=None):
-    if _schema_unsupported:
+    if not _rel_gate():
         return []
     query = f"SELECT {_LINK_COLUMNS} FROM memory_links"
     params = []
@@ -738,7 +757,7 @@ def list_links(status=None):
 
 
 def update_link_status(link_id, status) -> bool:
-    if _schema_unsupported:
+    if not _rel_gate():
         return False
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()

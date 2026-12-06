@@ -206,10 +206,11 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 
 ## Phase 3.4 — Relationship & Context Continuity (issue #210 / PR #211 — DRAFT, not merged)
 
-- **Status:** implemented + validated; **PR to be left unmerged**; **do not begin Phase 3.5.** Branch `feat/friday-phase-3.4-relationship-continuity` from main `f89a3ca`. Roadmap **19/75 (25.33%)**; Phase 3 4/5.
+- **Status:** implemented + validated; **PR to be left unmerged**; **do not begin Phase 3.5.** Branch `feat/friday-phase-3.4-relationship-continuity` from main `f89a3ca`. Roadmap **18/75 (24%)**; Phase 3 3/5.
 - **Implementation:** new `src/friday/memory/relationships.py` (explicit-only entities/links, stable eids, alias + multilingual + cross-session resolution, conservative abstention, entity-scoped association); additive schema v2 in `local.py` (`memory_entities`, `memory_links`) with transactional cascade on delete/clear/prune; hooks in `memory_manager.store_memory` and `records.correct`; entity-scoped boost in `retrieval.hybrid_rank` (config `FRIDAY_MEMORY_RELATIONSHIPS`, `FRIDAY_MEMORY_RELATIONSHIP_BOOST`).
 - **Verify (safe):** `pytest tests/test_phase_3_4_relationship_continuity.py tests/test_phase_3_3_multilingual_memory.py tests/test_phase_3_2_semantic_retrieval.py`. **Benchmark:** `.venv/bin/python scripts/phase_3_4_benchmark.py`. **Dry run:** `.venv/bin/python scripts/phase_3_4_dry_run.py`.
 - **Regression:** **pytest 2700 passed** (2682 + 18); ruff (`tests/`)/compileall clean; 0 real system-changing calls.
 - **Limitations:** explicit-only; lexical resolution; raw-record cross-language correction record-scoped; live-model quality not measured.
 - **Phase 3.5 review item:** reconcile Phase 3.3 benchmark aggregation (micro vs macro).
 - **Next:** Phase 3.5 — Memory Consolidation (not started; do not begin).
+- **Finalization:** matched benchmark entity accuracy 1.0 / false assoc 0 / abstain 3/3; retrieval ON F1 0.582 vs OFF 0.546; boost no threshold bypass. Verified schema v1→v2 migration+rollback+future-reject, direct entity/link API fail-closed, explicit-only provenance, permanent forget no indirect recall, correction/shared-delete/orphan cleanup, concurrent invalidation. **pytest 2714 passed** (2700 + 14). Pre-merge roadmap 18/75 (24%), Phase 3 3/5.

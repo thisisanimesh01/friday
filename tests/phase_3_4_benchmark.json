@@ -1,30 +1,334 @@
 {
-  "phase": "3.4-relationships",
-  "methodology": "Synthetic dataset with difficult distractors (similar names, overlapping projects, conflicting facts). Entity resolution is explicit-only and abstains on ambiguity. Retrieval ON vs OFF uses identical threshold (0.10), top-K (5) and dataset. Synthetic only; isolated temp DB; fail-closed; offline.",
+  "phase": "3.4-relationships-final",
+  "methodology": "Synthetic dataset with difficult distractors (overlapping names, aliases, projects, conflicting facts, ambiguous pronouns, multilingual references). Entity-resolution metrics are reported separately. Retrieval ON vs OFF uses identical threshold (0.05), top-K (5) and dataset; overall P/R/F1 are micro-averages over case-level scores. Synthetic only; isolated temp DB; fail-closed; offline.",
   "entity_resolution": {
-    "accuracy": 0.75,
+    "total_queries": 11,
+    "resolvable_queries": 8,
+    "correct_resolutions": 8,
+    "accuracy": 1.0,
+    "coverage": 1.0,
     "false_associations": 0,
-    "abstain_correct": 3,
-    "total": 12
+    "false_association_rate": 0.0,
+    "abstain_cases": 3,
+    "correct_abstentions": 3,
+    "abstention_rate": 0.2727
   },
   "retrieval": {
     "relationships_on": {
-      "precision_at_k": 0.4472,
-      "recall_at_k": 1.0,
-      "f1_at_k": 0.7037,
-      "latency_ms_avg": 1.5832,
-      "prompt_tokens_avg": 61.4167
+      "precision_at_k": 0.3515,
+      "recall_at_k": 0.9375,
+      "f1_at_k": 0.5821,
+      "latency_ms_avg": 1.688,
+      "prompt_tokens_avg": 95.5455
     },
     "relationships_off": {
-      "precision_at_k": 0.4472,
-      "recall_at_k": 1.0,
-      "f1_at_k": 0.7037,
-      "latency_ms_avg": 0.9276
-    }
+      "precision_at_k": 0.3333,
+      "recall_at_k": 0.875,
+      "f1_at_k": 0.5464,
+      "latency_ms_avg": 1.1116
+    },
+    "boost_does_not_bypass_threshold": true,
+    "cases": [
+      {
+        "query": "tell me about avi",
+        "relevant": [
+          1,
+          2
+        ],
+        "on": {
+          "retrieved": [
+            2,
+            11,
+            12,
+            13,
+            14
+          ],
+          "precision": 0.2,
+          "recall": 0.5,
+          "f1": 0.2857
+        },
+        "off": {
+          "retrieved": [
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        }
+      },
+      {
+        "query": "what about it?",
+        "relevant": [
+          4
+        ],
+        "on": {
+          "retrieved": [
+            4,
+            5,
+            11,
+            12,
+            13
+          ],
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333
+        },
+        "off": {
+          "retrieved": [
+            4,
+            5,
+            11,
+            12,
+            13
+          ],
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333
+        }
+      },
+      {
+        "query": "my goal",
+        "relevant": [
+          8
+        ],
+        "on": {
+          "retrieved": [
+            8
+          ],
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "off": {
+          "retrieved": [
+            8
+          ],
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      {
+        "query": "where do I work",
+        "relevant": [
+          9
+        ],
+        "on": {
+          "retrieved": [
+            9
+          ],
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "off": {
+          "retrieved": [
+            9
+          ],
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      {
+        "query": "tell me about anvesh",
+        "relevant": [
+          1,
+          2
+        ],
+        "on": {
+          "retrieved": [
+            1,
+            3,
+            2,
+            11,
+            12
+          ],
+          "precision": 0.4,
+          "recall": 1.0,
+          "f1": 0.5714
+        },
+        "off": {
+          "retrieved": [
+            1,
+            3,
+            2,
+            11,
+            12
+          ],
+          "precision": 0.4,
+          "recall": 1.0,
+          "f1": 0.5714
+        }
+      },
+      {
+        "query": "what about anvesh kumar",
+        "relevant": [],
+        "on": {
+          "retrieved": [
+            3,
+            1,
+            2,
+            11,
+            12
+          ],
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0
+        },
+        "off": {
+          "retrieved": [
+            3,
+            1,
+            2,
+            11,
+            12
+          ],
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0
+        }
+      },
+      {
+        "query": "what about project zephyr",
+        "relevant": [
+          5
+        ],
+        "on": {
+          "retrieved": [
+            5,
+            4,
+            11,
+            12,
+            13
+          ],
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333
+        },
+        "off": {
+          "retrieved": [
+            5,
+            4,
+            11,
+            12,
+            13
+          ],
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333
+        }
+      },
+      {
+        "query": "what about project helios",
+        "relevant": [
+          4
+        ],
+        "on": {
+          "retrieved": [
+            4,
+            5,
+            11,
+            12,
+            13
+          ],
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333
+        },
+        "off": {
+          "retrieved": [
+            4,
+            5,
+            11,
+            12,
+            13
+          ],
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333
+        }
+      },
+      {
+        "query": "mera naam anvesh",
+        "relevant": [
+          1,
+          2
+        ],
+        "on": {
+          "retrieved": [
+            1,
+            3,
+            2
+          ],
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1": 0.8
+        },
+        "off": {
+          "retrieved": [
+            1,
+            3,
+            2
+          ],
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1": 0.8
+        }
+      },
+      {
+        "query": "what is the weather",
+        "relevant": [],
+        "on": {
+          "retrieved": [],
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0
+        },
+        "off": {
+          "retrieved": [],
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0
+        }
+      },
+      {
+        "query": "tell me about pizza",
+        "relevant": [],
+        "on": {
+          "retrieved": [
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0
+        },
+        "off": {
+          "retrieved": [
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0
+        }
+      }
+    ]
   },
   "relationship_stats": {
-    "entities": 9,
+    "entities": 8,
     "links": 0,
-    "epoch": 41
+    "epoch": 44
   }
 }
