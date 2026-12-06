@@ -1,0 +1,202 @@
+"""FRIDAY Phase 2.4.1 — Deterministic honorific output consistency.
+
+When the user explicitly suppresses honorifics, FRIDAY must not emit "Sir"/"Boss"
+anywhere in the *displayed* output. This module provides:
+
+* :func:`suppress_honorifics` — a batch filter (non-streaming output, stored
+  history, authorized speech text);
+* :class:`HonorificStreamFilter` — a bounded, incremental filter for streaming
+  output that handles phrases split across chunks **without** buffering the whole
+  response.
+
+Both preserve fenced code blocks, inline code, quoted spans and technical
+terminology (e.g. "bossy", "sirloin", `the boss` inside backticks) — only
+standalone honorific address terms are removed. This is postprocessing of the
+model text *before* it is displayed; it never claims to alter characters already
+shown, because it runs before the text is yielded to the terminal / speaker.
+"""
+
+from __future__ import annotations
+
+import re
+
+__all__ = ["suppress_honorifics", "HonorificStreamFilter"]
+
+# Standalone honorific address term, not part of a longer word ("bossy",
+# "sirloin") and not a possessive that would read oddly ("boss's" -> keep the
+# noun, drop the honorific + possessive marker).
+_HONORIFIC = re.compile(
+    r"(?<![A-Za-z])(?:sir|boss)(?:['’]s)?(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+# Protected spans (never modified): fenced blocks, inline code, straight and
+# curly double-quoted spans. Single quotes are intentionally NOT protected so
+# contractions ("I'm", "don't") are never mistaken for quoting.
+_PROTECTED = re.compile(
+    r"```.*?```"          # fenced code block
+    r"|`[^`]*`"           # inline code
+    r"|\"[^\"]*\""        # straight double quotes
+    r"|“[^”]*”"      # curly double quotes
+    r"|‘[^’]*’",    # curly single quotes (paired)
+    re.DOTALL,
+)
+
+_PLACEHOLDER = "\x00{}\x00"
+
+
+def _tidy(text: str) -> str:
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r" +([,.!?;:])", r"\1", text)
+    text = re.sub(r"\(\s+", "(", text)
+    return text
+
+
+def _strip_segment(segment: str) -> str:
+    if not segment:
+        return segment
+    return _tidy(_HONORIFIC.sub("", segment))
+
+
+def suppress_honorifics(text: str) -> str:
+    """Return ``text`` with standalone honorifics removed outside protected spans."""
+    if not text or not _HONORIFIC.search(text):
+        return text
+    stored: list[str] = []
+
+    def _hide(match: re.Match[str]) -> str:
+        stored.append(match.group(0))
+        return _PLACEHOLDER.format(len(stored) - 1)
+
+    hidden = _PROTECTED.sub(_hide, text)
+    stripped = _strip_segment(hidden)
+    # Restore protected spans.
+    def _restore(match: re.Match[str]) -> str:
+        return stored[int(match.group(1))]
+
+    return re.sub(r"\x00(\d+)\x00", _restore, stripped)
+
+
+# Tokens whose proper prefixes must be held back at a chunk boundary so a phrase
+# split across chunks ("bo" | "ss") is still recognised, and so a split fence /
+# quote marker is not emitted prematurely.
+_MAX_TOKEN = 5
+_HOLD_TOKENS = ("```", "`", '"', "boss", "sir")
+
+
+def _last_word_boundary(buf: str) -> int:
+    """Index of the last whitespace in ``buf`` that is followed by more content.
+
+    Emitting ``buf[:idx]`` (never the trailing whitespace) guarantees the emitted
+    region ends on a complete word, so honorific removal + tidy never leaves a
+    space before punctuation across a chunk boundary. Returns ``-1`` when the
+    whole buffer is a single partial word (hold everything).
+    """
+    n = len(buf)
+    j = n - 1
+    while j >= 0 and buf[j] in " \t":
+        j -= 1
+    if j < 0:
+        return -1
+    for i in range(j, -1, -1):
+        if buf[i] in " \t":
+            return i
+    return -1
+
+
+class HonorificStreamFilter:
+    """Bounded, incremental honorific suppressor for streaming output.
+
+    Usage::
+
+        f = HonorificStreamFilter()
+        for chunk in source:
+            out = f.feed(chunk)
+            if out:
+                yield out
+        tail = f.flush()
+        if tail:
+            yield tail
+
+    Only a small, bounded tail (a single partial word, or <= 2 chars of a split
+    fence marker) is ever held back, so the whole response is never buffered.
+    Protected spans (code / quotes) pass through unchanged.
+    """
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._mode = "normal"  # normal | fence | inline | dquote
+
+    def feed(self, chunk: str) -> str:
+        if not chunk:
+            return ""
+        self._buf += chunk
+        out: list[str] = []
+        while self._buf:
+            if self._mode == "fence":
+                idx = self._buf.find("```")
+                if idx == -1:
+                    keep = 2 if len(self._buf) > 2 else 0
+                    out.append(self._buf[: len(self._buf) - keep] if keep else self._buf)
+                    self._buf = self._buf[len(self._buf) - keep:] if keep else ""
+                    break
+                out.append(self._buf[: idx + 3])
+                self._buf = self._buf[idx + 3:]
+                self._mode = "normal"
+                continue
+            if self._mode == "inline":
+                idx = self._buf.find("`")
+                if idx == -1:
+                    out.append(self._buf)
+                    self._buf = ""
+                    break
+                out.append(self._buf[: idx + 1])
+                self._buf = self._buf[idx + 1:]
+                self._mode = "normal"
+                continue
+            if self._mode == "dquote":
+                idx = self._buf.find('"')
+                if idx == -1:
+                    out.append(self._buf)
+                    self._buf = ""
+                    break
+                out.append(self._buf[: idx + 1])
+                self._buf = self._buf[idx + 1:]
+                self._mode = "normal"
+                continue
+            # normal mode: emit only up to a protected marker or a word boundary.
+            fence = self._buf.find("```")
+            inline = self._buf.find("`")
+            dquote = self._buf.find('"')
+            marker = -1
+            new_mode = "normal"
+            if fence != -1 and (inline == -1 or fence < inline) and (dquote == -1 or fence < dquote):
+                marker, new_mode = fence, "fence"
+            elif inline != -1 and (dquote == -1 or inline < dquote):
+                marker, new_mode = inline, "inline"
+            elif dquote != -1:
+                marker, new_mode = dquote, "dquote"
+            word = _last_word_boundary(self._buf)
+            if marker != -1 and (word == -1 or marker <= word):
+                out.append(_strip_segment(self._buf[:marker]))
+                # Emit the marker itself (raw) and switch mode.
+                mlen = 3 if new_mode == "fence" else 1
+                out.append(self._buf[marker: marker + mlen])
+                self._buf = self._buf[marker + mlen:]
+                self._mode = new_mode
+                continue
+            if word > 0:
+                out.append(_strip_segment(self._buf[:word]))
+                self._buf = self._buf[word:]
+                continue
+            # No forward boundary yet: hold the partial word / marker.
+            break
+        return "".join(out)
+
+    def flush(self) -> str:
+        if not self._buf:
+            return ""
+        rest, self._buf = self._buf, ""
+        if self._mode == "normal":
+            return _strip_segment(rest)
+        return rest

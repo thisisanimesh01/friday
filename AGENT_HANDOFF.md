@@ -144,3 +144,13 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Coverage:** 70 new isolation tests (`tests/test_isolation_enforcement.py`) across theme, volume, mute, terminal/app launch, windows, network, audio/media, notifications, camera/screenshot, keyboard/mouse, power, child-process propagation, fail-closed, order independence, and normal-runtime preservation. One real-execution timeout test was made deterministic (no real `osascript`).
 - **Regression:** pytest 2317 passed (2247 + 70); ruff (`tests/`) and compileall clean; order-independent. Zero real system-changing calls verified (simulated state mutated, `blocked_commands == []`).
 - **Policy:** AGENTS.md now mandates non-disruptive development; physical integration tests remain excluded and require separate supervised authorization. Phase 2.3 preserved; Phase 2.4 not started.
+
+## Phase 2.4.1 — Agent Handoff (issue #196 / draft PR #197)
+
+- **Do not merge; do not begin Phase 2.5.** Phase 2 milestone #4 remains OPEN.
+- **Isolation:** defence-in-depth guard in `src/friday/isolation.py` + `scripts/safe_entrypoint.py`; standalone scripts MUST call `enable_isolation()` before importing `friday`. Physical tests excluded by default; require separate supervised authorization.
+- **Agent boundary:** FRIDAY process isolation only, not an OS sandbox; cannot constrain Kilo Code; external user-side command approval; global settings untouched.
+- **Conversational:** bounded session-local preferences + deterministic honourific filter (pre-display) + negative-feedback/humour-continuity guidance; one model call/turn; nothing persisted.
+- **Verify (safe, no real system calls):** `pytest tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_phase_2_4_1_conversation.py`.
+- **Regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean.
+- **Next:** user conversational evaluation of the draft; then Phase 2.5 (not started).

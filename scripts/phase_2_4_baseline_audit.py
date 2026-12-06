@@ -23,6 +23,12 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "src"))
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+# Standalone script: enable fail-closed isolation BEFORE importing friday.
+from safe_entrypoint import enable_isolation  # noqa: E402
+
+enable_isolation()
 
 from friday.brain import ask_friday_stream  # noqa: E402
 

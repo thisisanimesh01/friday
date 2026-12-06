@@ -156,3 +156,16 @@ Notes: scores are automated proxies, not human fluency. Live hosted validation n
 - **Coverage:** 70 new isolation tests (`tests/test_isolation_enforcement.py`) across theme, volume, mute, terminal/app launch, windows, network, audio/media, notifications, camera/screenshot, keyboard/mouse, power, child-process propagation, fail-closed, order independence, and normal-runtime preservation. One real-execution timeout test was made deterministic (no real `osascript`).
 - **Regression:** pytest 2317 passed (2247 + 70); ruff (`tests/`) and compileall clean; order-independent. Zero real system-changing calls verified (simulated state mutated, `blocked_commands == []`).
 - **Policy:** AGENTS.md now mandates non-disruptive development; physical integration tests remain excluded and require separate supervised authorization. Phase 2.3 preserved; Phase 2.4 not started.
+
+## Phase 2.4.1 — Focused Validation Matrix (issue #196 / draft PR #197)
+
+| Area | Suite | Scenarios | Result |
+| --- | --- | --- | --- |
+| Isolation escape paths | `tests/test_isolation_regression.py` | 53 | pass |
+| Isolation enforcement (baseline) | `tests/test_isolation_enforcement.py` | 70 | pass |
+| Conversational adherence | `tests/test_phase_2_4_1_conversation.py` | 65 (incl. 30-turn production path) | pass |
+| Full regression | `pytest` | 2545 | pass |
+| Static | `ruff` (new files) / `compileall` | — | clean |
+
+- **Deterministic targets MET:** explicit honourific suppression 100% (focused); malformed honourific combinations 0; negative-feedback polarity reversal 0; no unauthorized actions; no fabricated capabilities; no privacy violations; 1 model call/turn; no real system-changing calls.
+- **Reported separately:** deterministic correctness (this matrix) vs live-model adherence (small local models; see PERFORMANCE_REPORT / FINAL_REPORT). **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**

@@ -45,6 +45,13 @@ import psutil
 
 # Ensure src is on sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../scripts")))
+
+# Standalone dry-run: enable fail-closed isolation BEFORE importing friday so the
+# real app loop exercised here can never change the real Mac.
+from safe_entrypoint import enable_isolation  # noqa: E402
+
+enable_isolation()
 
 from friday.app import run_friday
 from friday.runtime_mode import get_mode, set_mode

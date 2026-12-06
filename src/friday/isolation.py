@@ -11,25 +11,41 @@ It is activated automatically whenever ``FRIDAY_TEST_MODE`` is truthy and is
 inherited by child processes (CLI subprocess tests, background workers, async
 tasks) because it is installed at package import time.
 
-Behaviour while isolation is active:
+Behaviour while isolation is active (defence in depth):
 
 * A small allowlist of non-disruptive development commands (git, pytest, ruff,
-  python, gh, ...) executes for real.
+  python, ...) executes for real, **but only with validated arguments**: shell
+  metacharacters and nested-execution payloads (``python -c`` that imports
+  ``os``/``subprocess``/``ctypes`` or calls ``exec``/``eval``/``spawn`` ...) are
+  rejected. Allowing an executable by name never permits unsafe nested
+  execution.
 * Known macOS system-control commands are routed to a deterministic in-memory
   simulator (:class:`SimulatedMacOS`). The requested action is recorded and
   simulated state is mutated; the real machine is never touched.
+* ``os.exec*`` / ``os.spawn*`` / ``os.posix_spawn*`` and
+  ``asyncio.create_subprocess_*`` are guarded too, so background workers and
+  async tasks cannot escape the boundary.
+* Importing native macOS control modules (Quartz, AppKit, CoreAudio, ...) is
+  blocked, so native adapters cannot bypass the subprocess guard.
 * Anything unclassified fails closed by raising :class:`SystemActionBlockedError`.
 
 Normal user-operated FRIDAY runtime is unaffected: the guard is a no-op unless
 ``FRIDAY_TEST_MODE`` is set. Physical integration testing must be performed
 separately, under explicit user authorization and supervision.
+
+This is *process* isolation for the FRIDAY Python process and its children. It
+is **not** an OS sandbox and it cannot constrain an independent coding agent
+(e.g. Kilo Code) that runs its own shell outside this process; that requires
+external command-approval configuration on the agent side.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shlex
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +57,7 @@ __all__ = [
     "install",
     "uninstall",
     "is_installed",
+    "enable",
     "reset_simulated_state",
     "get_simulated",
     "simulated_action_count",
@@ -49,6 +66,10 @@ __all__ = [
 _TRUTHY = {"1", "true", "yes", "on"}
 
 # Non-disruptive development / read-only commands that may run for real.
+# NOTE: `env`, `awk`, `sed`, `find`, `sh`, `bash`, `zsh` are intentionally NOT
+# here: each can execute nested/arbitrary commands (`env <cmd>`, `awk
+# 'BEGIN{system(...)}'`, `find -exec`, `sed 'e'`, a shell) and therefore cannot
+# be allowed by executable name alone. They fail closed.
 _ALLOWED_COMMANDS: frozenset[str] = frozenset(
     {
         "git",
@@ -64,13 +85,9 @@ _ALLOWED_COMMANDS: frozenset[str] = frozenset(
         "tail",
         "grep",
         "rg",
-        "find",
-        "sed",
-        "awk",
         "true",
         "false",
         "test",
-        "env",
         "printenv",
         "date",
         "uname",
@@ -124,8 +141,69 @@ _SIMULATED_COMMANDS: frozenset[str] = frozenset(
         "pgrep",
         "sysctl",
         "spotify",
-        "open",
     }
+)
+
+# Native macOS control modules blocked at import time (defence in depth so a
+# native adapter cannot bypass the subprocess boundary). Deliberately excludes
+# broad/benign frameworks (Foundation, Cocoa, objc) to avoid breaking unrelated
+# imports; nothing in FRIDAY imports the blocked set.
+_NATIVE_BLOCKED: frozenset[str] = frozenset(
+    {
+        "Quartz",
+        "AppKit",
+        "CoreAudio",
+        "CoreGraphics",
+        "CoreWLAN",
+        "IOBluetooth",
+        "SystemConfiguration",
+        "IOKit",
+        "ServiceManagement",
+        "Carbon",
+        "HIServices",
+        "ScriptingBridge",
+        "CoreDisplay",
+        "AVFoundation",
+        "ScreenCaptureKit",
+    }
+)
+
+# Shell metacharacters that must never appear in an allowlisted argv (they only
+# matter for nested execution; argv lists are not shell-interpreted, but we
+# reject them as defence in depth).
+_SHELL_META = (";", "&&", "||", "`", "$(")
+
+# Substrings that make a `python -c` payload unsafe (nested execution / escape).
+_PY_DANGEROUS = (
+    "os.system",
+    "os.popen",
+    "subprocess",
+    "exec(",
+    "eval(",
+    "ctypes",
+    "pty.",
+    "pty.spawn",
+    "spawn",
+    "__import__",
+    "import os",
+    "import subprocess",
+    "import socket",
+    "import requests",
+    "import urllib",
+    "import http",
+    "import asyncio",
+    "import multiprocessing",
+    "open(",
+    "socket.",
+    "requests.",
+    "urllib.",
+    "http.client",
+    "asyncio.",
+    "multiprocessing.",
+    "os.exec",
+    "os.spawn",
+    "os.fork",
+    "compile(",
 )
 
 
@@ -168,6 +246,9 @@ class SimulatedMacOS:
     network_events: list[str] = field(default_factory=list)
     shortcut_events: list[str] = field(default_factory=list)
     blocked_commands: list[str] = field(default_factory=list)
+    exec_events: list[str] = field(default_factory=list)
+    async_events: list[str] = field(default_factory=list)
+    native_import_events: list[str] = field(default_factory=list)
     actions: list[list[str]] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -205,6 +286,9 @@ class SimulatedMacOS:
                 "network_events",
                 "shortcut_events",
                 "blocked_commands",
+                "exec_events",
+                "async_events",
+                "native_import_events",
                 "actions",
             ):
                 getattr(self, attr).clear()
@@ -214,6 +298,7 @@ _SIMULATED: SimulatedMacOS = SimulatedMacOS()
 _STATE_LOCK = threading.Lock()
 _ORIGINALS: dict[str, Any] = {}
 _INSTALLED = False
+_NATIVE_FINDER: Any = None
 
 
 def is_test_mode() -> bool:
@@ -255,6 +340,37 @@ def _classify(argv: list[str]) -> str:
     if exe in _SIMULATED_COMMANDS:
         return "simulate"
     return "block"
+
+
+def _block(argv: list[str], reason: str) -> None:
+    _SIMULATED.blocked_commands.append(" ".join(str(a) for a in argv))
+    raise SystemActionBlockedError(
+        f"Blocked unsafe system command in test mode ({reason}): {argv!r}"
+    )
+
+
+def _validate_argv(argv: list[str]) -> None:
+    """Reject argument-level nested execution for allowlisted executables.
+
+    Allowing an executable by name must never permit unsafe arguments or nested
+    execution. This is the argument-validation half of defence in depth.
+    """
+    if not argv:
+        return
+    exe = os.path.basename(str(argv[0])).lower()
+    rest = [str(a) for a in argv[1:]]
+    for a in rest:
+        for tok in _SHELL_META:
+            if tok in a:
+                _block(argv, f"shell metacharacter {tok!r} in arguments")
+    if exe.startswith("python"):
+        for i, a in enumerate(rest):
+            if a in ("-c", "--command"):
+                code = rest[i + 1] if i + 1 < len(rest) else ""
+                low = code.lower()
+                for tok in _PY_DANGEROUS:
+                    if tok in low:
+                        _block(argv, f"python -c payload contains {tok!r}")
 
 
 # ── Simulated command responses ──────────────────────────────────────────────
@@ -352,10 +468,7 @@ def _generic_response(argv: list[str]) -> tuple[int, str, str]:
         return 0, "", ""
     if exe in ("open", "code", "subl", "atom"):
         target = argv[-1] if len(argv) > 1 else ""
-        if exe == "open":
-            _SIMULATED.launched_apps.append(target)
-        else:
-            _SIMULATED.launched_apps.append(target)
+        _SIMULATED.launched_apps.append(target)
         return 0, "", ""
     if exe == "screencapture":
         _SIMULATED.screenshot_events.append(rest)
@@ -424,6 +537,27 @@ class _FakePopen:
         return False
 
 
+class _FakeAsyncProc:
+    """Minimal asyncio subprocess stand-in for simulated commands."""
+
+    def __init__(self, argv: list[str], returncode: int = 0):
+        self.args = list(argv)
+        self.returncode = returncode
+        self.pid = -1
+
+    async def communicate(self, input=None):  # noqa: A002 - match stdlib
+        return b"", b""
+
+    async def wait(self):
+        return self.returncode
+
+    def terminate(self):  # pragma: no cover - trivial
+        pass
+
+    def kill(self):  # pragma: no cover - trivial
+        pass
+
+
 def _completed(argv: list[str], rc: int, out: str, err: str) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(list(argv), rc, out, err)
 
@@ -438,7 +572,8 @@ class _GuardPopen(_REAL_POPEN):  # type: ignore[misc,valid-type]
 
     * Direct instantiation (``type(self) is _GuardPopen``) is classified and,
       for simulated commands, returns a :class:`_FakePopen` without spawning a
-      real process. Unclassified commands fail closed.
+      real process. Allowlisted commands run for real only after argument
+      validation. Unclassified commands fail closed.
     * Subclasses (e.g. ``yt_dlp.utils._utils.Popen``) fall through to the real
       Popen so third-party subclassing keeps working; such libraries only ever
       launch their own trusted binaries.
@@ -460,8 +595,10 @@ class _GuardPopen(_REAL_POPEN):  # type: ignore[misc,valid-type]
 
     def __init__(self, argv, *args, **kwargs):
         if type(self) is _GuardPopen:
-            kind = _classify(list(argv) if isinstance(argv, (list, tuple)) else [str(argv)])
+            argv_list = list(argv) if isinstance(argv, (list, tuple)) else [str(argv)]
+            kind = _classify(argv_list)
             if kind == "allow":
+                _validate_argv(argv_list)
                 super().__init__(argv, *args, **kwargs)
                 return
             # simulate/block were fully handled in __new__ (FakePopen returned or
@@ -478,6 +615,7 @@ def _guard_run(argv, *args, **kwargs):
     argv_list = list(argv) if isinstance(argv, (list, tuple)) else [str(argv)]
     kind = _classify(argv_list)
     if kind == "allow":
+        _validate_argv(argv_list)
         return _ORIGINALS["run"](argv, *args, **kwargs)
     if kind == "simulate":
         rc, out, err = _simulate(argv_list)
@@ -492,6 +630,7 @@ def _guard_check_output(argv, *args, **kwargs):
     argv_list = list(argv) if isinstance(argv, (list, tuple)) else [str(argv)]
     kind = _classify(argv_list)
     if kind == "allow":
+        _validate_argv(argv_list)
         return _ORIGINALS["check_output"](argv, *args, **kwargs)
     if kind == "simulate":
         rc, out, err = _simulate(argv_list)
@@ -508,6 +647,7 @@ def _guard_check_call(argv, *args, **kwargs):
     argv_list = list(argv) if isinstance(argv, (list, tuple)) else [str(argv)]
     kind = _classify(argv_list)
     if kind == "allow":
+        _validate_argv(argv_list)
         return _ORIGINALS["check_call"](argv, *args, **kwargs)
     if kind == "simulate":
         rc, _out, _err = _simulate(argv_list)
@@ -524,6 +664,7 @@ def _guard_call(argv, *args, **kwargs):
     argv_list = list(argv) if isinstance(argv, (list, tuple)) else [str(argv)]
     kind = _classify(argv_list)
     if kind == "allow":
+        _validate_argv(argv_list)
         return _ORIGINALS["call"](argv, *args, **kwargs)
     if kind == "simulate":
         rc, _out, _err = _simulate(argv_list)
@@ -541,6 +682,7 @@ def _guard_system(command: str):
         argv_list = [command]
     kind = _classify(argv_list)
     if kind == "allow":
+        _validate_argv(argv_list)
         return _ORIGINALS["system"](command)
     if kind == "simulate":
         rc, _out, _err = _simulate(argv_list)
@@ -558,6 +700,7 @@ def _guard_getoutput(command: str):
         argv_list = [command]
     kind = _classify(argv_list)
     if kind == "allow":
+        _validate_argv(argv_list)
         return _ORIGINALS["getoutput"](command)
     if kind == "simulate":
         _rc, out, _err = _simulate(argv_list)
@@ -568,9 +711,167 @@ def _guard_getoutput(command: str):
     )
 
 
+# ── exec / spawn / posix_spawn guards ────────────────────────────────────────
+
+_EXEC_FUNCS = (
+    "execv", "execve", "execvp", "execvpe",
+    "execl", "execle", "execlp", "execlpe",
+)
+_SPAWN_FUNCS = (
+    "spawnl", "spawnle", "spawnlp", "spawnlpe",
+    "spawnv", "spawnve", "spawnvp", "spawnvpe",
+)
+
+
+def _exec_argv(orig_name: str, args: tuple) -> list[str]:
+    path = str(args[0]) if args else ""
+    if orig_name in ("execv", "execve", "execvp", "execvpe") and len(args) >= 2 \
+            and isinstance(args[1], (list, tuple)):
+        return [path] + [str(x) for x in args[1]]
+    if orig_name in ("execl", "execle", "execlp", "execlpe"):
+        return [path] + [str(x) for x in args[1:]]
+    return [path]
+
+
+def _spawn_argv(orig_name: str, args: tuple) -> list[str]:
+    # os.spawn*(mode, path, args[, env])
+    path = str(args[1]) if len(args) >= 2 else ""
+    if len(args) >= 3 and isinstance(args[2], (list, tuple)):
+        return [path] + [str(x) for x in args[2]]
+    return [path]
+
+
+def _make_exec_guard(orig_name: str):
+    def g(*args, **kwargs):
+        argv_list = _exec_argv(orig_name, args)
+        kind = _classify(argv_list)
+        if kind == "allow":
+            _validate_argv(argv_list)
+            return _ORIGINALS[orig_name](*args, **kwargs)
+        # exec replaces the process and cannot be simulated: fail closed.
+        _SIMULATED.exec_events.append(" ".join(argv_list))
+        _SIMULATED.blocked_commands.append(" ".join(argv_list))
+        raise SystemActionBlockedError(
+            f"Blocked exec-family system command in test mode: {argv_list!r}"
+        )
+    g.__name__ = f"_guard_{orig_name}"
+    return g
+
+
+def _make_spawn_guard(orig_name: str):
+    def g(*args, **kwargs):
+        argv_list = _spawn_argv(orig_name, args)
+        kind = _classify(argv_list)
+        if kind == "allow":
+            _validate_argv(argv_list)
+            return _ORIGINALS[orig_name](*args, **kwargs)
+        if kind == "simulate":
+            _SIMULATED.record(argv_list)
+            return 0
+        _SIMULATED.blocked_commands.append(" ".join(argv_list))
+        raise SystemActionBlockedError(
+            f"Blocked spawn-family system command in test mode: {argv_list!r}"
+        )
+    g.__name__ = f"_guard_{orig_name}"
+    return g
+
+
+def _guard_posix_spawn(path, argv, env=None, **kwargs):
+    argv_list = [str(path)] + [str(x) for x in (argv or [])]
+    kind = _classify(argv_list)
+    if kind == "allow":
+        _validate_argv(argv_list)
+        return _ORIGINALS["posix_spawn"](path, argv, env=env, **kwargs) \
+            if env is not None else _ORIGINALS["posix_spawn"](path, argv, **kwargs)
+    if kind == "simulate":
+        _SIMULATED.record(argv_list)
+        return 0
+    _SIMULATED.blocked_commands.append(" ".join(argv_list))
+    raise SystemActionBlockedError(
+        f"Blocked posix_spawn system command in test mode: {argv_list!r}"
+    )
+
+
+def _guard_posix_spawnp(path, argv, env=None, **kwargs):
+    argv_list = [str(path)] + [str(x) for x in (argv or [])]
+    kind = _classify(argv_list)
+    if kind == "allow":
+        _validate_argv(argv_list)
+        return _ORIGINALS["posix_spawnp"](path, argv, env=env, **kwargs) \
+            if env is not None else _ORIGINALS["posix_spawnp"](path, argv, **kwargs)
+    if kind == "simulate":
+        _SIMULATED.record(argv_list)
+        return 0
+    _SIMULATED.blocked_commands.append(" ".join(argv_list))
+    raise SystemActionBlockedError(
+        f"Blocked posix_spawnp system command in test mode: {argv_list!r}"
+    )
+
+
+# ── asyncio subprocess guards ────────────────────────────────────────────────
+
+
+def _make_asyncio_exec_guard(orig):
+    async def g(program, *args, **kwargs):
+        argv_list = [str(program)] + [str(x) for x in args]
+        kind = _classify(argv_list)
+        if kind == "allow":
+            _validate_argv(argv_list)
+            return await orig(program, *args, **kwargs)
+        if kind == "simulate":
+            rc, _out, _err = _simulate(argv_list)
+            _SIMULATED.async_events.append(" ".join(argv_list))
+            return _FakeAsyncProc(argv_list, rc)
+        _SIMULATED.blocked_commands.append(" ".join(argv_list))
+        raise SystemActionBlockedError(
+            f"Blocked asyncio subprocess in test mode: {argv_list!r}"
+        )
+    return g
+
+
+def _make_asyncio_shell_guard(orig):
+    async def g(command, *args, **kwargs):
+        try:
+            argv_list = shlex.split(command)
+        except ValueError:
+            argv_list = [command]
+        kind = _classify(argv_list)
+        if kind == "allow":
+            _validate_argv(argv_list)
+            return await orig(command, *args, **kwargs)
+        if kind == "simulate":
+            rc, _out, _err = _simulate(argv_list)
+            _SIMULATED.async_events.append(command)
+            return _FakeAsyncProc(argv_list, rc)
+        _SIMULATED.blocked_commands.append(command)
+        raise SystemActionBlockedError(
+            f"Blocked asyncio shell subprocess in test mode: {command!r}"
+        )
+    return g
+
+
+# ── Native module import guard ───────────────────────────────────────────────
+
+
+class _NativeBlockFinder:
+    """Meta-path finder that blocks native macOS control module imports."""
+
+    def find_spec(self, fullname, path=None, target=None):  # noqa: D401
+        top = fullname.split(".")[0]
+        if top in _NATIVE_BLOCKED:
+            _SIMULATED.native_import_events.append(fullname)
+            raise SystemActionBlockedError(
+                f"Blocked native macOS module import in test mode: {fullname}"
+            )
+        return None
+
+
+# ── Guard installation ───────────────────────────────────────────────────────
+
+
 def install() -> bool:
     """Install the isolation guard if test mode is active. Idempotent."""
-    global _INSTALLED
+    global _INSTALLED, _NATIVE_FINDER
     if not is_test_mode():
         return False
     with _STATE_LOCK:
@@ -583,6 +884,15 @@ def install() -> bool:
         _ORIGINALS["check_output"] = subprocess.check_output
         _ORIGINALS["system"] = os.system
         _ORIGINALS["getoutput"] = subprocess.getoutput
+        for _name in _EXEC_FUNCS:
+            _ORIGINALS[_name] = getattr(os, _name)
+        for _name in _SPAWN_FUNCS:
+            _ORIGINALS[_name] = getattr(os, _name)
+        _ORIGINALS["posix_spawn"] = os.posix_spawn
+        _ORIGINALS["posix_spawnp"] = os.posix_spawnp
+        _ORIGINALS["asyncio_exec"] = asyncio.create_subprocess_exec
+        _ORIGINALS["asyncio_shell"] = asyncio.create_subprocess_shell
+
         subprocess.run = _guard_run  # type: ignore[assignment]
         subprocess.Popen = _GuardPopen  # type: ignore[assignment]
         subprocess.call = _guard_call  # type: ignore[assignment]
@@ -590,6 +900,20 @@ def install() -> bool:
         subprocess.check_output = _guard_check_output  # type: ignore[assignment]
         subprocess.getoutput = _guard_getoutput  # type: ignore[assignment]
         os.system = _guard_system  # type: ignore[assignment]
+        for _name in _EXEC_FUNCS:
+            setattr(os, _name, _make_exec_guard(_name))
+        for _name in _SPAWN_FUNCS:
+            setattr(os, _name, _make_spawn_guard(_name))
+        os.posix_spawn = _guard_posix_spawn  # type: ignore[assignment]
+        os.posix_spawnp = _guard_posix_spawnp  # type: ignore[assignment]
+        asyncio.create_subprocess_exec = _make_asyncio_exec_guard(
+            _ORIGINALS["asyncio_exec"])  # type: ignore[assignment]
+        asyncio.create_subprocess_shell = _make_asyncio_shell_guard(
+            _ORIGINALS["asyncio_shell"])  # type: ignore[assignment]
+
+        _NATIVE_FINDER = _NativeBlockFinder()
+        sys.meta_path.insert(0, _NATIVE_FINDER)
+
         _INSTALLED = True
         # Ensure child processes inherit isolation.
         os.environ.setdefault("FRIDAY_TEST_MODE", "1")
@@ -598,21 +922,39 @@ def install() -> bool:
 
 def uninstall() -> None:
     """Restore the original execution functions (used by tests/teardown)."""
-    global _INSTALLED
+    global _INSTALLED, _NATIVE_FINDER
     with _STATE_LOCK:
         if not _INSTALLED:
             return
-        for name, attr in (
-            ("run", "run"),
-            ("Popen", "Popen"),
-            ("call", "call"),
-            ("check_call", "check_call"),
-            ("check_output", "check_output"),
-            ("getoutput", "getoutput"),
-        ):
-            setattr(subprocess, attr, _ORIGINALS[name])
+        for name in ("run", "Popen", "call", "check_call", "check_output", "getoutput"):
+            setattr(subprocess, name, _ORIGINALS[name])
         os.system = _ORIGINALS["system"]  # type: ignore[assignment]
+        for _name in _EXEC_FUNCS:
+            setattr(os, _name, _ORIGINALS[_name])
+        for _name in _SPAWN_FUNCS:
+            setattr(os, _name, _ORIGINALS[_name])
+        os.posix_spawn = _ORIGINALS["posix_spawn"]  # type: ignore[assignment]
+        os.posix_spawnp = _ORIGINALS["posix_spawnp"]  # type: ignore[assignment]
+        asyncio.create_subprocess_exec = _ORIGINALS["asyncio_exec"]  # type: ignore[assignment]
+        asyncio.create_subprocess_shell = _ORIGINALS["asyncio_shell"]  # type: ignore[assignment]
+        if _NATIVE_FINDER is not None:
+            try:
+                sys.meta_path.remove(_NATIVE_FINDER)
+            except ValueError:
+                pass
+            _NATIVE_FINDER = None
         _INSTALLED = False
+
+
+def enable() -> bool:
+    """Force test mode on and install the guard (safe entrypoint for scripts).
+
+    Standalone benchmark / dry-run scripts call this **before** importing
+    ``friday`` so the production path they exercise is isolated and cannot touch
+    the real machine.
+    """
+    os.environ["FRIDAY_TEST_MODE"] = "1"
+    return install()
 
 
 # Install at import time so any process that imports friday under test mode is

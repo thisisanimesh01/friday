@@ -249,3 +249,12 @@
 - **Coverage:** 70 new isolation tests (`tests/test_isolation_enforcement.py`) across theme, volume, mute, terminal/app launch, windows, network, audio/media, notifications, camera/screenshot, keyboard/mouse, power, child-process propagation, fail-closed, order independence, and normal-runtime preservation. One real-execution timeout test was made deterministic (no real `osascript`).
 - **Regression:** pytest 2317 passed (2247 + 70); ruff (`tests/`) and compileall clean; order-independent. Zero real system-changing calls verified (simulated state mutated, `blocked_commands == []`).
 - **Policy:** AGENTS.md now mandates non-disruptive development; physical integration tests remain excluded and require separate supervised authorization. Phase 2.3 preserved; Phase 2.4 not started.
+
+## Phase 2.4.1 — Bug Fixes (issue #196 / draft PR #197)
+
+- **[BLOCKER] Non-disruptive testing regression (background Mac disruption):** root cause = executable-name denylist with over-broad allowlist + no argument validation + unguarded exec/spawn/asyncio/native + standalone scripts without isolation. Fixed by defence-in-depth guard + `scripts/safe_entrypoint.py` (see ROADMAP). Exact escaped path not safely reproducible.
+- **[MAJOR] Honourific preference acknowledged but not enforced next turn:** fixed via bounded session-local preferences + deterministic pre-display honourific filter (streaming + non-streaming + history + speech).
+- **[MAJOR] Negative feedback read as praise:** fixed via `conversation/feedback.py` polarity-aware guidance (never "not as praise" reversal).
+- **[MAJOR] Humour follow-up restarted the conversation:** fixed via continuity guidance (improve previous joke, avoid recent repeats).
+- **[MINOR] Serious/vulnerable transition:** seriousness/vulnerability already suppress humour; covered by focused tests.
+- **Regression:** **pytest 2545 passed**; ruff (new files)/compileall clean. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**

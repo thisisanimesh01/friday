@@ -827,5 +827,35 @@
     ],
     "manual_evaluation": "docs/phase_2_4_manual_conversation.md",
     "status": "draft; not merged; awaiting user conversational dry run + merge authorization; Phase 2 milestone #4 OPEN; Phase 2.5 not started"
+  },
+  "phase_2_4_1": {
+    "issue": 196,
+    "pr": 197,
+    "milestone": 4,
+    "branch": "feat/friday-phase-2.4-humour-wit-spontaneity",
+    "scope": "conversational adherence + non-disruptive isolation recovery; narrow correction, no personality redesign, no Phase 2.5",
+    "isolation_root_cause": "executable-name denylist + over-broad allowlist + no argument validation; escape via python -c nested code, env/awk/sed/find/shell, unguarded os.exec*/spawn*/posix_spawn/asyncio subprocess, native module imports, and standalone scripts without FRIDAY_TEST_MODE. Exact escaped path not safely reproducible.",
+    "isolation_containment": "defence-in-depth src/friday/isolation.py (argument validation, fail-closed nested-exec, exec/spawn/posix_spawn + asyncio guards, native import block, enable()); scripts/safe_entrypoint.py wired into benchmarks/dry-runs; physical tests excluded by default",
+    "agent_boundary": "FRIDAY process isolation only; not an OS sandbox; cannot constrain Kilo Code; external user-side command approval; global settings untouched; no OS-sandbox claim",
+    "conversational": {
+      "preferences": "bounded session-local (honorific suppress/reduce, formality, tone, stop-joking); later corrections override; never persisted",
+      "honorific_filter": "deterministic batch + bounded streaming; preserves code/quotes/technical; pre-display",
+      "negative_feedback": "polarity-aware guidance; never read as praise",
+      "humour_continuity": "improve previous joke, avoid recent repeats, no restart",
+      "emotional": "seriousness/vulnerability overrides humour"
+    },
+    "new_tests": {
+      "isolation_regression": 53,
+      "conversational": 65,
+      "continuous_30_turn_production_path": true,
+      "languages": ["en", "hi", "hinglish"],
+      "streaming_chunk_boundaries": true,
+      "quoted_technical_preservation": true
+    },
+    "regression": "pytest 2545 passed (2427 + 53 + 65); ruff (new files) clean; compileall clean; order-independent; real system-changing calls = 0",
+    "performance": "1 model call/turn; 0-token overhead neutral/technical; bounded streaming buffer; latency not re-measured (guidance-only; Phase 2.4 showed no regression)",
+    "candidate_sha": "pending (set after commit)",
+    "ci_run_id": "pending (set after push)",
+    "status": "draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started"
   }
 }

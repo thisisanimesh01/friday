@@ -172,3 +172,20 @@ audio/embeddings/transcripts never uploaded; explicit staging allowlist; staged 
 - **Remaining limitations:** small-model humour/tone/honorific adherence; live-stream rewriting/buffering; advanced humour continuity → Phase 2.5 / later milestones. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
 - **Roadmap:** 13/75 (17.33%); Phase 2 3/5 (60%); projected after merge 14/75 (18.67%), Phase 2 4/5 (80%). **Next: Phase 2.5 (not started).**
 
+## Phase 2.4.1 — Final Report (issue #196 / draft PR #197)
+
+- **Isolation regression root cause (source-level, exact path not safely reproducible):** executable-name denylist + over-broad allowlist + no argument validation; escape via `python -c` nested code, `env`/`awk`/`sed`/`find`/shell, unguarded `os.exec*`/`os.spawn*`/`posix_spawn`/`asyncio` subprocess, native module imports, and standalone scripts without `FRIDAY_TEST_MODE`.
+- **Containment/prevention:** defence-in-depth `isolation.py` (argument validation, fail-closed nested-exec, exec/spawn/asyncio guards, native import block, `enable()`); `scripts/safe_entrypoint.py` wired into benchmarks/dry-runs; physical tests excluded by default.
+- **Remaining agent-level permission requirement:** FRIDAY process isolation is not an OS sandbox and cannot constrain Kilo Code; command approval is an external user-side Kilo Code setting (not modified). No OS-sandbox claim.
+- **Non-disruptive testing evidence:** `tests/test_isolation_enforcement.py` (70) + `tests/test_isolation_regression.py` (53) pass; zero real system-changing calls; simulated state only; `blocked_commands == []` for authorized adapters.
+- **Conversational preference enforcement:** 100% explicit honourific suppression across focused tests; reduce≠suppress; later corrections override; session-local, never persisted.
+- **Negative feedback correction:** polarity reversal 0 across focused tests (guidance "not as praise").
+- **Humour continuity:** follow-up improves previous joke, avoids recent repeats; does not restart.
+- **Streaming output consistency:** honourifics suppressed across chunk boundaries; malformed combinations 0; code/quotes/technical preserved; pre-display (no post-display claim).
+- **Full regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean.
+- **Performance:** 1 model call/turn; 0-token overhead on neutral/technical; bounded streaming buffer; latency not re-measured (guidance-only; Phase 2.4 showed no regression).
+- **Privacy/hygiene:** synthetic data only; explicit staging allowlist; no `git add .`/`-A`; no logs/db/recordings/weights/venv committed.
+- **Candidate SHA / exact-SHA CI:** recorded in `EXECUTION_STATE.json` after commit/push.
+- **Remaining limitations:** small-model live adherence; stream filtered pre-display; exact escaped path unproven. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
+- **Safe targeted manual verification:** `pytest tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_phase_2_4_1_conversation.py` (no real system calls).
+

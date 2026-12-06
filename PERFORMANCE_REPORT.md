@@ -391,3 +391,11 @@ Real-audio production path (English base + multilingual IndicConformer, instrume
 - **Limitations:** small local models cap humour/tone/honorific adherence; proxy scoring noisy; live-stream characters not rewritten (no buffering). **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
 - **Roadmap:** 13/75 (17.33%); Phase 2 3/5 (60%); projected after merge 14/75 (18.67%), Phase 2 4/5 (80%). **Next: Phase 2.5 (not started).**
 
+### Phase 2.4.1 — Conversational Adherence & Isolation Recovery (draft PR, 2026-12-06)
+- **Architecture:** bounded session-local preferences + deterministic honourific filter (batch + bounded streaming) + negative-feedback/humour-continuity guidance; still **1 model call/turn**; no new model/residency; nothing persisted.
+- **Prompt overhead:** **0 tokens** on neutral/technical turns (guidance empty by default); bounded fragment only when a preference/feedback/follow-up is present. Persona unchanged.
+- **Latency:** not separately re-measured this run (no new model call; guidance-only change). Phase 2.4 matched baseline-vs-candidate showed no regression (avg 2913 vs 3479 ms; p95 6534 vs 10134 ms).
+- **Streaming filter cost:** bounded per-chunk work; only a single partial word (≤ 2 chars of a split fence marker) is ever buffered — the whole response is never buffered.
+- **Regression:** **pytest 2545 passed** (2427 + 53 + 65); ruff (new files)/compileall clean; zero real system-changing calls.
+- **Limitations:** small local models cap live adherence; live-stream characters filtered before display (not rewritten after); exact escaped isolation path not proven. **Draft; not merged; Phase 2 milestone #4 OPEN; Phase 2.5 not started.**
+

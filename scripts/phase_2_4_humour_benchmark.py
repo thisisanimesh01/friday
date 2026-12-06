@@ -30,6 +30,13 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "src"))
 sys.path.insert(0, str(_ROOT / "tests"))
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+# Standalone script: enable fail-closed isolation BEFORE importing friday so the
+# production path exercised here can never touch the real Mac.
+from safe_entrypoint import enable_isolation  # noqa: E402
+
+enable_isolation()
 
 from phase_2_4_humour_scenarios import ALL, CONTINUOUS, HELD_OUT  # noqa: E402
 
@@ -152,6 +159,12 @@ def _score(sc, last_prompt, text):
 
 def _run_scenario(sc, model, humour):
     os.environ["FRIDAY_HUMOUR_WIT"] = "on" if humour else "off"
+    try:
+        from friday.conversation import reset_preferences
+
+        reset_preferences()
+    except Exception:  # noqa: BLE001
+        pass
     ctx = ""
     rows = []
     for i, turn in enumerate(sc.turns):
@@ -221,6 +234,12 @@ def _select(pool, limit):
 
 def _run_continuous(model, humour):
     os.environ["FRIDAY_HUMOUR_WIT"] = "on" if humour else "off"
+    try:
+        from friday.conversation import reset_preferences
+
+        reset_preferences()
+    except Exception:  # noqa: BLE001
+        pass
     ctx = ""
     rows = []
     for i, turn in enumerate(CONTINUOUS):
