@@ -92,3 +92,6 @@ src/friday/macos/bin/friday_*
 
 # H.5 experimental model downloads (gitignored)
 .h5-model/
+
+# Phase 4.3 candidate audition output (generated, never committed)
+audition/
