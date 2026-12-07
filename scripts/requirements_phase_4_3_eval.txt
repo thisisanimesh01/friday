@@ -1,0 +1,21 @@
+# FRIDAY Phase 4.3 — Evaluation/audition dependencies (pinned, reproducible).
+# Install into the project-local eval venv ONLY (never global / shared):
+#   .local/venv-eval/bin/python -m pip install -r scripts/requirements_phase_4_3_eval.txt
+# torch is CPU-only (Apple Silicon M1 8GB); use the CPU wheel index.
+
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+numpy==2.4.6
+scipy==1.17.1
+soundfile==0.14.0
+onnxruntime==1.32.0
+kokoro-onnx==0.6.1
+huggingface_hub==2.6.0
+hf-xet==1.8.0
+
+# Pocket-TTS runtime + community models (official repos, pinned commits).
+pocket-tts @ git+https://github.com/kyutai-labs/pocket-tts@0c2db3b
+jugnu-tts @ git+https://github.com/AltSlate-Labs/jugnu-pocket-tts
+
+# Libra-TTS (0.3B, MLX, 16 languages incl Hindi) — official repo.
+libra-tts @ git+https://github.com/ekambrar100/Libra-TTS

@@ -313,6 +313,24 @@
   (35); regression **2803 passed**.
 - **4.3 Hindi/Hinglish voice selection & listening approval** — evaluate shortlisted local models with
   real listening evidence; user approval gate.
+  **IMPLEMENTED — evaluation & audition prep (PR pending; NOT counted; listening approval PENDING USER).**
+  `src/friday/audio/candidates.py` (disabled-by-default candidate registry, all `enabled=False`), isolated
+  `scripts/phase_4_3_audition.py` / `scripts/phase_4_3_eval.py` (synthetic text, no playback, safe entrypoint),
+  `docs/phase_4_3_voice_candidate_evaluation.md`. Kokoro `hf_beta` baseline **evaluated** (338 MB, 0.62 s startup,
+  0.84 s TTFB, 652 MB peak, offline, 0 failures; 8 WAVs in gitignored `audition/phase_4_3/kokoro/`). Resumed
+  (authenticated HF, project-local storage): **Indus** (1001 MB peak, 3.9× RTF, 0.16–2.67 s) and **Jugnu**
+  (857 MB peak, 4.5× RTF, 0.76–2.52 s) **evaluated** — 8 WAVs each in `audition/phase_4_3/{indus,jugnu}/`;
+  Saryps not necessary (Hindi-only). Activation script `scripts/activate_friday_env.sh`; storage plan
+  `docs/phase_4_3_storage_migration_plan.md`. Interactive manual audition CLI: `scripts/phase_4_3_audition_cli.py`
+  (menu, custom text, model switch with unload, speed, manual-only playback; mocked for tests). Tests:
+  `tests/test_phase_4_3_candidates.py` (7) + `tests/test_phase_4_3_audition_cli.py` (8); regression **2818 passed**.
+  Eval deps pinned in `scripts/requirements_phase_4_3_eval.txt` (project-local `.local/venv-eval`; `pip check` clean).
+  Quality-improvement pass: `hinata_voice.npy` confirmed an **original (510,1,256) multi-style blend** (not a clone/official model; no authorized downloadable Hinata model — Komiko is hosted-only). New lightweight candidate **Libra-TTS** (0.3B, Apache-2.0, MLX ~1 GB, 16 langs incl Hindi, 8 voices/12 styles, no cloning) **evaluated** (735 MB peak, 1.16 s cached startup, 2.6–6.7 s latency; `audition/phase_4_3/libra/`). Qwen3-TTS VoiceDesign (4.5 GB) and Chatterbox (3.7 GB, retired, watermarked) not M1-8GB-lightweight. Interactive CLI now offers 5 voices. **Unified temporary voice selected: Libra-TTS Nina** (config-gated via
+  `FRIDAY_UNIFIED_VOICE=libra-nina`; same female identity across EN/HI/Hinglish; Hinata retained as rollback;
+  unusable/unauthorized → honest text fallback, never a silent speaker swap). Verified via production audition
+  CLI (playback disabled): EN/HI/Roman/Hinglish WAVs, same speaker. Custom human-voice training DEFERRED
+  (future friend's consented voice; backend replaceable via VoiceProfile).
+  No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
 - **4.5 Custom human-voice integration path** — config-driven custom embeddings / reference audio /
@@ -331,6 +349,7 @@ await authorization; do not begin).**
 **Proposed Phase 4 accounting (NOT counted in the 75; historical counter preserved at 20/75):** Phase 4 is a
 *new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
 only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
-consolidation — MERGED (PR #221; merge 68cd839); Phase 4 = 2/6 complete.** 4.3–4.6 not started. The 75-counter is
+consolidation — MERGED (PR #221; merge 68cd839); 4.3 Voice candidate evaluation & audition prep —
+IMPLEMENTED (PR pending; listening approval pending user); Phase 4 = 3/6 on merge.** 4.4–4.6 not started. The 75-counter is
 deliberately unchanged until Phase 4 is authorized and merged; this note documents the proposed Phase 4 scope
 separately so the historical 20/75 accounting is never rewritten.
