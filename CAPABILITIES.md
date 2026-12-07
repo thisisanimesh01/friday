@@ -1,0 +1,183 @@
+# FRIDAY Capabilities
+
+Established phases and milestones, completion status, practical capability, example command,
+expected result, and limitations. Each capability is tagged **verified** (real evidence), 
+**simulated** (dry-run / instrumented, no physical action), **pending** (awaiting user 
+approval or authorization), or **deferred** (explicitly deferred, not started).
+
+The 75-milestone counter is preserved at 20/75 (Phase 1 + H.1–H.5 = 1–10; Phase 2 = 11–15; 
+Phase 3 = 16–20). Phase 4 is tracked separately and not counted until authorized and merged. 
+Custom human-voice training is deferred; Phase 5 is not started.
+
+---
+
+## Phase 1 — Core Intelligence (closed)
+
+- **Status:** completed / merged.
+- **Capability:** core assistant intelligence (cognition, memory, authorization, actions).
+- **Example:** `friday m` then ask a general question.
+- **Expected result:** correct, grounded answer; unauthorized actions blocked.
+- **Limitations:** none asserted here; see `AGENT_HANDOFF.md` Phase 1 sections. Tag: **verified**.
+
+---
+
+## H.1 — Hindi/Hinglish Multilingual Model Benchmark (completed)
+
+- **Status:** completed; PR #176; issue #175.
+- **Capability:** benchmark Hindi/Hinglish multilingual models.
+- **Example:** run `scripts/h1_benchmark_results.md` benchmarks.
+- **Expected result:** model comparison matrix with CER/WER and latency.
+- **Limitations:** benchmark-only; no production speech change. Tag: **verified**.
+
+---
+
+## H.2 — Multilingual Cognitive Integration (completed)
+
+- **Status:** completed; PRs #177–#180 region.
+- **Capability:** Hindi/Hinglish responses routed through CognitiveCore with language-aware handling.
+- **Example:** ask a question in Hindi/Hinglish via `friday m`.
+- **Expected result:** reply in matching language; no false routing.
+- **Limitations:** Roman-Hindi lexicon curated; some misclassification possible. Tag: **verified**.
+
+---
+
+## H.3 — Cross-language Context, Memory and Safety (completed, pending merge)
+
+- **Status:** completed pending merge; issue #179/PR #180.
+- **Capability:** authorization + memory safety across languages (20 legit dispatch 20/20, 20 unauthorized 0 dispatch, 10 consequential 0 pre-confirmation, 10 ambiguous clarified; 30 held-out memory 30/30).
+- **Example:** "delete my file" → blocked without confirmation.
+- **Expected result:** no unauthorized dispatch; memory consistent across restarts.
+- **Limitations:** deterministic guard; live-model quality not measured. Tag: **verified**.
+
+---
+
+## H.4 — Multilingual Speech Integration (conditionally accepted; PR #183 merging)
+
+- **Status:** conditionally accepted; English + Hindi speech verified; Hinglish STT deferred.
+- **Capability:** language-aware STT → CognitiveCore → TTS; real `run_friday` runtime; CI `test_h4_production_integration.py`.
+- **Example:** `friday m` speak English/Hindi; Hindi via multilingual path, English via approved path.
+- **Expected result:** recognized text reaches core once/turn; 0 unauthorized dispatch; audio lifecycle balanced.
+- **Limitations:** Hinglish STT experimental (<80% target) → deferred to Phase 4.4; Hinglish speech uses honest text fallback until Phase 4.6.1. Tag: **verified** (EN/HI), **simulated** (CI, no hardware).
+
+---
+
+## Phase 4.1 — Voice Abstraction Hardening (implemented; PR #219)
+
+- **Status:** implemented, pending merge.
+- **Capability:** separable voice profile (backend, voice identity, language, pronunciation, speed, expressiveness, consent, rollback); `VoiceProfileValidator`, `VoiceRegistry.activate/rollback/is_usable/remove_custom_voice`.
+- **Example:** activate a voice profile; rollback on invalid custom profile.
+- **Expected result:** default `hinata`/`friday-standard` unchanged; missing asset = warning; shared assets protected.
+- **Limitations:** additive only; no production voice/routing change. Tag: **verified**.
+
+---
+
+## Phase 4.2 — Intelligent Voice & Language Routing (merged; PR #221)
+
+- **Status:** merged; merge 68cd839.
+- **Capability:** one `VoiceRouter` classifies response text (EN/Devanagari HI/Roman HI/Hinglish/ambiguous), resolves language, verifies usability+authorization+languages, locks one profile per response.
+- **Example:** `friday m` reply in Hindi → routed to Hindi voice; English → Hinata.
+- **Expected result:** no mid-sentence switching, no silent substitution; 0 false routing on held-out cases.
+- **Limitations:** Roman-Hindi vs Hinglish lexicon curated; acoustic quality not claimed from mocked tests. Tag: **verified**.
+
+---
+
+## Phase 4.3 — Voice Candidate Evaluation & Audition Preparation (merged; PR #224)
+
+- **Status:** merged; listening approval pending user.
+- **Capability:** evaluate local TTS candidates (Kokoro hf_beta, Indus Inaya, Jugnu Lite, Libra-TTS) with real listening evidence; isolated project-local eval venv; no autoplay, no paid services, no cloning.
+- **Example:** `source scripts/activate_friday_env.sh && .local/venv-eval/bin/python scripts/phase_4_3_audition_cli.py`.
+- **Expected result:** per-voice WAVs + `LISTENING_INDEX.md`; Libra-TTS Nina 735 MB peak, 1.16 s startup, 2.6–6.7 s latency.
+- **Limitations:** no production voice change until user approves; playback only with `--play`. Tag: **verified** (eval), **pending** (user listening approval).
+
+---
+
+## Phase 4.4 — Advanced Hinglish STT (merged; PR #226)
+
+- **Status:** merged; merge a5d89b8.
+- **Capability:** `MultilingualSTTEngine` (faster-whisper small multilingual int8 CPU) with auto language + code-switch detection, raw-vs-normalized split, confidence-aware clarification, hallucination guard.
+- **Example:** `make_stt_engine("multilingual")` then transcribe Hindi/Hinglish audio.
+- **Expected result:** English normalized WER 4.7%; Hindi normalized CER 21.7% (small); Hinglish hard → clarification.
+- **Limitations:** Hinglish CER target not met; no mic access in CI (synthetic fixtures). Tag: **verified**.
+
+---
+
+## Phase 4.5 — Custom human-voice integration (deferred, not started)
+
+- **Status:** deferred; not started; awaits user authorization.
+- **Capability:** config-driven custom embeddings/reference audio/fine-tuned weights with consent, withdrawal, removal; private assets off GitHub.
+- **Example:** (not available — deferred).
+- **Expected result:** (deferred).
+- **Limitations:** custom human-voice training explicitly deferred (future consented voice). Tag: **deferred**.
+
+---
+
+## Phase 4.6 — Voice Safety & Privacy (draft PR #227, unmerged)
+
+### 4.6.1 — Final Production Voice Integration (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge.
+- **Capability:** genuine Libra-TTS MLX backend connected to `MultilingualTTS` and `VoiceManager`; `synthesize()` complete for English (`en`), Hindi (`hi`) and Hinglish (`hi` after speech-only Devanagari normalization) with the same Libra Nina female voice across all languages; real float32 audio at 24 kHz; `--voice` forwards `TTS_VOICE`; fail closed when backend/weights unavailable; no renamed Kokoro/Hinata assets.
+- **Example:** `FRIDAY_TEST_MODE=1 PYTHONPATH=src .venv/bin/python main.py --voice libra-nina --test-tts "Hello, I am Friday."`
+- **Expected result:** real Nina synthesis completes successfully; `None`/text fallback when backend missing.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read as Hindi; no physical playback/mic during agent work; custom voice training deferred. Tag: **verified** (real synthesis + 15-turn test), **simulated** (STT from fixtures, no mic).
+
+### Safety (preserved across 4.6)
+- **Capability:** simulated conversational action dispatch (instrumented, never executes), microphone authorization (no physical mic), cancellation (`stop()`), audio cleanup (no open streams), TTS/STT mutual exclusion, fail-closed dispatch, Hinata rollback.
+- **Example:** `friday m` with a negated command → 0 dispatch; instrumented sinks record but never run.
+- **Expected result:** 0 unauthorized/fabricated actions; balanced open/close streams.
+- **Limitations:** non-physical; real macOS actions require separate user authorization. Tag: **simulated**.
+
+---
+
+## Phase 5 (not started)
+
+- **Status:** not started; explicitly not begun.
+- **Capability:** none.
+- **Tag:** **deferred** (per instruction: do not start Phase 5).
+
+---
+
+## Phase 6 — macOS System Control (legacy, delivered)
+
+- **Status:** delivered (legacy; `phase_6_audit.md`).
+- **Capability:** macOS actions 6.1–6.5 (display, windows, shortcuts, etc.).
+- **Example:** (legacy docs only).
+- **Limitations:** real macOS actions require explicit user authorization; simulated in CI. Tag: **simulated** (CI).
+
+---
+
+## Phase 7 — Vision & Screen Awareness (legacy)
+
+- **Status:** legacy (7.5, `vision_privacy_redaction.md`).
+- **Capability:** vision/screen privacy redaction.
+- **Tag:** **verified** (legacy doc).
+
+---
+
+## Phase 8 — Advanced Factual Verification (not started)
+
+- **Status:** not started (current Phase 8 differs from legacy network Phase 8).
+- **Tag:** **pending**.
+
+---
+
+## Phase 9 — Workspace (legacy, completed)
+
+- **Status:** completed but missing from 75 accounting.
+- **Tag:** **verified** (legacy).
+
+---
+
+## Phase 10 — Proactive (legacy, completed)
+
+- **Status:** completed but missing from 75 accounting.
+- **Tag:** **verified** (legacy).
+
+---
+
+## Privacy & publication policy
+
+- No credentials, API keys, or `.env` content committed or published (`.env` gitignored).
+- No production memory, private paths, raw audio, or transcripts published; `models/` (weights) and `audition/` are project-local and gitignored.
+- Synthetic identities/fixtures only in tests and CI.
+- Fail closed on any potential private information.

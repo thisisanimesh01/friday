@@ -1,26 +1,24 @@
 """Regression tests for Libra-Nina neural TTS synthesis (English, Hindi, Hinglish).
 
 Tests that the Libra-TTS Nina voice profile routes to a dedicated
-NeuralTTSEngine instance and produces real non-empty audio buffers
+LibraTTSEngine instance backed by the project-local genuine Libra-TTS assets
+(models/libra-tts), and produces real non-empty audio buffers
 for English, Hindi, and Hinglish text without physical playback.
 """
-
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from friday.audio.engines.neural import NeuralTTSEngine
+from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
 from friday.audio.voice_manager import VoiceManager
 
-_LIBRA_NINA_DIR = Path.home() / "Library" / "Application Support" / "Friday" / "voices" / "libra-nina"
+_LIBRA_NINA_DIR = LIBRA_MODEL_DIR
 
 
 def _libra_nina_engine_available() -> bool:
     """Check if the Libra-Nina neural engine can load."""
-    engine = NeuralTTSEngine(
+    engine = LibraTTSEngine(
         model_dir=_LIBRA_NINA_DIR,
-        voice_vector_filename="libra-nina_voice.npy",
     )
     return engine.is_available()
 
@@ -33,17 +31,16 @@ class TestLibraNinaSynthesis:
     """Tests for Libra-Nina neural TTS synthesis across languages."""
 
     def setup_method(self):
-        self.engine = NeuralTTSEngine(
+        self.engine = LibraTTSEngine(
             model_dir=_LIBRA_NINA_DIR,
-            voice_vector_filename="libra-nina_voice.npy",
         )
 
     def test_libra_nina_engine_initialization(self):
         """Libra-Nina engine should initialize with correct paths."""
         assert self.engine.model_path.is_file()
-        assert self.engine.voices_path.is_file()
-        assert self.engine.voice_vector_path.is_file()
-        assert self.engine.voice_vector_path.name == "libra-nina_voice.npy"
+        assert self.engine.tokenizer_path.is_file()
+        assert self.engine.config_path.is_file()
+        assert self.engine.model_path.name == "model.safetensors"
 
     def test_libra_nina_synthesizes_english(self):
         """English text should produce non-empty audio buffer."""
@@ -75,15 +72,15 @@ class TestLibraNinaSynthesis:
     def test_libra_nina_voice_vector_loaded(self):
         """The Libra-Nina voice vector should be loaded from the correct file."""
         # Trigger lazy loading by synthesizing
-        self.engine.synthesize("test", lang="en-us")
-        assert self.engine._voice_vector is not None
-        assert isinstance(self.engine._voice_vector, np.ndarray)
-        assert self.engine._voice_vector.size > 0
+        self.engine.synthesize("test", voice="nina", lang="en-us")
+        assert self.engine._tts is not None
+        assert self.engine._tts.cfg is not None
+        assert self.engine._tts.cfg.default_voice == "nina"
 
     def test_libra_nina_get_info(self):
         """get_info() should report correct paths for Libra-Nina."""
         info = self.engine.get_info()
-        assert "libra-nina" in str(self.engine.voice_vector_path)
+        assert "libra-tts" in str(self.engine.voice_vector_path)
         assert info.is_available is True
         assert info.sample_rate == 24000
 
@@ -93,10 +90,7 @@ class TestVoiceManagerLibraNinaRouting:
 
     def setup_method(self):
         self.hinata_engine = NeuralTTSEngine()
-        self.libra_nina_engine = NeuralTTSEngine(
-            model_dir=_LIBRA_NINA_DIR,
-            voice_vector_filename="libra-nina_voice.npy",
-        )
+        self.libra_nina_engine = LibraTTSEngine(model_dir=_LIBRA_NINA_DIR)
         self.manager = VoiceManager(
             neural_engine=self.hinata_engine,
             native_engine=None,
@@ -121,7 +115,7 @@ class TestVoiceManagerLibraNinaRouting:
 
     def test_speak_uses_libra_nina_engine(self):
         """speak() with voice='libra-nina' should call Libra-Nina engine."""
-        self.libra_nina_engine.speak = lambda text, speed=None: True
+        self.libra_nina_engine.speak = lambda text, speed=None, voice=None: True
         result = self.manager.speak("Hello, how are you?", voice="libra-nina")
         assert result is True
 

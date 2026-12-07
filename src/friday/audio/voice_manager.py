@@ -2,7 +2,7 @@
 
 Coordinates:
 - Primary Neural TTS backend (Kokoro-82M with Hinata neural voice vector).
-- Secondary Neural TTS backend (Kokoro-82M with Libra-Nina neural voice vector).
+- Secondary Neural TTS backend (Libra-TTS MLX with Libra-Nina voice).
 - Native macOS fallback backend (explicitly logged when active, never silent).
 - Voice enumeration, switching, and configuration inspection.
 - Audio synthesis with custom voice vector conditioning and emotional tuning.
@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 from friday.audio.engines.native import NativeTTSEngine, Voice
-from friday.audio.engines.neural import NeuralTTSEngine
+from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
 from friday.audio.voice_profile import VoiceRegistry
 
 logger = logging.getLogger(__name__)
@@ -54,16 +54,15 @@ class VoiceManager:
         self._speech_generation = 0
         voices_dir = self.VOICES_DIR
 
-        # Hinata neural engine (default)
+        # Hinata neural engine (default) - Kokoro-82M ONNX
         hinata_dir = voices_dir / "hinata"
         self.neural_hinata = neural_engine or NeuralTTSEngine(model_dir=hinata_dir)
 
-        # Libra-Nina neural engine (multilingual unified voice)
-        libra_nina_dir = voices_dir / "libra-nina"
-        self.neural_libra_nina = NeuralTTSEngine(
-            model_dir=libra_nina_dir,
-            voice_vector_filename="libra-nina_voice.npy",
-        )
+        # Libra-Nina neural engine (multilingual unified voice) - Libra-TTS MLX.
+        # Project-local genuine Libra-TTS assets (models/libra-tts); the voice is
+        # selected by name ("nina") inside the model. Never substitutes renamed
+        # Kokoro/Hinata assets and never reads the home voices/ directory.
+        self.neural_libra_nina = LibraTTSEngine(model_dir=LIBRA_MODEL_DIR)
 
         self.native = native_engine or NativeTTSEngine()
         self.registry = profile_registry or VoiceRegistry()
@@ -74,7 +73,7 @@ class VoiceManager:
         self.preferred_engine = env_engine
 
         # Map voice profile IDs to neural engine instances
-        self._neural_engines: dict[str, NeuralTTSEngine] = {
+        self._neural_engines: dict[str, object] = {
             "hinata": self.neural_hinata,
             "libra-nina": self.neural_libra_nina,
         }
@@ -87,7 +86,7 @@ class VoiceManager:
         """Return True if any neural TTS model and weights are ready."""
         return self.neural_hinata.is_available() or self.neural_libra_nina.is_available()
 
-    def _neural_engine_for_voice(self, voice: Optional[str]) -> NeuralTTSEngine:
+    def _neural_engine_for_voice(self, voice: Optional[str]) -> object:
         """Return the neural engine instance for the given voice profile."""
         if voice and voice in self._neural_engines:
             return self._neural_engines[voice]
@@ -100,7 +99,7 @@ class VoiceManager:
         neural_info = engine.get_info()
 
         is_fallback = not engine.is_available() or self.preferred_engine == "native"
-        active_engine = "native (CoreAudio say)" if is_fallback else "neural (Kokoro-82M ONNX)"
+        active_engine = "native (CoreAudio say)" if is_fallback else engine.get_info().engine_name
         active_model = profile.primary_voice if is_fallback else neural_info.model_name
 
         ref_path = engine.reference_wav_path
@@ -142,6 +141,14 @@ class VoiceManager:
         # Select the neural engine for this voice profile
         neural_engine = self._neural_engine_for_voice(voice)
 
+        # Fail closed: a specifically requested neural backend that is unavailable
+        # must never be silently substituted by another voice or the native
+        # fallback. (The default engine, when no voice is named, may still fall
+        # back to native per allow_native_fallback.)
+        if voice and voice in self._neural_engines and not neural_engine.is_available():
+            logger.warning("Requested neural voice '%s' unavailable; failing closed.", voice)
+            return False
+
         if not neural_engine.is_available():
             if not self.allow_native_fallback:
                 return False
@@ -163,7 +170,7 @@ class VoiceManager:
 
         with self._speech_lock:
             generation = self._speech_generation
-        success = neural_engine.speak(text, speed=target_speed)
+        success = neural_engine.speak(text, speed=target_speed, voice=voice)
         if not success:
             with self._speech_lock:
                 if generation != self._speech_generation:

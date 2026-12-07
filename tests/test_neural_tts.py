@@ -46,7 +46,7 @@ def test_voice_manager_status_reporting():
     status = manager.get_status()
 
     assert isinstance(status, VoiceSystemStatus)
-    assert "neural" in status.active_engine
+    assert "Kokoro-82M" in status.active_engine
     assert status.is_fallback_active is False
     assert status.fallback_voice == "Samantha"
     assert "Hinata" in status.active_model
@@ -99,7 +99,7 @@ def test_voice_manager_neural_speech_execution():
     success = manager.speak("Test sentence", rate=200)
 
     assert success is True
-    mock_neural.speak.assert_called_once_with("Test sentence", speed=1.14)
+    mock_neural.speak.assert_called_once_with("Test sentence", speed=1.14, voice=None)
     mock_native.speak.assert_not_called()
 
 

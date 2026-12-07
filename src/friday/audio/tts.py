@@ -145,10 +145,10 @@ class TTSEngine:
     def synthesize_multilingual(self, text: str, response_lang=None) -> np.ndarray | None:
         """Synthesize ``text`` for English / Hindi / Hinglish without playback.
 
-        Reuses the shared engine and the approved Hinata embedding. English keeps
-        the approved en-us + 1.14x path; Hindi uses a separate ``lang="hi"``
-        path. Returns ``None`` on unavailability/failure so callers fall back to
-        text. The displayed response and stored memory are never modified.
+        Uses the Libra-TTS MLX backend (Libra Nina voice) shared across English,
+        Hindi and Hinglish. Returns ``None`` on unavailability/failure so callers
+        fall back to text. The displayed response and stored memory are never
+        modified.
         """
         from friday.audio.multilingual import MultilingualTTS
 
@@ -159,7 +159,7 @@ class TTSEngine:
             from friday.language_detection import detect_response_language
 
             response_lang = detect_response_language(clean_text)
-        return MultilingualTTS(self.neural_engine).synthesize(clean_text, response_lang)
+        return MultilingualTTS().synthesize(clean_text, response_lang)
 
     def speak_multilingual(self, text: str, response_lang=None) -> bool:
         """Synthesize and play ``text`` with language-aware phonemization."""

@@ -98,3 +98,6 @@ audition/
 
 # Phase 4.3 project-local private storage (tokens, HF cache, models) — never commit
 .local/
+
+# Phase 4.6 project-local Libra-TTS model storage (weights, never published)
+models/

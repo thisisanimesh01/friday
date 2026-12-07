@@ -2361,16 +2361,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Speech synthesis test failed.")
             return 1
 
+    # Voice selection is forwarded to the TTS engine regardless of launch mode
+    # so `--voice` takes effect for `--speak`, `--stream_speech` and the shared
+    # TTSEngine default (not only when `--speak` is also passed).
+    if args.voice:
+        os.environ["TTS_VOICE"] = args.voice
+    if args.voice_profile:
+        os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
+
     if args.speak or args.stream_speech:
         os.environ["TTS_ENABLED"] = "true"
         if args.stream_speech:
             os.environ["TTS_STREAM_ENABLED"] = "true"
         if args.expression:
             os.environ["TTS_EXPRESSION"] = args.expression
-        if args.voice:
-            os.environ["TTS_VOICE"] = args.voice
-        if args.voice_profile:
-            os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
     if args.list_mics:
         from friday.audio.devices import list_microphones
 

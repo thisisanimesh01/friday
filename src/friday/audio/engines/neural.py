@@ -1,4 +1,4 @@
-"""Neural Text-to-Speech Engine utilizing Kokoro-82M ONNX.
+"""Neural Text-to-Speech Engine utilizing Kokoro-82M ONNX and Libra-TTS MLX.
 
 Features:
 - Fast, local neural speech synthesis with ONNX Runtime.
@@ -7,6 +7,7 @@ Features:
 - Sentence streaming and real-time audio playback through sounddevice.
 - Thread-safe playback interruption and barge-in support.
 - Fully offline operation with zero cloud network access.
+- Libra-TTS MLX backend for multilingual (EN/HI/Hinglish) Nina voice synthesis.
 """
 
 import logging
@@ -35,6 +36,22 @@ except ImportError:
     sd = None
     sf = None
     AUDIO_PLAYBACK_AVAILABLE = False
+
+try:
+    from libra_tts import LibraTTS
+    LIBRA_TTS_AVAILABLE = True
+except ImportError:
+    LibraTTS = None
+    LIBRA_TTS_AVAILABLE = False
+
+# Project-local genuine Libra-TTS assets (Ekam/Libra-TTS, Apache 2.0, 0.3B,
+# 16 languages, 8 voices, 24 kHz). ``nina`` is the model's default female voice
+# and is shared across English, Hindi and Hinglish. Assets live under
+# ``models/libra-tts`` in the project tree (project-local storage) and may be
+# overridden with ``FRIDAY_LIBRA_MODEL_DIR``. Never substitute renamed
+# Kokoro/Hinata assets here.
+_PROJECT_ROOT = Path(__file__).resolve().parents[4]
+LIBRA_MODEL_DIR = Path(os.getenv("FRIDAY_LIBRA_MODEL_DIR", str(_PROJECT_ROOT / "models" / "libra-tts")))
 
 
 @dataclass(frozen=True)
@@ -221,4 +238,168 @@ class NeuralTTSEngine:
             sample_rate=self.sample_rate,
             device="Apple Silicon ARM64 (CPU/Accelerate/ONNX)",
             supported_languages=["en", "hi", "ja"],
+        )
+
+
+class LibraTTSEngine:
+    """Local Neural TTS Engine using Libra-TTS MLX (0.3B multilingual model).
+
+    Uses the Libra-TTS package (Ekam/Libra-TTS) with the MLX backend on Apple Silicon.
+    Supports English, Hindi, Hinglish and 13+ additional languages with the Nina voice.
+
+    Features:
+    - Genuine Libra-TTS MLX backend (not Kokoro, not Hinata).
+    - Unified female voice (nina) across all supported languages.
+    - Apple Silicon ARM64 optimized inference via MLX.
+    - Fully offline operation with zero cloud network access after model download.
+    - Thread-safe synthesis.
+    """
+
+    DEFAULT_VOICE_DIR = LIBRA_MODEL_DIR
+    MODEL_FILENAME = "model.safetensors"
+    TOKENIZER_FILENAME = "tokenizer.json"
+    CONFIG_FILENAME = "config.json"
+    REFERENCE_WAV_FILENAME = "libra-nina_reference.wav"
+    VOICE_NAME = "nina"
+
+    # espeak-ng/libra phonemization language aliases accepted by the backend.
+    _LANG_ALIASES = {"en-us": "en", "en_US": "en", "english": "en", "en": "en",
+                     "hi": "hi", "hindi": "hi"}
+
+    def __init__(
+        self,
+        model_dir: Optional[Union[str, Path]] = None,
+        speed: Optional[float] = None,
+        lang: str = "en",
+    ):
+        self.model_dir = Path(model_dir) if model_dir else self.DEFAULT_VOICE_DIR
+        self.model_path = self.model_dir / self.MODEL_FILENAME
+        self.tokenizer_path = self.model_dir / self.TOKENIZER_FILENAME
+        self.config_path = self.model_dir / self.CONFIG_FILENAME
+        self.reference_wav_path = self.model_dir / self.REFERENCE_WAV_FILENAME
+        # Libra-TTS selects the voice by name (``nina``); there is no separate
+        # external voice vector file. Keep a voice_vector_path attribute for
+        # API compatibility pointing at the model assets directory.
+        self.voice_vector_path = self.model_dir
+
+        if speed is not None:
+            self.speed = float(speed)
+        else:
+            env_speed = os.getenv("TTS_SPEED")
+            self.speed = float(env_speed) if env_speed else 1.0
+        self.lang = lang
+        self.sample_rate = 24000
+
+        self._tts: Optional[LibraTTS] = None
+        self._init_lock = threading.Lock()
+        self._playback_lock = threading.Lock()
+        self._playback_generation = 0
+        self._synthesis_lock = threading.Lock()
+        self._speech_lock = threading.Lock()
+
+    def is_available(self) -> bool:
+        """Return True if libra_tts is installed and model weights exist on disk."""
+        if not LIBRA_TTS_AVAILABLE:
+            return False
+        return self.model_path.is_file() and self.tokenizer_path.is_file() and self.config_path.is_file()
+
+    def _resolve_lang(self, lang: str) -> str:
+        """Map caller-facing language tags to Libra-TTS ISO codes.
+
+        ``en-us`` (the Kokoro/espeak-ng convention) normalizes to ``en``;
+        Hinglish (Romanized Hindi, Latin script) is spoken as ``en`` so the same
+        Nina voice reads it; Devanagari Hindi uses ``hi``.
+        """
+        return self._LANG_ALIASES.get(lang, lang)
+
+    def _ensure_loaded(self) -> bool:
+        """Lazily load Libra-TTS MLX model once."""
+        if self._tts is not None:
+            return True
+
+        if not self.is_available():
+            logger.warning("Libra-TTS weights not available at: %s", self.model_dir)
+            return False
+
+        with self._init_lock:
+            if self._tts is None:
+                try:
+                    self._tts = LibraTTS(model=str(self.model_dir), backend="mlx")
+                except Exception as e:
+                    logger.error("Failed to initialize Libra-TTS MLX model: %s", e)
+                    return False
+
+        return True
+
+    def synthesize(
+        self,
+        text: str,
+        speed: Optional[float] = None,
+        voice: Optional[str] = None,
+        lang: Optional[str] = None,
+    ) -> Optional[np.ndarray]:
+        """Synthesize text into raw float32 audio samples at 24kHz.
+
+        ``lang`` selects the espeak-ng phonemization language (e.g. ``"en"``,
+        ``"hi"``). When ``None`` the engine default (``self.lang``, English) is
+        used.
+        """
+        if not self._ensure_loaded():
+            return None
+
+        target_voice = voice if voice is not None else self.VOICE_NAME
+        target_lang = self._resolve_lang(lang or self.lang)
+
+        try:
+            with self._synthesis_lock:
+                samples = self._tts.synthesize(
+                    text,
+                    voice=target_voice,
+                    lang=target_lang,
+                )
+            self.sample_rate = int(getattr(self._tts, "sample_rate", self._tts.cfg.sample_rate))
+            return np.asarray(samples, dtype=np.float32)
+        except Exception as e:
+            logger.error("Libra-TTS synthesis failed: %s", type(e).__name__)
+            return None
+
+    def speak(
+        self,
+        text: str,
+        speed: Optional[float] = None,
+        voice: Optional[str] = None,
+    ) -> bool:
+        """Synthesize text via neural engine. Playback is handled by the caller
+        (TTS engine layer) to keep synthesis and playback concerns separate.
+
+        This engine is dedicated to the Libra Nina voice; ``voice`` is accepted
+        for API compatibility but Nina (``self.VOICE_NAME``) is always used,
+        since ``LibraTTS`` does not recognize profile ids such as "libra-nina"
+        as voice names.
+        """
+        samples = self.synthesize(text, speed=speed, voice=self.VOICE_NAME)
+        if samples is None:
+            return False
+        return True
+
+    def stop(self) -> None:
+        """Immediately interrupt any pending synthesis."""
+        with self._speech_lock:
+            self._playback_generation += 1
+
+    def get_info(self) -> NeuralVoiceInfo:
+        """Return neural voice status and configuration metadata."""
+        supported = ["en", "hi"]
+        if self._tts is not None:
+            supported = list(self._tts.cfg.languages.keys())
+        return NeuralVoiceInfo(
+            engine_name="Libra-TTS MLX Neural TTS",
+            model_name="Libra-TTS 0.3B Nina",
+            model_path=str(self.model_path),
+            voices_path=str(self.tokenizer_path),
+            voice_vector_path=str(self.tokenizer_path),
+            is_available=self.is_available(),
+            sample_rate=self.sample_rate,
+            device="Apple Silicon ARM64 (MLX)",
+            supported_languages=supported,
         )

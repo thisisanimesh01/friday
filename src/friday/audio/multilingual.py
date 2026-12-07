@@ -1,23 +1,24 @@
-"""FRIDAY H.4 — Multilingual speech helpers and Hindi TTS path.
+"""FRIDAY Phase 4.6 — Multilingual speech synthesis with the Libra Nina voice.
 
-This module adds multilingual *speech* support on top of the existing audio
-stack without modifying the approved English voice assets or the English
-synthesis path:
+This module provides language-aware TTS on top of the genuine Libra-TTS MLX
+backend. It does not modify the approved English voice assets or the English
+neural path (Kokoro/Hinata) used by ``TTSEngine.speak``; it only owns the
+multilingual synthesis path.
 
   * Recognition language (STT) is resolved separately from the conversational
     response language (``resolve_stt_language`` vs ``detect_response_language``).
-  * English synthesis is untouched: ``en-us`` + the approved Hinata embedding +
-    the approved 1.14x speed (handled by the existing engine defaults).
-  * Hindi / natural Hinglish uses a **separate** ``lang="hi"`` phonemization path
-    with a native Kokoro Hindi female voice (``hf_beta`` preferred). No approved
-    English asset is modified or substituted.
-  * Romanized Hinglish is handled by bounded, **speech-only** normalization
-    (``speech_normalize``); the displayed response text and stored memory are
-    never altered.
+  * English, Hindi (Devanagari) and Hinglish (Romanized Hindi) are all
+    synthesized with the **same Libra Nina female voice** (``voice="nina"``),
+    returning real float32 audio at 24 kHz. No Kokoro/Hinata asset is
+    substituted for Nina.
+  * Hinglish is normalized to Devanagari for *speech only* (the displayed
+    response text and stored memory are never altered) and then read by Nina as
+    Hindi. It is no longer a forced text fallback.
+  * Romanized-Hindi lexicon and abbreviation expansion are bounded and
+    deterministic; all helpers are side-effect free.
 
-All helpers are deterministic and side-effect free. ``MultilingualTTS`` reuses
-the shared Kokoro engine (lazy, single instance) and returns raw audio; it never
-plays audio or touches the microphone.
+``MultilingualTTS`` reuses a single lazy Libra-TTS MLX engine and never opens
+the microphone or plays audio; the caller owns playback.
 """
 
 from __future__ import annotations
@@ -257,20 +258,30 @@ def is_hinglish_response(response_lang: Language | str) -> bool:
 
 
 class MultilingualTTS:
-    """Hindi/English synthesis reusing the shared Kokoro engine (no playback).
+    """Libra-TTS MLX synthesis for English, Hindi and Hinglish with the Nina voice.
 
-    English is unchanged (en-us + approved Hinata vector + approved speed).
-    Hindi uses a separate ``lang="hi"`` path with a native Kokoro Hindi female
-    voice (``hf_beta``). Hinglish / mixed responses return ``None`` (honest text
-    fallback): no rejected Kokoro or Rumik Hinglish speech is ever substituted.
+    English, Devanagari Hindi and Romanized Hinglish are all synthesized with the
+    same Libra Nina female voice (``voice="nina"``), returning real float32 audio
+    at 24 kHz. Hinglish text is normalized to Devanagari for *speech only* before
+    synthesis so Nina reads it as Hindi; the displayed text and stored memory are
+    never modified.
+
+    Returns ``None`` on guard failure or when the Libra backend is unavailable
+    (honest fallback / fail closed). It never substitutes Kokoro or Hinata
+    assets, and it never plays audio or touches the microphone (the caller owns
+    playback).
     """
 
-    def __init__(self, engine=None, *, gap_ms: int = 120, hindi_voice: str | None = None):
-        from friday.audio.tts import get_shared_neural_engine
+    def __init__(self, engine=None, *, gap_ms: int = 120):
+        from friday.audio.engines.neural import LibraTTSEngine
 
-        self.engine = engine or get_shared_neural_engine()
+        # A caller-supplied engine is used as-is (a dummy / missing engine means
+        # "no usable backend" → honest None). Otherwise default to Libra-TTS Nina.
+        if engine is not None:
+            self.engine = engine
+        else:
+            self.engine = LibraTTSEngine()
         self.gap_ms = max(0, int(gap_ms))
-        self.hindi_voice = (hindi_voice or HINDI_VOICE).strip() or "hf_beta"
 
     def is_available(self) -> bool:
         try:
@@ -280,7 +291,7 @@ class MultilingualTTS:
 
     @property
     def approved_speed(self) -> float:
-        return float(getattr(self.engine, "speed", 1.14) or 1.14)
+        return float(getattr(self.engine, "speed", 1.0) or 1.0)
 
     def synthesize(
         self,
@@ -289,12 +300,13 @@ class MultilingualTTS:
         *,
         speed: float | None = None,
     ) -> Optional[np.ndarray]:
-        """Synthesize ``text`` to float32 samples, or ``None`` on any failure.
+        """Synthesize ``text`` to float32 samples with Libra Nina, or ``None``.
 
-        ``speed`` is an optional override for the approved Kokoro speed control
-        (English / Hindi); the approved English/Hindi assets are unchanged.
-        Hinglish / mixed responses always return ``None`` so callers fall back to
-        text — no rejected Hinglish speech is ever substituted.
+        English uses ``lang="en"``; Hindi and Hinglish/mixed responses use
+        ``lang="hi"`` after speech-only Devanagari normalization. The same Nina
+        voice is used for all languages. Hinglish is synthesized as real audio
+        (not a text fallback); callers that prefer text output can still ignore
+        the returned samples.
         """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
@@ -303,40 +315,27 @@ class MultilingualTTS:
             return None
         if _ARABIC.search(text) and not _DEVANAGARI.search(text):
             return None
-        lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-        # Hinglish / mixed responses use an honest text fallback: no rejected
-        # Kokoro or Rumik Hinglish speech is ever substituted. The caller shows
-        # the complete Hinglish text and (once per session) a brief truthful note.
-        if lang in (Language.HINGLISH.value, Language.MIXED.value):
-            return None
-        # English / Hindi keep the approved Kokoro path unchanged.
         if not self.is_available():
             return None
+        lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+        tts_lang = "en" if lang == Language.ENGLISH.value else "hi"
         normalized = speech_normalize(text, response_lang)
-        segments = plan_tts_segments(normalized, response_lang)
-        if not segments:
+        if not normalized or not normalized.strip():
             return None
-        target_speed = float(speed) if speed is not None else self.approved_speed
-        gap = np.zeros(int(24000 * self.gap_ms / 1000.0), dtype=np.float32)
-        pieces: list[np.ndarray] = []
-        for seg in segments:
-            # English keeps the approved Hinata embedding (voice_vector=None).
-            # Hindi uses the native Kokoro Hindi voice (provisional, H.5).
-            voice = self.hindi_voice if seg.lang == TTS_LANG_HI else None
-            samples = self.engine.synthesize(
-                seg.text, speed=target_speed, voice_vector=voice, lang=seg.lang
-            )
-            if samples is None:
-                return None
-            pieces.append(np.asarray(samples, dtype=np.float32))
-            if seg is not segments[-1]:
-                pieces.append(gap)
-        return np.concatenate(pieces) if pieces else None
+        samples = self.engine.synthesize(
+            normalized,
+            voice=self.engine.VOICE_NAME,
+            lang=tts_lang,
+            speed=speed,
+        )
+        return samples
 
     def synthesize_segment(self, text: str, lang: str, *, speed: float | None = None):
         """Synthesize one pre-planned segment (used by streaming paths)."""
         if not self.is_available():
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed
-        voice = self.hindi_voice if lang == TTS_LANG_HI else None
-        return self.engine.synthesize(text, speed=target_speed, voice_vector=voice, lang=lang)
+        tts_lang = "en" if lang == Language.ENGLISH.value else "hi"
+        return self.engine.synthesize(
+            text, voice=self.engine.VOICE_NAME, lang=tts_lang, speed=target_speed
+        )
