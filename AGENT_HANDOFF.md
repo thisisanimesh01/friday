@@ -1,6 +1,6 @@
 # FRIDAY Agent Handoff
 
-## Phase 4.2 — Intelligent Voice & Language Routing (2026-12-07; implemented; PR pending; NOT counted)
+## Phase 4.2 — Intelligent Voice & Language Routing (2026-12-07; MERGED PR #221; 68cd839; NOT counted)
 Branch `feat/friday-phase-4.2-voice-routing` from main `52b8766` (Phase 4.1 merged). Issue/PR pending. **Routing-only, additive, backward compatible. No production voice change, no new deps, no downloads/training/cloning, no extra LLM calls.** 20/75 counter unchanged; Phase 4 = 2/6 on merge.
 - **New `src/friday/audio/voice_router.py`:** `VoiceRouter` (single routing authority), `classify_response` (deterministic English / Devanagari Hindi / Roman Hindi / Hinglish / ambiguous; strips code/URLs/identifiers/acronyms/technical tokens so English technical terms inside Hindi are NOT a switch), `ResponseLanguage`, `RoutingMode` (NEURAL/MULTILINGUAL/TEXT_FALLBACK), `RoutingDecision` (locked, original text preserved). Resolves language by response > user preference > session hint; verifies profile usability/assets/backend/authorization/supported languages before synthesis; never silently substitutes (missing/unauthorized/unregistered → honest text fallback); caches handles + `invalidate` via registry listeners.
 - **Wired into `app.py`** both routing blocks (display + voice loop) replacing ad-hoc `detect_response_language`/`is_hinglish_response`; `VoiceRegistry` gains `add_listener`/`_notify` (register/activate/rollback/remove).

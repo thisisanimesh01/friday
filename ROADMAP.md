@@ -296,7 +296,7 @@
   routing untouched. Tests: `tests/test_phase_4_1_voice_abstraction.py` (42); regression **2768 passed**.
 - **4.2 Voice routing consolidation** — one voice per response; EN→Hinata, HI/Hinglish→selected profile;
   no intra-sentence switching; no extra language-detection model calls.
-  **IMPLEMENTED (PR pending; NOT counted toward the 75).** New `src/friday/audio/voice_router.py`
+  **IMPLEMENTED — MERGED (PR #221; merge 68cd839; NOT counted toward the 75).** New `src/friday/audio/voice_router.py`
   (`VoiceRouter`, `classify_response`, `ResponseLanguage`, `RoutingMode`, `RoutingDecision`): one
   deterministic authority classifies the actual response text (English / Devanagari Hindi / Roman Hindi /
   Hinglish / ambiguous, technical-term & code aware), resolves language (response > user preference > session
@@ -331,6 +331,6 @@ await authorization; do not begin).**
 **Proposed Phase 4 accounting (NOT counted in the 75; historical counter preserved at 20/75):** Phase 4 is a
 *new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
 only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
-consolidation — IMPLEMENTED (PR pending); Phase 4 = 2/6 on merge.** 4.3–4.6 not started. The 75-counter is
+consolidation — MERGED (PR #221; merge 68cd839); Phase 4 = 2/6 complete.** 4.3–4.6 not started. The 75-counter is
 deliberately unchanged until Phase 4 is authorized and merged; this note documents the proposed Phase 4 scope
 separately so the historical 20/75 accounting is never rewritten.
