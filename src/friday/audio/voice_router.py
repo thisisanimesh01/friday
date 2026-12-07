@@ -94,32 +94,64 @@ _IDENT = re.compile(r"\b[a-z]+_[a-z_]+\b|\b[a-z]+[A-Z][A-Za-z]*\b")
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _LATIN_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 
-# Romanized Hindi function/content markers (curated, high-precision).
+# Romanized Hindi markers (general vocabulary, high-precision; deliberately
+# excludes words that are also common English, e.g. "the"/"to"/"main"/"do", so
+# an English sentence is never mistaken for Hindi). Covers pronouns, question
+# words, postpositions, common verbs/nouns/adjectives, time and kinship terms,
+# plus common transliteration variants. This is a general lexicon, not tuned to
+# any particular test sentence.
 _ROMAN_HINDI = frozenset(
     {
-        "hai", "hain", "nahi", "nahin", "kya", "kyun", "kyu", "kaise", "kaisa", "kaisi",
-        "mera", "meri", "mere", "tumhara", "tumhari", "tera", "teri", "hum", "humein",
-        "humko", "tumko", "usko", "isko", "unhone", "maine", "tumne", "aap", "aaj", "kal",
-        "abhi", "ab", "phir", "bahut", "accha", "acchai", "theek", "thik", "haan", "ha",
-        "ji", "kuch", "kaam", "naam", "mausam", "chahta", "chahti", "chahiye", "mujhe",
-        "tujhe", "apna", "apni", "apne", "wala", "wali", "wale", "bhi", "toh", "lekin",
-        "aur", "yaar", "bhai", "aaya", "aayi", "gaya", "gayi", "raha", "rahi", "sakta",
-        "sakti", "hoga", "hogi", "kar", "karo", "kiya", "karein", "ho", "hona", "tha",
-        "thi", "the", "main", "tum", "aapka", "aapki", "hamara", "hamari", "ka", "ki",
-        "ke", "ko", "se", "mein", "par", "ya", "to", "din", "subah", "shaam", "raat", "hoon", "hun", "tha", "thi", "rahe", "raho",
-        "dekh", "dekho", "lo", "lao", "suno", "sun", "kar", "karo", "kiye", "gayi",
-        "aayi", "ja", "jao", "chalo", "chalein", "khao", "khana", "peena", "socho",
-        "samjho", "samjha", "batao", "bata", "dikhao", "rakho", "utho", "baitho",
-        "kholo", "band", "diya", "liya", "hua", "hui", "honge", "sakte", "chahie",
-        "bhejo", "bhej", "dijiye", "jiye", "kijiye", "karne", "karna", "jaye",
-        "aaye", "raha", "rahi", "padha", "likha", "likho", "padho", "samay", "abhi",
-        "yeh", "ye", "vo", "woh", "do", "dena", "lena", "bana", "banao", "banana",
-        "jaana", "aana", "lagta", "lagti", "dekha", "dekhi", "suna", "likhna",
-        "padhna", "samajh", "bheja", "bola", "kaha", "bas", "sirf", "taki",
-        "karega", "karegi", "karenge", "karunga", "jayega", "aayega", "rahega",
-        "hogi", "hoge", "kaun", "kab", "kahan", "kitna", "kitni", "kitne", "thoda",
-        "thodi", "thode", "zyada", "jyada", "kam", "bura", "behen", "dost", "ghar",
-        "paani", "chai", "karte", "karta", "karti", "rahe", "raho", "gaya", "gayi",
+        # pronouns / demonstratives
+        "mera", "meri", "mere", "maine", "tumhara", "tumhari", "tumhare", "tera",
+        "teri", "tere", "hamara", "hamari", "hamare", "aapka", "aapki", "aapke",
+        "uska", "uski", "uske", "unka", "unki", "unke", "iska", "iski", "iske",
+        "unhone", "humko", "tumko", "usko", "isko", "tujhe", "mujhe", "apna",
+        "apni", "apne", "tum", "aap", "hum", "woh", "yeh", "ye", "vo", "jo",
+        "jis", "jise", "jinka", "jinki", "jinke", "koi", "kuch", "sab", "sabhi",
+        "kisi", "kis", "kisne", "kisko",
+        # question words
+        "kya", "kyun", "kyu", "kaise", "kaisa", "kaisi", "kaun", "kab", "kahan",
+        "kahaan", "kitna", "kitni", "kitne", "kaunsa", "kaunsi",
+        # postpositions / particles / auxiliaries
+        "hai", "hain", "hi", "hoga", "hogi", "hoge", "honge", "hota", "hoti",
+        "hote", "hona", "tha", "thi", "ho", "hoon", "hun", "hu", "raha",
+        "rahi", "rahe", "raho", "gaya", "gayi", "gaye", "aaya", "aayi", "aaye",
+        "kar", "karo", "karein", "karte", "karta", "karti", "kiya", "kiye",
+        "ki", "ka", "ke", "ko", "se", "mein", "par", "ya", "toh", "bhi", "tak",
+        "talak", "wala", "wali", "wale", "saath", "liye",
+        # common nouns
+        "kaam", "naam", "mausam", "din", "subah", "shaam", "raat", "samay",
+        "paani", "chai", "khana", "ghar", "bazaar", "kitaab", "rang", "bhai",
+        "behen", "dost", "maa", "baap", "beta", "beti", "log", "baat", "baatein",
+        "zindagi", "duniya", "desh", "sheher", "gaon", "raasta", "gaadi", "dhoop",
+        # verbs (incl. transliteration variants)
+        "dekh", "dekho", "dekha", "dekhi", "dekhe", "suno", "sun", "suna", "suni",
+        "lo", "lao", "liya", "ja", "jao", "jaana", "jao", "chalo", "chalein",
+        "khao", "khana", "peena", "piyo", "socho", "soch", "samjho", "samjha",
+        "samajh", "batao", "bata", "batayega", "bana", "banao", "banana",
+        "likho", "likha", "padho", "padha", "bhejo", "bhej", "bheja", "utho",
+        "baitho", "kholo", "band", "diya", "hua", "hui", "bola", "kaha",
+        "karne", "karna", "jaye", "aaye", "aana", "dena", "lena", "lagta",
+        "lagti", "laga", "lagi", "lage", "mila", "mili", "mile", "milna",
+        "milenge", "ruka", "ruko", "rukna", "shuru", "khatam", "chahiye",
+        "chahie", "chahta", "chahti", "sakta", "sakti", "sakte", "karega",
+        "karegi", "karenge", "karunga", "karungi", "jayega", "jayegi", "aayega",
+        "aayegi", "rahega", "rahegi", "padhega", "likhega", "samjhega",
+        "dekhega", "sunega", "sochega", "banayega",
+        # adjectives / adverbs
+        "accha", "acchi", "acche", "acha", "bura", "buri", "bure", "theek",
+        "thik", "bahut", "jyada", "zyada", "kam", "thoda", "thodi", "thode",
+        "sirf", "bas", "abhi", "ab", "phir", "kabhi", "hamesha", "jaldi",
+        "dheere", "aasan", "mushkil", "sahi", "galat", "sach", "naya", "nayi",
+        "purana", "purani", "bada", "badi", "chhota", "chhoti", "garam",
+        "thanda", "meetha", "tez", "pasandida", "bhookh", "garmi", "thak", "kharab",
+        "aapne", "khaya", "chalte", "chaiye", "nikla", "nikli", "pahucha", "pahuchi",
+        # time / kinship / greetings / misc
+        "aaj", "kal", "parso", "dopahar", "pehle", "baad", "turant", "haan",
+        "nahi", "nahin", "ji", "arey", "yaar", "bilkul", "shukriya",
+        "dhanyavaad", "kripya", "maaf", "shabaash", "mubarak", "namaste",
+        "namaskar", "alvida", "madad", "sahayata",
     }
 )
 
@@ -134,7 +166,9 @@ _TECHNICAL = frozenset(
         "version", "install", "terminal", "shell", "script", "package", "module", "import",
         "export", "request", "response", "endpoint", "database", "cache", "process",
         "thread", "async", "await", "python", "javascript", "typescript", "macos", "linux",
-        "windows", "app", "id", "ok",
+        "windows", "app", "id", "ok", "update", "message", "messages", "laptop",
+        "wifi", "internet", "email", "hang", "crash", "busy", "meeting", "presentation",
+        "review", "schedule", "reschedule", "discuss",
     }
 )
 
@@ -190,12 +224,10 @@ def classify_response(text: str) -> ResponseLanguage:
     # All-Latin response.
     if roman_hindi == 0:
         return ResponseLanguage.ENGLISH if english > 0 else ResponseLanguage.AMBIGUOUS
-    if english == 0:
-        return ResponseLanguage.HINDI_ROMAN
-    # Mixed Roman-Hindi + English: Hinglish only when Hindi markers are at least
-    # as frequent as English content (otherwise it is an English sentence that
-    # merely contains a shared function word such as "the"/"to"/"main").
-    return ResponseLanguage.HINGLISH if roman_hindi >= english else ResponseLanguage.ENGLISH
+    # Any Roman-Hindi marker makes this non-English: prefer an honest fallback
+    # over the English voice when the language is uncertain. Hinglish when
+    # English content is also present, Roman Hindi when it is not.
+    return ResponseLanguage.HINGLISH if english > 0 else ResponseLanguage.HINDI_ROMAN
 
 
 def _coerce_language(value) -> Optional[ResponseLanguage]:

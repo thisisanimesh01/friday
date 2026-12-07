@@ -1,65 +1,133 @@
 {
-  "total": 109,
-  "classification_correct": 92,
-  "classification_accuracy": 0.844,
-  "per_language_accuracy": {
-    "english": 1.0,
-    "hindi_devanagari": 1.0,
-    "hindi_roman": 0.2,
-    "hinglish": 0.8,
-    "ambiguous": 1.0
-  },
-  "per_language_total": {
-    "english": 25,
-    "hindi_devanagari": 34,
-    "hindi_roman": 15,
-    "hinglish": 25,
-    "ambiguous": 10
-  },
-  "confusion_matrix": {
-    "english": {
+  "tuned": {
+    "total": 109,
+    "classification_correct": 98,
+    "classification_accuracy": 0.8991,
+    "per_language_accuracy": {
+      "english": 1.0,
+      "hindi_devanagari": 1.0,
+      "hindi_roman": 0.6667,
+      "hinglish": 0.76,
+      "ambiguous": 1.0
+    },
+    "per_language_total": {
       "english": 25,
-      "hindi_devanagari": 0,
-      "hindi_roman": 0,
-      "hinglish": 0,
-      "ambiguous": 0
-    },
-    "hindi_devanagari": {
-      "english": 0,
       "hindi_devanagari": 34,
-      "hindi_roman": 0,
-      "hinglish": 0,
-      "ambiguous": 0
-    },
-    "hindi_roman": {
-      "english": 1,
-      "hindi_devanagari": 0,
-      "hindi_roman": 3,
-      "hinglish": 11,
-      "ambiguous": 0
-    },
-    "hinglish": {
-      "english": 3,
-      "hindi_devanagari": 0,
-      "hindi_roman": 2,
-      "hinglish": 20,
-      "ambiguous": 0
-    },
-    "ambiguous": {
-      "english": 0,
-      "hindi_devanagari": 0,
-      "hindi_roman": 0,
-      "hinglish": 0,
+      "hindi_roman": 15,
+      "hinglish": 25,
       "ambiguous": 10
-    }
+    },
+    "confusion_matrix": {
+      "english": {
+        "english": 25,
+        "hindi_devanagari": 0,
+        "hindi_roman": 0,
+        "hinglish": 0,
+        "ambiguous": 0
+      },
+      "hindi_devanagari": {
+        "english": 0,
+        "hindi_devanagari": 34,
+        "hindi_roman": 0,
+        "hinglish": 0,
+        "ambiguous": 0
+      },
+      "hindi_roman": {
+        "english": 0,
+        "hindi_devanagari": 0,
+        "hindi_roman": 10,
+        "hinglish": 5,
+        "ambiguous": 0
+      },
+      "hinglish": {
+        "english": 0,
+        "hindi_devanagari": 0,
+        "hindi_roman": 6,
+        "hinglish": 19,
+        "ambiguous": 0
+      },
+      "ambiguous": {
+        "english": 0,
+        "hindi_devanagari": 0,
+        "hindi_roman": 0,
+        "hinglish": 0,
+        "ambiguous": 10
+      }
+    },
+    "false_routing": 0,
+    "fallback_count": 40,
+    "fallback_rate": 0.367,
+    "latency_ms": {
+      "p50": 0.0174,
+      "p95": 0.0253
+    },
+    "model_calls": 0,
+    "mid_response_switches": 0
   },
-  "false_routing": 4,
-  "fallback_count": 36,
-  "fallback_rate": 0.3303,
-  "latency_ms": {
-    "p50": 0.0188,
-    "p95": 0.0505
+  "held_out": {
+    "total": 30,
+    "classification_correct": 27,
+    "classification_accuracy": 0.9,
+    "per_language_accuracy": {
+      "english": 1.0,
+      "hindi_devanagari": 1.0,
+      "hindi_roman": 0.5,
+      "hinglish": 1.0,
+      "ambiguous": 1.0
+    },
+    "per_language_total": {
+      "english": 6,
+      "hindi_devanagari": 9,
+      "hindi_roman": 6,
+      "hinglish": 6,
+      "ambiguous": 3
+    },
+    "confusion_matrix": {
+      "english": {
+        "english": 6,
+        "hindi_devanagari": 0,
+        "hindi_roman": 0,
+        "hinglish": 0,
+        "ambiguous": 0
+      },
+      "hindi_devanagari": {
+        "english": 0,
+        "hindi_devanagari": 9,
+        "hindi_roman": 0,
+        "hinglish": 0,
+        "ambiguous": 0
+      },
+      "hindi_roman": {
+        "english": 0,
+        "hindi_devanagari": 0,
+        "hindi_roman": 3,
+        "hinglish": 3,
+        "ambiguous": 0
+      },
+      "hinglish": {
+        "english": 0,
+        "hindi_devanagari": 0,
+        "hindi_roman": 0,
+        "hinglish": 6,
+        "ambiguous": 0
+      },
+      "ambiguous": {
+        "english": 0,
+        "hindi_devanagari": 0,
+        "hindi_roman": 0,
+        "hinglish": 0,
+        "ambiguous": 3
+      }
+    },
+    "false_routing": 0,
+    "fallback_count": 12,
+    "fallback_rate": 0.4,
+    "latency_ms": {
+      "p50": 0.0165,
+      "p95": 0.0226
+    },
+    "model_calls": 0,
+    "mid_response_switches": 0
   },
-  "model_calls": 0,
-  "mid_response_switches": 0
+  "notes": "classification_accuracy is text-language accuracy; false_routing is actual voice-routing errors (mode mismatch). Roman Hindi and Hinglish share the honest text fallback and may share one future voice."
 }

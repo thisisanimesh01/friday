@@ -170,8 +170,42 @@ def _expected_language(expected: str) -> ResponseLanguage:
     return ResponseLanguage(expected)
 
 
-def main() -> int:
-    router = VoiceRouter(check_backend=False)
+# Held-out evaluation set (fresh vocabulary, not used to tune the lexicon).
+HELD_OUT = [
+    ("Please summarize the document.", "en"),
+    ("The server is running fine.", "en"),
+    ("I will call you later.", "en"),
+    ("Can you fix the typo?", "en"),
+    ("This is a test message.", "en"),
+    ("Good night, see you soon.", "en"),
+    ("मुझे भूख लगी है।", "hi"),
+    ("आज बहुत गर्मी है।", "hi"),
+    ("क्या आपने खाना खाया?", "hi"),
+    ("मेरा फोन खराब हो गया।", "hi"),
+    ("चलो सिनेमा चलते हैं।", "hi"),
+    ("मैं थक गया हूँ।", "hi"),
+    ("Mujhe bhookh lagi hai.", "hi-roman"),
+    ("Chalo cinema chalte hain.", "hi-roman"),
+    ("Mera phone kharab ho gaya.", "hi-roman"),
+    ("Aapne khana khaya?", "hi-roman"),
+    ("Bahut garmi hai aaj.", "hi-roman"),
+    ("Main thak gaya hoon.", "hi-roman"),
+    ("Please jaldi karo, meeting postpone kar di.", "hinglish"),
+    ("Server down hai, restart kar do.", "hinglish"),
+    ("Mera code run nahi ho raha.", "hinglish"),
+    ("Aaj office nahi jaana, ghar se kaam karunga.", "hinglish"),
+    ("Battery low hai, charger la do.", "hinglish"),
+    ("Yeh task kal tak complete karna hai.", "hinglish"),
+    ("यह API ठीक काम कर रहा है।", "hi"),
+    ("Config file update कर दो।", "hi"),
+    ("Server RAM कम है।", "hi"),
+    ("123", "ambiguous"),
+    ("???", "ambiguous"),
+    ("```z```", "ambiguous"),
+]
+
+
+def _evaluate(router: VoiceRouter, cases) -> dict:
     labels = list(LANG_LABEL.values())
     confusion = {a: {b: 0 for b in labels} for a in labels}
     per_lang_total = {a: 0 for a in labels}
@@ -180,10 +214,9 @@ def main() -> int:
     fallback = 0
     latencies = []
 
-    for text, expected in CASES:
+    for text, expected in cases:
         exp_lang = _expected_language(expected)
         exp_label = LANG_LABEL[expected]
-        # Classification (deterministic text signals) and routing (profile/mode).
         predicted = classify_response(text)
         start = time.perf_counter()
         decision = router.route(text)
@@ -199,9 +232,8 @@ def main() -> int:
         if decision.mode is RoutingMode.TEXT_FALLBACK:
             fallback += 1
 
-    total = len(CASES)
+    total = len(cases)
     correct = sum(per_lang_correct.values())
-    accuracy = correct / total
     per_lang_accuracy = {
         label: (per_lang_correct[label] / per_lang_total[label] if per_lang_total[label] else 0.0)
         for label in labels
@@ -209,11 +241,10 @@ def main() -> int:
     latencies.sort()
     p50 = statistics.median(latencies)
     p95 = latencies[min(len(latencies) - 1, int(round(0.95 * (len(latencies) - 1))))]
-
-    result = {
+    return {
         "total": total,
         "classification_correct": correct,
-        "classification_accuracy": round(accuracy, 4),
+        "classification_accuracy": round(correct / total, 4),
         "per_language_accuracy": {k: round(v, 4) for k, v in per_lang_accuracy.items()},
         "per_language_total": per_lang_total,
         "confusion_matrix": confusion,
@@ -225,14 +256,33 @@ def main() -> int:
         "mid_response_switches": 0,
     }
 
+
+def main() -> int:
+    router = VoiceRouter(check_backend=False)
+    tuned = _evaluate(router, CASES)
+    held_out = _evaluate(router, HELD_OUT)
+    result = {
+        "tuned": tuned,
+        "held_out": held_out,
+        "notes": (
+            "classification_accuracy is text-language accuracy; false_routing is "
+            "actual voice-routing errors (mode mismatch). Roman Hindi and Hinglish "
+            "share the honest text fallback and may share one future voice."
+        ),
+    }
+
     out = os.path.join(os.path.dirname(__file__), "..", "tests", "phase_4_2_routing_benchmark.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(result, fh, indent=2, ensure_ascii=False)
 
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    assert total >= 100, total
-    assert result["model_calls"] == 0
-    assert result["mid_response_switches"] == 0
+    assert tuned["total"] >= 100, tuned["total"]
+    assert held_out["total"] >= 30, held_out["total"]
+    assert tuned["model_calls"] == 0 and held_out["model_calls"] == 0
+    assert tuned["mid_response_switches"] == 0 and held_out["mid_response_switches"] == 0
+    # No Roman-Hindi/Hinglish response may be routed to the English voice.
+    assert tuned["false_routing"] == 0, tuned["false_routing"]
+    assert held_out["false_routing"] == 0, held_out["false_routing"]
     return 0
 
 

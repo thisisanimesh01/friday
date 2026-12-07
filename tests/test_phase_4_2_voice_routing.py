@@ -86,7 +86,7 @@ def test_technical_terms_do_not_switch_language():
 
 def test_mixed_scripts_and_short_signals():
     assert classify_response("है") is ResponseLanguage.HINDI_DEVANAGARI
-    assert classify_response("main theek hoon") is ResponseLanguage.HINDI_ROMAN
+    assert classify_response("hum theek hain") is ResponseLanguage.HINDI_ROMAN
     # Only technical tokens -> ambiguous (no usable language signal).
     assert classify_response("```x```") is ResponseLanguage.AMBIGUOUS
 
@@ -285,3 +285,89 @@ def test_no_model_calls_for_routing():
     router = VoiceRouter(registry=VoiceRegistry(), tts=_ExplodingTTS(), check_backend=False)
     assert router.route("Hello there.").mode is RoutingMode.NEURAL
     assert router.route("नमस्ते, मैं फ्राइडे हूँ।").mode is RoutingMode.MULTILINGUAL
+
+
+# --- finalization: conservative accuracy & honest fallback -----------------------
+
+
+def test_roman_and_hinglish_never_select_english_voice():
+    router = _router()
+    for text in (
+        "Aaj mausam accha hai.",
+        "Main market gaya aur shopping ki.",
+        "Please isko dekh lo.",
+        "Yeh file update kar do.",
+        "Mera phone kharab ho gaya.",
+    ):
+        d = router.route(text)
+        assert d.mode is RoutingMode.TEXT_FALLBACK, (text, d.mode)
+        assert d.profile_id == "hinata"  # only the approved fallback identity
+
+
+def test_english_sentences_stay_english():
+    router = _router()
+    for text in (
+        "How are you doing today?",
+        "Please summarize the document.",
+        "The server is running fine.",
+        "I will call you later.",
+        "This is a test message.",
+    ):
+        d = router.route(text)
+        assert d.mode is RoutingMode.NEURAL, (text, d.mode)
+        assert d.language is ResponseLanguage.ENGLISH
+
+
+def test_technical_terms_inside_hindi_stay_hindi():
+    router = _router()
+    for text in ("यह API ठीक काम कर रहा है।", "Config file update कर दो।", "Server RAM कम है।"):
+        d = router.route(text)
+        assert d.language is ResponseLanguage.HINDI_DEVANAGARI
+        assert d.mode is RoutingMode.MULTILINGUAL
+
+
+def test_clear_response_language_not_overridden_by_preference():
+    router = _router()
+    # Explicit user preference must not override a clearly English response.
+    d = router.route("Hello, I am Friday.", user_language="hi")
+    assert d.language is ResponseLanguage.ENGLISH
+    # ...but it resolves an ambiguous response.
+    d2 = router.route("OK", user_language="hi")
+    assert d2.language is ResponseLanguage.HINDI_DEVANAGARI
+
+
+def test_partially_deleted_custom_profile_blocked_from_cache(tmp_path):
+    base = _voices_dir(tmp_path)
+    registry = VoiceRegistry()
+    profile = _custom_profile(base)
+    registry.register(profile)
+    router = VoiceRouter(
+        registry=registry, base_dir=base, check_backend=False,
+        language_profile_map={ResponseLanguage.HINGLISH: "friend-human"},
+    )
+    text = "Main market gaya aur shopping ki."
+    assert router.route(text).mode is RoutingMode.MULTILINGUAL  # cached handle
+    # Simulate a partial asset-deletion failure: the embedding is gone.
+    Path(profile.embedding_path).unlink()
+    d = router.route(text)
+    assert d.mode is RoutingMode.TEXT_FALLBACK  # no cached substitution
+
+
+def test_backend_failure_is_honest_fallback_not_substitution(tmp_path):
+    base = _voices_dir(tmp_path)
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base))
+    router = VoiceRouter(
+        registry=registry, base_dir=base, check_backend=True,
+        language_profile_map={ResponseLanguage.HINDI_DEVANAGARI: "friend-human"},
+    )
+    import friday.audio.voice_router as vr
+
+    orig = vr.backend_available
+    vr.backend_available = lambda engine: False
+    try:
+        d = router.route("नमस्ते, मैं फ्राइडे हूँ।")
+    finally:
+        vr.backend_available = orig
+    assert d.mode is RoutingMode.TEXT_FALLBACK
+    assert d.profile_id == "hinata"
