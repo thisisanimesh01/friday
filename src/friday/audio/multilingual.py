@@ -23,6 +23,7 @@ the microphone or plays audio; the caller owns playback.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
 
 from friday.language_config import active_stt_language
 from friday.language_detection import Language, detect_language
+
+logger = logging.getLogger(__name__)
 
 # TTS phonemization languages understood by the existing Kokoro/espeak-ng path.
 TTS_LANG_EN = "en-us"
@@ -116,6 +119,50 @@ _ROMANIZED_RE = re.compile(
     r"\b(" + "|".join(sorted(_ROMANIZED_HI, key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
+
+# Hinglish normalization variants for controlled comparison (4.6.4).
+# romanized:         all Latin script, natural code-switching (lang="en")
+# selective_devanagari: common Hindi words -> Devanagari, English terms kept Latin (lang="hi")
+# mixed:             as-written input, dominant script decides lang
+HINGLISH_VARIANT_ROMANIZED = "romanized"
+HINGLISH_VARIANT_SELECTIVE_DEVANAGARI = "selective_devanagari"
+HINGLISH_VARIANT_MIXED = "mixed"
+
+_SUPPORTED_HINGLISH_VARIANTS = frozenset({
+    HINGLISH_VARIANT_ROMANIZED,
+    HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
+    HINGLISH_VARIANT_MIXED,
+})
+
+# Emotional delivery styles offered for refinement (4.6.4). Only these plus
+# None (default) are used; unsupported styles fall back to default delivery.
+SUPPORTED_EMOTIONAL_STYLES = frozenset({"warm", "tender", "calm", "cheerful"})
+
+
+def _selective_devanagari_normalize(text: str) -> str:
+    """Convert common Romanized-Hindi words to Devanagari, keep English terms.
+
+    Selective Devanagari: only words in the bounded Romanized-Hindi lexicon are
+    converted to Devanagari; English technical/proper terms and other words stay
+    in Latin script. Produces mixed-script text read as Hindi (lang="hi").
+    """
+    if not text:
+        return ""
+    out, _ = romanized_to_devanagari(text)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
+
+
+def _validate_emotional_style(style: Optional[str]) -> Optional[str]:
+    """Return ``style`` if supported, else None (default delivery).
+
+    Never invents or fabricates unsupported emotion/prosody controls.
+    """
+    if style is None or style in SUPPORTED_EMOTIONAL_STYLES:
+        return style
+    logger.warning("Unsupported emotional style '%s'; using default delivery.", style)
+    return None
+
 
 # Pause tags supported by the Libra-TTS backend (see cfg.tags). Used to improve
 # rhythm and conversational phrasing without fabricating unsupported prosody.
@@ -322,7 +369,11 @@ def romanized_to_devanagari(text: str) -> tuple[str, int]:
 
 
 def speech_normalize(
-    text: str, response_lang: Language | str, *, baseline: bool = False
+    text: str,
+    response_lang: Language | str,
+    *,
+    baseline: bool = False,
+    hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
 ) -> str:
     """Bounded, speech-only normalization of ``text`` for synthesis.
 
@@ -337,6 +388,13 @@ def speech_normalize(
     With ``baseline=True`` (4.6.1): Hinglish / mixed responses are converted to
     Devanagari for speech only and read as Hindi (pure-Hindi sound). English
     keeps abbreviation expansion without pause tags.
+
+    ``hinglish_variant`` controls how Hinglish text is normalized (only applies
+    when ``response_lang`` is Hinglish/Mixed and ``baseline`` is False):
+      * ``romanized`` (default): all Latin script, natural code-switching.
+      * ``selective_devanagari``: common Hindi words -> Devanagari, English terms
+        kept Latin; read as Hindi.
+      * ``mixed``: as-written input, dominant script decides lang.
     """
     if not text:
         return ""
@@ -349,6 +407,16 @@ def speech_normalize(
         out, _ = romanized_to_devanagari(text)
         return normalize_hindi_for_speech(out)
     if lang == Language.HINGLISH.value:
+        if hinglish_variant not in _SUPPORTED_HINGLISH_VARIANTS:
+            logger.warning(
+                "Unsupported Hinglish variant '%s'; using romanized.", hinglish_variant
+            )
+            hinglish_variant = HINGLISH_VARIANT_ROMANIZED
+        if hinglish_variant == HINGLISH_VARIANT_SELECTIVE_DEVANAGARI:
+            return _selective_devanagari_normalize(text)
+        if hinglish_variant == HINGLISH_VARIANT_MIXED:
+            return re.sub(r"\s+", " ", text or "").strip()
+        # romanized: natural code-switching, all Latin.
         return _latin_speech_normalize(text)
     if lang == Language.MIXED.value:
         dev = len(_DEVANAGARI.findall(text or ""))
@@ -472,6 +540,7 @@ class MultilingualTTS:
         speed: float | None = None,
         style: Optional[str] = None,
         baseline: bool = False,
+        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
     ) -> Optional[np.ndarray]:
         """Synthesize ``text`` to float32 samples with Libra Nina, or ``None``.
 
@@ -483,16 +552,22 @@ class MultilingualTTS:
         that prefer text output can still ignore the returned samples.
 
         ``style`` selects a supported Libra-TTS emotional delivery (warm,
-        cheerful, calm, serious, tender, whispering, ...). Unsupported styles
-        are ignored; the emotional style is never changed merely to alter speed.
+        tender, calm, cheerful). Unsupported styles fall back to default
+        delivery; the emotional style is never changed merely to alter speed.
 
         ``speed`` applies pitch-preserving time stretching (overlap-add) after
         synthesis, so pitch, speaker identity, pronunciation and emotional style
-        are preserved while only the tempo changes. ``speed_factor > 1`` is
-        faster; ``speed_factor == 1`` (or None) is baseline speed.
+        are preserved while only the tempo changes. The default speed is 1.00x;
+        no time stretching is applied at 1.00x.
 
         ``baseline`` restores the 4.6.1 normalization (Hinglish converted to
         Devanagari and read as Hindi; English without pause tags).
+
+        ``hinglish_variant`` controls how Hinglish text is normalized (only
+        applies when ``response_lang`` is Hinglish/Mixed and ``baseline`` is
+        False): ``romanized`` (default, all Latin), ``selective_devanagari``
+        (common Hindi words -> Devanagari, English terms kept Latin), or
+        ``mixed`` (as-written input).
         """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
@@ -503,18 +578,23 @@ class MultilingualTTS:
             return None
         if not self.is_available():
             return None
+        style = _validate_emotional_style(style)
         # Normalize first (honors baseline vs optimized), then choose the
         # phonemization language from the *normalized* script so that baseline
         # Hinglish (converted to Devanagari) is read as Hindi while optimized
         # Hinglish (kept in Latin) is read as English.
-        normalized = speech_normalize(text, response_lang, baseline=baseline)
+        normalized = speech_normalize(
+            text, response_lang, baseline=baseline,
+            hinglish_variant=hinglish_variant,
+        )
         if not normalized or not normalized.strip():
             return None
         tts_lang = "hi" if _DEVANAGARI.search(normalized) else "en"
-        # Synthesize at baseline speed with the requested emotional style.
-        # ``speed`` is NOT passed to the backend because Libra-TTS pace requires
-        # a style and would alter the emotional delivery. Instead we stretch in
-        # the time domain to preserve pitch and style.
+        # Synthesize at the approved baseline speed (1.00x) with the requested
+        # emotional style. ``speed`` is NOT passed to the backend because
+        # Libra-TTS pace requires a style and would alter the emotional
+        # delivery. Instead we stretch in the time domain to preserve pitch
+        # and style. No stretching is applied at 1.00x.
         samples = self.engine.synthesize(
             normalized,
             voice=self.engine.VOICE_NAME,
@@ -536,10 +616,12 @@ class MultilingualTTS:
         speed: float | None = None,
         style: Optional[str] = None,
         baseline: bool = False,
+        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
     ):
         """Synthesize one pre-planned segment (used by streaming paths)."""
         if not self.is_available():
             return None
+        style = _validate_emotional_style(style)
         target_speed = float(speed) if speed is not None else self.approved_speed
         tts_lang = "hi" if lang == Language.HINDI.value else "en"
         samples = self.engine.synthesize(

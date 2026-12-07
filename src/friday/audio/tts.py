@@ -18,6 +18,7 @@ import numpy as np
 
 from friday.audio.engines.native import NativeTTSEngine, Voice
 from friday.audio.engines.neural import NeuralTTSEngine
+from friday.audio.multilingual import HINGLISH_VARIANT_ROMANIZED
 from friday.audio.voice_manager import VoiceManager
 
 logger = logging.getLogger(__name__)
@@ -142,7 +143,11 @@ class TTSEngine:
         speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
         return self.neural_engine.synthesize(clean_text, speed=speed)
 
-    def synthesize_multilingual(self, text: str, response_lang=None, *, speed: float | None = None, style: Optional[str] = None) -> np.ndarray | None:
+    def synthesize_multilingual(
+        self, text: str, response_lang=None, *,
+        speed: float | None = None, style: Optional[str] = None,
+        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
+    ) -> np.ndarray | None:
         """Synthesize ``text`` for English / Hindi / Hinglish without playback.
 
         Uses the Libra-TTS MLX backend (Libra Nina voice) shared across English,
@@ -151,6 +156,7 @@ class TTSEngine:
         modified.
 
         ``style`` selects a supported Libra-TTS emotional delivery.
+        ``hinglish_variant`` controls Hinglish normalization (4.6.4).
         """
         from friday.audio.multilingual import MultilingualTTS
 
@@ -161,9 +167,16 @@ class TTSEngine:
             from friday.language_detection import detect_response_language
 
             response_lang = detect_response_language(clean_text)
-        return MultilingualTTS().synthesize(clean_text, response_lang, speed=speed, style=style)
+        return MultilingualTTS().synthesize(
+            clean_text, response_lang, speed=speed, style=style,
+            hinglish_variant=hinglish_variant,
+        )
 
-    def speak_multilingual(self, text: str, response_lang=None, *, speed: float | None = None, style: Optional[str] = None) -> bool:
+    def speak_multilingual(
+        self, text: str, response_lang=None, *,
+        speed: float | None = None, style: Optional[str] = None,
+        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
+    ) -> bool:
         """Synthesize and play ``text`` with language-aware phonemization.
 
         Uses the Libra Nina engine (``voice_manager.neural_libra_nina``) for
@@ -171,9 +184,13 @@ class TTSEngine:
         Hinglish, never the shared Hinata/Kokoro engine.
 
         ``style`` selects a supported Libra-TTS emotional delivery (warm,
-        cheerful, calm, serious, tender, whispering, ...).
+        tender, calm, cheerful).
+        ``hinglish_variant`` controls Hinglish normalization (4.6.4).
         """
-        samples = self.synthesize_multilingual(text, response_lang, speed=speed, style=style)
+        samples = self.synthesize_multilingual(
+            text, response_lang, speed=speed, style=style,
+            hinglish_variant=hinglish_variant,
+        )
         if samples is None:
             return False
         return self.voice_manager.neural_libra_nina.play_samples(samples)

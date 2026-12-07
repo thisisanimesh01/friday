@@ -10,6 +10,8 @@ delegate to ``play_samples`` (sounddevice, waits for completion) instead of
 returning after synthesis with no playback.
 
 Also covers Phase 4.6.3 speed calibration and WAV compatibility.
+
+Also covers Phase 4.6.4 Hinglish and emotional refinement.
 """
 
 import numpy as np
@@ -17,6 +19,9 @@ import pytest
 
 from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
 from friday.audio.multilingual import (
+    HINGLISH_VARIANT_MIXED,
+    HINGLISH_VARIANT_ROMANIZED,
+    HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
     MultilingualTTS,
     speech_normalize,
     time_stretch_ola,
@@ -354,3 +359,145 @@ class TestWavCompatibility:
         assert base == "Hello, I am Friday."
         assert "<long pause>" not in base
         assert "<long pause>" in opt
+
+
+class TestApprovedConfigFrozen:
+    """Phase 4.6.4 — Approved configurations are frozen and unchanged.
+
+    Default speaking speed is locked at 1.00x (no time stretching at 1.00x).
+    Approved English and Hindi synthesis configurations remain unchanged.
+    """
+
+    def test_default_speed_is_1x_no_time_stretch(self):
+        """speed=1.0 / None / omitted all produce identical output (no stretch)."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "Hello, I am Friday. How can I help you today?"
+        s_default = tts.synthesize(text, Language.ENGLISH)
+        s_none = tts.synthesize(text, Language.ENGLISH, speed=None)
+        s_one = tts.synthesize(text, Language.ENGLISH, speed=1.0)
+        assert s_default is not None and len(s_default) > 0
+        assert np.array_equal(s_default, s_none)
+        assert np.array_equal(s_default, s_one)
+
+    def test_approved_english_config_unchanged(self):
+        """Approved English synthesis is deterministic and unchanged."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "Hello, I am Friday. How can I help you today?"
+        s1 = tts.synthesize(text, Language.ENGLISH, speed=1.0)
+        s2 = tts.synthesize(text, Language.ENGLISH, speed=1.0)
+        assert s1 is not None and len(s1) > 0 and (s1 != 0).any()
+        assert np.array_equal(s1, s2), "English config must be deterministic"
+        assert float(np.abs(s1).max()) > 0.1
+        assert float(np.sqrt(np.mean(s1 ** 2))) > 0.01
+
+    def test_approved_hindi_config_unchanged(self):
+        """Approved Hindi synthesis is deterministic and unchanged."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "नमस्ते, आप कैसे हैं?"
+        s1 = tts.synthesize(text, Language.HINDI, speed=1.0)
+        s2 = tts.synthesize(text, Language.HINDI, speed=1.0)
+        assert s1 is not None and len(s1) > 0 and (s1 != 0).any()
+        assert np.array_equal(s1, s2), "Hindi config must be deterministic"
+        assert float(np.abs(s1).max()) > 0.1
+        assert float(np.sqrt(np.mean(s1 ** 2))) > 0.01
+
+
+class TestHinglishVariants464:
+    """Phase 4.6.4 — Hinglish refinement: 3 controlled variants, identical text."""
+
+    def test_hinglish_three_variants_differ(self):
+        """Romanized, selective_devanagari and mixed produce different audio."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "Aaj ka plan kya hai? Project Orion ki deadline kal hai."
+        v_roman = tts.synthesize(
+            text, Language.HINGLISH, hinglish_variant=HINGLISH_VARIANT_ROMANIZED,
+        )
+        v_selective = tts.synthesize(
+            text, Language.HINGLISH, hinglish_variant=HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
+        )
+        v_mixed = tts.synthesize(
+            text, Language.HINGLISH, hinglish_variant=HINGLISH_VARIANT_MIXED,
+        )
+        assert all(v is not None and len(v) > 0 and (v != 0).any() for v in
+                   [v_roman, v_selective, v_mixed])
+        # Each variant should be distinguishable.
+        assert not np.array_equal(v_roman, v_selective)
+        assert not np.array_equal(v_selective, v_mixed)
+
+    def test_hinglish_selective_devanagari_keeps_english_terms(self):
+        """Selective Devanagari converts Hindi words but keeps English terms."""
+        # Verified at the normalization level (no model needed).
+        from friday.audio.multilingual import _selective_devanagari_normalize
+
+        out = _selective_devanagari_normalize("Aaj ka plan kya hai?")
+        assert "आज" in out and "क्या" in out and "है" in out
+        assert "plan" in out
+        assert out.count(" ") >= 1
+
+    def test_hinglish_variants_all_readable(self):
+        """All Hinglish variants produce real non-silent audio at 1.00x."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "Aaj ka plan kya hai? Project Orion ki deadline kal hai."
+        for variant in [HINGLISH_VARIANT_ROMANIZED,
+                        HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
+                        HINGLISH_VARIANT_MIXED]:
+            v = tts.synthesize(text, Language.HINGLISH, hinglish_variant=variant, speed=1.0)
+            assert v is not None and len(v) > 0 and (v != 0).any(), variant
+
+
+class TestEmotionalRefinement464:
+    """Phase 4.6.4 — Emotional refinement: warm/tender/calm/cheerful at 1.00x."""
+
+    def test_emotional_styles_produce_real_audio(self):
+        """All four supported styles produce real non-silent audio at 1.00x."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "I'm here to help you. You've got this!"
+        for style in ["warm", "tender", "calm", "cheerful"]:
+            s = tts.synthesize(text, Language.ENGLISH, style=style, speed=1.0)
+            assert s is not None and len(s) > 0 and (s != 0).any(), style
+            assert float(np.abs(s).max()) > 0.1
+            assert float(np.sqrt(np.mean(s ** 2))) > 0.01
+
+    def test_unsupported_emotional_style_falls_back(self):
+        """Unsupported style falls back to default delivery (not fabricated)."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "I'm here to help you."
+        s_def = tts.synthesize(text, Language.ENGLISH, speed=1.0)
+        s_unk = tts.synthesize(text, Language.ENGLISH, style="not_a_style", speed=1.0)
+        assert s_def is not None and s_unk is not None
+        assert np.array_equal(s_def, s_unk), "unsupported style must equal default"
+
+    def test_emotional_style_changes_delivery(self):
+        """Different emotional styles produce different audio (style matters)."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "I'm really sorry about that. Let me fix it right away."
+        s_warm = tts.synthesize(text, Language.ENGLISH, style="warm", speed=1.0)
+        s_calm = tts.synthesize(text, Language.ENGLISH, style="calm", speed=1.0)
+        assert s_warm is not None and s_calm is not None
+        assert len(s_warm) > 0 and len(s_calm) > 0
+        # Different styles -> different durations (not robotic repetition).
+        assert not np.array_equal(s_warm, s_calm)
