@@ -296,6 +296,17 @@
   routing untouched. Tests: `tests/test_phase_4_1_voice_abstraction.py` (42); regression **2768 passed**.
 - **4.2 Voice routing consolidation** — one voice per response; EN→Hinata, HI/Hinglish→selected profile;
   no intra-sentence switching; no extra language-detection model calls.
+  **IMPLEMENTED (PR pending; NOT counted toward the 75).** New `src/friday/audio/voice_router.py`
+  (`VoiceRouter`, `classify_response`, `ResponseLanguage`, `RoutingMode`, `RoutingDecision`): one
+  deterministic authority classifies the actual response text (English / Devanagari Hindi / Roman Hindi /
+  Hinglish / ambiguous, technical-term & code aware), resolves language (response > user preference > session
+  hint), verifies profile usability/assets/backend/authorization/supported languages, and locks one approved
+  profile per response (no mid-sentence switching, no silent substitution). Wired into both `app.py` routing
+  blocks; registry listeners invalidate cached handles on register/remove/activate/rollback. Default routing
+  preserved: EN→Hinata neural (1.14x), Devanagari→approved Hindi (`hf_beta`), Roman/Hinglish→honest text
+  fallback. No extra LLM calls. Benchmark `tests/phase_4_2_routing_benchmark.json` (109 cases: classification
+  0.844, EN/HI/ambiguous 1.0, false routing 4, p50/p95 0.020/0.048 ms); 30-turn dry run PASS (0 switches, 0
+  unauthorized, 0 model calls). Tests: `tests/test_phase_4_2_voice_routing.py` (28); regression **2796 passed**.
 - **4.3 Hindi/Hinglish voice selection & listening approval** — evaluate shortlisted local models with
   real listening evidence; user approval gate.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
@@ -315,7 +326,7 @@ await authorization; do not begin).**
 
 **Proposed Phase 4 accounting (NOT counted in the 75; historical counter preserved at 20/75):** Phase 4 is a
 *new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
-only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219; pending merge); Phase 4 = 1/6 on
-merge.** 4.2–4.6 not started. The 75-counter is deliberately unchanged until Phase 4 is authorized and
-merged; this note documents the proposed Phase 4 scope separately so the historical 20/75 accounting is
-never rewritten.
+only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
+consolidation — IMPLEMENTED (PR pending); Phase 4 = 2/6 on merge.** 4.3–4.6 not started. The 75-counter is
+deliberately unchanged until Phase 4 is authorized and merged; this note documents the proposed Phase 4 scope
+separately so the historical 20/75 accounting is never rewritten.
