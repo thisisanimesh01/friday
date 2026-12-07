@@ -44,7 +44,7 @@ class NeuralVoiceInfo:
     model_name: str
     model_path: str
     voices_path: str
-    hinata_vector_path: str
+    voice_vector_path: str
     is_available: bool
     sample_rate: int
     device: str
@@ -57,19 +57,20 @@ class NeuralTTSEngine:
     DEFAULT_VOICE_DIR = Path.home() / "Library" / "Application Support" / "Friday" / "voices" / "hinata"
     MODEL_FILENAME = "kokoro-v1.0.onnx"
     VOICES_FILENAME = "voices-v1.0.bin"
-    HINATA_VECTOR_FILENAME = "hinata_voice.npy"
+    DEFAULT_VECTOR_FILENAME = "hinata_voice.npy"
     REFERENCE_WAV_FILENAME = "hinata_reference.wav"
 
     def __init__(
         self,
         model_dir: Optional[Union[str, Path]] = None,
+        voice_vector_filename: Optional[str] = None,
         speed: Optional[float] = None,
         lang: str = "en-us",
     ):
         self.model_dir = Path(model_dir) if model_dir else self.DEFAULT_VOICE_DIR
         self.model_path = self.model_dir / self.MODEL_FILENAME
         self.voices_path = self.model_dir / self.VOICES_FILENAME
-        self.hinata_vector_path = self.model_dir / self.HINATA_VECTOR_FILENAME
+        self.voice_vector_path = self.model_dir / (voice_vector_filename or self.DEFAULT_VECTOR_FILENAME)
         self.reference_wav_path = self.model_dir / self.REFERENCE_WAV_FILENAME
 
         # Configurable speed: priority given to passed param -> env var TTS_SPEED -> 1.14 (+20% of baseline 0.95, user approved)
@@ -82,7 +83,7 @@ class NeuralTTSEngine:
         self.sample_rate = 24000
 
         self._kokoro: Optional[Kokoro] = None
-        self._hinata_voice_vector: Optional[np.ndarray] = None
+        self._voice_vector: Optional[np.ndarray] = None
         self._init_lock = threading.Lock()
         self._playback_lock = threading.Lock()
         self._playback_generation = 0
@@ -92,11 +93,11 @@ class NeuralTTSEngine:
         """Return True if kokoro-onnx is installed and model weights exist on disk."""
         if not KOKORO_AVAILABLE:
             return False
-        return self.model_path.is_file() and self.voices_path.is_file() and self.hinata_vector_path.is_file()
+        return self.model_path.is_file() and self.voices_path.is_file() and self.voice_vector_path.is_file()
 
     def _ensure_loaded(self) -> bool:
-        """Lazily load ONNX model weights and Hinata style vector once."""
-        if self._kokoro is not None and self._hinata_voice_vector is not None:
+        """Lazily load ONNX model weights and voice style vector once."""
+        if self._kokoro is not None and self._voice_vector is not None:
             return True
 
         if not self.is_available():
@@ -111,11 +112,11 @@ class NeuralTTSEngine:
                     logger.error("Failed to initialize Kokoro ONNX model: %s", e)
                     return False
 
-            if self._hinata_voice_vector is None:
+            if self._voice_vector is None:
                 try:
-                    self._hinata_voice_vector = np.load(str(self.hinata_vector_path))
+                    self._voice_vector = np.load(str(self.voice_vector_path))
                 except (OSError, ValueError) as exc:
-                    logger.warning("Failed to read the approved voice embedding: %s", type(exc).__name__)
+                    logger.warning("Failed to read voice embedding: %s", type(exc).__name__)
                     return False
 
         return True
@@ -136,7 +137,7 @@ class NeuralTTSEngine:
         if not self._ensure_loaded():
             return None
 
-        target_voice = voice_vector if voice_vector is not None else self._hinata_voice_vector
+        target_voice = voice_vector if voice_vector is not None else self._voice_vector
         target_speed = speed if speed is not None else self.speed
         target_lang = lang or self.lang
 
@@ -212,10 +213,10 @@ class NeuralTTSEngine:
         """Return neural voice status and configuration metadata."""
         return NeuralVoiceInfo(
             engine_name="Kokoro-82M ONNX Neural TTS",
-            model_name="Hinata Hyuga (Conditioned Style Vector Blend)",
+            model_name="Kokoro-82M ONNX Neural TTS",
             model_path=str(self.model_path),
             voices_path=str(self.voices_path),
-            hinata_vector_path=str(self.hinata_vector_path),
+            voice_vector_path=str(self.voice_vector_path),
             is_available=self.is_available(),
             sample_rate=self.sample_rate,
             device="Apple Silicon ARM64 (CPU/Accelerate/ONNX)",
