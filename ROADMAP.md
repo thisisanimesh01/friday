@@ -321,7 +321,9 @@
   (authenticated HF, project-local storage): **Indus** (1001 MB peak, 3.9× RTF, 0.16–2.67 s) and **Jugnu**
   (857 MB peak, 4.5× RTF, 0.76–2.52 s) **evaluated** — 8 WAVs each in `audition/phase_4_3/{indus,jugnu}/`;
   Saryps not necessary (Hindi-only). Activation script `scripts/activate_friday_env.sh`; storage plan
-  `docs/phase_4_3_storage_migration_plan.md`. Tests: `tests/test_phase_4_3_candidates.py` (7); regression **2810 passed**.
+  `docs/phase_4_3_storage_migration_plan.md`. Interactive manual audition CLI: `scripts/phase_4_3_audition_cli.py`
+  (menu, custom text, model switch with unload, speed, manual-only playback; mocked for tests). Tests:
+  `tests/test_phase_4_3_candidates.py` (7) + `tests/test_phase_4_3_audition_cli.py` (7); regression **2817 passed**.
   No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
