@@ -6,6 +6,7 @@ All asset paths are synthetic files under a temporary authorized voices dir.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -325,3 +326,225 @@ def test_default_voices_dir_is_private_and_stable():
     assert base.name == "voices"
     assert "Application Support" in str(base)
     assert "Friday" in str(base)
+
+
+# --- finalization: production usability vs registry activation -------------------
+
+
+def test_missing_assets_not_usable_but_registry_activation_possible(tmp_path):
+    base = _voices_dir(tmp_path)
+    # Custom profile whose embedding file is missing.
+    profile = _custom_profile(base, embedding_path=str(base / "missing.npy"))
+    registry = VoiceRegistry()
+    registry.register(profile)
+    # Registry activation is a registry-only operation and succeeds...
+    registry.activate("friend-human")
+    assert registry.active_profile_id == "friend-human"
+    # ...but the profile is NOT production-usable while its asset is missing.
+    assert registry.is_usable("friend-human", base_dir=base) is False
+    # Production validation (require_assets) rejects it.
+    prod = VoiceProfileValidator(base_dir=base, check_backend=False, require_assets=True)
+    assert not prod.validate(profile).is_valid
+
+
+def test_usable_custom_profile(tmp_path):
+    base = _voices_dir(tmp_path)
+    profile = _custom_profile(base)  # embedding exists
+    registry = VoiceRegistry()
+    registry.register(profile)
+    assert registry.is_usable("friend-human", base_dir=base) is True
+
+
+def test_builtin_profile_is_usable():
+    assert VoiceRegistry().is_usable("hinata") is True
+
+
+def test_activate_invalid_custom_rejected(tmp_path):
+    base = _voices_dir(tmp_path)
+    profile = _custom_profile(base, consent_reference=None)
+    registry = VoiceRegistry()
+    registry.register(profile)
+    with pytest.raises(VoiceProfileValidationError):
+        registry.activate("friend-human")
+
+
+def test_consent_reference_is_metadata_only(tmp_path):
+    base = _voices_dir(tmp_path)
+    # Any non-empty string is accepted as a metadata reference; the validator
+    # does NOT verify that informed consent actually exists.
+    profile = _custom_profile(base, consent_reference="totally-made-up-ref")
+    result = VoiceProfileValidator(base_dir=base, check_backend=False).validate(profile)
+    assert result.is_valid
+
+
+def test_revoked_custom_cannot_reactivate_via_rollback(tmp_path):
+    base = _voices_dir(tmp_path)
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base))
+    registry.activate("hinata")            # active=hinata
+    registry.activate("friend-human")      # history=[hinata], active=friend
+    registry.activate("friday-standard")   # history=[hinata, friend], active=standard
+    # Revoke consent on the custom profile (now invalid).
+    invalid = _custom_profile(base, consent_reference=None)
+    registry.register(invalid)             # replace with invalid version
+    reverted = registry.rollback()         # top of history is invalid custom -> skipped
+    assert reverted.profile_id == "hinata"
+    assert registry.active_profile_id == "hinata"
+
+
+# --- finalization: deletion safety (symlinks, hard links, unrelated files) -------
+
+
+def _make_outside(tmp_path: Path) -> Path:
+    outside = tmp_path / "outside.npy"
+    outside.write_bytes(b"\x00\x01")
+    return outside
+
+
+def test_symlink_to_outside_rejected(tmp_path):
+    base = _voices_dir(tmp_path)
+    outside = _make_outside(tmp_path)
+    link = base / "escape.npy"
+    try:
+        os.symlink(outside, link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unsupported")
+    profile = _custom_profile(base, embedding_path=str(link))
+    result = VoiceProfileValidator(base_dir=base, check_backend=False).validate(profile)
+    assert not result.is_valid
+    registry = VoiceRegistry()
+    registry.register(profile)
+    removal = registry.remove_custom_voice("friend-human", base_dir=base)
+    assert not removal.ok and "escapes" in removal.error
+    assert outside.exists() and link.exists()
+
+
+def test_symlink_to_protected_asset_rejected(tmp_path):
+    base = _voices_dir(tmp_path)
+    protected = base / "hinata_reference.wav"
+    protected.write_bytes(b"shared")
+    link = base / "custom_link.wav"
+    try:
+        os.symlink(protected, link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unsupported")
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base, reference_path=str(link)))
+    removal = registry.remove_custom_voice("friend-human", base_dir=base)
+    assert not removal.ok and "shared/built-in" in removal.error
+    assert protected.exists()  # shared asset never deleted
+
+
+def test_hardlink_to_protected_asset_rejected(tmp_path):
+    base = _voices_dir(tmp_path)
+    protected = base / "voices-v1.0.bin"
+    protected.write_bytes(b"shared")
+    link = base / "custom_hard.bin"
+    try:
+        os.link(protected, link)
+    except (OSError, NotImplementedError):
+        pytest.skip("hard links unsupported")
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base, model_weights_path=str(link)))
+    removal = registry.remove_custom_voice("friend-human", base_dir=base)
+    assert not removal.ok and "shared/built-in" in removal.error
+    assert protected.exists() and link.exists()
+
+
+def test_unrelated_file_not_deleted(tmp_path):
+    base = _voices_dir(tmp_path)
+    unrelated = base / "unrelated.txt"
+    unrelated.write_text("keep me")
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base))
+    registry.remove_custom_voice("friend-human", base_dir=base)
+    assert unrelated.exists()
+
+
+def test_directory_asset_refused(tmp_path):
+    base = _voices_dir(tmp_path)
+    adir = base / "a_dir"
+    adir.mkdir()
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base, embedding_path=str(adir)))
+    removal = registry.remove_custom_voice("friend-human", base_dir=base)
+    assert not removal.ok and "directory" in removal.error
+    assert adir.exists()
+
+
+def test_partial_failure_keeps_profile_registered(tmp_path):
+    base = _voices_dir(tmp_path)
+    profile = _custom_profile(
+        base,
+        reference_path=str(base / "ref.wav"),
+    )
+    (base / "ref.wav").write_bytes(b"ref")
+    registry = VoiceRegistry()
+    registry.register(profile)
+
+    real_unlink = os.unlink
+
+    def flaky_unlink(path):
+        if str(path).endswith("ref.wav"):
+            raise OSError("simulated failure")
+        return real_unlink(path)
+
+    import friday.audio.voice_profile as vp
+
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(vp.os, "unlink", flaky_unlink)
+    try:
+        removal = registry.remove_custom_voice("friend-human", base_dir=base)
+    finally:
+        monkey.undo()
+    assert not removal.ok
+    assert registry.get_profile("friend-human").profile_id == "friend-human"  # still registered
+    assert not Path(profile.embedding_path).exists()  # first asset removed
+    assert (base / "ref.wav").exists()                # failed asset kept
+
+
+def test_path_replacement_race_aborts(tmp_path):
+    base = _voices_dir(tmp_path)
+    outside = _make_outside(tmp_path)
+    second = base / "second.npy"
+    second.write_bytes(b"second")
+    profile = _custom_profile(base, reference_path=str(second))
+    registry = VoiceRegistry()
+    registry.register(profile)
+
+    real_unlink = os.unlink
+    state = {"swapped": False}
+
+    def racing_unlink(path):
+        if not state["swapped"]:
+            state["swapped"] = True
+            second.unlink(missing_ok=True)
+            os.symlink(outside, second)  # swap to an escaping symlink mid-removal
+        return real_unlink(path)
+
+    import friday.audio.voice_profile as vp
+
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(vp.os, "unlink", racing_unlink)
+    try:
+        removal = registry.remove_custom_voice("friend-human", base_dir=base)
+    finally:
+        monkey.undo()
+    assert not removal.ok  # fail closed on the swapped path
+    assert outside.exists()  # outside file never deleted
+
+
+# --- finalization: unchanged production voice / Hindi / Hinglish fallback --------
+
+
+def test_hinata_speed_and_hindi_and_hinglish_unchanged():
+    from friday.audio import multilingual
+
+    hinata = VoiceRegistry().get_profile("hinata")
+    assert hinata.speech_rate == 200
+    assert round(hinata.speech_rate / 175.0, 2) == 1.14
+    assert hinata.resolved_backend == "neural"
+    # Hindi profile default and honest Hinglish text fallback are unchanged.
+    assert multilingual.HINDI_VOICE == "hf_beta"
+    assert "temporarily unavailable" in multilingual.HINGLISH_SPEECH_UNAVAILABLE_NOTE
+    assert multilingual.is_hinglish_response("hinglish") is True
