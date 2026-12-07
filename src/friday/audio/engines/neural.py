@@ -363,24 +363,65 @@ class LibraTTSEngine:
             logger.error("Libra-TTS synthesis failed: %s", type(e).__name__)
             return None
 
+    def play_samples(
+        self,
+        samples: np.ndarray,
+        *,
+        generation: int | None = None,
+        cancelled: threading.Event | None = None,
+    ) -> bool:
+        """Play a prepared Libra Nina waveform, waiting for completion unless cancelled.
+
+        Uses sounddevice on the default output device at 24 kHz. Never substitutes
+        macOS say, Kokoro or Hinata for Libra Nina. Refuses to play silent buffers.
+        """
+        if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
+            logger.warning("sounddevice not available for Libra Nina audio playback.")
+            return False
+
+        samples = np.asarray(samples, dtype=np.float32)
+        if samples.size == 0 or not (samples != 0).any():
+            logger.warning("Refusing to play silent Libra Nina buffer.")
+            return False
+
+        try:
+            with self._playback_lock:
+                if (generation is not None and generation != self._playback_generation) or (
+                    cancelled is not None and cancelled.is_set()
+                ):
+                    return False
+                generation = self._playback_generation
+                sd.stop()
+                sd.play(samples, samplerate=self.sample_rate)
+                stream = sd.get_stream()
+            while stream is not None and stream.active:
+                sd.sleep(20)
+            with self._playback_lock:
+                return generation == self._playback_generation
+        except Exception as e:
+            logger.error("Libra Nina audio playback error: %s", e)
+            return False
+
     def speak(
         self,
         text: str,
         speed: Optional[float] = None,
         voice: Optional[str] = None,
     ) -> bool:
-        """Synthesize text via neural engine. Playback is handled by the caller
-        (TTS engine layer) to keep synthesis and playback concerns separate.
+        """Synthesize and play text via the Libra Nina neural engine.
 
-        This engine is dedicated to the Libra Nina voice; ``voice`` is accepted
-        for API compatibility but Nina (``self.VOICE_NAME``) is always used,
-        since ``LibraTTS`` does not recognize profile ids such as "libra-nina"
-        as voice names.
+        Synthesis produces real float32 audio at 24 kHz; playback is performed
+        here through ``play_samples`` (sounddevice) so the engine is not silent.
+        ``voice`` is accepted for API compatibility but Nina (``self.VOICE_NAME``)
+        is always used, since ``LibraTTS`` does not recognize profile ids such as
+        "libra-nina" as voice names.
         """
+        with self._playback_lock:
+            generation = self._playback_generation
         samples = self.synthesize(text, speed=speed, voice=self.VOICE_NAME)
         if samples is None:
             return False
-        return True
+        return self.play_samples(samples, generation=generation)
 
     def stop(self) -> None:
         """Immediately interrupt any pending synthesis."""

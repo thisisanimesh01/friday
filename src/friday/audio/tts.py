@@ -162,11 +162,16 @@ class TTSEngine:
         return MultilingualTTS().synthesize(clean_text, response_lang)
 
     def speak_multilingual(self, text: str, response_lang=None) -> bool:
-        """Synthesize and play ``text`` with language-aware phonemization."""
+        """Synthesize and play ``text`` with language-aware phonemization.
+
+        Uses the Libra Nina engine (``voice_manager.neural_libra_nina``) for
+        playback so the same Libra Nina voice is heard across English, Hindi and
+        Hinglish, never the shared Hinata/Kokoro engine.
+        """
         samples = self.synthesize_multilingual(text, response_lang)
         if samples is None:
             return False
-        return self.neural_engine.play_samples(samples)
+        return self.voice_manager.neural_libra_nina.play_samples(samples)
 
     def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
         """Play a prepared segment without changing the selected voice."""

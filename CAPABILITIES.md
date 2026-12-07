@@ -117,9 +117,17 @@ Custom human-voice training is deferred; Phase 5 is not started.
 
 - **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge.
 - **Capability:** genuine Libra-TTS MLX backend connected to `MultilingualTTS` and `VoiceManager`; `synthesize()` complete for English (`en`), Hindi (`hi`) and Hinglish (`hi` after speech-only Devanagari normalization) with the same Libra Nina female voice across all languages; real float32 audio at 24 kHz; `--voice` forwards `TTS_VOICE`; fail closed when backend/weights unavailable; no renamed Kokoro/Hinata assets.
+- **Silent-audio repair:** `LibraTTSEngine` previously synthesized real audio but `speak()` returned without playing (silent). Added `LibraTTSEngine.play_samples()` (sounddevice on the default output device at 24 kHz, waits for stream completion, refuses silent/empty buffers) and rewired `speak()` to synthesize + play; `speak_multilingual()` now plays on `voice_manager.neural_libra_nina` (Libra) instead of the shared Hinata engine. Exceptions are caught and reported as `played=False` rather than silently swallowed.
 - **Example:** `FRIDAY_TEST_MODE=1 PYTHONPATH=src .venv/bin/python main.py --voice libra-nina --test-tts "Hello, I am Friday."`
-- **Expected result:** real Nina synthesis completes successfully; `None`/text fallback when backend missing.
-- **Limitations:** MLX/Apple Silicon only; Hinglish read as Hindi; no physical playback/mic during agent work; custom voice training deferred. Tag: **verified** (real synthesis + 15-turn test), **simulated** (STT from fixtures, no mic).
+- **Expected result:** real Nina synthesis completes successfully (and plays when a physical output device is active); `None`/text fallback when backend missing.
+- **Diagnostic WAV samples** (generated in workspace `audio_samples/`, never committed; for manual `afplay` review by the user — the agent does not activate audio devices):
+  - `audio_samples/en_greeting.wav` — sr=24000, 1.92 s, peak=1.0000, rms=0.1426 → `afplay audio_samples/en_greeting.wav`
+  - `audio_samples/en_math.wav` — sr=24000, 1.92 s, peak=0.6938, rms=0.1075 → `afplay audio_samples/en_math.wav`
+  - `audio_samples/hi_greeting.wav` — sr=24000, 2.16 s, peak=0.9151, rms=0.1218 → `afplay audio_samples/hi_greeting.wav`
+  - `audio_samples/hi_math.wav` — sr=24000, 2.48 s, peak=0.9474, rms=0.1574 → `afplay audio_samples/hi_math.wav`
+  - `audio_samples/hg_greeting.wav` — sr=24000, 2.08 s, peak=0.7171, rms=0.1022 → `afplay audio_samples/hg_greeting.wav`
+  - `audio_samples/hg_plan.wav` — sr=24000, 2.00 s, peak=0.6861, rms=0.1343 → `afplay audio_samples/hg_plan.wav`
+- **Limitations:** MLX/Apple Silicon only; Hinglish read as Hindi via Devanagari normalization; no physical playback/mic during agent work (manual `afplay` only, user-confirmed); custom voice training deferred. Tag: **verified** (real synthesis + 15-turn test + WAV validation), **simulated** (STT from fixtures, no mic; playback not activated by agent).
 
 ### Safety (preserved across 4.6)
 - **Capability:** simulated conversational action dispatch (instrumented, never executes), microphone authorization (no physical mic), cancellation (`stop()`), audio cleanup (no open streams), TTS/STT mutual exclusion, fail-closed dispatch, Hinata rollback.

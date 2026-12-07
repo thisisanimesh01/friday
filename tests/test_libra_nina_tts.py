@@ -4,6 +4,10 @@ Tests that the Libra-TTS Nina voice profile routes to a dedicated
 LibraTTSEngine instance backed by the project-local genuine Libra-TTS assets
 (models/libra-tts), and produces real non-empty audio buffers
 for English, Hindi, and Hinglish text without physical playback.
+
+Also covers the Phase 4.6.1 silent-audio repair: ``speak()`` must actually
+delegate to ``play_samples`` (sounddevice, waits for completion) instead of
+returning after synthesis with no playback.
 """
 
 import numpy as np
@@ -85,6 +89,69 @@ class TestLibraNinaSynthesis:
         assert info.sample_rate == 24000
 
 
+class TestLibraNinaPlaybackRepair:
+    """Regression tests for the silent-audio repair: speak() must actually play."""
+
+    def setup_method(self):
+        self.engine = LibraTTSEngine(model_dir=_LIBRA_NINA_DIR)
+
+    def test_speak_invokes_play_samples(self):
+        """speak() must delegate to play_samples (no silent early return)."""
+        calls = []
+
+        def fake_play(samples, *, generation=None, cancelled=None):
+            calls.append((samples is not None, generation))
+            return True
+
+        self.engine.play_samples = fake_play
+        assert self.engine.speak("Hello, I am Friday.", voice="nina") is True
+        assert len(calls) == 1
+        assert calls[0][0] is True  # non-None samples passed to play_samples
+
+    def test_speak_returns_false_when_synthesis_fails(self):
+        """speak() returns False if synthesis yields None (no phantom play)."""
+        self.engine.synthesize = lambda *a, **k: None
+
+        def boom(*a, **k):
+            raise AssertionError("play_samples must not be called when synthesis fails")
+
+        self.engine.play_samples = boom
+        assert self.engine.speak("Hello", voice="nina") is False
+
+    def test_synthesis_not_silent_en_hi_hg(self):
+        """Real Libra Nina synthesis must be non-silent across languages."""
+        for text, lang in [
+            ("Hello, I am Friday.", "en"),
+            ("नमस्ते, आप कैसे हैं?", "hi"),
+            ("Hello, aap kaise hain?", "hi"),
+        ]:
+            samples = self.engine.synthesize(text, voice="nina", lang=lang)
+            assert samples is not None and len(samples) > 0
+            assert samples.dtype == np.float32
+            assert float(np.abs(samples).max()) > 0.1, f"silent buffer for {lang}"
+            assert (
+                float(np.sqrt(np.mean(samples ** 2))) > 0.01
+            ), f"near-silent RMS for {lang}"
+
+    def test_play_samples_refuses_silent_buffer(self):
+        """play_samples must refuse silent/empty buffers (no silent playback)."""
+        assert self.engine.play_samples(np.zeros(100, dtype=np.float32)) is False
+        assert self.engine.play_samples(np.array([], dtype=np.float32)) is False
+
+    def test_wav_roundtrip_preserves_sample_rate_and_duration(self, tmp_path):
+        """Written WAV must round-trip at 24 kHz with matching duration."""
+        import soundfile as sf
+
+        samples = self.engine.synthesize("Hello, I am Friday.", voice="nina", lang="en")
+        wav = tmp_path / "libra_nina_en.wav"
+        sf.write(wav, samples, 24000)
+        data, sr = sf.read(wav)
+        assert sr == 24000
+        assert len(data) == len(samples)
+        assert abs(len(data) / 24000.0 - len(samples) / 24000.0) < 1e-6
+        assert (data != 0).any()
+
+
 class TestVoiceManagerLibraNinaRouting:
     """Test that voice manager routes libra-nina to the correct engine."""
 
@@ -118,6 +185,28 @@ class TestVoiceManagerLibraNinaRouting:
         self.libra_nina_engine.speak = lambda text, speed=None, voice=None: True
         result = self.manager.speak("Hello, how are you?", voice="libra-nina")
         assert result is True
+
+    def test_manager_speak_libra_nina_plays_samples(self):
+        """VoiceManager.speak(voice='libra-nina') routes to Libra engine which plays samples.
+
+        Covers the full routing path: VoiceManager -> LibraTTSEngine.speak ->
+        LibraTTSEngine.play_samples. play_samples is simulated (no real sounddevice
+        playback) so no physical audio device is activated.
+        """
+        self.libra_nina_engine.synthesize = (
+            lambda text, speed=None, voice=None, lang=None: np.full(2400, 0.5, dtype=np.float32)
+        )
+        calls = []
+
+        def fake_play(samples, *, generation=None, cancelled=None):
+            calls.append(samples)
+            return True
+
+        self.libra_nina_engine.play_samples = fake_play
+        result = self.manager.speak("Hello, how are you?", voice="libra-nina")
+        assert result is True
+        assert len(calls) == 1
+        assert calls[0] is not None and len(calls[0]) > 0
 
     def test_stop_stops_both_neural_engines(self):
         """stop() should stop both Hinata and Libra-Nina engines."""
