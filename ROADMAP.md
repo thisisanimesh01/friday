@@ -272,3 +272,33 @@
 - **Phase 4 handoff (scope not defined in current master roadmap):** the current ROADMAP.md has no Phase 4 entry (Phase 3 = Advanced Memory, Phase 8 = Advanced Factual Verification). The only existing "Phase 4" references are legacy voice-output (docs/voice-system-audit.md; full-system-audit.md §4.1 Local TTS) and the Phase 4.4 Hinglish STT deferral (H.4). Handoff should confirm Phase 4 scope before starting.
 - **Roadmap:** 20/75 milestones (26.67%); Phase 3 5/5 (100%). **Next: Phase 4 (scope undefined — confirm before starting; do not begin).**
 - **Finalization (incremental index + realistic latency):** safe incremental append (reprocess only new rows on append-only growth; full rebuild otherwise) — alternating write→retrieve p50 **1.4 / 3.9 / 30 ms** at 100/1k/10k with **0 full rebuilds**; broad warm p50 ON 3/23/211 ms vs OFF 8/68/717 ms; update/rebuild (non-append) 222 ms at 10k; peak ~88 MB; index parity **0 mismatches** (held-out/broad/multilingual/ambiguous/relationship). Consolidation never merges distinct entities (exact-key only); corrections supersede with no stale fallback; permanent forget verified across all tables/indexes/aliases/links/caches; transactional rollback + concurrency + direct-API privacy verified. Aggregation: true micro (TP/FP/FN totals) and macro (per-case mean) reported separately. **Regression pytest 2726 passed** (2725 + 1). **MERGED (PR #214; merge commit 7f2d901; issue #213 closed; main CI run 47714346692 SUCCESS; post-merge pytest 2726).**
+
+## Phase 4 — Voice & Speech Intelligence (PROPOSED — not started; not counted)
+
+> **Pre-Phase 4 checkpoint (2026-12-07, docs only; no code, no downloads, no voice change).**
+> The legacy "Phase 4 = voice output/TTS" (4.1–4.5) is **complete** (`docs/full-system-audit.md:45-49`;
+> `docs/voice-system-audit.md:16-20`) but is **not represented** in the current 75-counter. The
+> proposed Phase 4 below is a **new** phase closing the remaining voice/speech gaps. It is
+> **proposed only** and **not counted** in the 75 until authorized and merged. Full reconciliation,
+> audit, model evaluation and design: `docs/phase_4_voice_preparation.md`.
+
+- **4.1 Voice abstraction hardening (replaceable profiles)** — separate TTS backend / voice identity /
+  language / pronunciation / speaking speed / emotional delivery in config; additive, backward compatible.
+- **4.2 Voice routing consolidation** — one voice per response; EN→Hinata, HI/Hinglish→selected profile;
+  no intra-sentence switching; no extra language-detection model calls.
+- **4.3 Hindi/Hinglish voice selection & listening approval** — evaluate shortlisted local models with
+  real listening evidence; user approval gate.
+- **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
+  `TASKS.md:22`).
+- **4.5 Custom human-voice integration path** — config-driven custom embeddings / reference audio /
+  fine-tuned weights; consent + withdrawal + removal; private assets outside GitHub.
+- **4.6 Voice safety, privacy & rollback verification** — safe rollback to approved voices; fail closed.
+
+**Roadmap reconciliation (documentation only; counter unchanged):** the "75 milestones" total is a
+running counter, never an enumerated phase→count table; evidenced prefix = 20/75 (Phase 1 + H.1–H.5 =
+1–10, Phase 2 = 11–15, Phase 3 = 16–20). Legacy Phase 4 (voice output), Phase 6 (macOS control), Phase 7
+(vision), Phase 9 (workspace), Phase 10 (proactive) are **completed but missing from the accounting**;
+legacy Phase 5 memory is **superseded** by current Phase 3; legacy Phase 8 (network, complete) is a
+**different** phase from current Phase 8 (Advanced Factual Verification, not started). No renumbering
+is performed. **Roadmap: 20/75 milestones (26.67%); Phase 3 complete (5/5). Next: Phase 4 (proposed —
+await authorization; do not begin).**
