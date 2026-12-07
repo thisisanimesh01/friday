@@ -364,7 +364,12 @@ class VoiceRouter:
                 "approved English neural voice", text=text, profile=profile,
             )
         if language is ResponseLanguage.HINDI_DEVANAGARI:
-            if self.check_backend and not backend_available(profile.resolved_backend):
+            # Built-in approved voices rely on the runtime engine's own availability
+            # check (it returns an honest None → text fallback). A future *custom*
+            # backend is verified here so an unavailable custom voice never speaks.
+            if self.check_backend and profile.is_custom and not backend_available(
+                profile.resolved_backend
+            ):
                 return RoutingDecision(
                     language, RoutingMode.TEXT_FALLBACK, "hinata", None,
                     f"backend '{profile.resolved_backend}' unavailable; text fallback",

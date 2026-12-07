@@ -153,9 +153,14 @@ def test_missing_assets_fall_back_and_are_not_usable(tmp_path):
     assert registry.is_usable("friend-human", base_dir=base) is False
 
 
-def test_backend_unavailable_falls_back_for_hindi(tmp_path):
-    router = _router(tmp_path)
-    router.check_backend = True
+def test_backend_unavailable_falls_back_for_custom_hindi(tmp_path):
+    base = _voices_dir(tmp_path)
+    registry = VoiceRegistry()
+    registry.register(_custom_profile(base))
+    router = VoiceRouter(
+        registry=registry, base_dir=base, check_backend=True,
+        language_profile_map={ResponseLanguage.HINDI_DEVANAGARI: "friend-human"},
+    )
     import friday.audio.voice_router as vr
 
     orig = vr.backend_available
@@ -165,6 +170,22 @@ def test_backend_unavailable_falls_back_for_hindi(tmp_path):
     finally:
         vr.backend_available = orig
     assert d.mode is RoutingMode.TEXT_FALLBACK
+
+
+def test_builtin_hindi_not_blocked_by_backend_probe():
+    # Built-in approved Hindi routing must not depend on a local kokoro install
+    # (the runtime engine is the availability gate).
+    router = VoiceRouter(registry=VoiceRegistry(), check_backend=True)
+    import friday.audio.voice_router as vr
+
+    orig = vr.backend_available
+    vr.backend_available = lambda engine: False
+    try:
+        d = router.route("नमस्ते, मैं फ्राइडे हूँ।")
+    finally:
+        vr.backend_available = orig
+    assert d.mode is RoutingMode.MULTILINGUAL
+    assert d.language_code == "hi"
 
 
 def test_custom_without_consent_not_selected(tmp_path):

@@ -57,8 +57,8 @@
   "fallback_count": 36,
   "fallback_rate": 0.3303,
   "latency_ms": {
-    "p50": 0.0195,
-    "p95": 0.0475
+    "p50": 0.0188,
+    "p95": 0.0505
   },
   "model_calls": 0,
   "mid_response_switches": 0
