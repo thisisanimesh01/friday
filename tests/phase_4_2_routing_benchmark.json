@@ -1,0 +1,65 @@
+{
+  "total": 109,
+  "classification_correct": 92,
+  "classification_accuracy": 0.844,
+  "per_language_accuracy": {
+    "english": 1.0,
+    "hindi_devanagari": 1.0,
+    "hindi_roman": 0.2,
+    "hinglish": 0.8,
+    "ambiguous": 1.0
+  },
+  "per_language_total": {
+    "english": 25,
+    "hindi_devanagari": 34,
+    "hindi_roman": 15,
+    "hinglish": 25,
+    "ambiguous": 10
+  },
+  "confusion_matrix": {
+    "english": {
+      "english": 25,
+      "hindi_devanagari": 0,
+      "hindi_roman": 0,
+      "hinglish": 0,
+      "ambiguous": 0
+    },
+    "hindi_devanagari": {
+      "english": 0,
+      "hindi_devanagari": 34,
+      "hindi_roman": 0,
+      "hinglish": 0,
+      "ambiguous": 0
+    },
+    "hindi_roman": {
+      "english": 1,
+      "hindi_devanagari": 0,
+      "hindi_roman": 3,
+      "hinglish": 11,
+      "ambiguous": 0
+    },
+    "hinglish": {
+      "english": 3,
+      "hindi_devanagari": 0,
+      "hindi_roman": 2,
+      "hinglish": 20,
+      "ambiguous": 0
+    },
+    "ambiguous": {
+      "english": 0,
+      "hindi_devanagari": 0,
+      "hindi_roman": 0,
+      "hinglish": 0,
+      "ambiguous": 10
+    }
+  },
+  "false_routing": 4,
+  "fallback_count": 36,
+  "fallback_rate": 0.3303,
+  "latency_ms": {
+    "p50": 0.0195,
+    "p95": 0.0475
+  },
+  "model_calls": 0,
+  "mid_response_switches": 0
+}

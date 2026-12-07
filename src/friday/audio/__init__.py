@@ -36,6 +36,13 @@ from friday.audio.voice_profile import (
     default_voices_dir,
 )
 from friday.audio.voice_reference import VoiceReferenceValidation, VoiceReferenceValidator
+from friday.audio.voice_router import (
+    ResponseLanguage,
+    RoutingDecision,
+    RoutingMode,
+    VoiceRouter,
+    classify_response,
+)
 from friday.audio.wake_word import ListenerState, WakeWordEngine, WakeWordEvent, WakeWordListener
 
 __all__ = [
@@ -68,7 +75,12 @@ __all__ = [
     "VoiceRegistry",
     "VoiceRemovalResult",
     "VoiceRollbackError",
+    "VoiceRouter",
     "VoiceValidationResult",
+    "ResponseLanguage",
+    "RoutingDecision",
+    "RoutingMode",
+    "classify_response",
     "KNOWN_BACKENDS",
     "KNOWN_LANGUAGES",
     "backend_available",

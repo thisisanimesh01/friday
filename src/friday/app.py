@@ -698,6 +698,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     # once per session (the full Hinglish text reply is always shown).
     hinglish_note_shown = {"shown": False}
 
+    # Phase 4.2: one deterministic voice/language router for the whole session.
+    # It classifies the actual response text, resolves the language (response >
+    # user preference > session hint), verifies profile usability/authorization,
+    # and locks one approved profile per response (no mid-sentence switching).
+    from friday.audio.voice_profile import VoiceRegistry
+    from friday.audio.voice_router import RoutingMode, VoiceRouter
+
+    voice_router = VoiceRouter(registry=VoiceRegistry())
+
     def speech_engine():
         nonlocal tts_engine
         if tts_engine is None:
@@ -773,34 +782,28 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 # Hindi / Hinglish responses use the validated Hindi phonemization
                 # path with the same approved embedding. Playback echo can never
                 # authorize actions: authorization already happened on the input.
-                response_lang = None
+                decision = None
                 if is_multilingual_enabled():
                     try:
-                        from friday.audio.multilingual import detect_response_language
-
-                        response_lang = detect_response_language(clean_text)
+                        decision = voice_router.route(clean_text)
                     except Exception:  # noqa: BLE001 - fall back to English path
-                        response_lang = None
-                use_multilingual_tts = response_lang is not None and getattr(
-                    response_lang, "value", "en") not in ("en",)
+                        decision = None
+                use_multilingual_tts = decision is not None and decision.mode is not RoutingMode.NEURAL
                 if use_multilingual_tts:
                     print(f"\n{prefix} {clean_text}\n", flush=True)
                     # H.5: Hinglish / mixed responses use an honest text fallback
                     # (no rejected Hinglish speech). Show a concise note once per
                     # session and keep the complete text reply; never force Hindi.
-                    from friday.audio.multilingual import (
-                        HINGLISH_SPEECH_UNAVAILABLE_NOTE,
-                        is_hinglish_response,
-                    )
+                    from friday.audio.multilingual import HINGLISH_SPEECH_UNAVAILABLE_NOTE
 
-                    if is_hinglish_response(response_lang):
+                    if decision.is_text_fallback:
                         if not hinglish_note_shown["shown"]:
                             hinglish_note_shown["shown"] = True
                             print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
                         return
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
-                        played = engine.speak_multilingual(clean_text, response_lang)
+                        played = engine.speak_multilingual(clean_text, decision.language_code)
                     except KeyboardInterrupt:
                         engine.stop()
                         played = False
@@ -1092,21 +1095,24 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     response_chunks.append(clean_chunk)
                 print("\n")
                 response = postprocess_model_response("".join(response_chunks).strip())
-                # H.5: Hinglish / mixed responses use an honest text fallback
-                # (no rejected Hinglish speech); show a concise note once.
-                from friday.audio.multilingual import (
-                    HINGLISH_SPEECH_UNAVAILABLE_NOTE,
-                    is_hinglish_response,
-                )
+                # Phase 4.2: the router classifies the actual response text and
+                # locks one approved profile. Hinglish / unsupported → honest text
+                # fallback (no rejected speech); Hindi → approved multilingual path.
+                from friday.audio.multilingual import HINGLISH_SPEECH_UNAVAILABLE_NOTE
 
-                if is_hinglish_response(lang_hint):
+                decision = voice_router.route(
+                    response, language_hint=lang_hint, session_context=session
+                )
+                if decision.is_text_fallback:
                     if not hinglish_note_shown["shown"]:
                         hinglish_note_shown["shown"] = True
                         print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
                 else:
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
-                        played = speech_engine().speak_multilingual(response, lang_hint)
+                        played = speech_engine().speak_multilingual(
+                            response, decision.language_code or lang_hint
+                        )
                     except KeyboardInterrupt:
                         speech_engine().stop()
                         played = False
