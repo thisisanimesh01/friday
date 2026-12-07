@@ -95,3 +95,23 @@ Environment repaired: shared venv (Python 3.13) verified; project-local eval ven
 Strongest two to audition: **Indus Pocket TTS (Inaya)** (best everyday Hinglish, fastest TTFB, 3.9× RT) and **Jugnu Pocket TTS (Lite)** (Hindi/English/Hinglish + cloning, 4.5× RT), compared against the **Kokoro hf_beta** baseline. **No automated metric establishes human-like quality — the user must listen.** Do not auto-play or promote; English production stays Hinata @ 1.14x.
 
 Listening index: `audition/phase_4_3/LISTENING_INDEX.md`. Storage plan: `docs/phase_4_3_storage_migration_plan.md`.
+
+---
+
+## Addendum 2 — Provenance, new candidates & Libra evaluation
+
+### Hinata embedding provenance
+`hinata_voice.npy` is a **(510, 1, 256) float32 multi-style vector blend** (per `docs/hinata-neural-voice-integration.md:21-26`): an **original** Kokoro style-vector blend conditioned to a soft feminine persona — **not** a clone of a real person and **not** an official/copyrighted Hinata model (`docs/voice-model-feasibility.md:9-14`). **No authorized downloadable Hinata TTS model exists** — Komiko (<https://komiko.app/voice/hinata-hyuga/ai-voice>) is a hosted voice-clone service, not a downloadable model. The approved original blend remains the production English voice (Kokoro, en-us, 1.14x).
+
+### New candidates (verified official sources, 2026-12-07)
+| Candidate | Source | License | Size | M1 8 GB | Verdict |
+|---|---|---|---|---|---|
+| **Libra-TTS** | huggingface.co/Ekam/Libra-TTS | Apache-2.0 | 0.3B + 114M codec; MLX ~1 GB | **Yes** (735 MB peak) | **Evaluated** |
+| Qwen3-TTS VoiceDesign | huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign | Apache-2.0 | 1.7B / 4.5 GB | No (CPU too slow; 4.5 GB) | Not M1-8GB-lightweight |
+| Chatterbox Multilingual V3 | huggingface.co/ResembleAI/chatterbox | MIT | 500M / 3.2 GB | Marginal (3.7 GB, retired, PerTh watermark) | Not preferred |
+
+### Libra-TTS measured (M1 8 GB, MLX, voice 'nina', calm, 24 kHz)
+Startup 1.16 s (cached); peak RSS 735 MB; latency 2.6–6.7 s; 8 WAVs in `audition/phase_4_3/libra/`. 16 languages incl Hindi; 8 voices (4 female) + 12 styles; **no cloning** (preset voices only); Apache-2.0 (commercial OK).
+
+### Updated recommendation (manual listening)
+Audition **Libra-TTS (Nina)** alongside **Indus (Inaya)** and **Jugnu (Lite)** vs the **Kokoro hf_beta** Hindi baseline; English stays **Kokoro Hinata @ 1.14x**. **No automated metric establishes human-like quality — the user must listen.** Do not auto-play or promote.

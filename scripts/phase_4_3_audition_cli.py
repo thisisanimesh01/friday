@@ -62,6 +62,7 @@ VOICES = [
     {"id": "kokoro-hf_beta", "label": "Kokoro hf_beta (Hindi)"},
     {"id": "indus-inaya", "label": "Indus Inaya (Hindi/Hinglish)"},
     {"id": "jugnu-lite", "label": "Jugnu Lite (English/Hindi/Hinglish)"},
+    {"id": "libra-nina", "label": "Libra-TTS Nina (EN/HI/Hinglish, calm)"},
 ]
 
 
@@ -199,6 +200,32 @@ class JugnuModel(BaseModel):
         gc.collect()
 
 
+class LibraModel(BaseModel):
+    supports_speed = False
+
+    def __init__(self):
+        self.name = "libra-nina"
+        self._tts = None
+
+    def load(self) -> None:
+        from libra_tts import LibraTTS
+
+        self._tts = LibraTTS()
+
+    def synthesize(self, text: str, out_path: str) -> float:
+        import re
+
+        lang = "hi" if re.search(r"[\u0900-\u097F]", text) else "en"
+        t0 = time.perf_counter()
+        audio = self._tts.synthesize(text, voice="nina", style="calm", lang=lang)
+        self._tts.save(out_path, audio)
+        return time.perf_counter() - t0
+
+    def unload(self) -> None:
+        self._tts = None
+        gc.collect()
+
+
 def build_model(choice: int, mock: bool) -> BaseModel:
     if mock:
         return MockModel(VOICES[choice]["id"])
@@ -209,7 +236,9 @@ def build_model(choice: int, mock: bool) -> BaseModel:
         return KokoroModel("kokoro-hf_beta", voice="hf_beta", lang="hi", speed=1.0)
     if choice == 2:
         return IndusModel()
-    return JugnuModel()
+    if choice == 3:
+        return JugnuModel()
+    return LibraModel()
 
 
 def _play(path: str) -> None:

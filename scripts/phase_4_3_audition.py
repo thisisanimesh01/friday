@@ -145,9 +145,35 @@ def run_jugnu(out_dir: str) -> dict:
             "peak_rss_mb": round(_peak_rss_mb(), 1)}
 
 
+def _libra_lang(text: str) -> str:
+    import re
+
+    if re.search(r"[\u0900-\u097F]", text):
+        return "hi"
+    return "en"
+
+
+def run_libra(out_dir: str) -> dict:
+    """Synthesize via Libra-TTS (MLX, female voice 'nina', calm)."""
+    from libra_tts import LibraTTS
+
+    start = time.perf_counter()
+    tts = LibraTTS()
+    startup = time.perf_counter() - start
+    results = []
+    for name, text in AUDITION_TEXTS:
+        t0 = time.perf_counter()
+        audio = tts.synthesize(text, voice="nina", style="calm", lang=_libra_lang(text))
+        latency = time.perf_counter() - t0
+        tts.save(os.path.join(out_dir, f"{name}.wav"), audio)
+        results.append({"name": name, "latency_s": round(latency, 4)})
+    return {"backend": "libra", "repo": "Ekam/Libra-TTS", "startup_s": round(startup, 4),
+            "items": results, "peak_rss_mb": round(_peak_rss_mb(), 1)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--backend", required=True, choices=["kokoro", "indus", "saryps", "jugnu"])
+    parser.add_argument("--backend", required=True, choices=["kokoro", "indus", "saryps", "jugnu", "libra"])
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
 
@@ -158,6 +184,8 @@ def main() -> int:
         metrics = run_kokoro(out_dir)
     elif args.backend == "jugnu":
         metrics = run_jugnu(out_dir)
+    elif args.backend == "libra":
+        metrics = run_libra(out_dir)
     else:
         metrics = run_pocket(args.backend, out_dir)
 

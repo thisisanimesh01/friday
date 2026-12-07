@@ -112,6 +112,19 @@ CANDIDATE_REGISTRY: dict[str, CandidateInfo] = {
         enabled=False,
         gated=True,
     ),
+    "libra-tts": CandidateInfo(
+        candidate_id="libra-tts",
+        display_name="Libra-TTS (Nina, 0.3B)",
+        repo="https://huggingface.co/Ekam/Libra-TTS",
+        license="Apache-2.0",
+        params="0.3B (+114M codec)",
+        sample_rate=24000,
+        languages=("hi", "en", "hinglish"),
+        code_switch=True,
+        requirements="mlx (Apple Silicon) — project-local .local/venv-libra",
+        notes="16 languages incl Hindi; 8 voices (4 female) + 12 styles; MLX ~1GB; no cloning; Apache-2.0.",
+        enabled=False,
+    ),
 }
 
 

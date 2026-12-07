@@ -325,6 +325,7 @@
   (menu, custom text, model switch with unload, speed, manual-only playback; mocked for tests). Tests:
   `tests/test_phase_4_3_candidates.py` (7) + `tests/test_phase_4_3_audition_cli.py` (8); regression **2818 passed**.
   Eval deps pinned in `scripts/requirements_phase_4_3_eval.txt` (project-local `.local/venv-eval`; `pip check` clean).
+  Quality-improvement pass: `hinata_voice.npy` confirmed an **original (510,1,256) multi-style blend** (not a clone/official model; no authorized downloadable Hinata model — Komiko is hosted-only). New lightweight candidate **Libra-TTS** (0.3B, Apache-2.0, MLX ~1 GB, 16 langs incl Hindi, 8 voices/12 styles, no cloning) **evaluated** (735 MB peak, 1.16 s cached startup, 2.6–6.7 s latency; `audition/phase_4_3/libra/`). Qwen3-TTS VoiceDesign (4.5 GB) and Chatterbox (3.7 GB, retired, watermarked) not M1-8GB-lightweight. Interactive CLI now offers 5 voices.
   No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
