@@ -663,8 +663,12 @@ def route_macos_intent(
     Returns:
         (matched: bool, result: ActionResult or None)
     """
+    import os
     if not user_input or not isinstance(user_input, str):
         return False, None
+
+    # Check environment variable for dry_run (legacy entry points like brain.py)
+    dry_run = dry_run or os.getenv("FRIDAY_DRY_RUN", "").strip().lower() in {"1", "true", "yes", "on"}
 
     cleaned = user_input.strip()
 

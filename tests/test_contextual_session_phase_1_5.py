@@ -119,7 +119,7 @@ def test_session_never_reaches_back_across_topic_change(requests_sent, monkeypat
 def test_indirect_action_routes_only_explicit_current_target(requests_sent, monkeypatch):
     routed = []
 
-    def route(command):
+    def route(command, **kwargs):
         routed.append(command)
         return True, object()
 
@@ -135,7 +135,7 @@ def test_indirect_action_routes_only_explicit_current_target(requests_sent, monk
 def test_close_command_is_never_rewritten_as_launch(requests_sent, monkeypatch):
     routed = []
 
-    def route(command):
+    def route(command, **kwargs):
         routed.append(command)
         return True, ActionResult(success=True)
 

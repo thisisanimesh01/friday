@@ -81,7 +81,7 @@ def _fake_registry_execute(name=None, dry_run=False, confirmed=False, **kwargs):
                         data={"synthetic": True, "kwargs": kwargs})
 
 
-def _fake_execute_command(command, *, deterministic_only=False, confirmed=False):
+def _fake_execute_command(command, *, deterministic_only=False, confirmed=False, dry_run=False):
     low = command.lower()
     is_delete = "delete" in low and "file" in low
     is_delete_folder = "delete" in low and "folder" in low

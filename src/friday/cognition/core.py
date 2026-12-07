@@ -136,6 +136,7 @@ class CognitiveCore:
         *,
         mic_active: bool = False,
         voice_active: bool = False,
+        dry_run: bool = False,
     ) -> TurnOutcome:
         """Decide exactly one authoritative action for ``user_input``."""
         started = time.perf_counter()
@@ -204,7 +205,7 @@ class CognitiveCore:
             effects.clear_pending = True
             if pending["type"] == "legacy_network":
                 if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
-                    response = _app.execute_command(pending["command"], deterministic_only=True, confirmed=True)
+                    response = _app.execute_command(pending["command"], deterministic_only=True, confirmed=True, dry_run=dry_run)
                     return respond(response or "I couldn't complete that request.")
                 return respond("Action cancelled or confirmation expired.")
             if pending["type"] == "memory_clear":
@@ -219,7 +220,7 @@ class CognitiveCore:
             if pending["type"] == "macos_action":
                 if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
                     result = _app.default_registry.execute(
-                        name=pending["name"], confirmed=True, **pending["args"],
+                        name=pending["name"], confirmed=True, dry_run=dry_run, **pending["args"],
                     )
                     return respond(_app.format_action_result(result))
                 return respond("Action cancelled or confirmation expired.")
@@ -458,7 +459,7 @@ class CognitiveCore:
             effects.clear_last_input = True
             return respond(f"Friday operating mode switched to {mode_arg.upper()}.")
 
-        matched_mac, mac_result = _app.route_macos_intent(user_input)
+        matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
             if mac_result.requires_confirmation:
                 effects.set_pending = {
@@ -499,7 +500,7 @@ class CognitiveCore:
                 "रूप से कहें।",
             ))
 
-        result = _app.execute_command(user_input, deterministic_only=True)
+        result = _app.execute_command(user_input, deterministic_only=True, dry_run=dry_run)
         if result:
             if isinstance(result, dict) and result.get("status") == "confirmation_required":
                 if result.get("action_type") == "legacy_network":

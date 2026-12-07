@@ -600,9 +600,22 @@ def handle_compound(user_input: str) -> str | None:
 _logger = get_logger("Session")
 
 
-def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False):
-    """Run an interactive session using the optional configured wake detector."""
-    from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor
+def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False, dry_run=False):
+    """Run an interactive session using the optional configured wake detector.
+
+    When ``dry_run`` is true, persistent memory and external network access are
+    disabled and all desktop actions are simulated. Microphone/speaker access
+    (voice input and spoken output) is controlled independently by
+    ``voice_mode``/``speak`` and is not gated by ``dry_run``.
+    """
+    from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor, set_mode
+
+    if dry_run:
+        # Disable persistent memory and raw audio retention to disk for this session.
+        os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
+        # Disable external network access for this session.
+        set_mode("offline")
+        os.environ["FRIDAY_DRY_RUN"] = "1"
 
     memory_queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=32)
     memory_worker: threading.Thread | None = None
@@ -630,7 +643,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
     start_connectivity_monitor()
     try:
-        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak)
+        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak, dry_run)
     finally:
         stop_connectivity_monitor()
         if memory_worker is not None:
@@ -638,7 +651,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
             memory_worker.join()
 
 
-def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak):
+def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False):
     from friday.language_config import (
         active_conversation_language,
         active_stt_language,
@@ -1037,6 +1050,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         )
         outcome = get_core().process_turn(
             user_input, session, mic_active=mic_active, voice_active=voice_active,
+            dry_run=dry_run,
         )
 
         # Apply the core's requested state effects (single authoritative route).
