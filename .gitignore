@@ -95,3 +95,6 @@ src/friday/macos/bin/friday_*
 
 # Phase 4.3 candidate audition output (generated, never committed)
 audition/
+
+# Phase 4.3 project-local private storage (tokens, HF cache, models) — never commit
+.local/

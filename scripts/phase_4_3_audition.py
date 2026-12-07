@@ -94,14 +94,27 @@ def run_kokoro(out_dir: str) -> dict:
 
 
 def run_pocket(backend: str, out_dir: str) -> dict:
+    """Synthesize in-process via pocket-tts (authenticated, local config)."""
+    from huggingface_hub import snapshot_download
     from pocket_tts import TTSModel
 
     repo = POCKET_REPOS[backend]
+    model_dir = os.path.join(".local", "models", backend)
+    snapshot_download(repo, local_dir=model_dir)
+    # The config uses a __REPO__ placeholder; substitute it with the repo id.
+    with open(os.path.join(model_dir, "config.yaml"), encoding="utf-8") as fh:
+        raw = fh.read().replace("__REPO__", repo)
+    config = os.path.join(model_dir, "config.local.yaml")
+    with open(config, "w", encoding="utf-8") as fh:
+        fh.write(raw)
+    ref = os.path.join("audition", "phase_4_3", "kokoro", "02_devanagari_hindi.wav")
+
     start = time.perf_counter()
-    model = TTSModel.load_model(repo)
-    voice = model.get_state_for_audio_prompt(REFERENCE_VOICE)
+    model = TTSModel.load_model(config=config, quantize=True)
+    voice = model.get_state_for_audio_prompt(ref)
     startup = time.perf_counter() - start
     sr = getattr(model, "sample_rate", 24000)
+
     results = []
     for name, text in AUDITION_TEXTS:
         t0 = time.perf_counter()
@@ -113,9 +126,28 @@ def run_pocket(backend: str, out_dir: str) -> dict:
             "items": results, "peak_rss_mb": round(_peak_rss_mb(), 1)}
 
 
+def run_jugnu(out_dir: str) -> dict:
+    """Synthesize via the official jugnu_tts API (authenticated)."""
+    from jugnu_tts import Jugnu
+
+    ref = os.path.join("audition", "phase_4_3", "kokoro", "02_devanagari_hindi.wav")
+    start = time.perf_counter()
+    tts = Jugnu("lite")
+    voice = tts.clone(ref)
+    startup = time.perf_counter() - start
+    results = []
+    for name, text in AUDITION_TEXTS:
+        t0 = time.perf_counter()
+        tts.speak(text, voice, out=os.path.join(out_dir, f"{name}.wav"))
+        results.append({"name": name, "latency_s": round(time.perf_counter() - t0, 4)})
+    return {"backend": "jugnu", "repo": "altslate/jugnu-pocket-tts",
+            "startup_s": round(startup, 4), "items": results,
+            "peak_rss_mb": round(_peak_rss_mb(), 1)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--backend", required=True, choices=["kokoro", "indus", "saryps"])
+    parser.add_argument("--backend", required=True, choices=["kokoro", "indus", "saryps", "jugnu"])
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
 
@@ -124,6 +156,8 @@ def main() -> int:
 
     if args.backend == "kokoro":
         metrics = run_kokoro(out_dir)
+    elif args.backend == "jugnu":
+        metrics = run_jugnu(out_dir)
     else:
         metrics = run_pocket(args.backend, out_dir)
 

@@ -72,3 +72,26 @@ Generated (Kokoro baseline): `audition/phase_4_3/kokoro/{01..08}_*.wav` + `metri
 ## 7. Next action
 
 User accepts the required third-party terms in their own HF account (or provides a consented reference WAV) so the isolated Indus/Saryps scripts can run; then the user manually listens to the generated WAVs and selects a candidate for Phase 4.4 promotion. Do not auto-play or auto-promote.
+---
+
+## Addendum — Resumed evaluation (authenticated HF, project-local storage)
+
+Environment repaired: shared venv (Python 3.13) verified; project-local eval venv (`.local/venv-eval`, Python 3.11) with CPU PyTorch + `pocket-tts`; HF authenticated as `thisisanimesh01` (token never printed); `HF_HOME`/`HF_HUB_CACHE`/`HF_TOKEN_PATH` project-local via `scripts/activate_friday_env.sh`; `.local/` and `audition/` gitignored.
+
+### Executed candidates (8 identical synthetic texts each, no playback, 24 kHz)
+| Candidate | Startup* | Peak RSS | RTF (mean) | Latency range | Audition dir |
+|---|---|---|---|---|---|
+| Kokoro hf_beta (baseline) | 0.78 s | 601 MB | 3.0× | 0.84–3.05 s | `audition/phase_4_3/kokoro/` |
+| **Indus Pocket TTS (Inaya)** | 86.9 s* | 1001 MB | 3.9× | 0.16–2.67 s | `audition/phase_4_3/indus/` |
+| **Jugnu Pocket TTS (Lite)** | 220.4 s* | 857 MB | 4.5× | 0.76–2.52 s | `audition/phase_4_3/jugnu/` |
+
+\* Startup includes first-time model download/assemble; steady-state load is much lower. RTF = audio duration / synthesis latency (>1 = faster than real time).
+
+### Blockers resolved / remaining
+- **Indus & Jugnu:** now **executed** via the authenticated HF client (gated `kyutai/pocket-tts` Mimi codec accessible). The config `__REPO__` placeholder is substituted locally before loading.
+- **Saryps:** **not necessary** (Hindi-only; two Hinglish-capable candidates already evaluated). Its native ONNX build remains blocked by the upstream onnxruntime macOS asset 404; the PyTorch path needs the same gated codec (now accessible) if ever required.
+
+### Recommendation (updated, for manual listening)
+Strongest two to audition: **Indus Pocket TTS (Inaya)** (best everyday Hinglish, fastest TTFB, 3.9× RT) and **Jugnu Pocket TTS (Lite)** (Hindi/English/Hinglish + cloning, 4.5× RT), compared against the **Kokoro hf_beta** baseline. **No automated metric establishes human-like quality — the user must listen.** Do not auto-play or promote; English production stays Hinata @ 1.14x.
+
+Listening index: `audition/phase_4_3/LISTENING_INDEX.md`. Storage plan: `docs/phase_4_3_storage_migration_plan.md`.

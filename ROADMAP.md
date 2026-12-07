@@ -317,9 +317,12 @@
   `src/friday/audio/candidates.py` (disabled-by-default candidate registry, all `enabled=False`), isolated
   `scripts/phase_4_3_audition.py` / `scripts/phase_4_3_eval.py` (synthetic text, no playback, safe entrypoint),
   `docs/phase_4_3_voice_candidate_evaluation.md`. Kokoro `hf_beta` baseline **evaluated** (338 MB, 0.62 s startup,
-  0.84 s TTFB, 652 MB peak, offline, 0 failures; 8 WAVs in gitignored `audition/phase_4_3/kokoro/`). Indus /
-  Saryps / Jugnu **blocked** (gated `kyutai/pocket-tts` Mimi codec → 401; Saryps ONNX asset 404) — documented, not
-  bypassed. Tests: `tests/test_phase_4_3_candidates.py` (7); regression **2810 passed**. No production voice change.
+  0.84 s TTFB, 652 MB peak, offline, 0 failures; 8 WAVs in gitignored `audition/phase_4_3/kokoro/`). Resumed
+  (authenticated HF, project-local storage): **Indus** (1001 MB peak, 3.9× RTF, 0.16–2.67 s) and **Jugnu**
+  (857 MB peak, 4.5× RTF, 0.76–2.52 s) **evaluated** — 8 WAVs each in `audition/phase_4_3/{indus,jugnu}/`;
+  Saryps not necessary (Hindi-only). Activation script `scripts/activate_friday_env.sh`; storage plan
+  `docs/phase_4_3_storage_migration_plan.md`. Tests: `tests/test_phase_4_3_candidates.py` (7); regression **2810 passed**.
+  No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
 - **4.5 Custom human-voice integration path** — config-driven custom embeddings / reference audio /
