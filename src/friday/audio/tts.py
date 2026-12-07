@@ -142,13 +142,15 @@ class TTSEngine:
         speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
         return self.neural_engine.synthesize(clean_text, speed=speed)
 
-    def synthesize_multilingual(self, text: str, response_lang=None) -> np.ndarray | None:
+    def synthesize_multilingual(self, text: str, response_lang=None, *, speed: float | None = None, style: Optional[str] = None) -> np.ndarray | None:
         """Synthesize ``text`` for English / Hindi / Hinglish without playback.
 
         Uses the Libra-TTS MLX backend (Libra Nina voice) shared across English,
         Hindi and Hinglish. Returns ``None`` on unavailability/failure so callers
         fall back to text. The displayed response and stored memory are never
         modified.
+
+        ``style`` selects a supported Libra-TTS emotional delivery.
         """
         from friday.audio.multilingual import MultilingualTTS
 
@@ -159,16 +161,19 @@ class TTSEngine:
             from friday.language_detection import detect_response_language
 
             response_lang = detect_response_language(clean_text)
-        return MultilingualTTS().synthesize(clean_text, response_lang)
+        return MultilingualTTS().synthesize(clean_text, response_lang, speed=speed, style=style)
 
-    def speak_multilingual(self, text: str, response_lang=None) -> bool:
+    def speak_multilingual(self, text: str, response_lang=None, *, speed: float | None = None, style: Optional[str] = None) -> bool:
         """Synthesize and play ``text`` with language-aware phonemization.
 
         Uses the Libra Nina engine (``voice_manager.neural_libra_nina``) for
         playback so the same Libra Nina voice is heard across English, Hindi and
         Hinglish, never the shared Hinata/Kokoro engine.
+
+        ``style`` selects a supported Libra-TTS emotional delivery (warm,
+        cheerful, calm, serious, tender, whispering, ...).
         """
-        samples = self.synthesize_multilingual(text, response_lang)
+        samples = self.synthesize_multilingual(text, response_lang, speed=speed, style=style)
         if samples is None:
             return False
         return self.voice_manager.neural_libra_nina.play_samples(samples)

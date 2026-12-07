@@ -337,18 +337,40 @@ class LibraTTSEngine:
         speed: Optional[float] = None,
         voice: Optional[str] = None,
         lang: Optional[str] = None,
+        style: Optional[str] = None,
     ) -> Optional[np.ndarray]:
         """Synthesize text into raw float32 audio samples at 24kHz.
 
-        ``lang`` selects the espeak-ng phonemization language (e.g. ``"en"``,
+        ``lang`` selects the Libra-TTS phonemization language (e.g. ``"en"``,
         ``"hi"``). When ``None`` the engine default (``self.lang``, English) is
         used.
+
+        ``speed`` maps to the backend ``pace`` (``slow``/``fast`` around the
+        baseline 1.0; near-normal uses the default pace). ``style`` selects a
+        supported Libra-TTS emotional delivery (warm, cheerful, calm, serious,
+        tender, whispering, ...). Unsupported styles are ignored (never
+        fabricated).
         """
         if not self._ensure_loaded():
             return None
 
         target_voice = voice if voice is not None else self.VOICE_NAME
         target_lang = self._resolve_lang(lang or self.lang)
+        target_pace = None
+        target_style = style
+        if speed is not None:
+            try:
+                sp = float(speed)
+            except (TypeError, ValueError):
+                sp = 1.0
+            if sp < 0.9:
+                target_pace = "slow"
+                if target_style is None:
+                    target_style = "calm"
+            elif sp > 1.1:
+                target_pace = "fast"
+                if target_style is None:
+                    target_style = "cheerful"
 
         try:
             with self._synthesis_lock:
@@ -356,12 +378,31 @@ class LibraTTSEngine:
                     text,
                     voice=target_voice,
                     lang=target_lang,
+                    pace=target_pace,
+                    style=target_style,
                 )
-            self.sample_rate = int(getattr(self._tts, "sample_rate", self._tts.cfg.sample_rate))
-            return np.asarray(samples, dtype=np.float32)
+        except ValueError as e:
+            # Unsupported style/pace (e.g. unknown style name): ignore the
+            # unsupported control rather than fabricating it, and retry with
+            # the default delivery so synthesis still succeeds.
+            logger.warning("Ignoring unsupported TTS control (%s); retrying with default delivery.", e)
+            try:
+                with self._synthesis_lock:
+                    samples = self._tts.synthesize(
+                        text,
+                        voice=target_voice,
+                        lang=target_lang,
+                        pace=None,
+                        style=None,
+                    )
+            except Exception as e2:
+                logger.error("Libra-TTS synthesis failed: %s", type(e2).__name__)
+                return None
         except Exception as e:
             logger.error("Libra-TTS synthesis failed: %s", type(e).__name__)
             return None
+        self.sample_rate = int(getattr(self._tts, "sample_rate", self._tts.cfg.sample_rate))
+        return np.asarray(samples, dtype=np.float32)
 
     def play_samples(
         self,
@@ -407,6 +448,7 @@ class LibraTTSEngine:
         text: str,
         speed: Optional[float] = None,
         voice: Optional[str] = None,
+        style: Optional[str] = None,
     ) -> bool:
         """Synthesize and play text via the Libra Nina neural engine.
 
@@ -415,10 +457,16 @@ class LibraTTSEngine:
         ``voice`` is accepted for API compatibility but Nina (``self.VOICE_NAME``)
         is always used, since ``LibraTTS`` does not recognize profile ids such as
         "libra-nina" as voice names.
+
+        ``style`` selects a supported Libra-TTS emotional delivery (warm,
+        cheerful, calm, serious, tender, whispering, ...). Unsupported styles
+        are ignored.
         """
         with self._playback_lock:
             generation = self._playback_generation
-        samples = self.synthesize(text, speed=speed, voice=self.VOICE_NAME)
+        samples = self.synthesize(
+            text, speed=speed, voice=self.VOICE_NAME, style=style
+        )
         if samples is None:
             return False
         return self.play_samples(samples, generation=generation)

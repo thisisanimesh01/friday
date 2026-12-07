@@ -97,17 +97,26 @@ def test_math_symbols_converted_not_dropped():
 
 
 def test_english_path_unchanged():
-    # English must keep the approved behavior (no Devanagari conversion).
+    # English keeps the approved behavior (no Devanagari conversion, numerals
+    # not expanded) and gains pause tags for improved rhythm.
     out = speech_normalize("Hello, I am Friday.", Language.ENGLISH)
-    assert out == "Hello, I am Friday."
+    assert out == "Hello<short pause> I am Friday. <long pause>"
+    assert "नमस्ते" not in out
     # English numerals are not expanded on the English path.
-    assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats."
+    assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats. <long pause>"
 
 
-def test_hinglish_normalized_to_devanagari_with_pauses():
+def test_hinglish_preserves_latin_not_devanagari():
+    # Hinglish keeps its mixed-script Latin character: English words preserved,
+    # Romanized Hindi NOT converted to Devanagari (no pure-Hindi conversion).
     out = speech_normalize("Mera pasandida rang kaala hai।", Language.HINGLISH)
-    assert "मेरा" in out and "काला" in out
+    assert "Mera" in out and "pasandida" in out and "rang" in out
+    assert "kaala" in out and "hai" in out
+    # No Devanagari conversion of Romanized Hindi words.
+    assert "मेरा" not in out and "काला" not in out
+    # Danda converted to a pause tag, not spoken.
     assert "।" not in out
+    assert "<long pause>" in out
 
 
 def test_displayed_text_not_mutated():

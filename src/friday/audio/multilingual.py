@@ -25,10 +25,14 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from friday.audio.engines.neural import LibraTTSEngine
 
 from friday.language_config import active_stt_language
 from friday.language_detection import Language, detect_language
@@ -50,6 +54,10 @@ HINDI_VOICE_CANDIDATES = ("hf_beta", "hf_alpha")
 
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _LATIN = re.compile(r"[A-Za-z]")
+# Devanagari sentence danda / double danda (used by Hinglish text that carries
+# them); converted to pause tags, never spoken.
+_DANDA = "\u0964"
+_DOUBLE_DANDA = "\u0965"
 # Scripts the existing espeak-ng/Kokoro path can phonemize for our supported
 # languages. Text dominated by other scripts (e.g. Arabic/Urdu) is not
 # synthesized (honest text fallback) rather than spending unbounded time.
@@ -108,6 +116,72 @@ _ROMANIZED_RE = re.compile(
     r"\b(" + "|".join(sorted(_ROMANIZED_HI, key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
+
+# Pause tags supported by the Libra-TTS backend (see cfg.tags). Used to improve
+# rhythm and conversational phrasing without fabricating unsupported prosody.
+_SHORT_PAUSE = "<short pause>"
+_LONG_PAUSE = "<long pause>"
+
+# Sentence-terminating punctuation → long pause; commas → short pause. Applied
+# only to Latin-script (English / Hinglish) speech text. Devanagari danda
+# (। ॥) is also converted to a pause so Hinglish text that carries it reads
+# with natural breaks. Devanagari text keeps its existing danda handling in
+# hindi_normalization.
+_SENT_END_RE = re.compile(r"([.!?।॥])\s*")
+_COMMA_RE = re.compile(r",")
+
+
+# Shared Libra-TTS MLX engine (model loaded once, reused across calls). Without
+# this, every MultilingualTTS() constructed a fresh LibraTTSEngine and reloaded
+# the ~1 GB MLX model on every synthesis (~5 s of the ~13 s turn latency).
+_SHARED_LIBRA_ENGINE: Optional["LibraTTSEngine"] = None
+_SHARED_LIBRA_LOCK = threading.Lock()
+
+
+def _get_shared_libra_engine():
+    """Return a lazily-created, shared LibraTTSEngine (model loaded once)."""
+    from friday.audio.engines.neural import LibraTTSEngine
+
+    global _SHARED_LIBRA_ENGINE
+    if _SHARED_LIBRA_ENGINE is None:
+        with _SHARED_LIBRA_LOCK:
+            if _SHARED_LIBRA_ENGINE is None:
+                _SHARED_LIBRA_ENGINE = LibraTTSEngine()
+    return _SHARED_LIBRA_ENGINE
+
+
+def _latin_pause_tags(text: str) -> str:
+    """Convert Latin-script sentence punctuation to Libra-TTS pause tags.
+
+    Improves rhythm/conversational phrasing for English and Hinglish without
+    fabricating unsupported emotion/prosody. English abbreviations should be
+    expanded before this runs so stray periods are sentence terminators.
+    Devanagari danda (। ॥) is replaced by a pause tag (not kept, so the
+    phonemizer never tries to speak it).
+    """
+    if not text:
+        return text
+    out = _SENT_END_RE.sub(lambda m: m.group(1) + " " + _LONG_PAUSE + " ", text)
+    out = out.replace(_DANDA, " " + _LONG_PAUSE + " ")
+    out = out.replace(_DOUBLE_DANDA, " " + _LONG_PAUSE + " ")
+    out = _COMMA_RE.sub(_SHORT_PAUSE + " ", out)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
+
+
+def _latin_speech_normalize(text: str) -> str:
+    """Speech-only normalization for Latin-script text (English / Hinglish).
+
+    Expands abbreviations, adds pause tags, and collapses whitespace. It does
+    NOT convert Romanized Hindi to Devanagari — Hinglish keeps its mixed-script
+    character and English words are preserved, which is what makes Hinglish
+    sound natural rather than like pure Hindi.
+    """
+    if not text:
+        return ""
+    out = expand_abbrev(text)
+    out = _latin_pause_tags(out)
+    return out
 
 
 def has_devanagari(text: str) -> bool:
@@ -185,19 +259,36 @@ def speech_normalize(text: str, response_lang: Language | str) -> str:
     Never mutates the input's displayed form or stored memory — callers keep the
     original response text for display/storage and pass this only to the TTS.
 
-    English keeps the approved path unchanged (abbreviation expansion + whitespace
-    collapse). Hindi / Hinglish / mixed responses additionally run the H.5 Hindi
-    speech normalization (danda pauses, numerals, currency, markdown, emoji).
+    English keeps the approved path unchanged (abbreviation expansion + pause
+    tags + whitespace collapse). Hindi (Devanagari) runs the H.5 Hindi speech
+    normalization (danda pauses, numerals, currency, markdown, emoji). Hinglish
+    and mixed responses keep their Latin script: Romanized Hindi words are NOT
+    converted to Devanagari, so English words are preserved and Hinglish sounds
+    like natural code-switched speech rather than pure Hindi. The dominant
+    script decides the path for mixed responses.
     """
     if not text:
         return ""
     lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-    if lang in (Language.HINDI.value, Language.HINGLISH.value, Language.MIXED.value):
+    if lang == Language.HINDI.value:
         from friday.audio.hindi_normalization import normalize_hindi_for_speech
 
         out, _ = romanized_to_devanagari(text)
         return normalize_hindi_for_speech(out)
+    if lang == Language.HINGLISH.value:
+        return _latin_speech_normalize(text)
+    if lang == Language.MIXED.value:
+        dev = len(_DEVANAGARI.findall(text or ""))
+        lat = len(_LATIN.findall(text or ""))
+        if dev >= lat and dev > 0:
+            from friday.audio.hindi_normalization import normalize_hindi_for_speech
+
+            out, _ = romanized_to_devanagari(text)
+            return normalize_hindi_for_speech(out)
+        return _latin_speech_normalize(text)
+    # English (and any other): approved path unchanged.
     out = expand_abbrev(text)
+    out = _latin_pause_tags(out)
     out = re.sub(r"\s+", " ", out).strip()
     return out
 
@@ -211,11 +302,17 @@ class TTSSegment:
 
 
 def _primary_tts_lang(text: str, response_lang: Language | str) -> str:
-    """Choose one synthesis language for the whole response (no switching)."""
+    """Choose one synthesis language for the whole response (no switching).
+
+    Hinglish (Romanized Hindi, Latin script) is read as ``en`` so English words
+    are preserved and Nina reads the Romanized Hindi words as natural code
+    switching. Devanagari Hindi is read as ``hi``. Mixed responses follow the
+    dominant script.
+    """
     lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-    if lang == Language.ENGLISH.value:
+    if lang == Language.ENGLISH.value or lang == Language.HINGLISH.value:
         return TTS_LANG_EN
-    if lang in (Language.HINDI.value, Language.HINGLISH.value):
+    if lang == Language.HINDI.value:
         return TTS_LANG_HI
     # Mixed: use Devanagari if it dominates the letters, else English.
     dev = len(_DEVANAGARI.findall(text))
@@ -240,6 +337,8 @@ def plan_tts_segments(text: str, response_lang: Language | str) -> list[TTSSegme
 def tts_language_for_response(response_lang: Language | str) -> str:
     """Return the *primary* TTS language for a response (for reporting)."""
     lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+    if lang == Language.HINGLISH.value:
+        return TTS_LANG_EN
     return TTS_LANG_HI if lang in (Language.HINDI.value, Language.MIXED.value) else TTS_LANG_EN
 
 
@@ -273,14 +372,13 @@ class MultilingualTTS:
     """
 
     def __init__(self, engine=None, *, gap_ms: int = 120):
-        from friday.audio.engines.neural import LibraTTSEngine
-
         # A caller-supplied engine is used as-is (a dummy / missing engine means
-        # "no usable backend" → honest None). Otherwise default to Libra-TTS Nina.
+        # "no usable backend" → honest None). Otherwise default to the shared
+        # Libra-TTS Nina engine so the MLX model loads once and is reused.
         if engine is not None:
             self.engine = engine
         else:
-            self.engine = LibraTTSEngine()
+            self.engine = _get_shared_libra_engine()
         self.gap_ms = max(0, int(gap_ms))
 
     def is_available(self) -> bool:
@@ -299,14 +397,20 @@ class MultilingualTTS:
         response_lang: Language | str = Language.ENGLISH,
         *,
         speed: float | None = None,
+        style: Optional[str] = None,
     ) -> Optional[np.ndarray]:
         """Synthesize ``text`` to float32 samples with Libra Nina, or ``None``.
 
-        English uses ``lang="en"``; Hindi and Hinglish/mixed responses use
-        ``lang="hi"`` after speech-only Devanagari normalization. The same Nina
-        voice is used for all languages. Hinglish is synthesized as real audio
-        (not a text fallback); callers that prefer text output can still ignore
-        the returned samples.
+        English and Hinglish (Romanized, Latin script) use ``lang="en"`` so
+        English words are preserved and Hinglish sounds like natural code
+        switching. Hindi (Devanagari) and devanagari-dominant mixed responses
+        use ``lang="hi"``. The same Nina voice is used for all languages.
+        Hinglish is synthesized as real audio (not a text fallback); callers
+        that prefer text output can still ignore the returned samples.
+
+        ``style`` selects a supported Libra-TTS emotional delivery (warm,
+        cheerful, calm, serious, tender, whispering, ...). Unsupported styles
+        are ignored.
         """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
@@ -318,7 +422,15 @@ class MultilingualTTS:
         if not self.is_available():
             return None
         lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-        tts_lang = "en" if lang == Language.ENGLISH.value else "hi"
+        if lang == Language.HINDI.value:
+            tts_lang = "hi"
+        elif lang == Language.MIXED.value:
+            dev = len(_DEVANAGARI.findall(text or ""))
+            lat = len(_LATIN.findall(text or ""))
+            tts_lang = "hi" if dev >= lat and dev > 0 else "en"
+        else:
+            # English or Hinglish: Latin script, English phonemization.
+            tts_lang = "en"
         normalized = speech_normalize(text, response_lang)
         if not normalized or not normalized.strip():
             return None
@@ -327,15 +439,16 @@ class MultilingualTTS:
             voice=self.engine.VOICE_NAME,
             lang=tts_lang,
             speed=speed,
+            style=style,
         )
         return samples
 
-    def synthesize_segment(self, text: str, lang: str, *, speed: float | None = None):
+    def synthesize_segment(self, text: str, lang: str, *, speed: float | None = None, style: Optional[str] = None):
         """Synthesize one pre-planned segment (used by streaming paths)."""
         if not self.is_available():
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed
-        tts_lang = "en" if lang == Language.ENGLISH.value else "hi"
+        tts_lang = "hi" if lang == Language.HINDI.value else "en"
         return self.engine.synthesize(
-            text, voice=self.engine.VOICE_NAME, lang=tts_lang, speed=target_speed
+            text, voice=self.engine.VOICE_NAME, lang=tts_lang, speed=target_speed, style=style
         )

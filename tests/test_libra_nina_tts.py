@@ -194,7 +194,7 @@ class TestVoiceManagerLibraNinaRouting:
         playback) so no physical audio device is activated.
         """
         self.libra_nina_engine.synthesize = (
-            lambda text, speed=None, voice=None, lang=None: np.full(2400, 0.5, dtype=np.float32)
+            lambda text, speed=None, voice=None, lang=None, style=None: np.full(2400, 0.5, dtype=np.float32)
         )
         calls = []
 

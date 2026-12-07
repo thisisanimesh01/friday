@@ -41,7 +41,7 @@ class _FakeLibra:
     def is_available(self):
         return True
 
-    def synthesize(self, text, voice=None, lang="en", speed=None):
+    def synthesize(self, text, voice=None, lang="en", speed=None, style=None):
         return np.zeros(2400, dtype=np.float32)
 
 
