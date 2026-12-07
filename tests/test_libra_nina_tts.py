@@ -102,6 +102,10 @@ class TestLibraNinaSynthesis:
         assert info.sample_rate == 24000
 
 
+@pytest.mark.skipif(
+    not _libra_nina_engine_available(),
+    reason="Libra-Nina model assets not available on this machine",
+)
 class TestLibraNinaPlaybackRepair:
     """Regression tests for the silent-audio repair: speak() must actually play."""
 
@@ -165,6 +169,10 @@ class TestLibraNinaPlaybackRepair:
         assert (data != 0).any()
 
 
+@pytest.mark.skipif(
+    not _libra_nina_engine_available(),
+    reason="Libra-Nina model assets not available on this machine",
+)
 class TestVoiceManagerLibraNinaRouting:
     """Test that voice manager routes libra-nina to the correct engine."""
 
