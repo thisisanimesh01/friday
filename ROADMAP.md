@@ -359,7 +359,9 @@ await authorization; do not begin).**
 *new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
 only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
 consolidation — MERGED (PR #221; merge 68cd839); 4.3 Voice candidate evaluation & audition prep —
-IMPLEMENTED (PR pending; listening approval pending user); 4.4 Advanced Hinglish STT — IMPLEMENTED (draft PR
-pending); Phase 4 = 4/6 on merge.** 4.5–4.6 not started. The 75-counter is
-deliberately unchanged until Phase 4 is authorized and merged; this note documents the proposed Phase 4 scope
-separately so the historical 20/75 accounting is never rewritten.
+IMPLEMENTED (PR pending; listening approval pending user); 4.4 Advanced Hinglish STT — MERGED (PR
+#226 merged; merge a5d89b8); 4.5 — deferred, not started; 4.6 Voice Safety & Privacy — IMPLEMENTED
+(draft PR #227, unmerged for review; Libra-TTS Nina unified female voice across EN/HI/Hinglish,
+confidence-aware action dispatch, VAD, conservative normalization). 4 = 4/6 on merge.** 4.5–4.6 not
+started. The 75-counter is deliberately unchanged until Phase 4 is authorized and merged; this note
+documents the proposed Phase 4 scope separately so the historical 20/75 accounting is never rewritten.

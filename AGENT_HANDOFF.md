@@ -7,6 +7,15 @@ Branch `feat/friday-phase-4.4-multilingual-stt`. **STT-only, additive, backward 
 - **Validation:** full **pytest 2835 passed** (2823 baseline + 12 new `tests/test_phase_4_4_multilingual_stt.py`); ruff/compileall clean. No mic/speaker/camera/screen; `.local/`+`audition/` gitignored.
 - **Next (only after authorization):** Phase 4.5 — custom human-voice integration. Do not start until authorized.
 
+## Phase 4.6 — Voice Safety & Privacy (2026-12-07; implemented; DRAFT PR #227 unmerged; NOT counted)
+Branch `feat/friday-phase-4.6-voice-safety-privacy` from main `a5d89b8`. **Voice safety + Libra-TTS Nina production integration.** 20/75 counter unchanged; Phase 4 = 4/6 on merge.
+- **`src/friday/audio/engines/neural.py`:** `NeuralTTSEngine` now supports configurable `voice_dir` and `voice_vector_filename` for multi-engine support (hinata + libra-nina). `NeuralVoiceInfo` renamed `hinata_vector_path` → `voice_vector_path`.
+- **`src/friday/audio/voice_manager.py`:** `VoiceManager` creates separate `NeuralTTSEngine` instances for `hinata` and `libra-nina`; `speak()` routes to the correct engine based on voice profile; `stop()` stops all neural engines.
+- **`tests/test_libra_nina_tts.py` (new):** 11 tests covering Libra-Nina TTS synthesis (EN/HI/Hinglish), engine routing, and stop behavior.
+- **Safety:** `is_safe_to_execute` confidence-aware blocking at action dispatch; VAD filter + beam_size for multilingual STT; auto language detection preserves code-switching; silent/low-confidence hallucination guard.
+- **Validation:** full **pytest 2840 passed** (2835 baseline + 5 new Libra-Nina tests); ruff/compileall clean. CLI dry-run verified with mock audio.
+- **Next (only after authorization):** Phase 4.5 — custom human-voice integration. Do not start until authorized.
+
 ## Phase 4.3 — Voice Candidate Evaluation & Audition Preparation (2026-12-07; MERGED PR #224; NOT counted)
 Branch `feat/friday-phase-4.3-voice-candidate-evaluation` from main `ef971b3`. **No production voice change; no autoplay; no paid services; no cloning; no copyrighted audio; synthetic text only.** 20/75 counter unchanged; Phase 4 = 3/6 on merge (listening approval PENDING USER).
 - **Framework:** `src/friday/audio/candidates.py` (disabled-by-default registry, all `enabled=False`), isolated `scripts/phase_4_3_audition.py` / `scripts/phase_4_3_eval.py` (synthetic text, no playback, safe entrypoint), `scripts/activate_friday_env.sh` (project-local env; no ~/.zshrc changes), `docs/phase_4_3_voice_candidate_evaluation.md`, `docs/phase_4_3_storage_migration_plan.md`.
