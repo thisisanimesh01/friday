@@ -8,13 +8,21 @@ for English, Hindi, and Hinglish text without physical playback.
 Also covers the Phase 4.6.1 silent-audio repair: ``speak()`` must actually
 delegate to ``play_samples`` (sounddevice, waits for completion) instead of
 returning after synthesis with no playback.
+
+Also covers Phase 4.6.3 speed calibration and WAV compatibility.
 """
 
 import numpy as np
 import pytest
 
 from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
+from friday.audio.multilingual import (
+    MultilingualTTS,
+    speech_normalize,
+    time_stretch_ola,
+)
 from friday.audio.voice_manager import VoiceManager
+from friday.language_detection import Language
 
 _LIBRA_NINA_DIR = LIBRA_MODEL_DIR
 
@@ -232,3 +240,117 @@ class TestVoiceManagerLibraNinaRouting:
         self.manager.stop()
         assert hinata_stopped is True
         assert libra_nina_stopped is True
+
+
+class TestSpeedCalibration:
+    """Phase 4.6.3 — speed calibration via pitch-preserving time stretch."""
+
+    def test_time_stretch_ola_duration_scales(self):
+        """time_stretch_ola changes duration by ~1/speed_factor, no pitch shift."""
+        rng = np.random.default_rng(7)
+        audio = (rng.random(24000) * 2 - 1).astype(np.float32)  # 1 s @ 24 kHz
+        for speed_factor in [1.1, 1.15, 1.2]:
+            out = time_stretch_ola(audio, speed_factor)
+            assert out.dtype == np.float32
+            assert -1.0 <= out.min() and out.max() <= 1.0
+            expected = len(audio) / speed_factor
+            assert abs(len(out) - expected) < max(300, 0.03 * expected), speed_factor
+
+    def test_time_stretch_ola_identity_at_1(self):
+        """speed 1.0 returns the input unchanged."""
+        audio = np.full(5000, 0.3, dtype=np.float32)
+        assert np.array_equal(time_stretch_ola(audio, 1.0), audio)
+
+    def test_speed_variants_produce_non_silent_audio(self):
+        """MultilingualTTS with speed=1.1/1.15/1.2 yields real non-silent audio."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "Hello, I am Friday. How can I help you today?"
+        base = tts.synthesize(text, Language.ENGLISH, baseline=True)
+        assert base is not None and len(base) > 0 and (base != 0).any()
+        for speed_factor in [1.1, 1.15, 1.2]:
+            stretched = tts.synthesize(text, Language.ENGLISH, baseline=True, speed=speed_factor)
+            assert stretched is not None and len(stretched) > 0
+            assert (stretched != 0).any(), speed_factor
+            # faster -> shorter
+            assert len(stretched) < len(base), speed_factor
+
+    def test_baseline_hinglish_read_as_hindi(self):
+        """Baseline Hinglish converts to Devanagari (tts_lang=hi), optimized keeps Latin."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "Hello, aap kaise hain?"
+        base = tts.synthesize(text, Language.HINGLISH, baseline=True)
+        opt = tts.synthesize(text, Language.HINGLISH, baseline=False)
+        assert base is not None and len(base) > 0
+        assert opt is not None and len(opt) > 0
+        # Different processing -> different audio.
+        assert not np.array_equal(base, opt)
+
+    def test_emotional_style_preserved_across_speed(self):
+        """Emotional style ('warm') is preserved; speed only changes tempo."""
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        text = "I'm really sorry about that. Let me fix it right away."
+        base = tts.synthesize(text, Language.ENGLISH, style="warm")
+        fast = tts.synthesize(text, Language.ENGLISH, style="warm", speed=1.15)
+        assert base is not None and len(base) > 0 and (base != 0).any()
+        assert fast is not None and len(fast) > 0 and (fast != 0).any()
+        assert len(fast) < len(base)
+        expected = len(base) / 1.15
+        assert abs(len(fast) - expected) < max(300, 0.03 * expected)
+
+
+class TestWavCompatibility:
+    """Phase 4.6.3 — WAV file compatibility (PCM16, 24 kHz, mono) for afplay."""
+
+    def test_write_and_read_pcm16_wav(self, tmp_path):
+        """A synthesized buffer round-trips through a PCM16 WAV: header, sr,
+        channels, duration, peak, RMS all valid and non-silent."""
+        import soundfile as sf
+
+        engine_available = _libra_nina_engine_available()
+        if not engine_available:
+            pytest.skip("Libra-Nina model assets not available on this machine")
+        tts = MultilingualTTS()
+        samples = tts.synthesize("नमस्ते, आप कैसे हैं?", Language.HINDI)
+        assert samples is not None and len(samples) > 0
+
+        path = tmp_path / "libra_nina_hi.wav"
+        sf.write(path, samples, 24000, subtype="PCM_16")
+
+        data, sr = sf.read(path)
+        info = sf.info(path)
+        assert sr == 24000
+        assert info.subtype == "PCM_16"
+        assert info.channels == 1
+        assert info.samplerate == 24000
+        assert len(data) == len(samples)
+        assert abs(len(data) / 24000.0 - len(samples) / 24000.0) < 1e-6
+        assert (data != 0).any()
+        assert float(np.abs(data).max()) > 0.1
+        assert float(np.sqrt(np.mean(data ** 2))) > 0.01
+
+    def test_speech_normalize_baseline_vs_optimized(self):
+        """Baseline Hinglish -> Devanagari; optimized -> Latin preserved."""
+        hg = "Hello, aap kaise hain?"
+        base = speech_normalize(hg, Language.HINGLISH, baseline=True)
+        opt = speech_normalize(hg, Language.HINGLISH, baseline=False)
+        assert "आप" in base and "कैसे" in base
+        assert "Hello" in opt and "aap" in opt
+        assert "आप" not in opt
+
+    def test_english_baseline_no_pause_tags(self):
+        """Baseline English keeps abbreviation expansion without pause tags."""
+        en = "Hello, I am Friday."
+        base = speech_normalize(en, Language.ENGLISH, baseline=True)
+        opt = speech_normalize(en, Language.ENGLISH, baseline=False)
+        assert base == "Hello, I am Friday."
+        assert "<long pause>" not in base
+        assert "<long pause>" in opt

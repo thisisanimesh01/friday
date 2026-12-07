@@ -184,6 +184,74 @@ def _latin_speech_normalize(text: str) -> str:
     return out
 
 
+def _baseline_speech_normalize(text: str, lang: str) -> str:
+    """Baseline (4.6.1) speech-only normalization.
+
+    Hinglish / mixed responses are converted to Devanagari for speech only and
+    read as Hindi. English keeps abbreviation expansion without pause tags.
+    Never mutates the displayed form or stored memory.
+    """
+    if lang == Language.HINDI.value or lang == Language.HINGLISH.value:
+        from friday.audio.hindi_normalization import normalize_hindi_for_speech
+
+        out, _ = romanized_to_devanagari(text)
+        return normalize_hindi_for_speech(out)
+    if lang == Language.MIXED.value:
+        dev = len(_DEVANAGARI.findall(text or ""))
+        lat = len(_LATIN.findall(text or ""))
+        if dev >= lat and dev > 0:
+            from friday.audio.hindi_normalization import normalize_hindi_for_speech
+
+            out, _ = romanized_to_devanagari(text)
+            return normalize_hindi_for_speech(out)
+    out = expand_abbrev(text)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
+
+
+def time_stretch_ola(samples: np.ndarray, speed_factor: float) -> np.ndarray:
+    """Pitch-preserving time stretch via overlap-add (OLA).
+
+    Changes duration without changing pitch, so speaker identity, pronunciation
+    and emotional style are preserved; only the tempo changes.
+    ``speed_factor > 1`` shortens the audio (faster); ``speed_factor < 1``
+    lengthens it (slower); ``speed_factor == 1`` returns the input unchanged.
+
+    Implemented in pure numpy (no scipy/librosa dependency) so it works on
+    Apple Silicon without extra installs.
+    """
+    if speed_factor == 1.0 or samples.size == 0:
+        return samples
+    samples = np.asarray(samples, dtype=np.float32)
+    n = len(samples)
+    frame_size = 1024
+    analysis_hop = 256
+    synthesis_hop = max(1, int(round(analysis_hop / speed_factor)))
+    window = np.hanning(frame_size).astype(np.float32)
+
+    n_frames = max(1, (n - frame_size) // analysis_hop + 1)
+    frames = np.empty((n_frames, frame_size), dtype=np.float32)
+    for i in range(n_frames):
+        start = i * analysis_hop
+        frames[i] = samples[start:start + frame_size] * window
+
+    out_len = (n_frames - 1) * synthesis_hop + frame_size
+    out = np.zeros(out_len, dtype=np.float32)
+    for i in range(n_frames):
+        start = i * synthesis_hop
+        out[start:start + frame_size] += frames[i] * window
+
+    w2 = window * window
+    norm = np.zeros(out_len, dtype=np.float32)
+    for i in range(n_frames):
+        start = i * synthesis_hop
+        norm[start:start + frame_size] += w2
+    norm[norm < 1e-6] = 1.0
+    out = out / norm
+
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+
 def has_devanagari(text: str) -> bool:
     """Return True if ``text`` contains any Devanagari character."""
     return bool(_DEVANAGARI.search(text or ""))
@@ -253,23 +321,28 @@ def romanized_to_devanagari(text: str) -> tuple[str, int]:
     return _ROMANIZED_RE.sub(_sub, text), count
 
 
-def speech_normalize(text: str, response_lang: Language | str) -> str:
+def speech_normalize(
+    text: str, response_lang: Language | str, *, baseline: bool = False
+) -> str:
     """Bounded, speech-only normalization of ``text`` for synthesis.
 
     Never mutates the input's displayed form or stored memory — callers keep the
     original response text for display/storage and pass this only to the TTS.
 
-    English keeps the approved path unchanged (abbreviation expansion + pause
-    tags + whitespace collapse). Hindi (Devanagari) runs the H.5 Hindi speech
-    normalization (danda pauses, numerals, currency, markdown, emoji). Hinglish
-    and mixed responses keep their Latin script: Romanized Hindi words are NOT
-    converted to Devanagari, so English words are preserved and Hinglish sounds
-    like natural code-switched speech rather than pure Hindi. The dominant
-    script decides the path for mixed responses.
+    With ``baseline=False`` (optimized, 4.6.2): English and Hinglish keep their
+    Latin script (English words preserved, Romanized Hindi read as natural
+    code-switching) and gain pause tags for rhythm. Hindi (Devanagari) uses the
+    H.5 normalization. Mixed responses follow the dominant script.
+
+    With ``baseline=True`` (4.6.1): Hinglish / mixed responses are converted to
+    Devanagari for speech only and read as Hindi (pure-Hindi sound). English
+    keeps abbreviation expansion without pause tags.
     """
     if not text:
         return ""
     lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
+    if baseline:
+        return _baseline_speech_normalize(text, lang)
     if lang == Language.HINDI.value:
         from friday.audio.hindi_normalization import normalize_hindi_for_speech
 
@@ -286,7 +359,7 @@ def speech_normalize(text: str, response_lang: Language | str) -> str:
             out, _ = romanized_to_devanagari(text)
             return normalize_hindi_for_speech(out)
         return _latin_speech_normalize(text)
-    # English (and any other): approved path unchanged.
+    # English (and any other): optimized path with pause tags.
     out = expand_abbrev(text)
     out = _latin_pause_tags(out)
     out = re.sub(r"\s+", " ", out).strip()
@@ -398,6 +471,7 @@ class MultilingualTTS:
         *,
         speed: float | None = None,
         style: Optional[str] = None,
+        baseline: bool = False,
     ) -> Optional[np.ndarray]:
         """Synthesize ``text`` to float32 samples with Libra Nina, or ``None``.
 
@@ -410,7 +484,15 @@ class MultilingualTTS:
 
         ``style`` selects a supported Libra-TTS emotional delivery (warm,
         cheerful, calm, serious, tender, whispering, ...). Unsupported styles
-        are ignored.
+        are ignored; the emotional style is never changed merely to alter speed.
+
+        ``speed`` applies pitch-preserving time stretching (overlap-add) after
+        synthesis, so pitch, speaker identity, pronunciation and emotional style
+        are preserved while only the tempo changes. ``speed_factor > 1`` is
+        faster; ``speed_factor == 1`` (or None) is baseline speed.
+
+        ``baseline`` restores the 4.6.1 normalization (Hinglish converted to
+        Devanagari and read as Hindi; English without pause tags).
         """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
         # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
@@ -421,34 +503,53 @@ class MultilingualTTS:
             return None
         if not self.is_available():
             return None
-        lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-        if lang == Language.HINDI.value:
-            tts_lang = "hi"
-        elif lang == Language.MIXED.value:
-            dev = len(_DEVANAGARI.findall(text or ""))
-            lat = len(_LATIN.findall(text or ""))
-            tts_lang = "hi" if dev >= lat and dev > 0 else "en"
-        else:
-            # English or Hinglish: Latin script, English phonemization.
-            tts_lang = "en"
-        normalized = speech_normalize(text, response_lang)
+        # Normalize first (honors baseline vs optimized), then choose the
+        # phonemization language from the *normalized* script so that baseline
+        # Hinglish (converted to Devanagari) is read as Hindi while optimized
+        # Hinglish (kept in Latin) is read as English.
+        normalized = speech_normalize(text, response_lang, baseline=baseline)
         if not normalized or not normalized.strip():
             return None
+        tts_lang = "hi" if _DEVANAGARI.search(normalized) else "en"
+        # Synthesize at baseline speed with the requested emotional style.
+        # ``speed`` is NOT passed to the backend because Libra-TTS pace requires
+        # a style and would alter the emotional delivery. Instead we stretch in
+        # the time domain to preserve pitch and style.
         samples = self.engine.synthesize(
             normalized,
             voice=self.engine.VOICE_NAME,
             lang=tts_lang,
-            speed=speed,
             style=style,
         )
+        if samples is None:
+            return None
+        target_speed = float(speed) if speed is not None else 1.0
+        if target_speed != 1.0:
+            samples = time_stretch_ola(samples, target_speed)
         return samples
 
-    def synthesize_segment(self, text: str, lang: str, *, speed: float | None = None, style: Optional[str] = None):
+    def synthesize_segment(
+        self,
+        text: str,
+        lang: str,
+        *,
+        speed: float | None = None,
+        style: Optional[str] = None,
+        baseline: bool = False,
+    ):
         """Synthesize one pre-planned segment (used by streaming paths)."""
         if not self.is_available():
             return None
         target_speed = float(speed) if speed is not None else self.approved_speed
         tts_lang = "hi" if lang == Language.HINDI.value else "en"
-        return self.engine.synthesize(
-            text, voice=self.engine.VOICE_NAME, lang=tts_lang, speed=target_speed, style=style
+        samples = self.engine.synthesize(
+            text,
+            voice=self.engine.VOICE_NAME,
+            lang=tts_lang,
+            style=style,
         )
+        if samples is None:
+            return None
+        if target_speed != 1.0:
+            samples = time_stretch_ola(samples, target_speed)
+        return samples

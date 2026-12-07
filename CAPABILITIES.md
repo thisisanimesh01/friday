@@ -113,8 +113,6 @@ Custom human-voice training is deferred; Phase 5 is not started.
 
 ## Phase 4.6 — Voice Safety & Privacy (draft PR #227, unmerged)
 
-## Phase 4.6 — Voice Safety & Privacy (draft PR #227, unmerged)
-
 ### 4.6.1 — Final Production Voice Integration (implemented; draft PR #227 unmerged)
 
 - **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge.
@@ -126,7 +124,7 @@ Custom human-voice training is deferred; Phase 5 is not started.
 ### 4.6.2 — Voice Naturalness & Hinglish Optimization (implemented; draft PR #227 unmerged)
 
 - **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge. User first evaluation: 67/100 (Naturalness 6/10, Female voice 8/10, English 9/10, Hindi 7/10, Hinglish 5/10, Speed 6/10, Emotional expression 6/10, Speaker consistency 7/10). CLI playback confirmed working.
-- **Capability:** Hinglish keeps its Latin script — Romanized Hindi words and English words are preserved (read via `lang="en"` English phonemizer as natural code-switching) instead of being converted to pure Hindi. Mixed-script responses follow the dominant script. Technical terms and English words are preserved. Pause tags (`<short pause>` for commas, `<long pause>` for sentence boundaries) improve rhythm and conversational phrasing. Speaking-speed adjustments around baseline 1.0 via the backend `pace` control (paired with a supported `style`: slow→calm, fast→cheerful). Emotional expression via supported Libra-TTS `style` values only (warm, cheerful, excited, sad, calm, serious, wry, tender, whispering, dramatic, documentary); unsupported styles fall back to default delivery and are never fabricated. One consistent Nina female speaker per response; English pronunciation preserved.
+- **Capability:** Hinglish keeps its Latin script — Romanized Hindi words and English words are preserved (read via `lang="en"` English phonemizer as natural code-switching) instead of being converted to pure Hindi. Mixed-script responses follow the dominant script. Technical terms and English words are preserved. Pause tags (`<short pause>` for commas, `<long pause>` for sentence boundaries) improve rhythm and conversational phrasing. Emotional expression via supported Libra-TTS `style` values only (warm, cheerful, excited, sad, calm, serious, wry, tender, whispering, dramatic, documentary); unsupported styles fall back to default delivery and are never fabricated. One consistent Nina female speaker per response; English pronunciation preserved.
 - **Performance:** shared MLX engine (model loaded once, reused across calls) removed the per-synthesis model-reload overhead that dominated the prior ~13 s turn latency. Measured synthesis RTF ~0.5–0.58 (~2x faster than real-time), peak RSS ~662 MB.
 - **Example:** `friday m` with `TTS_VOICE=libra-nina` speaks natural Hinglish code-switching (English words intact) with Nina.
 - **Baseline vs optimized WAV samples** (generated in workspace `audio_samples/phase_4_6_2/`, never committed; for manual `afplay` review — the agent does not activate audio devices), each sr=24000, peak 0.63–1.00, RMS 0.09–0.15:
@@ -134,6 +132,15 @@ Custom human-voice training is deferred; Phase 5 is not started.
   - Optimized Hinglish (4.6.2): Latin script preserved, English words intact, pause tags → natural code-switching.
   - Pairs for greetings, technical explanations, emotional responses and a natural Hinglish conversation.
 - **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated, not perfect); no physical playback/mic during agent work (manual `afplay` only, user-confirmed); custom voice training deferred. Tag: **verified** (real synthesis + baseline/optimized WAV + production routing), **simulated** (STT from fixtures, no mic; playback not activated by agent).
+
+### 4.6.3 — Voice Speed Calibration & Hindi WAV Repair (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge. User evaluation: 67/100, unchanged; CLI playback working; three preferred samples preserved exactly (`en_greeting_baseline_en`, `hg_conversation_baseline_hg`, `en_emotional_optimized_en`).
+- **Capability:** restored baseline English/Hinglish processing where applicable (baseline flag: Hinglish → Devanagari read as Hindi; English without pause tags). Preserved optimized emotional expression (style='warm') and the exact synthesis configurations of the three user-preferred samples. Speaking-speed calibrated at 1.00x/1.10x/1.15x/1.20x via pitch-preserving overlap-add time-stretch (`time_stretch_ola`, pure numpy, no scipy/librosa dependency) — tempo changes without altering pitch, speaker identity, pronunciation or emotional style. Backend `pace` is not used for speed because it requires a style change (which would alter emotional delivery).
+- **Hindi WAV repair:** the prior Hindi WAV failed to open (`AudioFileOpen failed ('wht?')`). All WAVs regenerated as valid 24 kHz mono PCM16 (`subtype='PCM_16'`) for maximum `afplay`/CoreAudio compatibility. Validated file headers, duration, sample count, peak amplitude and RMS for every sample; duration scales by ~1/speed_factor. All samples non-silent (peak 0.33–0.99, RMS 0.04–0.15).
+- **Example:** `friday m` with `TTS_VOICE=libra-nina` speaks EN/HI/Hinglish with Nina; speed variants available for side-by-side comparison. `afplay audio_samples/phase_4_6_3/en_greeting_en_speed1.15_preferred.wav`.
+- **Expected result:** real non-empty PCM16 audio per sample; `None`/text fallback when backend missing.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated); Libra-TTS sampling is mildly nondeterministic (same config ≈ same result, not bit-identical); no physical playback/mic during agent work (manual `afplay` only, user-confirmed); final speed not locked pending user approval; custom voice training deferred. Tag: **verified** (real synthesis + speed variants + PCM16 WAV validation + production routing), **simulated** (STT from fixtures, no mic; playback not activated by agent).
 
 ### Safety (preserved across 4.6)
 - **Capability:** simulated conversational action dispatch (instrumented, never executes), microphone authorization (no physical mic), cancellation (`stop()`), audio cleanup (no open streams), TTS/STT mutual exclusion, fail-closed dispatch, Hinata rollback.
