@@ -284,6 +284,12 @@
 
 - **4.1 Voice abstraction hardening (replaceable profiles)** — separate TTS backend / voice identity /
   language / pronunciation / speaking speed / emotional delivery in config; additive, backward compatible.
+  **IMPLEMENTED (draft; not merged; NOT counted toward the 75).** Extends `VoiceProfile` with optional
+  separable fields (backend, model_weights_path, embedding_path, pronunciation, expressiveness,
+  consent_reference, rollback_to, is_custom), a `VoiceProfileValidator` (path-escape fail-closed, consent,
+  language/backend checks), `VoiceRegistry.activate`/`rollback`, and `remove_custom_voice`. Default
+  `hinata` (Kokoro-82M, en-us, 1.14x) and `friday-standard` unchanged; Hinglish honest text fallback and
+  routing untouched. Tests: `tests/test_phase_4_1_voice_abstraction.py` (28).
 - **4.2 Voice routing consolidation** — one voice per response; EN→Hinata, HI/Hinglish→selected profile;
   no intra-sentence switching; no extra language-detection model calls.
 - **4.3 Hindi/Hinglish voice selection & listening approval** — evaluate shortlisted local models with
@@ -302,3 +308,9 @@ legacy Phase 5 memory is **superseded** by current Phase 3; legacy Phase 8 (netw
 **different** phase from current Phase 8 (Advanced Factual Verification, not started). No renumbering
 is performed. **Roadmap: 20/75 milestones (26.67%); Phase 3 complete (5/5). Next: Phase 4 (proposed —
 await authorization; do not begin).**
+
+**Proposed Phase 4 accounting (NOT counted in the 75; historical counter preserved at 20/75):** Phase 4 is a
+*new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
+only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (draft; not merged).** 4.2–4.6 not started.
+The 75-counter is deliberately unchanged until Phase 4 is authorized and merged; this note documents the
+proposed Phase 4 scope separately so the historical 20/75 accounting is never rewritten.

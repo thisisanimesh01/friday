@@ -21,7 +21,20 @@ from friday.audio.stt import TranscriptionResult, WhisperEngine
 from friday.audio.tts import TTSEngine, Voice, prepare_speech_text
 from friday.audio.vad import SpeechEndpointDetector, VADDecision, VoiceActivityDetector
 from friday.audio.voice_manager import VoiceManager, VoiceSystemStatus
-from friday.audio.voice_profile import VoiceProfile, VoiceRegistry
+from friday.audio.voice_profile import (
+    KNOWN_BACKENDS,
+    KNOWN_LANGUAGES,
+    VoiceProfile,
+    VoiceProfileError,
+    VoiceProfileValidationError,
+    VoiceProfileValidator,
+    VoiceRegistry,
+    VoiceRemovalResult,
+    VoiceRollbackError,
+    VoiceValidationResult,
+    backend_available,
+    default_voices_dir,
+)
 from friday.audio.voice_reference import VoiceReferenceValidation, VoiceReferenceValidator
 from friday.audio.wake_word import ListenerState, WakeWordEngine, WakeWordEvent, WakeWordListener
 
@@ -47,9 +60,19 @@ __all__ = [
     "Voice",
     "VoiceActivityDetector",
     "VoiceProfile",
+    "VoiceProfileError",
+    "VoiceProfileValidationError",
+    "VoiceProfileValidator",
     "VoiceReferenceValidation",
     "VoiceReferenceValidator",
     "VoiceRegistry",
+    "VoiceRemovalResult",
+    "VoiceRollbackError",
+    "VoiceValidationResult",
+    "KNOWN_BACKENDS",
+    "KNOWN_LANGUAGES",
+    "backend_available",
+    "default_voices_dir",
     "VoiceManager",
     "VoiceSystemStatus",
     "NeuralTTSEngine",
