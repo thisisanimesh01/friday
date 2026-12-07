@@ -7,6 +7,7 @@ gating, WAV output, and exit.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -70,3 +71,14 @@ def test_no_real_audio_device_touched(tmp_path):
     assert result.returncode == 0
     # Only generated WAVs exist; no playback occurred.
     assert list(tmp_path.glob("*.wav"))
+
+
+def test_missing_dependency_does_not_crash(tmp_path):
+    env = dict(os.environ, FRIDAY_AUDITION_TEST_MISSING_KOKORO="1")
+    cmd = [sys.executable, str(SCRIPT), "--out", str(tmp_path)]
+    result = subprocess.run(
+        cmd, input="1\nx\n", capture_output=True, text=True, timeout=120, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert "failed to load kokoro-hinata" in result.stdout
+    assert "Traceback" not in result.stderr

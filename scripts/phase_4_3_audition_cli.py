@@ -124,6 +124,8 @@ class KokoroModel(BaseModel):
         self._voice = None
 
     def load(self) -> None:
+        if os.getenv("FRIDAY_AUDITION_TEST_MISSING_KOKORO"):
+            raise ModuleNotFoundError("kokoro_onnx")
         import numpy as np
         from kokoro_onnx import Kokoro
 
@@ -270,7 +272,22 @@ def main() -> int:
                 print(f"[unloaded {current.name}]")
             current = build_model(choice, args.mock)
             print(f"[loading {current.name} ...]")
-            current.load()
+            try:
+                current.load()
+            except (ModuleNotFoundError, ImportError) as exc:
+                missing = getattr(exc, "name", None) or exc
+                print(f"[failed to load {current.name}: missing dependency '{missing}'. "
+                      f"Install the eval deps: scripts/requirements_phase_4_3_eval.txt]")
+                current = None
+                current_choice = -1
+                print_menu()
+                continue
+            except Exception as exc:  # noqa: BLE001 - never crash the audition
+                print(f"[failed to load {current.name}: {type(exc).__name__}: {exc}]")
+                current = None
+                current_choice = -1
+                print_menu()
+                continue
             current_choice = choice
             print(f"[loaded {current.name}]")
             print_menu()

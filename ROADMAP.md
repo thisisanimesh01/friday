@@ -323,7 +323,8 @@
   Saryps not necessary (Hindi-only). Activation script `scripts/activate_friday_env.sh`; storage plan
   `docs/phase_4_3_storage_migration_plan.md`. Interactive manual audition CLI: `scripts/phase_4_3_audition_cli.py`
   (menu, custom text, model switch with unload, speed, manual-only playback; mocked for tests). Tests:
-  `tests/test_phase_4_3_candidates.py` (7) + `tests/test_phase_4_3_audition_cli.py` (7); regression **2817 passed**.
+  `tests/test_phase_4_3_candidates.py` (7) + `tests/test_phase_4_3_audition_cli.py` (8); regression **2818 passed**.
+  Eval deps pinned in `scripts/requirements_phase_4_3_eval.txt` (project-local `.local/venv-eval`; `pip check` clean).
   No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
