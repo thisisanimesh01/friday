@@ -11,7 +11,10 @@ from friday.audio.hindi_normalization import (
     hindi_number_words,
     normalize_hindi_for_speech,
 )
-from friday.audio.multilingual import speech_normalize
+from friday.audio.multilingual import (
+    HINGLISH_VARIANT_ROMANIZED,
+    speech_normalize,
+)
 from friday.language_detection import Language
 
 
@@ -98,25 +101,31 @@ def test_math_symbols_converted_not_dropped():
 
 def test_english_path_unchanged():
     # English keeps the approved behavior (no Devanagari conversion, numerals
-    # not expanded) and gains pause tags for improved rhythm.
+    # not expanded) and no spoken control markup is inserted.
     out = speech_normalize("Hello, I am Friday.", Language.ENGLISH)
-    assert out == "Hello<short pause> I am Friday. <long pause>"
+    assert out == "Hello, I am Friday."
     assert "नमस्ते" not in out
+    assert "<short pause>" not in out and "<long pause>" not in out
     # English numerals are not expanded on the English path.
-    assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats. <long pause>"
+    assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats."
+    assert "<long pause>" not in speech_normalize("I have 2 cats.", Language.ENGLISH)
 
 
 def test_hinglish_preserves_latin_not_devanagari():
-    # Hinglish keeps its mixed-script Latin character: English words preserved,
-    # Romanized Hindi NOT converted to Devanagari (no pure-Hindi conversion).
-    out = speech_normalize("Mera pasandida rang kaala hai।", Language.HINGLISH)
+    # Romanized Hinglish keeps its mixed-script Latin character: English words
+    # preserved, Romanized Hindi NOT converted to Devanagari (no pure-Hindi
+    # conversion). No spoken control markup is inserted.
+    out = speech_normalize(
+        "Mera pasandida rang kaala hai।", Language.HINGLISH,
+        hinglish_variant=HINGLISH_VARIANT_ROMANIZED,
+    )
     assert "Mera" in out and "pasandida" in out and "rang" in out
     assert "kaala" in out and "hai" in out
     # No Devanagari conversion of Romanized Hindi words.
     assert "मेरा" not in out and "काला" not in out
-    # Danda converted to a pause tag, not spoken.
+    # Danda becomes ordinary sentence punctuation, never a spoken tag.
     assert "।" not in out
-    assert "<long pause>" in out
+    assert "<short pause>" not in out and "<long pause>" not in out
 
 
 def test_displayed_text_not_mutated():

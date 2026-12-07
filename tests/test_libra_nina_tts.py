@@ -283,17 +283,18 @@ class TestSpeedCalibration:
             assert len(stretched) < len(base), speed_factor
 
     def test_baseline_hinglish_read_as_hindi(self):
-        """Baseline Hinglish converts to Devanagari (tts_lang=hi), optimized keeps Latin."""
+        """Baseline Hinglish -> Devanagari (tts_lang=hi); optimized romanized -> Latin (tts_lang=en)."""
         engine_available = _libra_nina_engine_available()
         if not engine_available:
             pytest.skip("Libra-Nina model assets not available on this machine")
         tts = MultilingualTTS()
         text = "Hello, aap kaise hain?"
         base = tts.synthesize(text, Language.HINGLISH, baseline=True)
-        opt = tts.synthesize(text, Language.HINGLISH, baseline=False)
+        opt = tts.synthesize(text, Language.HINGLISH, baseline=False,
+                             hinglish_variant=HINGLISH_VARIANT_ROMANIZED)
         assert base is not None and len(base) > 0
         assert opt is not None and len(opt) > 0
-        # Different processing -> different audio.
+        # Different processing (Hindi vs English phonemization) -> different audio.
         assert not np.array_equal(base, opt)
 
     def test_emotional_style_preserved_across_speed(self):
@@ -343,22 +344,23 @@ class TestWavCompatibility:
         assert float(np.sqrt(np.mean(data ** 2))) > 0.01
 
     def test_speech_normalize_baseline_vs_optimized(self):
-        """Baseline Hinglish -> Devanagari; optimized -> Latin preserved."""
+        """Baseline Hinglish -> Devanagari; optimized default -> selective Devanagari."""
         hg = "Hello, aap kaise hain?"
         base = speech_normalize(hg, Language.HINGLISH, baseline=True)
         opt = speech_normalize(hg, Language.HINGLISH, baseline=False)
         assert "आप" in base and "कैसे" in base
-        assert "Hello" in opt and "aap" in opt
-        assert "आप" not in opt
+        assert "Hello" in opt and "आप" in opt
+        assert "aap" not in opt
 
     def test_english_baseline_no_pause_tags(self):
-        """Baseline English keeps abbreviation expansion without pause tags."""
+        """Neither baseline nor optimized English inserts spoken pause markup."""
         en = "Hello, I am Friday."
         base = speech_normalize(en, Language.ENGLISH, baseline=True)
         opt = speech_normalize(en, Language.ENGLISH, baseline=False)
         assert base == "Hello, I am Friday."
-        assert "<long pause>" not in base
-        assert "<long pause>" in opt
+        assert opt == "Hello, I am Friday."
+        assert "<long pause>" not in base and "<short pause>" not in base
+        assert "<long pause>" not in opt and "<short pause>" not in opt
 
 
 class TestApprovedConfigFrozen:

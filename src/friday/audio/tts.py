@@ -18,7 +18,7 @@ import numpy as np
 
 from friday.audio.engines.native import NativeTTSEngine, Voice
 from friday.audio.engines.neural import NeuralTTSEngine
-from friday.audio.multilingual import HINGLISH_VARIANT_ROMANIZED
+from friday.audio.multilingual import HINGLISH_VARIANT_SELECTIVE_DEVANAGARI
 from friday.audio.voice_manager import VoiceManager
 
 logger = logging.getLogger(__name__)
@@ -145,8 +145,8 @@ class TTSEngine:
 
     def synthesize_multilingual(
         self, text: str, response_lang=None, *,
-        speed: float | None = None, style: Optional[str] = None,
-        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
+        speed: float | None = None, style: Optional[str] = "warm",
+        hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
     ) -> np.ndarray | None:
         """Synthesize ``text`` for English / Hindi / Hinglish without playback.
 
@@ -155,8 +155,11 @@ class TTSEngine:
         fall back to text. The displayed response and stored memory are never
         modified.
 
-        ``style`` selects a supported Libra-TTS emotional delivery.
-        ``hinglish_variant`` controls Hinglish normalization (4.6.4).
+        ``style`` selects a supported Libra-TTS emotional delivery (warm,
+        tender, calm, cheerful) and defaults to warm for friendly, supportive
+        and motivational responses.
+        ``hinglish_variant`` controls Hinglish normalization (4.6.4, default
+        selective_devanagari).
         """
         from friday.audio.multilingual import MultilingualTTS
 
@@ -174,8 +177,8 @@ class TTSEngine:
 
     def speak_multilingual(
         self, text: str, response_lang=None, *,
-        speed: float | None = None, style: Optional[str] = None,
-        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
+        speed: float | None = None, style: Optional[str] = "warm",
+        hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
     ) -> bool:
         """Synthesize and play ``text`` with language-aware phonemization.
 
@@ -184,8 +187,9 @@ class TTSEngine:
         Hinglish, never the shared Hinata/Kokoro engine.
 
         ``style`` selects a supported Libra-TTS emotional delivery (warm,
-        tender, calm, cheerful).
-        ``hinglish_variant`` controls Hinglish normalization (4.6.4).
+        tender, calm, cheerful) and defaults to warm for friendly, supportive
+        and motivational responses. ``hinglish_variant`` controls Hinglish
+        normalization (4.6.4, default selective_devanagari).
         """
         samples = self.synthesize_multilingual(
             text, response_lang, speed=speed, style=style,

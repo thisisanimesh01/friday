@@ -30,6 +30,7 @@ def test_scenario_counts():
 
 def test_multilingual_planning_and_normalization():
     from friday.audio.multilingual import (
+        HINGLISH_VARIANT_ROMANIZED,
         detect_response_language,
         plan_tts_segments,
         speech_normalize,
@@ -43,11 +44,15 @@ def test_multilingual_planning_and_normalization():
     segs = plan_tts_segments("नमस्ते, मैं फ्राइडे हूँ।", Language.HINDI)
     assert len(segs) == 1 and segs[0].lang == "hi"
     # Romanized Hinglish keeps its Latin script (English words preserved, no
-    # pure-Hindi conversion), with pause tags for rhythm.
-    norm = speech_normalize("Mera pasandida rang kaala hai.", Language.HINGLISH)
+    # pure-Hindi conversion) and no spoken control markup is inserted.
+    norm = speech_normalize(
+        "Mera pasandida rang kaala hai.", Language.HINGLISH,
+        hinglish_variant=HINGLISH_VARIANT_ROMANIZED,
+    )
     assert "Mera" in norm and "kaala" in norm
     assert "मेरा" not in norm and "काला" not in norm
-    assert "<long pause>" in norm
+    assert "<long pause>" not in norm
+    assert "<short pause>" not in norm
     # Mixed response uses one primary language.
     segs = plan_tts_segments("मेरा project Orion है।", Language.MIXED)
     assert len(segs) == 1

@@ -164,18 +164,10 @@ def _validate_emotional_style(style: Optional[str]) -> Optional[str]:
     return None
 
 
-# Pause tags supported by the Libra-TTS backend (see cfg.tags). Used to improve
-# rhythm and conversational phrasing without fabricating unsupported prosody.
-_SHORT_PAUSE = "<short pause>"
-_LONG_PAUSE = "<long pause>"
-
-# Sentence-terminating punctuation → long pause; commas → short pause. Applied
-# only to Latin-script (English / Hinglish) speech text. Devanagari danda
-# (। ॥) is also converted to a pause so Hinglish text that carries it reads
-# with natural breaks. Devanagari text keeps its existing danda handling in
-# hindi_normalization.
-_SENT_END_RE = re.compile(r"([.!?।॥])\s*")
-_COMMA_RE = re.compile(r",")
+# Devanagari danda / double danda (used by Hinglish text that carries them);
+# converted to ordinary sentence punctuation, never spoken as markup.
+_DANDA = "\u0964"
+_DOUBLE_DANDA = "\u0965"
 
 
 # Shared Libra-TTS MLX engine (model loaded once, reused across calls). Without
@@ -198,20 +190,16 @@ def _get_shared_libra_engine():
 
 
 def _latin_pause_tags(text: str) -> str:
-    """Convert Latin-script sentence punctuation to Libra-TTS pause tags.
+    """Normalize Latin-script speech text without spoken control markup.
 
-    Improves rhythm/conversational phrasing for English and Hinglish without
-    fabricating unsupported emotion/prosody. English abbreviations should be
-    expanded before this runs so stray periods are sentence terminators.
-    Devanagari danda (। ॥) is replaced by a pause tag (not kept, so the
-    phonemizer never tries to speak it).
+    Ordinary punctuation is preserved so the phonemizer creates natural
+    sentence boundaries. No ``<short pause>``/``<long pause>`` tags are
+    inserted: the Libra-TTS backend would pronounce them as literal words.
     """
     if not text:
         return text
-    out = _SENT_END_RE.sub(lambda m: m.group(1) + " " + _LONG_PAUSE + " ", text)
-    out = out.replace(_DANDA, " " + _LONG_PAUSE + " ")
-    out = out.replace(_DOUBLE_DANDA, " " + _LONG_PAUSE + " ")
-    out = _COMMA_RE.sub(_SHORT_PAUSE + " ", out)
+    out = text.replace(_DANDA, ". ")
+    out = out.replace(_DOUBLE_DANDA, ". ")
     out = re.sub(r"\s+", " ", out).strip()
     return out
 
@@ -373,7 +361,7 @@ def speech_normalize(
     response_lang: Language | str,
     *,
     baseline: bool = False,
-    hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
+    hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
 ) -> str:
     """Bounded, speech-only normalization of ``text`` for synthesis.
 
@@ -391,9 +379,9 @@ def speech_normalize(
 
     ``hinglish_variant`` controls how Hinglish text is normalized (only applies
     when ``response_lang`` is Hinglish/Mixed and ``baseline`` is False):
-      * ``romanized`` (default): all Latin script, natural code-switching.
-      * ``selective_devanagari``: common Hindi words -> Devanagari, English terms
-        kept Latin; read as Hindi.
+      * ``selective_devanagari`` (default): common Hindi words -> Devanagari,
+        English terms kept Latin; read as Hindi.
+      * ``romanized``: all Latin script, natural code-switching.
       * ``mixed``: as-written input, dominant script decides lang.
     """
     if not text:
@@ -409,9 +397,9 @@ def speech_normalize(
     if lang == Language.HINGLISH.value:
         if hinglish_variant not in _SUPPORTED_HINGLISH_VARIANTS:
             logger.warning(
-                "Unsupported Hinglish variant '%s'; using romanized.", hinglish_variant
+                "Unsupported Hinglish variant '%s'; using selective_devanagari.", hinglish_variant
             )
-            hinglish_variant = HINGLISH_VARIANT_ROMANIZED
+            hinglish_variant = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI
         if hinglish_variant == HINGLISH_VARIANT_SELECTIVE_DEVANAGARI:
             return _selective_devanagari_normalize(text)
         if hinglish_variant == HINGLISH_VARIANT_MIXED:
@@ -540,7 +528,7 @@ class MultilingualTTS:
         speed: float | None = None,
         style: Optional[str] = None,
         baseline: bool = False,
-        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
+        hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
     ) -> Optional[np.ndarray]:
         """Synthesize ``text`` to float32 samples with Libra Nina, or ``None``.
 
@@ -565,8 +553,8 @@ class MultilingualTTS:
 
         ``hinglish_variant`` controls how Hinglish text is normalized (only
         applies when ``response_lang`` is Hinglish/Mixed and ``baseline`` is
-        False): ``romanized`` (default, all Latin), ``selective_devanagari``
-        (common Hindi words -> Devanagari, English terms kept Latin), or
+        False): ``selective_devanagari`` (default, common Hindi words ->
+        Devanagari, English terms kept Latin), ``romanized`` (all Latin), or
         ``mixed`` (as-written input).
         """
         # Bounded guard: skip synthesis (honest text fallback) for over-long text
