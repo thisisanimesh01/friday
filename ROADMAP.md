@@ -333,6 +333,14 @@
   No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
+  **IMPLEMENTED (draft PR pending; NOT counted).** New `MultilingualSTTEngine` (faster-whisper **small**,
+  multilingual, int8 CPU; subclasses `WhisperEngine` for backward compat) with auto language + intra-sentence
+  code-switch detection, raw-vs-normalized separation, confidence-aware `needs_clarification`, and a
+  silence/low-confidence hallucination guard (`is_safe_to_execute`; ambiguous → never auto-executed).
+  `make_stt_engine` multilingual → MultilingualSTTEngine (fallback Sherpa → Whisper). English path (Whisper base)
+  unchanged. Offline benchmark on synthetic Kokoro fixtures (8): small mean CER 0.689 (Devanagari Hindi CER
+  0.125), p50 2.62 s, peak 714 MB; Roman/Hinglish remain hard (Whisper transliteration) → clarification. Tests:
+  `tests/test_phase_4_4_multilingual_stt.py` (12); regression **2835 passed**.
 - **4.5 Custom human-voice integration path** — config-driven custom embeddings / reference audio /
   fine-tuned weights; consent + withdrawal + removal; private assets outside GitHub.
 - **4.6 Voice safety, privacy & rollback verification** — safe rollback to approved voices; fail closed.
@@ -350,6 +358,7 @@ await authorization; do not begin).**
 *new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
 only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
 consolidation — MERGED (PR #221; merge 68cd839); 4.3 Voice candidate evaluation & audition prep —
-IMPLEMENTED (PR pending; listening approval pending user); Phase 4 = 3/6 on merge.** 4.4–4.6 not started. The 75-counter is
+IMPLEMENTED (PR pending; listening approval pending user); 4.4 Advanced Hinglish STT — IMPLEMENTED (draft PR
+pending); Phase 4 = 4/6 on merge.** 4.5–4.6 not started. The 75-counter is
 deliberately unchanged until Phase 4 is authorized and merged; this note documents the proposed Phase 4 scope
 separately so the historical 20/75 accounting is never rewritten.

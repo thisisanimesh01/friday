@@ -1,0 +1,84 @@
+{
+  "engine": "faster-whisper small (multilingual, int8, CPU)",
+  "fixtures": "synthetic Kokoro TTS WAVs (non-private)",
+  "count": 8,
+  "mean_wer": 1.0562,
+  "mean_cer": 0.6893,
+  "p50_latency_s": 2.6236,
+  "peak_rss_mb": 713.6,
+  "offline": true,
+  "results": [
+    {
+      "name": "01_natural_english",
+      "ref": "Hello, I am Friday. How can I help you today?",
+      "hyp": "And hello he and I am Friday he and how can I help you today he",
+      "wer": 1.0,
+      "cer": 0.5111,
+      "latency_s": 2.193,
+      "confidence": 0.7848
+    },
+    {
+      "name": "02_devanagari_hindi",
+      "ref": "नमस्ते, मैं फ्राइडे हूँ। आज आप कैसे हैं?",
+      "hyp": "नमस्ते, मैं प्राईरे हूं आज आप कैसे हैं?",
+      "wer": 0.25,
+      "cer": 0.125,
+      "latency_s": 2.6236,
+      "confidence": 0.6751
+    },
+    {
+      "name": "03_roman_hindi",
+      "ref": "Aaj mausam accha hai, chalo bahar chalte hain.",
+      "hyp": "इन आज मोसम अखाहाई ही इन चालो बाहा चालत हैं ही.",
+      "wer": 1.375,
+      "cer": 0.913,
+      "latency_s": 2.5263,
+      "confidence": 0.6537
+    },
+    {
+      "name": "04_everyday_hinglish",
+      "ref": "Mera phone battery low hai, please charger la do.",
+      "hyp": "In mere a phone battery low high heat and please charge a Ladoohi.",
+      "wer": 1.0,
+      "cer": 0.4898,
+      "latency_s": 2.6153,
+      "confidence": 0.5562
+    },
+    {
+      "name": "05_technical_hinglish",
+      "ref": "Server RAM 16GB hai, API config update kar do.",
+      "hyp": "In server R.A.M.H. Solar NGB Hi-Hee, in API config update Kaaduhi.",
+      "wer": 1.0,
+      "cer": 0.6739,
+      "latency_s": 2.5755,
+      "confidence": 0.5227
+    },
+    {
+      "name": "06_gentle_emotional",
+      "ref": "Bilkul, main aapki madad karungi. Aap bas thoda intezaar kijiye.",
+      "hyp": "इन बिल्कल ही इन में आपकी माड़ कारंगी ही, इन आप बास तवदर इंतेजा किज्जी आए ही.",
+      "wer": 1.7,
+      "cer": 1.0781,
+      "latency_s": 3.7299,
+      "confidence": 0.6633
+    },
+    {
+      "name": "07_professional_assistant",
+      "ref": "Aapka appointment kal subah das baje set hai.",
+      "hyp": "इन अपके अप्विन्मन्त काल सबदास भेज से रहा ही.",
+      "wer": 1.125,
+      "cer": 0.8667,
+      "latency_s": 4.8775,
+      "confidence": 0.6168
+    },
+    {
+      "name": "08_longer_conversational",
+      "ref": "Agar aapko is feature ke baare mein aur jaankari chahiye, to main aapko bata sakti hoon ki yeh kaise kaam karta hai aur isse aap apna kaam aasan bana sakte hain.",
+      "hyp": "इनेगार आपको इस वीच्यकी बामेन और जंकरी चाहिया ही. इन्तमेन आपको बातसक्ति हून का ये के इस काम काता है और इस आप अपना काम आसन बानसक्त हैं ही.",
+      "wer": 1.0,
+      "cer": 0.8571,
+      "latency_s": 7.0254,
+      "confidence": 0.6852
+    }
+  ]
+}
