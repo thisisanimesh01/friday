@@ -286,7 +286,24 @@ class VoiceRegistry:
         self._profiles: dict[str, VoiceProfile] = {}
         self._active_id: Optional[str] = None
         self._history: list[str] = []
+        self._listeners: list = []
         self._register_default_profiles()
+
+    def add_listener(self, callback) -> None:
+        """Register a ``callback(profile_id)`` notified on profile/activation changes.
+
+        Used by the voice router to invalidate cached routing decisions and voice
+        handles when a profile is registered, removed, activated or rolled back.
+        """
+        if callback not in self._listeners:
+            self._listeners.append(callback)
+
+    def _notify(self, profile_id: Optional[str]) -> None:
+        for callback in list(self._listeners):
+            try:
+                callback(profile_id)
+            except Exception:  # noqa: BLE001 - a listener must never break routing
+                logger.debug("voice registry listener failed", exc_info=True)
 
     def _register_default_profiles(self) -> None:
         # 1. hinata / friday-gentle: Default Hinata Hyuga neural voice
@@ -352,6 +369,7 @@ class VoiceRegistry:
                     f"invalid voice profile '{profile.profile_id}': " + "; ".join(result.errors)
                 )
         self._profiles[profile.profile_id] = profile
+        self._notify(profile.profile_id)
 
     def get_profile(self, profile_id: Optional[str] = None) -> VoiceProfile:
         """Retrieve voice profile by ID, falling back to environment or default."""
@@ -399,6 +417,7 @@ class VoiceRegistry:
         if self._active_id is not None and self._active_id != profile_id:
             self._history.append(self._active_id)
         self._active_id = profile_id
+        self._notify(profile_id)
         return profile
 
     def rollback(self) -> VoiceProfile:
@@ -419,6 +438,7 @@ class VoiceRegistry:
                     logger.warning("skipping invalid custom profile on rollback: %s", target)
                     continue
             self._active_id = target
+            self._notify(target)
             return profile
         raise VoiceRollbackError("no valid previous voice profile to roll back to")
 
@@ -567,4 +587,5 @@ class VoiceRegistry:
             else:
                 self._active_id = None
 
+        self._notify(profile_id)
         return VoiceRemovalResult(profile_id, True, tuple(removed), reverted_to)
