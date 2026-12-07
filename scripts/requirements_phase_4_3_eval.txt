@@ -16,3 +16,6 @@ hf-xet==1.8.0
 # Pocket-TTS runtime + community models (official repos, pinned commits).
 pocket-tts @ git+https://github.com/kyutai-labs/pocket-tts@0c2db3b
 jugnu-tts @ git+https://github.com/AltSlate-Labs/jugnu-pocket-tts
+
+# Libra-TTS (0.3B, MLX, 16 languages incl Hindi) — official repo.
+libra-tts @ git+https://github.com/ekambrar100/Libra-TTS
