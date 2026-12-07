@@ -355,6 +355,27 @@ class VoiceRegistry:
             )
         )
 
+        # 3. libra-nina: Temporary unified female voice (Libra-TTS Nina) across
+        # English / Hindi / Hinglish. Selected only when FRIDAY_UNIFIED_VOICE is
+        # set; Hinata remains the approved rollback target. Non-custom (no cloning).
+        self.register(
+            VoiceProfile(
+                profile_id="libra-nina",
+                display_name="Libra-TTS Nina (Temporary Unified Female)",
+                engine="neural",
+                primary_voice="libra-nina",
+                hindi_voice="libra-nina",
+                speech_rate=200,
+                fallback_voice="Samantha",
+                volume=1.0,
+                supported_languages=["en", "hi", "hinglish"],
+                description="Temporary unified female voice (Libra-TTS Nina) across English/Hindi/Hinglish; rollback to Hinata.",
+                target_style="calm",
+                rollback_to="hinata",
+                is_custom=False,
+            )
+        )
+
     def register(self, profile: VoiceProfile, *, validate: bool = False) -> None:
         """Register a voice profile.
 

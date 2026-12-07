@@ -98,3 +98,53 @@ def test_candidate_module_imports_no_heavy_backends():
     source = Path(candidates.__file__).read_text(encoding="utf-8")
     assert "import torch" not in source
     assert "pocket_tts" not in source
+
+
+# --- unified temporary female voice (Libra-TTS Nina) -----------------------------
+
+
+def test_libra_nina_profile_is_unified_with_hinata_rollback():
+    from friday.audio.voice_profile import VoiceRegistry
+
+    libra = VoiceRegistry().get_profile("libra-nina")
+    assert libra.is_custom is False
+    assert libra.rollback_to == "hinata"
+    assert set(libra.supported_languages) == {"en", "hi", "hinglish"}
+    assert libra.primary_voice == libra.hindi_voice == "libra-nina"
+
+
+def test_default_routing_unchanged_without_env(monkeypatch):
+    monkeypatch.delenv("FRIDAY_UNIFIED_VOICE", raising=False)
+    router = VoiceRouter(registry=VoiceRegistry(), check_backend=False)
+    assert router.route("Hello there.").profile_id == "hinata"
+    assert router.route("Main market gaya.").mode is RoutingMode.TEXT_FALLBACK
+
+
+def test_unified_voice_routes_all_languages(monkeypatch):
+    monkeypatch.setenv("FRIDAY_UNIFIED_VOICE", "libra-nina")
+    router = VoiceRouter(registry=VoiceRegistry(), check_backend=False)
+    en = router.route("Hello there.")
+    hi = router.route("नमस्ते, आप कैसे हैं?")
+    hing = router.route("Main market gaya aur shopping ki.")
+    assert en.profile_id == "libra-nina" and en.mode is RoutingMode.NEURAL
+    assert hi.profile_id == "libra-nina" and hi.mode is RoutingMode.MULTILINGUAL
+    assert hing.profile_id == "libra-nina" and hing.mode is RoutingMode.MULTILINGUAL
+    # Same speaker identity across all three languages.
+    assert en.profile_id == hi.profile_id == hing.profile_id
+
+
+def test_unified_voice_unusable_falls_back_without_substitution(monkeypatch):
+    monkeypatch.setenv("FRIDAY_UNIFIED_VOICE", "libra-nina")
+    registry = VoiceRegistry()
+    router = VoiceRouter(registry=registry, check_backend=False)
+    # Simulate the unified model being unavailable (e.g. assets missing).
+    monkeypatch.setattr(registry, "is_usable", lambda pid, base_dir=None: False)
+    d = router.route("Hello there.")
+    assert d.mode is RoutingMode.TEXT_FALLBACK
+    assert d.profile_id == "hinata"  # honest fallback identity, not a silent swap
+
+
+def test_unknown_unified_voice_uses_default_map(monkeypatch):
+    monkeypatch.setenv("FRIDAY_UNIFIED_VOICE", "does-not-exist")
+    router = VoiceRouter(registry=VoiceRegistry(), check_backend=False)
+    assert router.route("Hello there.").profile_id == "hinata"

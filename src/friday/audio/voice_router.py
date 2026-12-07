@@ -35,6 +35,7 @@ English → Hinata neural (1.14x); Devanagari Hindi → approved Hindi voice
 from __future__ import annotations
 
 import logging
+import os
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -277,6 +278,22 @@ class VoiceRouter:
         self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
         self._handles: dict[str, VoiceProfile] = {}
         self._decisions: dict[str, RoutingDecision] = {}
+        # Optional unified temporary voice (e.g. Libra-TTS Nina) across all
+        # languages. Config-gated so default routing is unchanged; Hinata stays
+        # the rollback target. Unusable/unauthorized → honest text fallback.
+        unified = (os.getenv("FRIDAY_UNIFIED_VOICE", "").strip() or None)
+        if unified and language_profile_map is None:
+            try:
+                self.registry.get_profile(unified)
+                for lang in (
+                    ResponseLanguage.ENGLISH,
+                    ResponseLanguage.HINDI_DEVANAGARI,
+                    ResponseLanguage.HINDI_ROMAN,
+                    ResponseLanguage.HINGLISH,
+                ):
+                    self._map[lang] = unified
+            except Exception:  # noqa: BLE001 - unknown unified id → default map
+                logger.warning("FRIDAY_UNIFIED_VOICE '%s' not registered; using default map", unified)
         try:
             self.registry.add_listener(self.invalidate)
         except Exception:  # noqa: BLE001 - listener wiring is best-effort
