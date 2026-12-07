@@ -306,7 +306,7 @@
   preserved: EN→Hinata neural (1.14x), Devanagari→approved Hindi (`hf_beta`), Roman/Hinglish→honest text
   fallback. No extra LLM calls. Benchmark `tests/phase_4_2_routing_benchmark.json` (109 cases: classification
   0.844, EN/HI/ambiguous 1.0, false routing 4, p50/p95 0.020/0.048 ms); 30-turn dry run PASS (0 switches, 0
-  unauthorized, 0 model calls). Tests: `tests/test_phase_4_2_voice_routing.py` (28); regression **2796 passed**.
+  unauthorized, 0 model calls). Tests: `tests/test_phase_4_2_voice_routing.py` (29); regression **2797 passed**.
 - **4.3 Hindi/Hinglish voice selection & listening approval** — evaluate shortlisted local models with
   real listening evidence; user approval gate.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
