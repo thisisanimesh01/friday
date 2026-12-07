@@ -68,7 +68,7 @@ Branch `feat/friday-phase-4.6-voice-safety-privacy` from main `a8f952e`. Continu
 - **Manual launch command (project-local interpreter, user-controlled audio; supported CLI args only; `FRIDAY_TEST_MODE` intentionally unset so it does not suppress user-authorized manual audio playback):**
   `PYTHONPATH=src .venv/bin/python main.py --voice-input --speak --voice libra-nina --language auto --provider ollama --mode offline --no-memory --dry-run`
 - **CI fix:** Libra-Nina is Apple-Silicon/MLX-only (cannot run on ubuntu CI); added class-level `@pytest.mark.skipif(not _libra_nina_engine_available())` to `TestLibraNinaPlaybackRepair` and `TestVoiceManagerLibraNinaRouting` in `tests/test_libra_nina_tts.py` (run locally, skip in CI).
-- **Verification:** full **pytest 2884 passed** (2872 baseline preserved + 12 regression tests); `ruff check tests/` clean; `compileall -q .` clean.
+- **Verification:** full **pytest 2845 passed** (2884 total including 39 Libra-Nina tests skipped on CI due to MLX/Apple Silicon dependency; 2872 baseline preserved + 12 regression tests preventing speech-control markup leakage); `ruff check tests/` clean; `compileall -q .` clean.
 - **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated); Libra-TTS sampling mildly nondeterministic; no physical playback/mic during agent work (manual `afplay`/live conversation only, user-confirmed); custom voice training deferred; Phase 5 not started.
 
 ## Phase 4.3 — Voice Candidate Evaluation & Audition Preparation (2026-12-07; MERGED PR #224; NOT counted)
