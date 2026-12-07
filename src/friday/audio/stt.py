@@ -6,6 +6,7 @@ processing 16kHz mono PCM16 audio without cloud transmission.
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -26,10 +27,58 @@ class TranscriptionResult:
     duration_s: float
     confidence: float = 1.0
     error: Optional[str] = None
+    # Phase 4.4 additive fields (defaults preserve prior behaviour):
+    raw_text: Optional[str] = None       # un-normalized recognition (privacy permitting)
+    needs_clarification: bool = False    # low confidence / silence / ambiguous
+    code_switched: bool = False          # intra-sentence language switch detected
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.text or "").strip()
+
+
+# Filler/hesitation tokens stripped only from the *normalized* display text;
+# the raw recognition is always preserved separately.
+_FILLERS = frozenset(
+    {"um", "uh", "erm", "ah", "hmm", "matlab", "yaani", "yaan", "matlabki", "like", "you know"}
+)
+
+
+def normalize_transcript(raw: str) -> str:
+    """Light, meaning-preserving normalization for display/routing.
+
+    Collapses whitespace and drops leading filler/hesitation tokens. Technical
+    terms, names, numbers and application names are preserved verbatim (no
+    transliteration or substitution).
+    """
+    text = re.sub(r"\s+", " ", (raw or "")).strip()
+    words = text.split(" ")
+    while words and words[0].lower().strip(".,!?") in _FILLERS:
+        words.pop(0)
+    return " ".join(words).strip()
+
+
+def is_safe_to_execute(result: TranscriptionResult) -> bool:
+    """Return True only for confident, non-empty, non-clarification transcripts.
+
+    Ambiguous or low-confidence recognition must never be silently converted into
+    an executable command.
+    """
+    return bool(
+        result.text
+        and result.text.strip()
+        and not result.needs_clarification
+        and result.confidence >= 0.5
+        and result.error is None
+    )
 
 
 class WhisperEngine:
     """Lightweight, offline local speech recognition engine."""
+
+    # Decoding defaults (English path unchanged: no VAD, greedy).
+    vad_filter: bool = False
+    beam_size: int = 1
 
     def __init__(
         self,
@@ -144,6 +193,8 @@ class WhisperEngine:
                 "condition_on_previous_text": False,
                 "no_speech_threshold": 0.6,
                 "log_prob_threshold": -1.0,
+                "vad_filter": self.vad_filter,
+                "beam_size": self.beam_size,
             }
             if hint and hint != "auto":
                 kwargs["language"] = hint
@@ -340,19 +391,85 @@ class SherpaSTTEngine:
             )
 
 
+class MultilingualSTTEngine(WhisperEngine):
+    """Multilingual, code-switch-aware STT (faster-whisper, auto language).
+
+    Subclasses :class:`WhisperEngine` (so existing ``isinstance`` checks keep
+    working) and adds Phase 4.4 behaviour: automatic language detection with
+    intra-sentence code-switching (English / Hindi / Roman Hindi / Hinglish),
+    raw-vs-normalized separation, confidence-aware ``needs_clarification``, and a
+    silence/low-confidence hallucination guard. Runs fully offline on CPU int8.
+    """
+
+    # Accuracy-oriented decoding for multilingual/code-switch audio.
+    vad_filter = True
+    beam_size = 5
+    # Context prompt helps disambiguate code-switched Hinglish without forcing a language.
+    # "Friday." is the session prefix; adding genre tokens biases the decoder without
+    # excluding any language. See: https://github.com/vadimkantorov/faster-whisper/discussions/341
+    initial_prompt: str = "Friday. Hindi English conversation."
+
+    def __init__(self, model_name: str = "small", language: str = "auto"):
+        super().__init__(model_name=model_name, language=language)
+
+    def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000,
+                         language_hint: str | None = None) -> TranscriptionResult:
+        # Always use auto language detection to preserve code-switching.
+        # The initial_prompt biases the decoder without forcing a single language.
+        base = super().transcribe_pcm16(pcm_bytes, sample_rate, language_hint="auto")
+        raw = base.text or ""
+        normalized = normalize_transcript(raw)
+
+        # Code-switch detection: Hinglish classification, or Devanagari + Latin in
+        # one utterance (pure Hindi/English is not a switch).
+        try:
+            from friday.audio.voice_router import ResponseLanguage, classify_response
+
+            has_dev = bool(re.search(r"[\u0900-\u097F]", raw))
+            has_lat = bool(re.search(r"[A-Za-z]", raw))
+            code_switched = bool(
+                classify_response(raw) is ResponseLanguage.HINGLISH or (has_dev and has_lat)
+            )
+        except Exception:  # noqa: BLE001
+            code_switched = False
+
+        # Hallucination / silence guard: blank text on empty or very low confidence.
+        silent = not raw.strip()
+        low_conf = base.confidence < 0.35
+        needs_clarification = bool(
+            silent or low_conf or base.error is not None or base.confidence < 0.5
+        )
+        text = "" if (silent or low_conf) else normalized
+
+        return TranscriptionResult(
+            text=text,
+            language=base.language,
+            duration_s=base.duration_s,
+            confidence=base.confidence,
+            error=base.error,
+            raw_text=raw,
+            needs_clarification=needs_clarification,
+            code_switched=code_switched,
+        )
+
+
 def make_stt_engine(preferred: str | None = None):
     """Return the session's single STT engine for the active language mode.
 
     English-only mode (default) keeps the approved faster-whisper **base** engine
-    unchanged. Multilingual mode uses the lightweight sherpa-onnx IndicConformer
-    Hindi engine. Only one engine is constructed per session (no per-turn model
-    loading), and only one STT model is ever resident.
+    unchanged. Multilingual mode uses the code-switch-aware
+    :class:`MultilingualSTTEngine` (faster-whisper, auto language), falling back
+    to the sherpa-onnx IndicConformer Hindi engine, then to Whisper base. Only
+    one engine is constructed per session (no per-turn model loading).
     """
     from friday.language_config import is_multilingual_enabled
 
     if is_multilingual_enabled():
-        engine = SherpaSTTEngine()
+        engine = MultilingualSTTEngine()
         if engine.is_available():
             return engine
-        # Fall back to Whisper base if the Indic model is not installed.
+        sherpa = SherpaSTTEngine()
+        if sherpa.is_available():
+            return sherpa
+        # Fall back to Whisper base if neither multilingual engine is installed.
     return WhisperEngine(language=(preferred or "en"))

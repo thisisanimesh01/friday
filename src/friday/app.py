@@ -951,13 +951,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if res.text.strip():
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
-                elif res.error == "low_confidence" and res.text.strip():
+                elif (res.error == "low_confidence" or getattr(res, "needs_clarification", False)) and res.text.strip():
                     _repeat = ("I'm not sure I heard that clearly — could you repeat it in English?"
                                if not is_multilingual_enabled() else
                                "I'm not sure I heard that clearly — could you repeat it in English or Hindi?")
                     print(f"\n[{_repeat}]", flush=True)
                     print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
-                elif not res.error and res.text.strip():
+                elif not res.error and res.text.strip() and not getattr(res, "needs_clarification", False):
                     transcribed = res.text.strip()
                     if is_unsupported_transcription(transcribed, res.language):
                         _clarify = ("I didn't catch that clearly — could you say it again in English?"

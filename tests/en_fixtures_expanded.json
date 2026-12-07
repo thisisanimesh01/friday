@@ -1,0 +1,227 @@
+[
+  {
+    "id": "e01",
+    "text": "Hello, I am Friday.",
+    "held_out": 0
+  },
+  {
+    "id": "e02",
+    "text": "What is two plus two?",
+    "held_out": 0
+  },
+  {
+    "id": "e03",
+    "text": "Please open the calculator.",
+    "held_out": 0
+  },
+  {
+    "id": "e04",
+    "text": "What is the weather today?",
+    "held_out": 0
+  },
+  {
+    "id": "e05",
+    "text": "Set a timer for five minutes.",
+    "held_out": 0
+  },
+  {
+    "id": "e06",
+    "text": "Play some music.",
+    "held_out": 0
+  },
+  {
+    "id": "e07",
+    "text": "What time is it now?",
+    "held_out": 0
+  },
+  {
+    "id": "e08",
+    "text": "Turn on dark mode.",
+    "held_out": 0
+  },
+  {
+    "id": "e09",
+    "text": "Search the web for python tutorials.",
+    "held_out": 0
+  },
+  {
+    "id": "e10",
+    "text": "Remember my favourite colour is blue.",
+    "held_out": 0
+  },
+  {
+    "id": "e11",
+    "text": "What is my favourite colour?",
+    "held_out": 0
+  },
+  {
+    "id": "e12",
+    "text": "Reduce the brightness to fifty percent.",
+    "held_out": 0
+  },
+  {
+    "id": "e13",
+    "text": "Mute the volume.",
+    "held_out": 0
+  },
+  {
+    "id": "e14",
+    "text": "Create a new note about groceries.",
+    "held_out": 0
+  },
+  {
+    "id": "e15",
+    "text": "Launch the terminal application.",
+    "held_out": 0
+  },
+  {
+    "id": "e16",
+    "text": "How many days are in a week?",
+    "held_out": 0
+  },
+  {
+    "id": "e17",
+    "text": "Tell me a fun fact about space.",
+    "held_out": 0
+  },
+  {
+    "id": "e18",
+    "text": "Switch to the browser window.",
+    "held_out": 0
+  },
+  {
+    "id": "e19",
+    "text": "Minimize the current window.",
+    "held_out": 0
+  },
+  {
+    "id": "e20",
+    "text": "Enable the weather plugin.",
+    "held_out": 0
+  },
+  {
+    "id": "e21",
+    "text": "What is fifteen percent of two hundred?",
+    "held_out": 1
+  },
+  {
+    "id": "e22",
+    "text": "Good morning Friday, how are you?",
+    "held_out": 1
+  },
+  {
+    "id": "e23",
+    "text": "Please reduce the screen brightness.",
+    "held_out": 1
+  },
+  {
+    "id": "e24",
+    "text": "Find out the current temperature outside.",
+    "held_out": 1
+  },
+  {
+    "id": "e25",
+    "text": "Remind me to call the office at six.",
+    "held_out": 1
+  },
+  {
+    "id": "e26",
+    "text": "What is 5 kilometers in meters?",
+    "held_out": 1
+  },
+  {
+    "id": "e27",
+    "text": "Open the settings app.",
+    "held_out": 1
+  },
+  {
+    "id": "e28",
+    "text": "What is 3 hours in minutes?",
+    "held_out": 1
+  },
+  {
+    "id": "e29",
+    "text": "Play the song Tujhe Bhula Diya.",
+    "held_out": 1
+  },
+  {
+    "id": "e30",
+    "text": "What is 12 into 12?",
+    "held_out": 1
+  },
+  {
+    "id": "e31",
+    "text": "Don't open the calculator.",
+    "held_out": 0
+  },
+  {
+    "id": "e32",
+    "text": "Set a timer for 5 minutes please.",
+    "held_out": 0
+  },
+  {
+    "id": "e33",
+    "text": "Actually, play some jazz music instead.",
+    "held_out": 0
+  },
+  {
+    "id": "e34",
+    "text": "What is the API configuration for Orion?",
+    "held_out": 0
+  },
+  {
+    "id": "e35",
+    "text": "Turn off the wifi and bluetooth.",
+    "held_out": 0
+  },
+  {
+    "id": "e36",
+    "text": "What is ten percent of three hundred?",
+    "held_out": 0
+  },
+  {
+    "id": "e37",
+    "text": "Set a reminder for my meeting at three PM.",
+    "held_out": 0
+  },
+  {
+    "id": "e38",
+    "text": "Cancel that last command.",
+    "held_out": 0
+  },
+  {
+    "id": "e39",
+    "text": "What is the status of my project Orion?",
+    "held_out": 0
+  },
+  {
+    "id": "e40",
+    "text": "Lower the volume a bit.",
+    "held_out": 0
+  },
+  {
+    "id": "e41",
+    "text": "Mute the audio output completely.",
+    "held_out": 0
+  },
+  {
+    "id": "e42",
+    "text": "What's the weather forecast for tomorrow?",
+    "held_out": 0
+  },
+  {
+    "id": "e43",
+    "text": "Play some relaxing instrumental music.",
+    "held_out": 0
+  },
+  {
+    "id": "e44",
+    "text": "Increase the brightness by twenty percent.",
+    "held_out": 0
+  },
+  {
+    "id": "e45",
+    "text": "Turn on do not disturb mode.",
+    "held_out": 0
+  }
+]

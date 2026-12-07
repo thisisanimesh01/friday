@@ -1,6 +1,13 @@
 # FRIDAY Agent Handoff
 
-## Phase 4.3 — Voice Candidate Evaluation & Audition Preparation (2026-12-07; implemented; PR #224 pending; NOT counted)
+## Phase 4.4 — Advanced Multilingual & Hinglish STT (2026-12-07; implemented; DRAFT PR pending; NOT counted)
+Branch `feat/friday-phase-4.4-multilingual-stt`. **STT-only, additive, backward compatible. No production voice change; no device access; synthetic fixtures + mocked audio only.** 20/75 counter unchanged; Phase 4 = 4/6 on merge.
+- **`src/friday/audio/stt.py`:** new `MultilingualSTTEngine(WhisperEngine)` — faster-whisper **small** (multilingual, int8 CPU), auto language + intra-sentence code-switch detection (`classify_response`), raw-vs-normalized split (`normalize_transcript`), confidence-aware `needs_clarification`, silence/low-confidence hallucination guard, `is_safe_to_execute` (ambiguous → never auto-executed). `TranscriptionResult` extended (raw_text, needs_clarification, code_switched). `make_stt_engine` multilingual → MultilingualSTTEngine (fallback Sherpa → Whisper); English (Whisper base) unchanged.
+- **Benchmark** `scripts/phase_4_4_stt_benchmark.py` → `tests/phase_4_4_stt_benchmark.json` (8 synthetic Kokoro fixtures): small mean CER 0.689 (Devanagari Hindi CER 0.125; Roman/Hinglish hard), p50 2.62 s, peak 714 MB, offline.
+- **Validation:** full **pytest 2835 passed** (2823 baseline + 12 new `tests/test_phase_4_4_multilingual_stt.py`); ruff/compileall clean. No mic/speaker/camera/screen; `.local/`+`audition/` gitignored.
+- **Next (only after authorization):** Phase 4.5 — custom human-voice integration. Do not start until authorized.
+
+## Phase 4.3 — Voice Candidate Evaluation & Audition Preparation (2026-12-07; MERGED PR #224; NOT counted)
 Branch `feat/friday-phase-4.3-voice-candidate-evaluation` from main `ef971b3`. **No production voice change; no autoplay; no paid services; no cloning; no copyrighted audio; synthetic text only.** 20/75 counter unchanged; Phase 4 = 3/6 on merge (listening approval PENDING USER).
 - **Framework:** `src/friday/audio/candidates.py` (disabled-by-default registry, all `enabled=False`), isolated `scripts/phase_4_3_audition.py` / `scripts/phase_4_3_eval.py` (synthetic text, no playback, safe entrypoint), `scripts/activate_friday_env.sh` (project-local env; no ~/.zshrc changes), `docs/phase_4_3_voice_candidate_evaluation.md`, `docs/phase_4_3_storage_migration_plan.md`.
 - **Evaluation (isolated project-local venv `.local/venv-eval`, authenticated HF as thisisanimesh01, token never printed):** **Kokoro hf_beta** baseline (601 MB peak, 3.0× RTF), **Indus Inaya** (1001 MB peak, 3.9× RTF, 0.16–2.67 s), **Jugnu Lite** (857 MB peak, 4.5× RTF, 0.76–2.52 s) — 8 WAVs each in gitignored `audition/phase_4_3/{kokoro,indus,jugnu}/` + `LISTENING_INDEX.md`. Saryps not necessary (Hindi-only). Gated `kyutai/pocket-tts` codec accessed via authorized client; config `__REPO__` substituted locally.

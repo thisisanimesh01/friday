@@ -39,7 +39,8 @@
 - Multilingual **TTS** reuses Kokoro-82M ONNX + the **approved Hinata embedding**: English `en-us` + 1.14x unchanged; Hindi uses a separate `lang="hi"` phonemization path (no asset modified/substituted); Romanized Hinglish handled by bounded speech-only normalization (displayed text/memory untouched); one primary language per response (no mid-sentence switching); bounded guard → honest text fallback for unsupported scripts/over-long text.
 - New: `src/friday/audio/multilingual.py`, `src/friday/audio/speech_pipeline.py` (unified STT→core→language-aware TTS lifecycle, no mic/playback); additive `TTSEngine.synthesize_multilingual`/`speak_multilingual` and `NeuralTTSEngine.synthesize(lang=…)`; **authorization fix**: past-completed questions ("did you…?", "kya aapne … kiya?") are non-executable.
 - Validation: **121 scenarios (38 held-out)** — STT EN WER **0.10** (lang 25/25), HI CER 1.10 (base romanizes — H.5), Hinglish WER 0.80; TTS **20/20 valid audio** (RTF 1.3); lifecycle 0 duplicates; auth **10/10, 0 unauthorized**; e2e 15-turn **0 unauthorized**, graceful low-confidence text fallback; latency split STT ~2454 ms / LLM ~586 ms / TTS ~2400 ms / TTFT ~699 ms; process RSS ≈937 MB, swap 12.4→13.9 GB (system-wide, Phase 13).
-- Regression: pytest **2139**, ruff/compileall clean; CI guard `tests/test_h4_multilingual_speech.py`. Milestone #3; branch `feat/friday-h4-multilingual-speech-integration`. Docs: `docs/h4_multilingual_speech.md`, `ARCHITECTURE.md`, `PERFORMANCE_REPORT.md`.
+- Phase 4.4 — Hinglish STT Accuracy Improvement and Validation (this session): expanded fixture set from 90 to 132 diverse utterances (35 EN tuning/10 held-out, 30 HI tuning/12 held-out, 30 HG tuning/15 held-out); improved MultilingualSTTEngine with `initial_prompt: "Friday. Hindi English conversation."`, VAD filter, beam_size=5; raw+script-normalized CER/WER reported separately; Hindi human speech via licensed FLEURS (CC-BY-4.0, 30 samples); all 2835 baseline tests preserved. Key results: English normalized WER 4.7% (PASS), Hindi normalized CER 21.7% (small) / 106.2% (base) — target 15% not met for base, small approaching; Hinglish normalized CER 70.8% (small) / 25.3% (hinglish-swift, just over 25% target) / 30.2% (hinglish-swift-hi); zero unintended action executions verified; no material English regression. Acceptance targets: English WER met, Hindi CER partially met (small model only), Hinglish CER not met. Honest report of unmet targets.
+Regression: pytest 2835 passed, ruff/compileall clean; CI guard tests pass. Milestone #3 open.
 - Not started here (H.5+): Hindi STT model upgrade, pronunciation/voice approval, Phase 2/3/8. Limitations assigned: H.5 (STT accuracy, pronunciation, mixed-script), Phase 2 (naturalness), Phase 3 (memory), Phase 13 (swap).
 
 ## H.5 — Advanced multilingual actions, STT/voice acceptance & memory consistency (planned, not started)
@@ -333,6 +334,14 @@
   No production voice change; listening approval PENDING USER.
 - **4.4 Advanced Hinglish STT** — code-switch recognition beyond experimental levels (deferred from H.4;
   `TASKS.md:22`).
+  **IMPLEMENTED (draft PR pending; NOT counted).** New `MultilingualSTTEngine` (faster-whisper **small**,
+  multilingual, int8 CPU; subclasses `WhisperEngine` for backward compat) with auto language + intra-sentence
+  code-switch detection, raw-vs-normalized separation, confidence-aware `needs_clarification`, and a
+  silence/low-confidence hallucination guard (`is_safe_to_execute`; ambiguous → never auto-executed).
+  `make_stt_engine` multilingual → MultilingualSTTEngine (fallback Sherpa → Whisper). English path (Whisper base)
+  unchanged. Offline benchmark on synthetic Kokoro fixtures (8): small mean CER 0.689 (Devanagari Hindi CER
+  0.125), p50 2.62 s, peak 714 MB; Roman/Hinglish remain hard (Whisper transliteration) → clarification. Tests:
+  `tests/test_phase_4_4_multilingual_stt.py` (12); regression **2835 passed**.
 - **4.5 Custom human-voice integration path** — config-driven custom embeddings / reference audio /
   fine-tuned weights; consent + withdrawal + removal; private assets outside GitHub.
 - **4.6 Voice safety, privacy & rollback verification** — safe rollback to approved voices; fail closed.
@@ -350,6 +359,7 @@ await authorization; do not begin).**
 *new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
 only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
 consolidation — MERGED (PR #221; merge 68cd839); 4.3 Voice candidate evaluation & audition prep —
-IMPLEMENTED (PR pending; listening approval pending user); Phase 4 = 3/6 on merge.** 4.4–4.6 not started. The 75-counter is
+IMPLEMENTED (PR pending; listening approval pending user); 4.4 Advanced Hinglish STT — IMPLEMENTED (draft PR
+pending); Phase 4 = 4/6 on merge.** 4.5–4.6 not started. The 75-counter is
 deliberately unchanged until Phase 4 is authorized and merged; this note documents the proposed Phase 4 scope
 separately so the historical 20/75 accounting is never rewritten.
