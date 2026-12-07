@@ -2413,7 +2413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.app import run_friday
 
         os.environ.setdefault("FRIDAY_MODE", "hybrid")
-        run_friday(voice_mode=True, language=args.language)
+        run_friday(voice_mode=True, language=args.language, dry_run=args.dry_run)
         return 0
 
     if args.test_wake_word:
@@ -2439,7 +2439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ.setdefault("FRIDAY_MODE", "hybrid")
         run_friday(
             voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
-            language=args.language,
+            language=args.language, dry_run=args.dry_run,
         )
         return 0
 
@@ -2592,7 +2592,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
         os.environ.setdefault("FRIDAY_MODE", "hybrid")
-        run_friday(voice_mode=voice_mode, **({"speak": True} if args.speak or args.stream_speech else {}))
+        run_friday(voice_mode=voice_mode, dry_run=args.dry_run, **({"speak": True} if args.speak or args.stream_speech else {}))
     except KeyboardInterrupt:
         print("\nShutting down Friday. Goodbye!")
         return 0
