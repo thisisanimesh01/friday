@@ -1,84 +1,1336 @@
 {
-  "engine": "faster-whisper small (multilingual, int8, CPU)",
-  "fixtures": "synthetic Kokoro TTS WAVs (non-private)",
-  "count": 8,
-  "mean_wer": 1.0562,
-  "mean_cer": 0.6893,
-  "p50_latency_s": 2.6236,
-  "peak_rss_mb": 713.6,
+  "engine": "faster-whisper small (multilingual, int8, CPU, vad_filter, beam=5)",
+  "fixtures": "synthetic Kokoro TTS + synthetic silence/noise (non-private); no human recordings",
+  "tuning": {
+    "count": 70,
+    "raw_wer": 0.7995,
+    "raw_cer": 0.4666,
+    "norm_wer": 0.7743,
+    "norm_cer": 0.4021,
+    "p50_latency_s": 2.231
+  },
+  "held_out": {
+    "count": 61,
+    "raw_wer": 1.1094,
+    "raw_cer": 0.6318,
+    "norm_wer": 1.1094,
+    "norm_cer": 0.5948,
+    "p50_latency_s": 2.2167
+  },
+  "peak_rss_mb": 1115.6,
   "offline": true,
-  "results": [
+  "tuning_rows": [
     {
-      "name": "01_natural_english",
-      "ref": "Hello, I am Friday. How can I help you today?",
-      "hyp": "And hello he and I am Friday he and how can I help you today he",
-      "wer": 1.0,
-      "cer": 0.5111,
-      "latency_s": 2.193,
-      "confidence": 0.7848
+      "cat": "english",
+      "ref": "Hello, I am Friday.",
+      "hyp": "Hello, I am Friday.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.2326
     },
     {
-      "name": "02_devanagari_hindi",
-      "ref": "नमस्ते, मैं फ्राइडे हूँ। आज आप कैसे हैं?",
-      "hyp": "नमस्ते, मैं प्राईरे हूं आज आप कैसे हैं?",
-      "wer": 0.25,
-      "cer": 0.125,
-      "latency_s": 2.6236,
-      "confidence": 0.6751
+      "cat": "english",
+      "ref": "Please open the terminal.",
+      "hyp": "Please open the terminal.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0236
     },
     {
-      "name": "03_roman_hindi",
-      "ref": "Aaj mausam accha hai, chalo bahar chalte hain.",
-      "hyp": "इन आज मोसम अखाहाई ही इन चालो बाहा चालत हैं ही.",
-      "wer": 1.375,
-      "cer": 0.913,
-      "latency_s": 2.5263,
-      "confidence": 0.6537
+      "cat": "english",
+      "ref": "What is the weather today?",
+      "hyp": "What is the weather today?",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9164
     },
     {
-      "name": "04_everyday_hinglish",
+      "cat": "english",
+      "ref": "I need a summary of this file.",
+      "hyp": "I need a summary of this file.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0336
+    },
+    {
+      "cat": "english",
+      "ref": "The meeting is at noon.",
+      "hyp": "The meeting is at noon.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9957
+    },
+    {
+      "cat": "english",
+      "ref": "Can you help me debug this?",
+      "hyp": "Can you help me debug this?",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0297
+    },
+    {
+      "cat": "english",
+      "ref": "That sounds great, thank you.",
+      "hyp": "That sounds great. Thank you.",
+      "raw_wer": 0.4,
+      "raw_cer": 0.069,
+      "norm_wer": 0.4,
+      "norm_cer": 0.069,
+      "latency_s": 2.0324
+    },
+    {
+      "cat": "english",
+      "ref": "Let me think about it.",
+      "hyp": "Let me think about it.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9874
+    },
+    {
+      "cat": "english",
+      "ref": "Here is your answer.",
+      "hyp": "Here is your answer.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0239
+    },
+    {
+      "cat": "english",
+      "ref": "The system is ready.",
+      "hyp": "The system is ready.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9551
+    },
+    {
+      "cat": "english",
+      "ref": "I will check the logs now.",
+      "hyp": "I will check the logs now.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.053
+    },
+    {
+      "cat": "english",
+      "ref": "This is a short reply.",
+      "hyp": "This is a short reply.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0183
+    },
+    {
+      "cat": "english",
+      "ref": "Good morning.",
+      "hyp": "Good morning.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.8889
+    },
+    {
+      "cat": "english",
+      "ref": "See you later.",
+      "hyp": "See you later.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9466
+    },
+    {
+      "cat": "english",
+      "ref": "The result is forty two.",
+      "hyp": "The result is 42.",
+      "raw_wer": 0.4,
+      "raw_cer": 0.375,
+      "norm_wer": 0.4,
+      "norm_cer": 0.375,
+      "latency_s": 2.0044
+    },
+    {
+      "cat": "english",
+      "ref": "Please run the tests again.",
+      "hyp": "Please run the tests again.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0285
+    },
+    {
+      "cat": "english",
+      "ref": "I have finished the task.",
+      "hyp": "I have finished the task.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0472
+    },
+    {
+      "cat": "english",
+      "ref": "Would you like more details?",
+      "hyp": "Would you like more details?",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 2.0537
+    },
+    {
+      "cat": "english",
+      "ref": "The configuration looks correct.",
+      "hyp": "The configuration looks correct.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9853
+    },
+    {
+      "cat": "english",
+      "ref": "Let us proceed carefully.",
+      "hyp": "Let us proceed carefully.",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 1.9962
+    },
+    {
+      "cat": "hindi",
+      "ref": "नमस्ते, मैं फ्राइडे हूँ।",
+      "hyp": "नमस्ते मैं पाई दे हूं",
+      "raw_wer": 1.0,
+      "raw_cer": 0.375,
+      "norm_wer": 1.0,
+      "norm_cer": 0.3077,
+      "latency_s": 2.4005
+    },
+    {
+      "cat": "hindi",
+      "ref": "आज का मौसम अच्छा है।",
+      "hyp": "आजका मोसम अच्छा है",
+      "raw_wer": 0.8,
+      "raw_cer": 0.15,
+      "norm_wer": 0.8,
+      "norm_cer": 0.1481,
+      "latency_s": 2.3476
+    },
+    {
+      "cat": "hindi",
+      "ref": "आप कैसे हैं?",
+      "hyp": "अप केसी है",
+      "raw_wer": 1.0,
+      "raw_cer": 0.4167,
+      "norm_wer": 1.0,
+      "norm_cer": 0.4,
+      "latency_s": 2.1496
+    },
+    {
+      "cat": "hindi",
+      "ref": "मैं ठीक हूँ, धन्यवाद।",
+      "hyp": "میتی که دنیواد",
+      "raw_wer": 1.0,
+      "raw_cer": 0.9048,
+      "norm_wer": 1.0,
+      "norm_cer": 0.9231,
+      "latency_s": 2.1182
+    },
+    {
+      "cat": "hindi",
+      "ref": "कृपया दरवाज़ा खोलो।",
+      "hyp": "krypia drwaza kulu",
+      "raw_wer": 1.0,
+      "raw_cer": 0.9474,
+      "norm_wer": 1.0,
+      "norm_cer": 0.5455,
+      "latency_s": 2.1547
+    },
+    {
+      "cat": "hindi",
+      "ref": "यह एक छोटा उत्तर है।",
+      "hyp": "यह एक छोटा उतर है",
+      "raw_wer": 0.4,
+      "raw_cer": 0.15,
+      "norm_wer": 0.4,
+      "norm_cer": 0.087,
+      "latency_s": 2.4063
+    },
+    {
+      "cat": "hindi",
+      "ref": "मुझे आपकी मदद चाहिए।",
+      "hyp": "मुझे आपकी मदद चाहिये",
+      "raw_wer": 0.25,
+      "raw_cer": 0.1,
+      "norm_wer": 0.25,
+      "norm_cer": 0.08,
+      "latency_s": 2.4005
+    },
+    {
+      "cat": "hindi",
+      "ref": "बैठक दोपहर में है।",
+      "hyp": "बैट्ख दोपहर में है",
+      "raw_wer": 0.5,
+      "raw_cer": 0.2222,
+      "norm_wer": 0.5,
+      "norm_cer": 0.1429,
+      "latency_s": 2.3206
+    },
+    {
+      "cat": "hindi",
+      "ref": "सिस्टम तैयार है।",
+      "hyp": "सिस्तम तेयार है",
+      "raw_wer": 1.0,
+      "raw_cer": 0.1875,
+      "norm_wer": 0.6667,
+      "norm_cer": 0.1667,
+      "latency_s": 2.2289
+    },
+    {
+      "cat": "hindi",
+      "ref": "मैं लॉग जाँच रहा हूँ।",
+      "hyp": "में लोग जांच रहा हूं",
+      "raw_wer": 0.8,
+      "raw_cer": 0.2381,
+      "norm_wer": 0.8,
+      "norm_cer": 0.2308,
+      "latency_s": 2.4256
+    },
+    {
+      "cat": "hindi",
+      "ref": "परिणाम बयालीस है।",
+      "hyp": "परिनाम ब्यालीस है",
+      "raw_wer": 1.0,
+      "raw_cer": 0.1765,
+      "norm_wer": 0.3333,
+      "norm_cer": 0.0476,
+      "latency_s": 2.3704
+    },
+    {
+      "cat": "hindi",
+      "ref": "क्या आप मेरी सहायता कर सकते हैं?",
+      "hyp": "क्या आप मेरी सहाइता कर सकते है?",
+      "raw_wer": 0.2857,
+      "raw_cer": 0.0625,
+      "norm_wer": 0.2857,
+      "norm_cer": 0.0541,
+      "latency_s": 2.5309
+    },
+    {
+      "cat": "hindi",
+      "ref": "मैंने कार्य पूरा कर लिया है।",
+      "hyp": "मैंने कार्यो पूरा कर लिया है",
+      "raw_wer": 0.3333,
+      "raw_cer": 0.0714,
+      "norm_wer": 0.3333,
+      "norm_cer": 0.0606,
+      "latency_s": 2.3764
+    },
+    {
+      "cat": "hindi",
+      "ref": "कृपया परीक्षण फिर चलाएँ।",
+      "hyp": "क्रिप्या परीक्शन फिर चलाई",
+      "raw_wer": 0.75,
+      "raw_cer": 0.375,
+      "norm_wer": 0.5,
+      "norm_cer": 0.1379,
+      "latency_s": 2.512
+    },
+    {
+      "cat": "hindi",
+      "ref": "सब कुछ ठीक है।",
+      "hyp": "सब कुच दीक है",
+      "raw_wer": 0.75,
+      "raw_cer": 0.2143,
+      "norm_wer": 0.75,
+      "norm_cer": 0.2105,
+      "latency_s": 2.2599
+    },
+    {
+      "cat": "hindi",
+      "ref": "शुभ प्रभात।",
+      "hyp": "Jogar pra brate.",
+      "raw_wer": 1.5,
+      "raw_cer": 1.3636,
+      "norm_wer": 1.5,
+      "norm_cer": 0.7143,
+      "latency_s": 2.0801
+    },
+    {
+      "cat": "hindi",
+      "ref": "फिर मिलेंगे।",
+      "hyp": "फिर मिलंगे",
+      "raw_wer": 0.5,
+      "raw_cer": 0.1667,
+      "norm_wer": 0.5,
+      "norm_cer": 0.1538,
+      "latency_s": 2.1628
+    },
+    {
+      "cat": "hindi",
+      "ref": "विन्यास सही दिखता है।",
+      "hyp": "विन्यास सही दिकता है",
+      "raw_wer": 0.5,
+      "raw_cer": 0.0952,
+      "norm_wer": 0.5,
+      "norm_cer": 0.08,
+      "latency_s": 2.3267
+    },
+    {
+      "cat": "hindi",
+      "ref": "आइए सावधानी से आगे बढ़ें।",
+      "hyp": "आए साव्द्हानी से आगे बड़े",
+      "raw_wer": 0.6,
+      "raw_cer": 0.32,
+      "norm_wer": 0.4,
+      "norm_cer": 0.129,
+      "latency_s": 2.521
+    },
+    {
+      "cat": "hindi",
+      "ref": "यहाँ एक त्वरित टिप्पणी है।",
+      "hyp": "यहा एक तवरे तिपनी है",
+      "raw_wer": 0.8,
+      "raw_cer": 0.3462,
+      "norm_wer": 0.8,
+      "norm_cer": 0.1852,
+      "latency_s": 2.4036
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Aaj mausam accha hai.",
+      "hyp": "اناج موسم اتها هيه",
+      "raw_wer": 1.0,
+      "raw_cer": 0.9048,
+      "norm_wer": 1.0,
+      "norm_cer": 0.9048,
+      "latency_s": 2.216
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Main theek hoon, shukriya.",
+      "hyp": "امان تک حونہی ام شکریہی",
+      "raw_wer": 1.25,
+      "raw_cer": 0.8846,
+      "norm_wer": 1.25,
+      "norm_cer": 0.8846,
+      "latency_s": 2.2632
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Aap kaise ho?",
+      "hyp": "in op gaze how he",
+      "raw_wer": 1.6667,
+      "raw_cer": 0.8462,
+      "norm_wer": 1.6667,
+      "norm_cer": 0.8462,
+      "latency_s": 2.0011
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Mujhe aapki madad chahiye.",
+      "hyp": "इन मज्जे आपकी माड़ चाही आही",
+      "raw_wer": 1.5,
+      "raw_cer": 1.0,
+      "norm_wer": 1.5,
+      "norm_cer": 0.6154,
+      "latency_s": 2.8593
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Kya aap meri sahayata kar sakte ho?",
+      "hyp": "इंकाय आप मेरी सहेयात का साक्त हो ही",
+      "raw_wer": 1.1429,
+      "raw_cer": 0.9429,
+      "norm_wer": 1.0,
+      "norm_cer": 0.5143,
+      "latency_s": 2.7043
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Main kaam kar raha hoon.",
+      "hyp": "ان مین کام کا راہ حون ہی",
+      "raw_wer": 1.4,
+      "raw_cer": 0.9583,
+      "norm_wer": 1.4,
+      "norm_cer": 0.9583,
+      "latency_s": 2.0405
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Sab kuch theek hai.",
+      "hyp": "इन साब कुछ तीक है ही",
+      "raw_wer": 1.5,
+      "raw_cer": 1.0,
+      "norm_wer": 1.5,
+      "norm_cer": 0.5789,
+      "latency_s": 2.4075
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Phir milenge.",
+      "hyp": "Infamylan G",
+      "raw_wer": 1.0,
+      "raw_cer": 0.7692,
+      "norm_wer": 1.0,
+      "norm_cer": 0.7692,
+      "latency_s": 1.9976
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Kal hum bazaar jayenge.",
+      "hyp": "इंकल हम भजा जेंज ही",
+      "raw_wer": 1.25,
+      "raw_cer": 0.913,
+      "norm_wer": 1.25,
+      "norm_cer": 0.5652,
+      "latency_s": 2.4113
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Mera pasandida rang laal hai.",
+      "hyp": "in mere appassan dide rang lal hai hi.",
+      "raw_wer": 1.4,
+      "raw_cer": 0.4828,
+      "norm_wer": 1.4,
+      "norm_cer": 0.4828,
+      "latency_s": 2.1916
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Thoda ruk jao.",
+      "hyp": "Enthoda Rakjaohi",
+      "raw_wer": 1.0,
+      "raw_cer": 0.5714,
+      "norm_wer": 1.0,
+      "norm_cer": 0.5714,
+      "latency_s": 2.0245
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Bahut accha laga.",
+      "hyp": "ان بہت اکھا لاغ ہی",
+      "raw_wer": 1.6667,
+      "raw_cer": 1.0,
+      "norm_wer": 1.6667,
+      "norm_cer": 1.0,
+      "latency_s": 2.36
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Haan ji, bilkul.",
+      "hyp": "انہان جائے ہی ان بلکل ہی",
+      "raw_wer": 2.0,
+      "raw_cer": 1.375,
+      "norm_wer": 2.0,
+      "norm_cer": 1.375,
+      "latency_s": 2.2963
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Nahi, shukriya.",
+      "hyp": "In Nahaihi, in Shakriyahi.",
+      "raw_wer": 2.0,
+      "raw_cer": 0.8667,
+      "norm_wer": 2.0,
+      "norm_cer": 0.8667,
+      "latency_s": 2.17
+    },
+    {
+      "cat": "roman_hindi",
+      "ref": "Chalo shuru karte hain.",
+      "hyp": "ان شالو شروع کا تہمی",
+      "raw_wer": 1.25,
+      "raw_cer": 0.9565,
+      "norm_wer": 1.25,
+      "norm_cer": 0.9565,
+      "latency_s": 2.3119
+    },
+    {
+      "cat": "hinglish",
       "ref": "Mera phone battery low hai, please charger la do.",
-      "hyp": "In mere a phone battery low high heat and please charge a Ladoohi.",
-      "wer": 1.0,
-      "cer": 0.4898,
-      "latency_s": 2.6153,
-      "confidence": 0.5562
+      "hyp": "In mere a phone battery low-high heat, in please charge a ladoohi.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.449,
+      "norm_wer": 1.0,
+      "norm_cer": 0.449,
+      "latency_s": 2.3993
     },
     {
-      "name": "05_technical_hinglish",
+      "cat": "hinglish",
+      "ref": "Aaj ka plan kya hai?",
+      "hyp": "इन अज को प्लान काई है ही",
+      "raw_wer": 1.4,
+      "raw_cer": 1.0,
+      "norm_wer": 1.4,
+      "norm_cer": 0.6,
+      "latency_s": 2.5775
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Maine tumhara message dekha.",
+      "hyp": "in main tamhara message dekkahi.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.3214,
+      "norm_wer": 1.0,
+      "norm_cer": 0.3214,
+      "latency_s": 2.1923
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Please isko dekh lo.",
+      "hyp": "ক�irl� Honda Spell  সা�bahnী঺� promotions",
+      "raw_wer": 1.25,
+      "raw_cer": 1.75,
+      "norm_wer": 1.25,
+      "norm_cer": 1.75,
+      "latency_s": 47.2356
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Main abhi busy hoon.",
+      "hyp": "ان مین ابھائی بزی حون ہی",
+      "raw_wer": 1.5,
+      "raw_cer": 1.1,
+      "norm_wer": 1.5,
+      "norm_cer": 1.1,
+      "latency_s": 2.4389
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Yeh file update kar do.",
+      "hyp": "ان یہ فائل اپتیت قادو ہی",
+      "raw_wer": 1.2,
+      "raw_cer": 0.9565,
+      "norm_wer": 1.2,
+      "norm_cer": 0.9565,
+      "latency_s": 2.2976
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Hum log kal milenge.",
+      "hyp": "ان ہم لوگ کال میلنج ہی",
+      "raw_wer": 1.5,
+      "raw_cer": 0.95,
+      "norm_wer": 1.5,
+      "norm_cer": 0.95,
+      "latency_s": 2.2489
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Tumhara answer sahi hai.",
+      "hyp": "in tam hara anse sahai hai hi.",
+      "raw_wer": 1.75,
+      "raw_cer": 0.5,
+      "norm_wer": 1.75,
+      "norm_cer": 0.5,
+      "latency_s": 2.2656
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Mujhe samajh nahi aaya.",
+      "hyp": "ان مجھے سمجھ نہائے آئے ہی",
+      "raw_wer": 1.5,
+      "raw_cer": 1.0,
+      "norm_wer": 1.5,
+      "norm_cer": 1.0,
+      "latency_s": 2.3327
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Thoda wait karo, main aata hoon.",
+      "hyp": "and sell the weight Karuhi and main Atahunhi.",
+      "raw_wer": 1.3333,
+      "raw_cer": 0.9375,
+      "norm_wer": 1.3333,
+      "norm_cer": 0.9375,
+      "latency_s": 2.231
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Wifi slow chal raha hai.",
+      "hyp": "in Wi-Fi Slow Chal Raha Haihi.",
+      "raw_wer": 1.2,
+      "raw_cer": 0.4583,
+      "norm_wer": 1.2,
+      "norm_cer": 0.4583,
+      "latency_s": 2.2584
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Lunch ke baad discuss karte hain.",
+      "hyp": "इन लन्च की बाद दिस्कस काद है नहीं",
+      "raw_wer": 1.3333,
+      "raw_cer": 0.9394,
+      "norm_wer": 1.1667,
+      "norm_cer": 0.4848,
+      "latency_s": 2.6923
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Mera laptop hang ho gaya.",
+      "hyp": "In mere a laptop hung, how dare he?",
+      "raw_wer": 1.4,
+      "raw_cer": 0.64,
+      "norm_wer": 1.4,
+      "norm_cer": 0.64,
+      "latency_s": 2.1712
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Please meeting reschedule kar do.",
+      "hyp": "and please meeting Reschedul Qaduhi.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.3636,
+      "norm_wer": 1.0,
+      "norm_cer": 0.3636,
+      "latency_s": 2.2379
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Main review karunga.",
+      "hyp": "and main review Karangahee.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.5,
+      "norm_wer": 1.0,
+      "norm_cer": 0.5,
+      "latency_s": 2.1308
+    }
+  ],
+  "held_out_rows": [
+    {
+      "cat": "hinglish",
+      "ref": "Bhai, yeh kaam ho gaya.",
+      "hyp": "and by he and the calm whole gay he",
+      "raw_wer": 1.8,
+      "raw_cer": 0.9565,
+      "norm_wer": 1.8,
+      "norm_cer": 0.9565,
+      "latency_s": 2.1495
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Kal subah call karna.",
+      "hyp": "इंकल सब कोल कानही",
+      "raw_wer": 1.0,
+      "raw_cer": 0.9048,
+      "norm_wer": 1.0,
+      "norm_cer": 0.619,
+      "latency_s": 2.2978
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Aapka presentation accha tha.",
+      "hyp": "In Aapka Presentation, Akhathahi.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.3793,
+      "norm_wer": 1.0,
+      "norm_cer": 0.3793,
+      "latency_s": 2.1793
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Thoda aur time chahiye.",
+      "hyp": "in soda or thyme chahi ahi.",
+      "raw_wer": 1.5,
+      "raw_cer": 0.5217,
+      "norm_wer": 1.5,
+      "norm_cer": 0.5217,
+      "latency_s": 2.1273
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Main confirm karta hoon.",
+      "hyp": "ان مین کنفرم قاتہ حون ہی",
+      "raw_wer": 1.5,
+      "raw_cer": 0.9583,
+      "norm_wer": 1.5,
+      "norm_cer": 0.9583,
+      "latency_s": 2.2433
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Yeh approach better hai.",
+      "hyp": "in a approach better high heat.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.4583,
+      "norm_wer": 1.0,
+      "norm_cer": 0.4583,
+      "latency_s": 2.0916
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Shukriya, ab main jaata hoon.",
+      "hyp": "ان شکریہی ان اب مین جاتہون ہی",
+      "raw_wer": 1.4,
+      "raw_cer": 0.931,
+      "norm_wer": 1.4,
+      "norm_cer": 0.931,
+      "latency_s": 2.3088
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Baat baat mein sab clear ho gaya.",
+      "hyp": "ان بات بات مین سب کلیہ ہو گیا ہی",
+      "raw_wer": 1.2857,
+      "raw_cer": 0.9091,
+      "norm_wer": 1.2857,
+      "norm_cer": 0.9091,
+      "latency_s": 4.187
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Server down hai, restart kar do.",
+      "hyp": "इन सर्वा दाउन हाई ही, इन रिस्तात कादू ही",
+      "raw_wer": 1.5,
+      "raw_cer": 1.0938,
+      "norm_wer": 1.5,
+      "norm_cer": 0.875,
+      "latency_s": 4.7672
+    },
+    {
+      "cat": "hinglish",
+      "ref": "Battery low hai, charger la do.",
+      "hyp": "In battery low-high he, in charger ladoo he.",
+      "raw_wer": 1.1667,
+      "raw_cer": 0.5806,
+      "norm_wer": 1.1667,
+      "norm_cer": 0.5806,
+      "latency_s": 2.4106
+    },
+    {
+      "cat": "technical",
       "ref": "Server RAM 16GB hai, API config update kar do.",
-      "hyp": "In server R.A.M.H. Solar NGB Hi-Hee, in API config update Kaaduhi.",
-      "wer": 1.0,
-      "cer": 0.6739,
-      "latency_s": 2.5755,
-      "confidence": 0.5227
+      "hyp": "ان سورور ار ای ام ہی سولہ ان جی بھی ہائی ہی ان ای پی ای کنفگ اپتیت قادو ہی",
+      "raw_wer": 2.2222,
+      "raw_cer": 1.4348,
+      "norm_wer": 2.2222,
+      "norm_cer": 1.4348,
+      "latency_s": 3.1746
     },
     {
-      "name": "06_gentle_emotional",
-      "ref": "Bilkul, main aapki madad karungi. Aap bas thoda intezaar kijiye.",
-      "hyp": "इन बिल्कल ही इन में आपकी माड़ कारंगी ही, इन आप बास तवदर इंतेजा किज्जी आए ही.",
-      "wer": 1.7,
-      "cer": 1.0781,
-      "latency_s": 3.7299,
-      "confidence": 0.6633
+      "cat": "technical",
+      "ref": "Config file update kar do.",
+      "hyp": "इंकन्फिग फायल अप्तेत कादू ही",
+      "raw_wer": 1.0,
+      "raw_cer": 0.9615,
+      "norm_wer": 1.0,
+      "norm_cer": 0.8462,
+      "latency_s": 2.7157
     },
     {
-      "name": "07_professional_assistant",
-      "ref": "Aapka appointment kal subah das baje set hai.",
-      "hyp": "इन अपके अप्विन्मन्त काल सबदास भेज से रहा ही.",
-      "wer": 1.125,
-      "cer": 0.8667,
-      "latency_s": 4.8775,
-      "confidence": 0.6168
+      "cat": "technical",
+      "ref": "Server RAM कम है।",
+      "hyp": "इन सर्वर और आम ही कम है",
+      "raw_wer": 1.5,
+      "raw_cer": 1.0,
+      "norm_wer": 1.5,
+      "norm_cer": 0.8889,
+      "latency_s": 3.5528
     },
     {
-      "name": "08_longer_conversational",
-      "ref": "Agar aapko is feature ke baare mein aur jaankari chahiye, to main aapko bata sakti hoon ki yeh kaise kaam karta hai aur isse aap apna kaam aasan bana sakte hain.",
-      "hyp": "इनेगार आपको इस वीच्यकी बामेन और जंकरी चाहिया ही. इन्तमेन आपको बातसक्ति हून का ये के इस काम काता है और इस आप अपना काम आसन बानसक्त हैं ही.",
-      "wer": 1.0,
-      "cer": 0.8571,
-      "latency_s": 7.0254,
-      "confidence": 0.6852
+      "cat": "technical",
+      "ref": "यह API ठीक काम कर रहा है।",
+      "hyp": "यह एने पी आही थी काम कर रहा है",
+      "raw_wer": 0.7143,
+      "raw_cer": 0.48,
+      "norm_wer": 0.7143,
+      "norm_cer": 0.5,
+      "latency_s": 3.811
+    },
+    {
+      "cat": "technical",
+      "ref": "Database connection ठीक है।",
+      "hyp": "इन देटबैस कनाख्षन ही ठीक है",
+      "raw_wer": 1.25,
+      "raw_cer": 0.7407,
+      "norm_wer": 1.25,
+      "norm_cer": 0.7,
+      "latency_s": 2.6933
+    },
+    {
+      "cat": "technical",
+      "ref": "Git repo update करो।",
+      "hyp": "and get repo update Hikaru.",
+      "raw_wer": 0.75,
+      "raw_cer": 0.65,
+      "norm_wer": 0.75,
+      "norm_cer": 0.5,
+      "latency_s": 2.5082
+    },
+    {
+      "cat": "technical",
+      "ref": "यह function काम कर रहा है।",
+      "hyp": "यह इन फंक्शिम ही काम कर रहा है",
+      "raw_wer": 0.6667,
+      "raw_cer": 0.5385,
+      "norm_wer": 0.6667,
+      "norm_cer": 0.4828,
+      "latency_s": 2.6937
+    },
+    {
+      "cat": "technical",
+      "ref": "JSON file load हो गई।",
+      "hyp": "इंजेशन फाल लोगद ही होगाई",
+      "raw_wer": 1.0,
+      "raw_cer": 0.9048,
+      "norm_wer": 1.0,
+      "norm_cer": 0.9091,
+      "latency_s": 2.6328
+    },
+    {
+      "cat": "technical",
+      "ref": "CPU usage कम है।",
+      "hyp": "इन्र्सी पीु उसच ही कम है",
+      "raw_wer": 1.25,
+      "raw_cer": 1.125,
+      "norm_wer": 1.25,
+      "norm_cer": 1.0,
+      "latency_s": 2.6804
+    },
+    {
+      "cat": "technical",
+      "ref": "Build successful है।",
+      "hyp": "and build successful he had.",
+      "raw_wer": 1.3333,
+      "raw_cer": 0.6,
+      "norm_wer": 1.3333,
+      "norm_cer": 0.4286,
+      "latency_s": 2.0802
+    },
+    {
+      "cat": "technical",
+      "ref": "Endpoint respond कर रहा है।",
+      "hyp": "इन इन पोंट रिस्पोंद ही कर रहा है",
+      "raw_wer": 1.2,
+      "raw_cer": 0.8148,
+      "norm_wer": 1.2,
+      "norm_cer": 0.4138,
+      "latency_s": 2.8064
+    },
+    {
+      "cat": "technical",
+      "ref": "Deploy production पर कर दो।",
+      "hyp": "in diploj produkšen hi par kardo.",
+      "raw_wer": 1.2,
+      "raw_cer": 0.7778,
+      "norm_wer": 1.2,
+      "norm_cer": 0.5926,
+      "latency_s": 2.2083
+    },
+    {
+      "cat": "technical",
+      "ref": "Memory leak fix करो।",
+      "hyp": "In memory, leak fix, he got all.",
+      "raw_wer": 1.5,
+      "raw_cer": 0.85,
+      "norm_wer": 1.5,
+      "norm_cer": 0.75,
+      "latency_s": 2.1564
+    },
+    {
+      "cat": "technical",
+      "ref": "Thread deadlock हो गया।",
+      "hyp": "इंठ्रेद देडलो की हो गया",
+      "raw_wer": 1.0,
+      "raw_cer": 0.6957,
+      "norm_wer": 1.0,
+      "norm_cer": 0.375,
+      "latency_s": 2.4681
+    },
+    {
+      "cat": "technical",
+      "ref": "Cache invalidate कर दो।",
+      "hyp": "ان کاش ان والدیت ہی کر دو",
+      "raw_wer": 1.75,
+      "raw_cer": 1.0,
+      "norm_wer": 1.75,
+      "norm_cer": 1.0,
+      "latency_s": 2.2525
+    },
+    {
+      "cat": "names",
+      "ref": "Orion project",
+      "hyp": "Orion Project.",
+      "raw_wer": 0.5,
+      "raw_cer": 0.1538,
+      "norm_wer": 0.5,
+      "norm_cer": 0.1538,
+      "latency_s": 2.0038
+    },
+    {
+      "cat": "names",
+      "ref": "Friday",
+      "hyp": "Friday.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.1667,
+      "norm_wer": 1.0,
+      "norm_cer": 0.1667,
+      "latency_s": 2.0008
+    },
+    {
+      "cat": "names",
+      "ref": "Hinata",
+      "hyp": "Henardus!",
+      "raw_wer": 1.0,
+      "raw_cer": 1.0,
+      "norm_wer": 1.0,
+      "norm_cer": 1.0,
+      "latency_s": 4.3807
+    },
+    {
+      "cat": "names",
+      "ref": "Animesh",
+      "hyp": "on a mesh.",
+      "raw_wer": 3.0,
+      "raw_cer": 0.7143,
+      "norm_wer": 3.0,
+      "norm_cer": 0.7143,
+      "latency_s": 2.1412
+    },
+    {
+      "cat": "names",
+      "ref": "Kokoro",
+      "hyp": "Kikero",
+      "raw_wer": 1.0,
+      "raw_cer": 0.3333,
+      "norm_wer": 1.0,
+      "norm_cer": 0.3333,
+      "latency_s": 2.0474
+    },
+    {
+      "cat": "names",
+      "ref": "Libra",
+      "hyp": "LIBRAR",
+      "raw_wer": 1.0,
+      "raw_cer": 1.0,
+      "norm_wer": 1.0,
+      "norm_cer": 1.0,
+      "latency_s": 2.0155
+    },
+    {
+      "cat": "names",
+      "ref": "Nayan",
+      "hyp": "Mayan",
+      "raw_wer": 1.0,
+      "raw_cer": 0.2,
+      "norm_wer": 1.0,
+      "norm_cer": 0.2,
+      "latency_s": 1.9954
+    },
+    {
+      "cat": "names",
+      "ref": "Shaily",
+      "hyp": "Shae Lee",
+      "raw_wer": 2.0,
+      "raw_cer": 0.8333,
+      "norm_wer": 2.0,
+      "norm_cer": 0.8333,
+      "latency_s": 2.0299
+    },
+    {
+      "cat": "names",
+      "ref": "Marvel",
+      "hyp": "Now be",
+      "raw_wer": 2.0,
+      "raw_cer": 1.0,
+      "norm_wer": 2.0,
+      "norm_cer": 1.0,
+      "latency_s": 2.016
+    },
+    {
+      "cat": "names",
+      "ref": "Komiko",
+      "hyp": "Kamiko",
+      "raw_wer": 1.0,
+      "raw_cer": 0.1667,
+      "norm_wer": 1.0,
+      "norm_cer": 0.1667,
+      "latency_s": 2.0049
+    },
+    {
+      "cat": "names",
+      "ref": "M1 8GB",
+      "hyp": "M18GB",
+      "raw_wer": 1.0,
+      "raw_cer": 0.1667,
+      "norm_wer": 1.0,
+      "norm_cer": 0.1667,
+      "latency_s": 2.0738
+    },
+    {
+      "cat": "negation",
+      "ref": "Nahi, main nahi jaunga.",
+      "hyp": "اِن نہائی ہی اِن میں نہائی جونگہ ہی",
+      "raw_wer": 2.0,
+      "raw_cer": 1.3913,
+      "norm_wer": 2.0,
+      "norm_cer": 1.3913,
+      "latency_s": 2.5261
+    },
+    {
+      "cat": "negation",
+      "ref": "I do not want that.",
+      "hyp": "and I do not want that he.",
+      "raw_wer": 0.6,
+      "raw_cer": 0.3684,
+      "norm_wer": 0.6,
+      "norm_cer": 0.3684,
+      "latency_s": 2.1244
+    },
+    {
+      "cat": "negation",
+      "ref": "Mujhe nahi chahiye.",
+      "hyp": "اِن مجھے ناہائی چاہی آئی",
+      "raw_wer": 1.6667,
+      "raw_cer": 1.1579,
+      "norm_wer": 1.6667,
+      "norm_cer": 1.1579,
+      "latency_s": 2.4047
+    },
+    {
+      "cat": "negation",
+      "ref": "Don't open the file.",
+      "hyp": "And don't open the file here.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.5,
+      "norm_wer": 1.0,
+      "norm_cer": 0.5,
+      "latency_s": 2.2178
+    },
+    {
+      "cat": "negation",
+      "ref": "Yeh kaam nahi karna.",
+      "hyp": "ان یہ کام نہ ہے کانہی",
+      "raw_wer": 1.5,
+      "raw_cer": 1.0,
+      "norm_wer": 1.5,
+      "norm_cer": 1.0,
+      "latency_s": 2.2894
+    },
+    {
+      "cat": "negation",
+      "ref": "Please do not delete it.",
+      "hyp": "and please do not delete it here.",
+      "raw_wer": 0.8,
+      "raw_cer": 0.4167,
+      "norm_wer": 0.8,
+      "norm_cer": 0.4167,
+      "latency_s": 2.1531
+    },
+    {
+      "cat": "negation",
+      "ref": "Main agree nahi karta.",
+      "hyp": "اِن مین اگری ناہائی کا تہیی",
+      "raw_wer": 1.5,
+      "raw_cer": 1.1364,
+      "norm_wer": 1.5,
+      "norm_cer": 1.1364,
+      "latency_s": 2.4029
+    },
+    {
+      "cat": "negation",
+      "ref": "It is not ready.",
+      "hyp": "and it is not ready he.",
+      "raw_wer": 1.0,
+      "raw_cer": 0.5,
+      "norm_wer": 1.0,
+      "norm_cer": 0.5,
+      "latency_s": 2.1302
+    },
+    {
+      "cat": "negation",
+      "ref": "Yeh sahi nahi hai.",
+      "hyp": "انگی صحیح نہائی ہائی کی",
+      "raw_wer": 1.25,
+      "raw_cer": 1.1111,
+      "norm_wer": 1.25,
+      "norm_cer": 1.1111,
+      "latency_s": 2.2509
+    },
+    {
+      "cat": "negation",
+      "ref": "Nahi, shukriya.",
+      "hyp": "In Nahaihi, in Shakriyahi.",
+      "raw_wer": 2.0,
+      "raw_cer": 0.8667,
+      "norm_wer": 2.0,
+      "norm_cer": 0.8667,
+      "latency_s": 2.2167
+    },
+    {
+      "cat": "self_correction",
+      "ref": "I want to open the, sorry, close the file.",
+      "hyp": "And I want to open the he in sorry he in close the file he",
+      "raw_wer": 1.0,
+      "raw_cer": 0.4524,
+      "norm_wer": 1.0,
+      "norm_cer": 0.4524,
+      "latency_s": 2.2873
+    },
+    {
+      "cat": "self_correction",
+      "ref": "Main, matlab, main aata hoon.",
+      "hyp": "اِن مین ہی اِن مطلب ہی اِن مین آتا ہون ہی",
+      "raw_wer": 2.2,
+      "raw_cer": 1.2759,
+      "norm_wer": 2.2,
+      "norm_cer": 1.2759,
+      "latency_s": 2.5472
+    },
+    {
+      "cat": "self_correction",
+      "ref": "The meeting is at, I mean, two o'clock.",
+      "hyp": "And the meeting is at he, and I mean he and two o'clock he.",
+      "raw_wer": 1.25,
+      "raw_cer": 0.5641,
+      "norm_wer": 1.25,
+      "norm_cer": 0.5641,
+      "latency_s": 2.3258
+    },
+    {
+      "cat": "self_correction",
+      "ref": "Yeh, actually, better hai.",
+      "hyp": "ان یہی ان اکچولی ہی ان بیٹہ ہائی ہی",
+      "raw_wer": 2.25,
+      "raw_cer": 1.2308,
+      "norm_wer": 2.25,
+      "norm_cer": 1.2308,
+      "latency_s": 2.4256
+    },
+    {
+      "cat": "self_correction",
+      "ref": "Please open, sorry, close the terminal.",
+      "hyp": "And please open He, and sorry He, and close the terminal He.",
+      "raw_wer": 1.6667,
+      "raw_cer": 0.5641,
+      "norm_wer": 1.6667,
+      "norm_cer": 0.5641,
+      "latency_s": 2.2689
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9346
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9347
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9278
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9436
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9381
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9424
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9328
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9601
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9618
+    },
+    {
+      "cat": "silence",
+      "ref": "",
+      "hyp": "",
+      "raw_wer": 0.0,
+      "raw_cer": 0.0,
+      "norm_wer": 0.0,
+      "norm_cer": 0.0,
+      "latency_s": 0.9415
     }
   ]
 }

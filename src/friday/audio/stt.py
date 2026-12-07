@@ -76,6 +76,10 @@ def is_safe_to_execute(result: TranscriptionResult) -> bool:
 class WhisperEngine:
     """Lightweight, offline local speech recognition engine."""
 
+    # Decoding defaults (English path unchanged: no VAD, greedy).
+    vad_filter: bool = False
+    beam_size: int = 1
+
     def __init__(
         self,
         model_name: str = "base",
@@ -189,6 +193,8 @@ class WhisperEngine:
                 "condition_on_previous_text": False,
                 "no_speech_threshold": 0.6,
                 "log_prob_threshold": -1.0,
+                "vad_filter": self.vad_filter,
+                "beam_size": self.beam_size,
             }
             if hint and hint != "auto":
                 kwargs["language"] = hint
@@ -395,12 +401,21 @@ class MultilingualSTTEngine(WhisperEngine):
     silence/low-confidence hallucination guard. Runs fully offline on CPU int8.
     """
 
+    # Accuracy-oriented decoding for multilingual/code-switch audio.
+    vad_filter = True
+    beam_size = 5
+    # Context prompt helps disambiguate code-switched Hinglish without forcing a language.
+    # "Friday." is the session prefix; adding genre tokens biases the decoder without
+    # excluding any language. See: https://github.com/vadimkantorov/faster-whisper/discussions/341
+    initial_prompt: str = "Friday. Hindi English conversation."
+
     def __init__(self, model_name: str = "small", language: str = "auto"):
         super().__init__(model_name=model_name, language=language)
 
     def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000,
                          language_hint: str | None = None) -> TranscriptionResult:
-        # Auto language detection (do not force), so code-switching is preserved.
+        # Always use auto language detection to preserve code-switching.
+        # The initial_prompt biases the decoder without forcing a single language.
         base = super().transcribe_pcm16(pcm_bytes, sample_rate, language_hint="auto")
         raw = base.text or ""
         normalized = normalize_transcript(raw)

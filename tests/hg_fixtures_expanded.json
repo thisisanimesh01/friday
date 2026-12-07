@@ -1,0 +1,227 @@
+[
+  {
+    "id": "g01",
+    "text": "Friday, aaj mausam kaisa hai?",
+    "held_out": 0
+  },
+  {
+    "id": "g02",
+    "text": "Mera pasandida rang kaala hai.",
+    "held_out": 0
+  },
+  {
+    "id": "g03",
+    "text": "Mera pasandida rang kya hai?",
+    "held_out": 0
+  },
+  {
+    "id": "g04",
+    "text": "Thoda music bajao.",
+    "held_out": 0
+  },
+  {
+    "id": "g05",
+    "text": "Abhi kya time hua hai?",
+    "held_out": 0
+  },
+  {
+    "id": "g06",
+    "text": "Dark mode chalu karo.",
+    "held_out": 0
+  },
+  {
+    "id": "g07",
+    "text": "Brightness fifty percent kar do.",
+    "held_out": 0
+  },
+  {
+    "id": "g08",
+    "text": "Volume band kar do.",
+    "held_out": 0
+  },
+  {
+    "id": "g09",
+    "text": "Ek naya note banao.",
+    "held_out": 0
+  },
+  {
+    "id": "g10",
+    "text": "Terminal kholo.",
+    "held_out": 0
+  },
+  {
+    "id": "g11",
+    "text": "Ek hafte mein kitne din hote hain?",
+    "held_out": 0
+  },
+  {
+    "id": "g12",
+    "text": "Browser window par jao.",
+    "held_out": 0
+  },
+  {
+    "id": "g13",
+    "text": "Window chhoti kar do.",
+    "held_out": 0
+  },
+  {
+    "id": "g14",
+    "text": "Weather plugin chalu karo.",
+    "held_out": 0
+  },
+  {
+    "id": "g15",
+    "text": "Screen ki brightness kam karo.",
+    "held_out": 0
+  },
+  {
+    "id": "g16",
+    "text": "Paanch minute ka timer lagao.",
+    "held_out": 0
+  },
+  {
+    "id": "g17",
+    "text": "Web par search karo.",
+    "held_out": 0
+  },
+  {
+    "id": "g18",
+    "text": "Mujhe office ke liye chhe baje yaad dilao.",
+    "held_out": 0
+  },
+  {
+    "id": "g19",
+    "text": "Bahar ka temperature batao.",
+    "held_out": 0
+  },
+  {
+    "id": "g20",
+    "text": "Apne pasandida gaane ke baare mein batao.",
+    "held_out": 0
+  },
+  {
+    "id": "g21",
+    "text": "Thoda volume badhao.",
+    "held_out": 0
+  },
+  {
+    "id": "g22",
+    "text": "Aaj din accha rahe.",
+    "held_out": 0
+  },
+  {
+    "id": "g23",
+    "text": "Mera naam kya hai?",
+    "held_out": 0
+  },
+  {
+    "id": "g24",
+    "text": "Kaal subah jaldi uthana hai.",
+    "held_out": 0
+  },
+  {
+    "id": "g25",
+    "text": "Chalo, kuch aur karte hain.",
+    "held_out": 0
+  },
+  {
+    "id": "g26",
+    "text": "Mera project Orion hai.",
+    "held_out": 0
+  },
+  {
+    "id": "g27",
+    "text": "Main VS Code use karta hoon.",
+    "held_out": 0
+  },
+  {
+    "id": "g28",
+    "text": "Paanch kilometer mein kitne meter hote hain?",
+    "held_out": 0
+  },
+  {
+    "id": "g29",
+    "text": "Barah into barah kya hota hai?",
+    "held_out": 0
+  },
+  {
+    "id": "g30",
+    "text": "Teen ghante mein kitne minute hote hain?",
+    "held_out": 0
+  },
+  {
+    "id": "g31",
+    "text": "Friday, kal meeting hai kya?",
+    "held_out": 1
+  },
+  {
+    "id": "g32",
+    "text": "Mera laptop hang ho gaya hai, restart karo.",
+    "held_out": 1
+  },
+  {
+    "id": "g33",
+    "text": "Disk space badhao, memory full hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g34",
+    "text": "Beta version download karo, naya update hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g35",
+    "text": "Mera phone charge karo, battery low hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g36",
+    "text": "Google search karo, python tutorial dikhao.",
+    "held_out": 1
+  },
+  {
+    "id": "g37",
+    "text": "YouTube par video play karo, cooking recipe.",
+    "held_out": 1
+  },
+  {
+    "id": "g38",
+    "text": "Set alarm for 8 baje, important meeting hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g39",
+    "text": "Calculatorko khol, 2 plus 2 jama.",
+    "held_out": 1
+  },
+  {
+    "id": "g40",
+    "text": "Mera project Orion chal raha hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g41",
+    "text": "Volume thora kam kar do, mujhe sunai nahi de raha.",
+    "held_out": 1
+  },
+  {
+    "id": "g42",
+    "text": "Dark mode on karo, sub eye-friendly lagta hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g43",
+    "text": "Browser band karo, load ho raha hai.",
+    "held_out": 1
+  },
+  {
+    "id": "g44",
+    "text": "Mera nam Rohan hai, kya tumhe pata hai?",
+    "held_out": 1
+  },
+  {
+    "id": "g45",
+    "text": "Kal Sunday hai, koi plan hai?",
+    "held_out": 1
+  }
+]
