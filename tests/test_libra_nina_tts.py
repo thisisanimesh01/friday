@@ -17,6 +17,17 @@ Also covers Phase 4.6.4 Hinglish and emotional refinement.
 import numpy as np
 import pytest
 
+# soundfile is optional for CI - WAV compatibility tests are skipped if unavailable
+try:
+    import soundfile as sf
+    HAS_SOUNDFILE = True
+except ModuleNotFoundError:
+    sf = None
+    HAS_SOUNDFILE = False
+
+import numpy as np
+import pytest
+
 from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
 from friday.audio.multilingual import (
     HINGLISH_VARIANT_MIXED,
@@ -327,6 +338,8 @@ class TestWavCompatibility:
     def test_write_and_read_pcm16_wav(self, tmp_path):
         """A synthesized buffer round-trips through a PCM16 WAV: header, sr,
         channels, duration, peak, RMS all valid and non-silent."""
+        if not HAS_SOUNDFILE:
+            pytest.skip("soundfile not installed; WAV compatibility test skipped")
         import soundfile as sf
 
         engine_available = _libra_nina_engine_available()
