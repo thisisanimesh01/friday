@@ -6,6 +6,7 @@ import threading
 import time
 import warnings
 from collections import deque
+from typing import Optional
 
 warnings.filterwarnings("ignore")
 
@@ -66,6 +67,17 @@ def describe_audio_error(exc: BaseException) -> str:
     if code is not None:
         return f"{name}(code={code}): {message}"
     return f"{name}: {message}"
+
+
+def describe_tts_failure_note(stage: str, detail: Optional[str] = None) -> str:
+    """Build a precise audio-TTS failure note.
+
+    Never guesses the root cause: includes the failing stage and, when known,
+    the captured error detail.
+    """
+    if detail:
+        return f"[Audio {stage} failed: {detail}]"
+    return f"[Audio {stage} failed: no audio was produced]"
 
 
 def classify_audio_failure(stage: str, attempt: int, max_attempts: int) -> str:
@@ -652,18 +664,15 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False):
-    from friday.language_config import (
-        active_conversation_language,
-        active_stt_language,
-        is_multilingual_enabled,
-    )
+    from friday.language_config import is_multilingual_enabled
 
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
-    # English-first: STT and conversation default to English; Hindi/Hinglish stay
-    # available only when multilingual mode is explicitly enabled.
-    stt_language = active_stt_language(language)
-    conversation_language = active_conversation_language(language)
+    # ``--language auto`` (the CLI default) must reach the multilingual Whisper
+    # backend: an explicit "auto" is passed through for automatic English /
+    # Hindi / Hinglish recognition. An explicit "en" still pins English-only.
+    stt_language = (language or "auto").strip() or "auto"
+    conversation_language = stt_language
     # H.2 session-aware model residency: pick the conversational model once for
     # this session (English-only -> qwen2.5:3b, multilingual -> qwen3:1.7b) and
     # unload any different previously-resident model. No per-turn switching.
@@ -815,16 +824,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
                         return
                     lifecycle.transition(AudioState.SPEAKING)
+                    played = False
+                    detail: Optional[str] = None
                     try:
                         played = engine.speak_multilingual(clean_text, decision.language_code)
                     except KeyboardInterrupt:
                         engine.stop()
-                        played = False
-                    except Exception:  # noqa: BLE001
-                        played = False
+                    except Exception as exc:  # noqa: BLE001
+                        detail = describe_audio_error(exc)
+                        _logger.error("Multilingual TTS failed: %s", detail)
                     lifecycle.transition(AudioState.LISTENING)
                     if played is False:
-                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                        print(describe_tts_failure_note("multilingual TTS playback", detail), flush=True)
                     return
                 if getattr(engine, "supports_stream_audio", lambda: False)():
                     # Coordinated path: reveal text as each spoken segment starts.
@@ -839,17 +850,22 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print("\n", flush=True)
                     lifecycle.transition(AudioState.LISTENING)
                     if coordinator.output_failed:
-                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                        print(
+                            describe_tts_failure_note(
+                                "streaming TTS output", coordinator.output_error
+                            ),
+                            flush=True,
+                        )
                     return
             print(f"\n{prefix} {clean_text}\n", flush=True)
             if should_speak:
                 try:
                     if engine.speak(clean_text) is False:
-                        print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
+                        print(describe_tts_failure_note("neural TTS playback"), flush=True)
                 except KeyboardInterrupt:
                     engine.stop()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _logger.error("Neural TTS failed: %s", describe_audio_error(exc))
         finally:
             record_turn(clean_text)
 
@@ -965,17 +981,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
                 elif (res.error == "low_confidence" or getattr(res, "needs_clarification", False)) and res.text.strip():
-                    _repeat = ("I'm not sure I heard that clearly — could you repeat it in English?"
-                               if not is_multilingual_enabled() else
-                               "I'm not sure I heard that clearly — could you repeat it in English or Hindi?")
+                    _repeat = "I'm not sure I heard that clearly — could you repeat it in English or Hindi?"
                     print(f"\n[{_repeat}]", flush=True)
                     print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                 elif not res.error and res.text.strip() and not getattr(res, "needs_clarification", False):
                     transcribed = res.text.strip()
                     if is_unsupported_transcription(transcribed, res.language):
-                        _clarify = ("I didn't catch that clearly — could you say it again in English?"
-                                    if not is_multilingual_enabled() else
-                                    "I didn't catch that clearly — could you say it again in English or Hindi?")
+                        _clarify = "I didn't catch that clearly — could you say it again in English or Hindi?"
                         print(f"\n[{_clarify}]", flush=True)
                         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                         continue
@@ -1123,18 +1135,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
                 else:
                     lifecycle.transition(AudioState.SPEAKING)
+                    played = False
+                    detail: Optional[str] = None
                     try:
                         played = speech_engine().speak_multilingual(
                             response, decision.language_code or lang_hint
                         )
                     except KeyboardInterrupt:
                         speech_engine().stop()
-                        played = False
-                    except Exception:  # noqa: BLE001
-                        played = False
+                    except Exception as exc:  # noqa: BLE001
+                        detail = describe_audio_error(exc)
+                        _logger.error("Multilingual TTS failed: %s", detail)
                     lifecycle.transition(AudioState.LISTENING)
                     if played is False:
-                        print("[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
+                        print(describe_tts_failure_note("multilingual TTS playback", detail))
             elif speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
@@ -1148,7 +1162,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     response_chunks.append(clean_chunk)
                 lifecycle.transition(AudioState.LISTENING)
                 if coordinator.output_failed:
-                    print("\n[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
+                    print(
+                        "\n" + describe_tts_failure_note(
+                            "streaming TTS output", coordinator.output_error
+                        )
+                    )
             else:
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)

@@ -433,11 +433,15 @@ class MultilingualSTTEngine(WhisperEngine):
         except Exception:  # noqa: BLE001
             code_switched = False
 
-        # Hallucination / silence guard: blank text on empty or very low confidence.
+        # Hallucination / silence guard: blank text on empty or very low
+        # confidence. A recognized transcript (even with a modest confidence,
+        # common for real Hindi/Hinglish audio) is kept: flagging it as
+        # uncertain would make the multilingual backend unusable for Hindi and
+        # Hinglish.
         silent = not raw.strip()
         low_conf = base.confidence < 0.35
         needs_clarification = bool(
-            silent or low_conf or base.error is not None or base.confidence < 0.5
+            silent or low_conf or (not raw.strip() and base.error is not None)
         )
         text = "" if (silent or low_conf) else normalized
 
@@ -456,15 +460,18 @@ class MultilingualSTTEngine(WhisperEngine):
 def make_stt_engine(preferred: str | None = None):
     """Return the session's single STT engine for the active language mode.
 
-    English-only mode (default) keeps the approved faster-whisper **base** engine
-    unchanged. Multilingual mode uses the code-switch-aware
-    :class:`MultilingualSTTEngine` (faster-whisper, auto language), falling back
-    to the sherpa-onnx IndicConformer Hindi engine, then to Whisper base. Only
-    one engine is constructed per session (no per-turn model loading).
+    An explicit ``"auto"``/``None`` preference (the CLI default) reaches the
+    multilingual Whisper backend: the code-switch-aware
+    :class:`MultilingualSTTEngine` (faster-whisper, auto language) is used,
+    falling back to the sherpa-onnx IndicConformer Hindi engine, then to
+    Whisper base. An explicit ``"en"`` keeps the approved English-only base
+    engine. Only one engine is constructed per session (no per-turn model
+    loading).
     """
     from friday.language_config import is_multilingual_enabled
 
-    if is_multilingual_enabled():
+    pref = (preferred or "auto").strip()
+    if pref in ("", "auto") or is_multilingual_enabled():
         engine = MultilingualSTTEngine()
         if engine.is_available():
             return engine
@@ -472,4 +479,6 @@ def make_stt_engine(preferred: str | None = None):
         if sherpa.is_available():
             return sherpa
         # Fall back to Whisper base if neither multilingual engine is installed.
-    return WhisperEngine(language=(preferred or "en"))
+        if pref in ("", "auto"):
+            return WhisperEngine(language="auto")
+    return WhisperEngine(language=(pref if pref in ("en", "hi") else "en"))

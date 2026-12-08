@@ -65,7 +65,7 @@ _DOUBLE_DANDA = "\u0965"
 # languages. Text dominated by other scripts (e.g. Arabic/Urdu) is not
 # synthesized (honest text fallback) rather than spending unbounded time.
 _ARABIC = re.compile(r"[\u0600-\u06FF\u0750-\u077F]")
-_MAX_SYNTH_CHARS = 600
+_MAX_SYNTH_CHARS = 1500
 
 # Bounded Romanized-Hindi -> Devanagari lexicon for *speech only*. Word-boundary,
 # case-insensitive. This never rewrites stored memory or the visible reply.

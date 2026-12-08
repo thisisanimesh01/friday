@@ -148,6 +148,9 @@ def _run_synthetic_launcher(main_path):
     stt.WhisperEngine.is_available = lambda _: True
     stt.WhisperEngine._get_faster_whisper_model = lambda _: None
     stt.WhisperEngine.transcribe_pcm16 = transcribe
+    # Phase 4.6.7: `--language auto` now reaches the multilingual Whisper
+    # backend, so the synthetic STT fake must also cover MultilingualSTTEngine.
+    stt.MultilingualSTTEngine.transcribe_pcm16 = transcribe
 
     # Keep the endpoint detector; use its pure-Python energy backend for the PCM fixture.
     actual_vad = vad.VoiceActivityDetector

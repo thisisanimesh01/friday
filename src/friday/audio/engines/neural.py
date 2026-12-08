@@ -195,7 +195,20 @@ class NeuralTTSEngine:
     ) -> bool:
         """Play a prepared waveform, unless this response has been cancelled."""
         if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
-            logger.warning("sounddevice not available for direct neural audio playback.")
+            logger.error("Neural TTS (Hinata) playback failed: sounddevice is not available.")
+            return False
+
+        if samples is None:
+            logger.error("Neural TTS (Hinata) playback refused: no waveform was provided.")
+            return False
+        try:
+            samples = np.asarray(samples)
+        except Exception as e:
+            logger.error("Neural TTS (Hinata) playback failed: invalid waveform (%s: %s)",
+                         type(e).__name__, e)
+            return False
+        if samples.size == 0 or not (samples != 0).any():
+            logger.error("Neural TTS (Hinata) playback refused: empty or silent waveform.")
             return False
 
         try:
@@ -417,12 +430,12 @@ class LibraTTSEngine:
         macOS say, Kokoro or Hinata for Libra Nina. Refuses to play silent buffers.
         """
         if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
-            logger.warning("sounddevice not available for Libra Nina audio playback.")
+            logger.error("Libra Nina audio playback failed: sounddevice is not available.")
             return False
 
         samples = np.asarray(samples, dtype=np.float32)
         if samples.size == 0 or not (samples != 0).any():
-            logger.warning("Refusing to play silent Libra Nina buffer.")
+            logger.error("Libra Nina playback refused: empty or silent waveform.")
             return False
 
         try:

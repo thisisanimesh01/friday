@@ -3,9 +3,19 @@
 import logging
 import queue
 import threading
+from typing import Optional
 from collections.abc import Generator, Iterable
 
 import numpy as np
+
+
+def _exception_detail(exc: BaseException) -> str:
+    """Compact, precise description of an exception for failure notes."""
+    name = type(exc).__name__
+    message = str(exc).strip()
+    if not message:
+        return name
+    return f"{name}: {message}"
 
 from friday.audio.expression import select_expression_for_context
 from friday.audio.playback import PlaybackManager
@@ -35,6 +45,7 @@ class StreamingTTSCoordinator:
         self._input_done = threading.Event()
         self._synthesis_done = threading.Event()
         self._output_failed = threading.Event()
+        self._output_error: Optional[str] = None
         self._active = threading.Lock()
         self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size))
         self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
@@ -44,10 +55,21 @@ class StreamingTTSCoordinator:
     def output_failed(self) -> bool:
         return self._output_failed.is_set() and not self._cancelled.is_set()
 
+    @property
+    def output_error(self) -> Optional[str]:
+        """Precise reason recorded for the first output failure, if any."""
+        return self._output_error
+
     def cancel(self) -> None:
         """Discard pending speech and ask the backend to stop current playback."""
         self._cancelled.set()
         self.playback.stop()
+
+    def _record_output_failure(self, reason: str) -> None:
+        """Record the first precise output-failure reason (idempotent)."""
+        if not self._output_error:
+            self._output_error = reason
+        self._output_failed.set()
 
     def _enqueue(self, target: queue.Queue, item) -> None:
         while not self._cancelled.is_set():
@@ -81,9 +103,13 @@ class StreamingTTSCoordinator:
                 else:
                     success = self.tts.speak(segment, rate=rate)
                 if success is False:
-                    self._output_failed.set()
-            except Exception:
-                self._output_failed.set()
+                    self._record_output_failure(
+                        "playback failed for segment: " + repr(segment)
+                    )
+            except Exception as exc:
+                self._record_output_failure(
+                    "playback exception: " + _exception_detail(exc)
+                )
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def _synthesize_worker(self) -> None:
@@ -94,9 +120,13 @@ class StreamingTTSCoordinator:
                     if samples is not None:
                         self._enqueue(self._audio_queue, samples)
                     else:
-                        self._output_failed.set()
-                except Exception:
-                    self._output_failed.set()
+                        self._record_output_failure(
+                            "segment synthesis returned no audio: " + repr(segment)
+                        )
+                except Exception as exc:
+                    self._record_output_failure(
+                        "synthesis exception: " + _exception_detail(exc)
+                    )
                     logger.debug("Streaming speech synthesis failed.", exc_info=True)
         finally:
             self._synthesis_done.set()
@@ -105,17 +135,21 @@ class StreamingTTSCoordinator:
         for samples in self._items(self._audio_queue, self._synthesis_done):
             try:
                 if self.tts.play_segment(samples, self._cancelled) is False:
-                    self._output_failed.set()
-            except Exception:
-                self._output_failed.set()
+                    self._record_output_failure("playback failed for audio segment")
+            except Exception as exc:
+                self._record_output_failure(
+                    "playback exception: " + _exception_detail(exc)
+                )
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def _play_samples(self, samples) -> None:
         try:
             if self.tts.play_segment(samples, self._cancelled) is False:
-                self._output_failed.set()
-        except Exception:
-            self._output_failed.set()
+                self._record_output_failure("playback failed for audio segment")
+        except Exception as exc:
+            self._record_output_failure(
+                "playback exception: " + _exception_detail(exc)
+            )
             logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def stream_and_speak_synchronized(
@@ -141,6 +175,7 @@ class StreamingTTSCoordinator:
         self._input_done.clear()
         self._synthesis_done.clear()
         self._output_failed.clear()
+        self._output_error = None
         self.segmenter.reset()
 
         segment_queue: queue.Queue[tuple[str, int, int | None]] = queue.Queue(
@@ -185,7 +220,9 @@ class StreamingTTSCoordinator:
                     if samples is not None:
                         self._enqueue(audio_queue, (samples, raw_len))
                     else:
-                        self._output_failed.set()
+                        self._record_output_failure(
+                            "segment synthesis returned no audio: " + repr(segment)
+                        )
             finally:
                 self._synthesis_done.set()
 
@@ -260,6 +297,7 @@ class StreamingTTSCoordinator:
         self._input_done.clear()
         self._synthesis_done.clear()
         self._output_failed.clear()
+        self._output_error = None
         self.segmenter.reset()
         rate = None
         style_probe = ""
