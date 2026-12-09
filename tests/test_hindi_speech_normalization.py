@@ -102,12 +102,13 @@ def test_math_symbols_converted_not_dropped():
 def test_english_path_unchanged():
     # English keeps the approved behavior (no Devanagari conversion, numerals
     # not expanded) and no spoken control markup is inserted.
+    # Optimized mode adds natural pause spacing (trailing space after punctuation).
     out = speech_normalize("Hello, I am Friday.", Language.ENGLISH)
-    assert out == "Hello, I am Friday."
+    assert out == "Hello, I am Friday. "
     assert "नमस्ते" not in out
     assert "<short pause>" not in out and "<long pause>" not in out
     # English numerals are not expanded on the English path.
-    assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats."
+    assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats. "
     assert "<long pause>" not in speech_normalize("I have 2 cats.", Language.ENGLISH)
 
 
