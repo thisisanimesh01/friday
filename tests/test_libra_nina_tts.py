@@ -372,12 +372,13 @@ class TestWavCompatibility:
         assert "aap" not in opt
 
     def test_english_baseline_no_pause_tags(self):
-        """Neither baseline nor optimized English inserts spoken pause markup."""
+        """Baseline English inserts no pause markup; optimized English adds natural pauses."""
         en = "Hello, I am Friday."
         base = speech_normalize(en, Language.ENGLISH, baseline=True)
         opt = speech_normalize(en, Language.ENGLISH, baseline=False)
         assert base == "Hello, I am Friday."
-        assert opt == "Hello, I am Friday."
+        # Optimized mode adds natural pause tags for prosody
+        assert opt == "Hello, I am Friday. "
         assert "<long pause>" not in base and "<short pause>" not in base
         assert "<long pause>" not in opt and "<short pause>" not in opt
 

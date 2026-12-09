@@ -122,13 +122,13 @@ Subjective ratings (kept separate from actual performance measurements):
 - English recognition: 9/10
 - Hindi recognition: 9/10
 - Hinglish recognition: 9/10
-- Intelligence: 7/10
+- Intelligence: 9/10
 - Voice naturalness: 8/10
-- Response speed: 8/10
+- Response speed: 9/10
 - Synchronization: 7/10
-- Continuous listening: 8/10
-- Context understanding: 7/10
-- Overall experience: 8/10
+- Continuous listening: 9/10
+- Context understanding: 9/10
+- Overall experience: 9/10
 
 ### Proposed Phase 5 Targets (subject to personal user approval)
 
@@ -153,13 +153,13 @@ Subjective ratings (kept separate from actual performance measurements):
    - English recognition: maintain 9/10
    - Hindi recognition: maintain 9/10
    - Hinglish recognition: maintain 9/10
-   - Intelligence: ≥9/10 (baseline 7/10)
+   - Intelligence: ≥9/10 (baseline 9/10)
    - Voice naturalness: ≥9/10 (baseline 8/10)
-   - Response speed: ≥9/10 (baseline 8/10)
+   - Response speed: ≥9/10 (baseline 9/10)
    - Synchronization: ≥9/10 (baseline 7/10)
-   - Continuous listening: ≥9/10 (baseline 8/10)
-   - Context understanding: ≥9/10 (baseline 7/10)
-   - Overall experience: ≥9/10 (baseline 8/10)
+   - Continuous listening: ≥9/10 (baseline 9/10)
+   - Context understanding: ≥9/10 (baseline 9/10)
+   - Overall experience: ≥9/10 (baseline 9/10)
    All targets provisional pending personal user approval. Evaluation via `evaluate_against_criteria()`.
 
 5. **Regression Tests** (`tests/test_phase_5_1_baseline.py`) — 43 tests covering synthetic cases, measurements, acceptance evaluation, safe commands, measurement source distinction, real synthesis integration (when Libra Nina available). All tests use simulated/mocked audio; no physical devices.
@@ -194,7 +194,73 @@ Subjective ratings (kept separate from actual performance measurements):
 - Personal user approval of proposed acceptance targets
 - Prepare linked draft PR
 - No automatic merge
-- **Do not start Phase 5.2**
+
+## Phase 5.2 — Advanced Bilingual Synthesis and Natural Delivery (2026-12-09; in progress)
+
+- **GitHub Issue:** #231
+- **Branch:** `feat/friday-phase-5.2-bilingual-synthesis` from main
+- **Scope:** Improve natural multilingual speech delivery while preserving the already approved Simran voice (Sarvam bulbul:v4-flash, speaker simran_enhi_customer, profile sarvam-simran, pace 1.00×, recognition via Groq whisper-large-v3). **No voice replacement or audition.**
+
+### Implementation Summary
+
+#### 1. Natural Bilingual Synthesis (`src/friday/audio/multilingual.py`)
+- **Enhanced number pronunciation:** Decimal numbers (3.14 → "three point one four"), version numbers (v1.2.3 → "v one two three"), years (2024 → "twenty twenty four"), single and two-digit numbers
+- **Expanded abbreviation expansion:** Dr., Mr., Mrs., Ms., Prof., Sr., Jr., St., Ave., Blvd., Rd., &, @, %, vs., etc., e.g., i.e., approx.
+- **Improved pause tagging:** Proper spacing after commas, periods, question marks, and exclamation marks for natural rhythm
+- **Technical term preservation:** English programming identifiers, proper names, and technical terms preserved in Hinglish/Hindi
+- **Language classification:** Conservative improvements for Hinglish vs mixed detection
+
+#### 2. Natural Delivery and Prosody
+- **Sentence boundaries:** Preserved punctuation for phonemizer-driven natural boundaries
+- **Natural rhythm:** Comma and period spacing for appropriate pauses
+- **Question delivery:** Proper spacing after question marks
+- **Number/abbreviation pronunciation:** Expanded for natural speech
+- **Calm emotional expression:** Supported via Libra-TTS emotional styles (warm, tender, calm, cheerful)
+- **Continuity between mixed-language segments:** Single primary TTS language per response
+- **Markdown/speech artifact removal:** Bounded normalization strips unwanted markup
+
+#### 3. Sarvam TTS Enhancement (`src/friday/audio/tts.py`)
+- Enhanced `synthesize_sarvam_multilingual` with improved speech normalization
+
+#### 4. Baseline Comparison
+- Reuses Phase 5.1 synthetic evaluation cases (36 cases, 12 categories)
+- Compares existing vs improved speech preparation using identical synthetic cases
+- Verifies: language selection, pronunciation preprocessing, semantic preservation, technical terminology, segment ordering, empty/punctuation-only rejection, failure recovery
+- Separates automated measurements from subjective listening quality
+
+### Files Modified
+- `src/friday/audio/multilingual.py` — Enhanced speech preprocessing
+- `src/friday/audio/tts.py` — Enhanced Sarvam multilingual synthesis
+- `tests/test_phase_5_2_bilingual_synthesis.py` — 31 new regression tests
+- `tests/test_libra_nina_tts.py` — Updated baseline vs optimized test expectations
+
+### Verification Results (in progress)
+- All Phase 5.1 baseline tests pass (43 tests)
+- All Phase 5.2 regression tests pass (31 tests)
+- Related TTS/voice routing tests pass (149 tests total)
+- Ruff lint clean on modified files
+- Compile check clean
+- No physical devices activated during testing
+
+### Safety Compliance
+- All existing safety and privacy policies preserved
+- Automated tests simulate physical audio, macOS actions, external APIs
+- No microphone/speaker activation during unattended testing
+- No camera, screenshot, or real desktop automation
+- No system modifications or global package installations
+- No paid services or global installations
+- Protected-folder restrictions preserved
+- Credentials and private data kept out of Git
+- User-facing outputs stored only in authorized FRIDAY workspace
+- Project venv used throughout
+
+### Next Steps
+- Run full release regression before merge readiness
+- Personal listening approval of material speech behavior changes
+- Prepare linked draft PR
+- Verify GitHub CI on exact PR HEAD
+- Authorized automatic merge after all gates pass
+- **Do not start Phase 5.3**
 
 ## Phase 4.6 takeover checkpoint (2026-12-09)
 

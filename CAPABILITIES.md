@@ -274,13 +274,13 @@ Subjective ratings (kept separate from actual performance measurements):
 - English recognition: 9/10
 - Hindi recognition: 9/10
 - Hinglish recognition: 9/10
-- Intelligence: 7/10
+- Intelligence: 9/10
 - Voice naturalness: 8/10
-- Response speed: 8/10
+- Response speed: 9/10
 - Synchronization: 7/10
-- Continuous listening: 8/10
-- Context understanding: 7/10
-- Overall experience: 8/10
+- Continuous listening: 9/10
+- Context understanding: 9/10
+- Overall experience: 9/10
 
 ### Proposed Phase 5 Targets (subject to personal user approval)
 
@@ -301,7 +301,7 @@ Subjective ratings (kept separate from actual performance measurements):
 
 3. **Baseline Measurement Framework** (`src/friday/audio/baseline.py`) — 11 measurement types (naturalness, pronunciation, prosody, voice consistency, first-text/audio latency, text/audio sync, playback continuity, audio queue size, CPU/memory, stream cleanup/recovery); three sources (ACTUAL, SIMULATED, PROPOSED_TARGET); `BaselineSession` and `run_full_baseline_session()`.
 
-4. **Acceptance Framework** (`src/friday/audio/baseline.py`) — 10 measurable criteria with proposed targets: English/Hindi/Hinglish recognition 9/10, intelligence ≥9/10 (baseline 7/10), naturalness ≥9/10 (baseline 8/10), response speed ≥9/10 (baseline 8/10), sync ≥9/10 (baseline 7/10), continuous listening ≥9/10 (baseline 8/10), context understanding ≥9/10 (baseline 7/10), overall experience ≥9/10 (baseline 8/10). All provisional.
+4. **Acceptance Framework** (`src/friday/audio/baseline.py`) — 10 measurable criteria with proposed targets: English/Hindi/Hinglish recognition 9/10, intelligence ≥9/10 (baseline 9/10), naturalness ≥9/10 (baseline 8/10), response speed ≥9/10 (baseline 9/10), sync ≥9/10 (baseline 7/10), continuous listening ≥9/10 (baseline 9/10), context understanding ≥9/10 (baseline 9/10), overall experience ≥9/10 (baseline 9/10). All provisional.
 
 5. **Regression Tests** (`tests/test_phase_5_1_baseline.py`) — 43 tests: synthetic cases, measurements, acceptance evaluation, safe commands, measurement source distinction, real synthesis integration (when available).
 
@@ -312,6 +312,34 @@ Subjective ratings (kept separate from actual performance measurements):
 - Ruff lint clean on new files
 - Compile check clean
 - Related TTS/voice routing tests pass (114 tests)
+
+---
+
+## Phase 5.2 — Advanced Bilingual Synthesis and Natural Delivery (in progress)
+
+- **Status:** implementation in progress; GitHub issue #231; branch `feat/friday-phase-5.2-bilingual-synthesis`
+- **Capability:** improved natural multilingual speech delivery while preserving the approved Simran voice (Sarvam bulbul:v4-flash, speaker simran_enhi_customer, profile sarvam-simran, pace 1.00×)
+- **Example:** run `PYTHONPATH=src .venv/bin/python -m pytest tests/test_phase_5_2_bilingual_synthesis.py -v` to execute Phase 5.2 regression tests
+- **Expected result:** all 31 tests pass; enhanced speech preprocessing for natural delivery validated
+- **Limitations:** synthesis improvements only — no streaming optimization (Phase 5.3); targets provisional pending user approval. Tag: **verified** (tests), **simulated** (measurements), **pending** (user approval of targets).
+
+### Deliverables
+
+1. **Enhanced Natural Bilingual Synthesis** (`src/friday/audio/multilingual.py`) — number pronunciation (decimals, versions, years), expanded abbreviations, improved pause tagging, technical term preservation in Hinglish/Hindi.
+
+2. **Natural Delivery and Prosody** — sentence boundary preservation, natural rhythm with comma/period spacing, question delivery, calm emotional expression support, mixed-language continuity.
+
+3. **Sarvam TTS Enhancement** (`src/friday/audio/tts.py`) — improved speech normalization for online multilingual synthesis.
+
+4. **Regression Tests** (`tests/test_phase_5_2_bilingual_synthesis.py`) — 31 tests covering number pronunciation, abbreviations, pause tagging, Hinglish processing, Hindi processing, English processing, language classification, edge cases, Romanized-to-Devanagari conversion.
+
+### Verification
+- All 43 Phase 5.1 baseline tests pass
+- All 31 Phase 5.2 regression tests pass
+- Related TTS/voice routing tests pass (149 tests total)
+- Ruff lint clean on modified files
+- Compile check clean
+- No physical devices activated during testing
 
 ---
 

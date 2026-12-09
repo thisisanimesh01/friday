@@ -22,7 +22,6 @@ from friday.audio.engines.native import NativeTTSEngine, Voice
 from friday.audio.engines.neural import LibraTTSEngine, NeuralTTSEngine, SarvamTTSEngine
 from friday.audio.multilingual import HINGLISH_VARIANT_SELECTIVE_DEVANAGARI
 from friday.audio.voice_manager import VoiceManager
-from friday.language_detection import Language
 from friday.runtime_mode import external_network_allowed
 
 logger = logging.getLogger(__name__)
@@ -269,9 +268,16 @@ class TTSEngine:
 
             response_lang = detect_response_language(clean_text)
 
-        # Bulbul's enhi persona supports both scripts in the same request.
-        # Use Hindi normalization when the segment contains Hindi wording.
-        from friday.audio.multilingual import romanized_to_devanagari, script_of
+        # Apply enhanced speech normalization for natural delivery
+        from friday.audio.multilingual import (
+            Language,
+            expand_abbrev,
+            romanized_to_devanagari,
+            script_of,
+        )
+
+        # Use the improved speech normalization for better prosody
+        clean_text = expand_abbrev(clean_text)
 
         script = script_of(clean_text)
         if response_lang in (Language.HINGLISH, Language.MIXED) and script == "latin":

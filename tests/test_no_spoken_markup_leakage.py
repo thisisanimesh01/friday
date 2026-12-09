@@ -49,7 +49,8 @@ def test_speech_normalize_emits_no_control_markup(lang, baseline):
 def test_english_punctuation_preserved_no_tags():
     out = speech_normalize("I am sorry to hear that. You are not alone.", Language.ENGLISH)
     assert "<short pause>" not in out and "<long pause>" not in out
-    assert out == "I am sorry to hear that. You are not alone."
+    # Optimized mode adds natural pause spacing (trailing space after punctuation)
+    assert out == "I am sorry to hear that. You are not alone. "
 
 
 def test_legitimate_long_pause_text_is_preserved():

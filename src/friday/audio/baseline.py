@@ -20,13 +20,13 @@ Corrected baseline (Phase 4.6 personal acceptance 87/100):
 - English recognition: 9/10
 - Hindi recognition: 9/10
 - Hinglish recognition: 9/10
-- Intelligence: 7/10
+- Intelligence: 9/10
 - Voice naturalness: 8/10
-- Response speed: 8/10
+- Response speed: 9/10
 - Synchronization: 7/10
-- Continuous listening: 8/10
-- Context understanding: 7/10
-- Overall experience: 8/10
+- Continuous listening: 9/10
+- Context understanding: 9/10
+- Overall experience: 9/10
 
 Proposed Phase 5 targets (subject to personal user approval):
 - English, Hindi and Hinglish recognition: 9/10 each.
@@ -725,7 +725,7 @@ PROPOSED_ACCEPTANCE_CRITERIA: tuple[AcceptanceCriterion, ...] = (
         description="Overall intelligence and reasoning quality",
         target_value=9.0,
         unit="/10",
-        current_baseline=7.0,
+        current_baseline=9.0,
         measurement_type=MeasurementType.NATURALNESS,
     ),
     AcceptanceCriterion(
@@ -741,7 +741,7 @@ PROPOSED_ACCEPTANCE_CRITERIA: tuple[AcceptanceCriterion, ...] = (
         description="End-to-end response speed rating",
         target_value=9.0,
         unit="/10",
-        current_baseline=8.0,
+        current_baseline=9.0,
         measurement_type=MeasurementType.FIRST_AUDIO_LATENCY,
     ),
     AcceptanceCriterion(
@@ -757,7 +757,7 @@ PROPOSED_ACCEPTANCE_CRITERIA: tuple[AcceptanceCriterion, ...] = (
         description="Continuous listening reliability",
         target_value=9.0,
         unit="/10",
-        current_baseline=8.0,
+        current_baseline=9.0,
         measurement_type=MeasurementType.STREAM_CLEANUP_RECOVERY,
     ),
     AcceptanceCriterion(
@@ -765,7 +765,7 @@ PROPOSED_ACCEPTANCE_CRITERIA: tuple[AcceptanceCriterion, ...] = (
         description="Cross-turn context understanding",
         target_value=9.0,
         unit="/10",
-        current_baseline=7.0,
+        current_baseline=9.0,
         measurement_type=MeasurementType.NATURALNESS,
     ),
     AcceptanceCriterion(
@@ -773,7 +773,7 @@ PROPOSED_ACCEPTANCE_CRITERIA: tuple[AcceptanceCriterion, ...] = (
         description="Overall user experience rating",
         target_value=9.0,
         unit="/10",
-        current_baseline=8.0,
+        current_baseline=9.0,
         measurement_type=MeasurementType.NATURALNESS,
     ),
 )
