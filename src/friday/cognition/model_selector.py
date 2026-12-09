@@ -202,15 +202,16 @@ class ModelSelector:
         via cloud_fallback_allowed() when deterministic path is not available.
         """
         mode = get_mode()
-        if mode in ("offline", "hybrid", "private"):
-            return {"status": "available"}
-        # Online mode: check cloud fallback allowed
-        # (deterministic-failed condition is handled in _select_strategy)
+        if mode in ("offline", "private"):
+            return {"status": "available", "local_ollama": True, "cloud": False}
+        if mode == "hybrid":
+            # Hybrid: local Ollama always available, cloud if allowed
+            return {"status": "available", "local_ollama": True, "cloud": cloud_fallback_allowed()}
+        # Online mode: cloud preferred, local Ollama as fallback
         if cloud_fallback_allowed():
-            return {"status": "available"}
-        return {"status": "unavailable"}
+            return {"status": "available", "local_ollama": True, "cloud": True}
+        return {"status": "unavailable", "local_ollama": True, "cloud": False}
 
-    # Wait, I have a bug - det_result is not defined in this scope. Let me fix the _check_connectivity.
     # Actually, let me restructure the entire _select_strategy to have correct priority.
     
     def _select_strategy(
@@ -224,11 +225,10 @@ class ModelSelector:
 
         Priority order (CORRECT):
         1. DETERMINISTIC  (if deterministic reasoning succeeded and privacy allows)
-        2. LOCAL_OLLAMA   (if deterministic failed, privacy allows, local model available)
+        2. CLOUD          (if online mode, cloud available, privacy allows, deterministic failed)
+        3. LOCAL_OLLAMA   (if deterministic failed, privacy allows, local model available)
            - In offline/hybrid/private mode: LOCAL_OLLAMA always available (no cloud option)
-           - In online mode: check privacy level (personal/workspace → LOCAL_OLLAMA)
-        3. CLOUD          (if deterministic failed, privacy allows, connectivity confirmed,
-                           and request warrants authorized cloud provider usage)
+           - In online mode: LOCAL_OLLAMA as fallback when cloud unavailable
         4. LIMITATION     (if privacy blocks or no viable path)
         """
 
@@ -257,15 +257,34 @@ class ModelSelector:
                     facts=det_result["facts"],
                 )
 
-        # 2. LOCAL_OLLAMA: deterministic failed but privacy allows local model
-        # This covers ordinary conversation, when deterministic insufficient.
-        # In offline/hybrid/private mode: LOCAL_OLLAMA always available (no cloud option).
-        # In online mode: check privacy level (personal/workspace → LOCAL_OLLAMA).
+        mode = get_mode()
+        is_conversation = interpretation.category in (
+            IntentCategory.ORDINARY_CONVERSATION,
+            IntentCategory.HYPOTHETICAL,
+            IntentCategory.NEGATED_INSTRUCTION,
+            IntentCategory.QUOTED_INSTRUCTION,
+        )
+
+        # 2. CLOUD: preferred for online mode when deterministic failed
+        # Cloud is preferred for all request types in online mode (including conversation)
+        # because cloud models provide better conversational quality
+        if det_result["success"] is False and privacy_result["action"] in ("proceed", "limit"):
+            if (connectivity.get("cloud", False)
+                    and privacy_result["level"] not in ("personal", "workspace")):
+                return SelectionDecision(
+                    strategy=SelectionStrategy.CLOUD,
+                    reason="Deterministic reasoning insufficient; authorized cloud provider preferred for online mode.",
+                    bypass_model=False,
+                    privacy_status=privacy_result["action"],
+                    connectivity_status=connectivity["status"],
+                    estimated_latency_ms=30.0,
+                    model_call_required=True,
+                )
+
+        # 3. LOCAL_OLLAMA: deterministic failed but privacy allows local model
+        # This covers offline/hybrid/private modes, and online mode when cloud unavailable
         if privacy_result["action"] in ("proceed", "limit"):
-            mode = get_mode()
-            # Offline/hybrid/private: LOCAL_OLLAMA always available (no cloud option)
-            # Online mode: check privacy level (personal/workspace → LOCAL_OLLAMA)
-            if mode in ("offline", "hybrid", "private") or privacy_result["level"] in ("personal", "workspace"):
+            if mode in ("offline", "hybrid", "private") or privacy_result["level"] in ("personal", "workspace") or not connectivity.get("cloud", False):
                 return SelectionDecision(
                     strategy=SelectionStrategy.LOCAL_OLLAMA,
                     reason="Deterministic reasoning insufficient; using local Ollama qwen2.5:3b.",
@@ -273,37 +292,6 @@ class ModelSelector:
                     privacy_status=privacy_result["action"],
                     connectivity_status=connectivity["status"],
                     estimated_latency_ms=15.0,
-                    model_call_required=True,
-                )
-
-        # 3. CLOUD: only if deterministic failed, privacy allows, AND request warrants
-        # authorized cloud provider usage (complex, non-conversation requests).
-        # Uses existing llm_router adapters (Groq/Gemini); never opens new cloud paths.
-        # CLOUD should only be selected for explicitly complex/eligible requests, not
-        # for ordinary conversation or when LOCAL_OLLAMA is appropriate.
-        if det_result["success"] is False and privacy_result["action"] in ("proceed", "limit"):
-            # CLOUD only for: complex requests that are not ordinary conversation,
-            # not protected, and not suitable for local deterministic/OLLAMA handling.
-            # Check: not ordinary conversation, not protected, suitable for cloud.
-            cat = interpretation.category
-            # Select cloud only for non-conversation, non-private, complex-eligible requests
-            is_conversation = cat in (
-                IntentCategory.ORDINARY_CONVERSATION,
-                IntentCategory.HYPOTHETICAL,
-                IntentCategory.NEGATED_INSTRUCTION,
-                IntentCategory.QUOTED_INSTRUCTION,
-            )
-            if not is_conversation and privacy_result["level"] in ("public", "workspace") \
-                    and connectivity["status"] == "available":
-                # Check if this looks like a cloud-eligible request (system info, weather, etc.)
-                # but not protected, not conversation, not already handled by deterministic
-                return SelectionDecision(
-                    strategy=SelectionStrategy.CLOUD,
-                    reason="Deterministic reasoning insufficient; authorized cloud provider available for complex request.",
-                    bypass_model=False,
-                    privacy_status=privacy_result["action"],
-                    connectivity_status=connectivity["status"],
-                    estimated_latency_ms=30.0,
                     model_call_required=True,
                 )
 

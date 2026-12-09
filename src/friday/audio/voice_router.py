@@ -262,6 +262,17 @@ class VoiceRouter:
         ResponseLanguage.AMBIGUOUS: "hinata",
     }
 
+    # Online TTS profile map (used when TTS_PROVIDER=sarvam and CLOUD_TTS_AUTHORIZED=true)
+    # Simran (simran_enhi_customer) is the approved default female voice for all languages.
+    # Language changes NEVER switch speakers — one voice across EN/HI/Hinglish.
+    SARVAM_MAP = {
+        ResponseLanguage.ENGLISH: "sarvam-simran",
+        ResponseLanguage.HINDI_DEVANAGARI: "sarvam-simran",
+        ResponseLanguage.HINDI_ROMAN: "sarvam-simran",
+        ResponseLanguage.HINGLISH: "sarvam-simran",
+        ResponseLanguage.AMBIGUOUS: "sarvam-simran",
+    }
+
     def __init__(
         self,
         registry: Optional[VoiceRegistry] = None,
@@ -271,11 +282,25 @@ class VoiceRouter:
         base_dir=None,
         check_backend: bool = True,
     ):
+        from friday.runtime_mode import external_network_allowed
+
         self.registry = registry or VoiceRegistry()
         self.tts = tts
         self.base_dir = base_dir
         self.check_backend = check_backend
-        self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
+
+        # Select profile map based on TTS provider
+        tts_provider = os.getenv("TTS_PROVIDER", "local").lower()
+        if tts_provider == "sarvam" and external_network_allowed():
+            # Online TTS requires explicit cloud authorization
+            if os.getenv("CLOUD_TTS_AUTHORIZED", "false").lower() in ("1", "true", "yes"):
+                self._map = {**self.SARVAM_MAP, **(language_profile_map or {})}
+            else:
+                logger.warning("Sarvam TTS requested but CLOUD_TTS_AUTHORIZED not set; using local map")
+                self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
+        else:
+            self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
+
         self._handles: dict[str, VoiceProfile] = {}
         self._decisions: dict[str, RoutingDecision] = {}
         # Optional unified temporary voice (e.g. Libra-TTS Nina) across all

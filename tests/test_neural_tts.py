@@ -17,7 +17,7 @@ def test_neural_engine_initialization_and_availability():
     info = engine.get_info()
     assert isinstance(info, NeuralVoiceInfo)
     assert info.is_available is False
-    assert "Hinata Hyuga" in info.model_name
+    assert "Kokoro-82M ONNX Neural TTS" in info.model_name
     assert "Apple Silicon" in info.device
 
 
@@ -31,7 +31,7 @@ def test_voice_manager_status_reporting():
         model_name="Hinata Hyuga",
         model_path="/path/to/model.onnx",
         voices_path="/path/to/voices.bin",
-        hinata_vector_path="/path/to/vector.npy",
+        voice_vector_path="/path/to/vector.npy",
         is_available=True,
         sample_rate=24000,
         device="Apple Silicon ARM64",
@@ -46,7 +46,7 @@ def test_voice_manager_status_reporting():
     status = manager.get_status()
 
     assert isinstance(status, VoiceSystemStatus)
-    assert "neural" in status.active_engine
+    assert "Kokoro-82M" in status.active_engine
     assert status.is_fallback_active is False
     assert status.fallback_voice == "Samantha"
     assert "Hinata" in status.active_model
@@ -62,7 +62,7 @@ def test_voice_manager_explicit_fallback_when_neural_unavailable():
         model_name="Hinata Hyuga",
         model_path="/path/to/model.onnx",
         voices_path="/path/to/voices.bin",
-        hinata_vector_path="/path/to/vector.npy",
+        voice_vector_path="/path/to/vector.npy",
         is_available=False,
         sample_rate=24000,
         device="Apple Silicon ARM64",

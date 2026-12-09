@@ -2,9 +2,7 @@
 
 H.3 extends the reference/follow-up/correction/topic-change recognition to
 English, Hindi (Devanagari) and Romanized Hinglish so one continuous
-conversation is maintained across language switches. Only the immediate prior
-exchange is ever used, and only for a genuinely contextual turn, so stale context
-from unrelated topics cannot leak into a new request.
+conversation is maintained across language switches. Recent exchanges are selected only when the current request refers to them.
 """
 
 from __future__ import annotations
@@ -14,6 +12,10 @@ import re
 _FOLLOW_UP = re.compile(
     r"^(?:why[?!.]*$|how so[?!.]*$|continue\b|go on\b|what else\b|"
     r"another example\b|tell me more\b|give (?:me )?another example\b|"
+    r"give (?:me )?(?:\w+ )?examples? of (?:it|that|this)\b|"
+    r"how is (?:it|that|this) different\b|which .+ did i just mention\b|"
+    r"(?:अब\s+)?(?:इसे|उसको|इसको|उसे)\s+|"
+    r"(?:isko|ise|usko)\s+.*\b(?:explain|samjhao|batao)\b|"
     r"can you elaborate\b|continue\s+karo\b|jari\s+rakho\b|aage\s+badho\b|"
     r"aage\s+batao\b|aur\s+batao\b|phir\s+se\b|dobara\b|aur[?!.]*$)"
 )
@@ -62,20 +64,47 @@ def needs_action_target(text: str) -> bool:
     return bool(_ACTION_REFERENCE.match(text.casefold().strip()))
 
 
+_EARLIER_TURN = re.compile(
+    r"\b(?:earlier|previous topic|first question|above|did i (?:just )?(?:say|mention)|"
+    r"pehle|pichl[aei])\b|पहले|पिछल[ाीे]"
+)
+_STUDY_PLAN_MISHEARING = re.compile(
+    r"(?P<request>(?:(?:friday|फ्राइडे)[, ]+)?(?:आज का )?"
+    r"(?:study plan|स्टडी प्लान|पढ़ाई का प्लान) )मना(?P<end> दो[.!?।]?)",
+    re.IGNORECASE,
+)
+
+
+def repair_spoken_conversation(text: str) -> str:
+    """Repair a known low-stakes homophone in a complete study-plan request."""
+    match = _STUDY_PLAN_MISHEARING.fullmatch(text)
+    if match is None:
+        return text
+    return match["request"] + "बना" + match["end"]
+
+
 def select_context(text: str, history: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Use at most the immediate exchange, and only for a contextual request."""
+    """Resolve immediate references and include more turns for explicit recall."""
     query = text.casefold().strip().rstrip("?.!")
     if not history or starts_new_topic(query):
         return []
-    question, answer = history[-1]
-    if not answer.strip() or _CONTEXT_FREE.fullmatch(question.casefold().strip()):
+    recent = [
+        (question, answer) for question, answer in history[-6:]
+        if answer.strip() and not _CONTEXT_FREE.fullmatch(question.casefold().strip())
+    ]
+    if not recent:
         return []
+    if _EARLIER_TURN.search(query):
+        return recent
     if _FOLLOW_UP.match(query) or _CORRECTION.match(query) or _REFERENCE.search(query):
-        return [(question, answer)]
+        return recent[-1:]
     generic = {"about", "could", "describe", "explain", "please", "should", "tell", "what", "would"}
     current_words = set(re.findall(r"[^\W\d_]{4,}", query)) - generic
-    previous_words = set(re.findall(r"[^\W\d_]{4,}", question.casefold()))
-    return [(question, answer)] if len(current_words & previous_words) >= 2 else []
+    for question, answer in reversed(recent):
+        words = set(re.findall(r"[^\W\d_]{4,}", question.casefold()))
+        if len(current_words & words) >= 2:
+            return [(question, answer)]
+    return []
 
 
 def is_conversational_followup(text: str) -> bool:

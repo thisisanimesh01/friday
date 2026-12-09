@@ -139,7 +139,9 @@ def open_in_preferred_browser(url: str) -> bool:
             return False
 
 
-def execute_command(command, *, deterministic_only=False, confirmed=False):
+def execute_command(command, *, deterministic_only=False, confirmed=False, dry_run=False):
+    import os
+    dry_run = dry_run or os.getenv("FRIDAY_DRY_RUN", "").strip().lower() in {"1", "true", "yes", "on"}
     if is_dangerous(command):
         return "Blocked: Dangerous command detected."
 
@@ -151,6 +153,22 @@ def execute_command(command, *, deterministic_only=False, confirmed=False):
         routed = route_command(command)
     intent = routed.get("intent", "chat")
     args = routed.get("args", {})
+
+    # Dry-run simulation: return simulated success without executing real actions
+    if dry_run:
+        simulated_actions = {
+            "create_folder", "create_file", "delete_file", "delete_folder",
+            "open_file", "read_file", "restore_file", "list_trash", "empty_trash",
+            "list_files", "set_reminder", "send_telegram", "open_code",
+            "play_youtube", "get_time", "media_pause", "media_resume",
+            "media_stop", "media_current", "get_date", "get_day", "get_news",
+            "get_location", "get_weather", "get_distance", "open_website",
+            "play_spotify", "terminal_command",
+        }
+        if intent in simulated_actions:
+            return f"[DRY-RUN] Simulated execution of '{intent}' with args {args}"
+        return None
+
     if intent in {
         "get_weather", "get_news", "get_location", "get_distance", "play_youtube",
         "play_spotify", "open_website", "send_telegram",

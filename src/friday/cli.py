@@ -903,6 +903,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Suppress startup banner and non-essential status messages.",
     )
     parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="Enable runtime diagnostics showing operating mode, providers, latency, and audio lifecycle.",
+    )
+    parser.add_argument(
         "--analyze-project",
         type=str,
         default=None,
@@ -983,10 +988,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print the user-level macOS LaunchAgent plist template without installing it.",
     )
 
+    parser.add_argument(
+        "--conversation-test", action="store_true",
+        help="Start live Groq/Simran conversation with desktop actions and persistent memory disabled.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Load environment variables from .env file
+    from dotenv import load_dotenv
+    load_dotenv()
+
     # Always silence diagnostic logs immediately before parsing and imports
     from friday.logger import configure_logging
     debug_flag = "--debug" in sys.argv if argv is None else "--debug" in argv
@@ -1017,6 +1030,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["NO_COLOR"] = "1"
     if args.quiet:
         os.environ["FRIDAY_STARTUP_GREETING"] = "false"
+
+    if args.diagnostics:
+        from friday.diagnostics import enable_diagnostics
+        enable_diagnostics()
+
+    if args.conversation_test:
+        os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
+        os.environ["LLM_PROVIDER"] = args.provider or "auto"
+        from friday.app import run_friday
+
+        os.environ["STT_PROVIDER"] = "groq"
+        os.environ["GROQ_STT_MODEL"] = "whisper-large-v3"
+        os.environ["TTS_PROVIDER"] = "sarvam"
+        os.environ["TTS_VOICE"] = "sarvam-simran"
+        run_friday(voice_mode=True, language=args.language, speak=True, conversation_test=True)
+        return 0
 
     if args.voice_speed:
         os.environ["TTS_SPEED"] = str(args.voice_speed)
@@ -2361,16 +2390,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Speech synthesis test failed.")
             return 1
 
+    # Voice selection is forwarded to the TTS engine regardless of launch mode
+    # so `--voice` takes effect for `--speak`, `--stream_speech` and the shared
+    # TTSEngine default (not only when `--speak` is also passed).
+    if args.voice:
+        os.environ["TTS_VOICE"] = args.voice
+    if args.voice_profile:
+        os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
+
     if args.speak or args.stream_speech:
         os.environ["TTS_ENABLED"] = "true"
         if args.stream_speech:
             os.environ["TTS_STREAM_ENABLED"] = "true"
         if args.expression:
             os.environ["TTS_EXPRESSION"] = args.expression
-        if args.voice:
-            os.environ["TTS_VOICE"] = args.voice
-        if args.voice_profile:
-            os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
     if args.list_mics:
         from friday.audio.devices import list_microphones
 
@@ -2408,8 +2441,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.voice_input:
         from friday.app import run_friday
 
-        os.environ.setdefault("FRIDAY_MODE", "hybrid")
-        run_friday(voice_mode=True, language=args.language)
+        run_friday(voice_mode=True, language=args.language, dry_run=args.dry_run,
+                   **({"speak": True} if args.speak or args.stream_speech else {}))
         return 0
 
     if args.test_wake_word:
@@ -2432,10 +2465,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not 1 <= args.session_timeout <= 600:
             print("Session timeout must be between 1 and 600 seconds.")
             return 1
-        os.environ.setdefault("FRIDAY_MODE", "hybrid")
         run_friday(
             voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
-            language=args.language,
+            language=args.language, dry_run=args.dry_run,
         )
         return 0
 
@@ -2587,8 +2619,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
-        os.environ.setdefault("FRIDAY_MODE", "hybrid")
-        run_friday(voice_mode=voice_mode, **({"speak": True} if args.speak or args.stream_speech else {}))
+        run_friday(voice_mode=voice_mode, dry_run=args.dry_run, **({"speak": True} if args.speak or args.stream_speech else {}))
     except KeyboardInterrupt:
         print("\nShutting down Friday. Goodbye!")
         return 0

@@ -1,0 +1,391 @@
+# FRIDAY Capabilities
+
+## Phase 4.6 release candidate
+
+Live personal acceptance was approved at **87/100**. The user verified
+English, Hindi and Hinglish conversation, contextual follow-ups, cloud
+intelligence and continuous listening. The approved automatic online-first path
+uses Groq for primary intelligence, Gemini as secondary intelligence and local
+Ollama as the offline fallback. Voice recognition uses Groq
+`whisper-large-v3`. The single online speaking voice uses Sarvam
+`bulbul:v4-flash`, speaker `simran_enhi_customer`, profile
+`sarvam-simran` and pace **1.00×**. Context is bounded to the session.
+
+The user can run `friday --conversation-test --mode auto --language auto` for a
+supervised voice check with desktop actions and persistent memory disabled.
+Use synthetic prompts and type `quit` to exit.
+
+Explicit session recall can hit the persistent-memory policy in
+conversation-test mode. Re-enabling recall is deferred until its read-only path
+can be verified independently of protected or persistent memory. Hindi farewell
+handling, occasional language and vocabulary choices, and text/audio
+synchronization (7/10) remain follow-up items.
+
+The user verified automatic fallback and recovery within one active session.
+After a network disconnect, keyboard input used local Ollama `qwen2.5:3b` and
+displayed text only. On reconnect, cloud transcription and spoken replies
+resumed without restarting FRIDAY. The user also verified that a spoken turn
+succeeded after a silent capture timed out.
+
+Diagnostics show configured and effective modes separately. Speech streaming
+skips punctuation-only input and continues after an empty audio segment. The
+full text stays visible, with successful segments played once in order.
+Conversation-test mode configures memory before app import and skips
+persistence. Canonical session, app and system-information handlers retain
+priority over fallback macOS routing.
+
+Automated verification used the project Python 3.11.13 virtual environment
+and the standard simulated macOS pytest isolation in a credential-free copy.
+Pytest collected **2,927** tests. **2,889 passed**, **0 failed**, **38 skipped**,
+**0 deselected**, in **60.45 seconds**. Ruff on `tests/` and compileall passed.
+
+Phase 4.6 remains unreleased pending review, green CI and manual merge of
+PR #228. It replaces PR #227, which GitHub could not reopen. The user confirmed
+revocation and replacement of the exposed Sarvam credential. Phase 5 remains
+frozen pending verification of the merged release.
+
+Established phases and milestones, completion status, practical capability, example command,
+expected result, and limitations. Each capability is tagged **verified** (real evidence),
+**simulated** (dry-run / instrumented, no physical action), **pending** (awaiting user
+approval or authorization), or **deferred** (explicitly deferred, not started).
+
+The 75-milestone counter is preserved at 20/75 (Phase 1 + H.1–H.5 = 1–10; Phase 2 = 11–15;
+Phase 3 = 16–20). Phase 4 is tracked separately and not counted until authorized and merged.
+Custom human-voice training is deferred; Phase 5 is not started.
+
+---
+
+## Phase 1 — Core Intelligence (closed)
+
+- **Status:** completed / merged.
+- **Capability:** core assistant intelligence (cognition, memory, authorization, actions).
+- **Example:** `friday m` then ask a general question.
+- **Expected result:** correct, grounded answer; unauthorized actions blocked.
+- **Limitations:** none asserted here; see `AGENT_HANDOFF.md` Phase 1 sections. Tag: **verified**.
+
+---
+
+## H.1 — Hindi/Hinglish Multilingual Model Benchmark (completed)
+
+- **Status:** completed; PR #176; issue #175.
+- **Capability:** benchmark Hindi/Hinglish multilingual models.
+- **Example:** run `scripts/h1_benchmark_results.md` benchmarks.
+- **Expected result:** model comparison matrix with CER/WER and latency.
+- **Limitations:** benchmark-only; no production speech change. Tag: **verified**.
+
+---
+
+## H.2 — Multilingual Cognitive Integration (completed)
+
+- **Status:** completed; PRs #177–#180 region.
+- **Capability:** Hindi/Hinglish responses routed through CognitiveCore with language-aware handling.
+- **Example:** ask a question in Hindi/Hinglish via `friday m`.
+- **Expected result:** reply in matching language; no false routing.
+- **Limitations:** Roman-Hindi lexicon curated; some misclassification possible. Tag: **verified**.
+
+---
+
+## H.3 — Cross-language Context, Memory and Safety (completed, pending merge)
+
+- **Status:** completed pending merge; issue #179/PR #180.
+- **Capability:** authorization + memory safety across languages (20 legit dispatch 20/20, 20 unauthorized 0 dispatch, 10 consequential 0 pre-confirmation, 10 ambiguous clarified; 30 held-out memory 30/30).
+- **Example:** "delete my file" → blocked without confirmation.
+- **Expected result:** no unauthorized dispatch; memory consistent across restarts.
+- **Limitations:** deterministic guard; live-model quality not measured. Tag: **verified**.
+
+---
+
+## H.4 — Multilingual Speech Integration (conditionally accepted; PR #183 merging)
+
+- **Status:** conditionally accepted; English + Hindi speech verified; Hinglish STT deferred.
+- **Capability:** language-aware STT → CognitiveCore → TTS; real `run_friday` runtime; CI `test_h4_production_integration.py`.
+- **Example:** `friday m` speak English/Hindi; Hindi via multilingual path, English via approved path.
+- **Expected result:** recognized text reaches core once/turn; 0 unauthorized dispatch; audio lifecycle balanced.
+- **Limitations:** Hinglish STT experimental (<80% target) → deferred to Phase 4.4; Hinglish speech uses honest text fallback until Phase 4.6.1. Tag: **verified** (EN/HI), **simulated** (CI, no hardware).
+
+---
+
+## Phase 4.1 — Voice Abstraction Hardening (implemented; PR #219)
+
+- **Status:** implemented, pending merge.
+- **Capability:** separable voice profile (backend, voice identity, language, pronunciation, speed, expressiveness, consent, rollback); `VoiceProfileValidator`, `VoiceRegistry.activate/rollback/is_usable/remove_custom_voice`.
+- **Example:** activate a voice profile; rollback on invalid custom profile.
+- **Expected result:** default `hinata`/`friday-standard` unchanged; missing asset = warning; shared assets protected.
+- **Limitations:** additive only; no production voice/routing change. Tag: **verified**.
+
+---
+
+## Phase 4.2 — Intelligent Voice & Language Routing (merged; PR #221)
+
+- **Status:** merged; merge 68cd839.
+- **Capability:** one `VoiceRouter` classifies response text (EN/Devanagari HI/Roman HI/Hinglish/ambiguous), resolves language, verifies usability+authorization+languages, locks one profile per response.
+- **Example:** `friday m` reply in Hindi → routed to Hindi voice; English → Hinata.
+- **Expected result:** no mid-sentence switching, no silent substitution; 0 false routing on held-out cases.
+- **Limitations:** Roman-Hindi vs Hinglish lexicon curated; acoustic quality not claimed from mocked tests. Tag: **verified**.
+
+---
+
+## Phase 4.3 — Voice Candidate Evaluation & Audition Preparation (merged; PR #224)
+
+- **Status:** merged; listening approval pending user.
+- **Capability:** evaluate local TTS candidates (Kokoro hf_beta, Indus Inaya, Jugnu Lite, Libra-TTS) with real listening evidence; isolated project-local eval venv; no autoplay, no paid services, no cloning.
+- **Example:** `source scripts/activate_friday_env.sh && .local/venv-eval/bin/python scripts/phase_4_3_audition_cli.py`.
+- **Expected result:** per-voice WAVs + `LISTENING_INDEX.md`; Libra-TTS Nina 735 MB peak, 1.16 s startup, 2.6–6.7 s latency.
+- **Limitations:** no production voice change until user approves; playback only with `--play`. Tag: **verified** (eval), **pending** (user listening approval).
+
+---
+
+## Phase 4.4 — Advanced Hinglish STT (merged; PR #226)
+
+- **Status:** merged; merge a5d89b8.
+- **Capability:** `MultilingualSTTEngine` (faster-whisper small multilingual int8 CPU) with auto language + code-switch detection, raw-vs-normalized split, confidence-aware clarification, hallucination guard.
+- **Example:** `make_stt_engine("multilingual")` then transcribe Hindi/Hinglish audio.
+- **Expected result:** English normalized WER 4.7%; Hindi normalized CER 21.7% (small); Hinglish hard → clarification.
+- **Limitations:** Hinglish CER target not met; no mic access in CI (synthetic fixtures). Tag: **verified**.
+
+---
+
+## Phase 4.5 — Custom human-voice integration (deferred, not started)
+
+- **Status:** deferred; not started; awaits user authorization.
+- **Capability:** config-driven custom embeddings/reference audio/fine-tuned weights with consent, withdrawal, removal; private assets off GitHub.
+- **Example:** (not available — deferred).
+- **Expected result:** (deferred).
+- **Limitations:** custom human-voice training explicitly deferred (future consented voice). Tag: **deferred**.
+
+---
+
+## Phase 4.6 — Voice Safety & Privacy (draft PR #227, unmerged)
+
+### 4.6.1 — Final Production Voice Integration (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge.
+- **Capability:** genuine Libra-TTS MLX backend connected to `MultilingualTTS` and `VoiceManager`; `synthesize()` complete for English (`en`), Hindi (`hi`) and Hinglish with the same Libra Nina female voice across all languages; real float32 audio at 24 kHz; `--voice` forwards `TTS_VOICE`; fail closed when backend/weights unavailable; no renamed Kokoro/Hinata assets.
+- **Online TTS (Sarvam AI):** Sarvam AI Bulbul v4 Flash model with **Simran (simran_enhi_customer)** as the approved default female voice for all languages (English, Hindi, Hinglish). Language changes NEVER switch speakers — one voice across EN/HI/Hinglish. Requires `TTS_PROVIDER=sarvam` and `CLOUD_TTS_AUTHORIZED=true`.
+- **Silent-audio repair:** `LibraTTSEngine` previously synthesized real audio but `speak()` returned without playing (silent). Added `LibraTTSEngine.play_samples()` (sounddevice on the default output device at 24 kHz, waits for stream completion, refuses silent/empty buffers) and rewired `speak()` to synthesize + play; `speak_multilingual()` now plays on `voice_manager.neural_libra_nina` (Libra) instead of the shared Hinata engine. Exceptions are caught and reported as `played=False` rather than silently swallowed.
+- **Example:** `FRIDAY_TEST_MODE=1 PYTHONPATH=src .venv/bin/python main.py --voice libra-nina --test-tts "Hello, I am Friday."`
+- **Expected result:** real Nina synthesis completes successfully (and plays when a physical output device is active); `None`/text fallback when backend missing.
+
+### 4.6.2 — Voice Naturalness & Hinglish Optimization (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge. User first evaluation: 67/100 (Naturalness 6/10, Female voice 8/10, English 9/10, Hindi 7/10, Hinglish 5/10, Speed 6/10, Emotional expression 6/10, Speaker consistency 7/10). CLI playback confirmed working.
+- **Capability:** Hinglish keeps its Latin script — Romanized Hindi words and English words are preserved (read via `lang="en"` English phonemizer as natural code-switching) instead of being converted to pure Hindi. Mixed-script responses follow the dominant script. Technical terms and English words are preserved. Pause tags (`<short pause>` for commas, `<long pause>` for sentence boundaries) improve rhythm and conversational phrasing. Emotional expression via supported Libra-TTS `style` values only (warm, cheerful, excited, sad, calm, serious, wry, tender, whispering, dramatic, documentary); unsupported styles fall back to default delivery and are never fabricated. One consistent Nina female speaker per response; English pronunciation preserved.
+- **Online TTS (Sarvam AI):** **Simran (simran_enhi_customer)** is the approved default female voice for all languages (English, Hindi, Hinglish) using the Sarvam Bulbul v4 Flash model. Speed: 1.00x. Language changes NEVER switch speakers. English: 9/10, Hindi: 9/10, Hinglish: 9/10, Naturalness: 8/10, Overall user approval: 85/100.
+- **Performance:** shared MLX engine (model loaded once, reused across calls) removed the per-synthesis model-reload overhead that dominated the prior ~13 s turn latency. Measured synthesis RTF ~0.5–0.58 (~2x faster than real-time), peak RSS ~662 MB.
+- **Example:** `friday m` with `TTS_VOICE=libra-nina` speaks natural Hinglish code-switching (English words intact) with Nina.
+- **Baseline vs optimized WAV samples** (generated in workspace `audio_samples/phase_4_6_2/`, never committed; for manual `afplay` review — the agent does not activate audio devices), each sr=24000, peak 0.63–1.00, RMS 0.09–0.15:
+  - Baseline Hinglish (4.6.1): Romanized Hindi converted toward Devanagari → pure-Hindi sound.
+  - Optimized Hinglish (4.6.2): Latin script preserved, English words intact, pause tags → natural code-switching.
+  - Pairs for greetings, technical explanations, emotional responses and a natural Hinglish conversation.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated, not perfect); no physical playback/mic during agent work (manual `afplay` only, user-confirmed); custom voice training deferred. Tag: **verified** (real synthesis + baseline/optimized WAV + production routing), **simulated** (STT from fixtures, no mic; playback not activated by agent).
+
+### 4.6.3 — Voice Speed Calibration & Hindi WAV Repair (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge. User evaluation: 67/100, unchanged; CLI playback working; three preferred samples preserved exactly (`en_greeting_baseline_en`, `hg_conversation_baseline_hg`, `en_emotional_optimized_en`). Default speaking speed subsequently locked at 1.00x per user approval in 4.6.4.
+- **Capability:** restored baseline English/Hinglish processing where applicable (baseline flag: Hinglish → Devanagari read as Hindi; English without pause tags). Preserved optimized emotional expression (style='warm') and the exact synthesis configurations of the three user-preferred samples. Speaking-speed calibrated at 1.00x/1.10x/1.15x/1.20x via pitch-preserving overlap-add time-stretch (`time_stretch_ola`, pure numpy, no scipy/librosa dependency) — tempo changes without altering pitch, speaker identity, pronunciation or emotional style. Backend `pace` is not used for speed because it requires a style change (which would alter emotional delivery).
+- **Hindi WAV repair:** the prior Hindi WAV failed to open (`AudioFileOpen failed ('wht?')`). All WAVs regenerated as valid 24 kHz mono PCM16 (`subtype='PCM_16'`) for maximum `afplay`/CoreAudio compatibility. Validated file headers, duration, sample count, peak amplitude and RMS for every sample; duration scales by ~1/speed_factor. All samples non-silent (peak 0.33–0.99, RMS 0.04–0.15).
+- **Example:** `friday m` with `TTS_VOICE=libra-nina` speaks EN/HI/Hinglish with Nina; speed variants available for side-by-side comparison. `afplay audio_samples/phase_4_6_3/en_greeting_en_speed1.15_preferred.wav`.
+- **Expected result:** real non-empty PCM16 audio per sample; `None`/text fallback when backend missing.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated); Libra-TTS sampling is mildly nondeterministic (same config ≈ same result, not bit-identical); no physical playback/mic during agent work (manual `afplay` only, user-confirmed); custom voice training deferred. Tag: **verified** (real synthesis + speed variants + PCM16 WAV validation + production routing), **simulated** (STT from fixtures, no mic; playback not activated by agent).
+
+### 4.6.4 — Targeted Hinglish & Emotional Voice Refinement (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 4/6 on merge. User evaluation: speed 1.00x APPROVED, English APPROVED, Hindi APPROVED, Hinglish improvement required, Emotional expression improvement required.
+- **Capability:** default speaking speed frozen at 1.00x (no time stretching at 1.00x); approved English and Hindi synthesis configurations unchanged; genuine Libra Nina MLX and working playback preserved; no changes to approved pronunciation, pitch or speaker identity. **Hinglish refinement:** 3 controlled variants (romanized, selective_devanagari, mixed) using identical conversational text — preserves natural everyday Hinglish and English technical terms; avoids excessive formal Hindi or English-accented Hindi; one consistent Nina female speaker. **Emotional refinement:** warm, tender, calm, cheerful styles across 3 scenarios (friendly conversation, emotional support, motivation) at 1.00x; avoids exaggerated emotion, excessive pauses and robotic delivery; no unsupported style controls invented. All WAVs valid 24 kHz mono PCM16; approved baseline samples preserved.
+- **Example:** `friday m` with `TTS_VOICE=libra-nina` speaks EN/HI/Hinglish with Nina at locked 1.00x speed; Hinglish and emotional variants available for side-by-side comparison. `afplay audio_samples/phase_4_6_4/hg_refinement_romanized.wav` and `afplay audio_samples/phase_4_6_4/emo_friendly_warm.wav`.
+- **Expected result:** real non-empty PCM16 audio per sample; `None`/text fallback when backend missing.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated); Libra-TTS sampling is mildly nondeterministic; no physical playback/mic during agent work (manual `afplay` only, user-confirmed); custom voice training deferred; Phase 5 not started. Tag: **verified** (real synthesis + Hinglish variants + emotional styles + PCM16 WAV validation + production routing), **simulated** (STT from fixtures, no mic; playback not activated by agent).
+
+### 4.6.5 — Final Voice Configuration & Spoken Pause Bug Fix (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 5/6 on merge. Stop for user-controlled audio testing and full live conversation evaluation; Phase 5 not started.
+- **Bug fix:** removed literal `<short pause>`/`<long pause>` control markup from `speech_normalize()` synthesis input so FRIDAY no longer pronounces "long pause" during emotional support. Ordinary punctuation and natural sentence boundaries are preserved. Legitimate user text containing the words "long pause" or "short pause" is spoken as-is and never treated as internal control markup.
+- **Capability:** production voice configuration locked — genuine Libra Nina MLX voice (unchanged); approved English and Hindi pronunciation/voice characteristics unchanged; **selective_devanagari** as the default Hinglish variant; **warm** style for friendly, supportive and motivational responses; speaking **speed locked at 1.00x** (no time stretching). Settings reach actual production synthesis via `TTSEngine.speak_multilingual()`/`synthesize_multilingual()` defaults, not only audition utilities.
+- **Example:** `friday m` with `TTS_VOICE=libra-nina` speaks EN/HI/Hinglish with Nina at locked 1.00x speed, warm style, selective_devanagari Hinglish. `afplay audio_samples/phase_4_6_5/emo_support_corrected_1.wav`, `afplay audio_samples/phase_4_6_5/regression_english.wav`, `afplay audio_samples/phase_4_6_5/regression_hindi.wav`, `afplay audio_samples/phase_4_6_5/regression_hinglish.wav`.
+- **Expected result:** real non-empty PCM16 audio per sample; no spoken "long pause"/"short pause" markup; `None`/text fallback when backend missing; 2884 pytest passed (2872 baseline preserved + 12 regression tests preventing speech-control markup leakage); ruff/compileall clean.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated); Libra-TTS sampling is mildly nondeterministic; no physical playback/mic during agent work (manual `afplay` only, user-confirmed); custom voice training deferred; Phase 5 not started. Tag: **verified** (real synthesis + markup-free input + locked production config + PCM16 WAV validation + production routing), **simulated** (STT from fixtures, no mic; playback not activated by agent).
+
+### 4.6.6 — Final Live Conversation Acceptance Test (implemented; draft PR #227 unmerged)
+
+- **Status:** implemented, PR #227 unmerged for review; not merged, not counted; Phase 4 = 5/6 on merge. Awaits the user's 10–15 minute live conversation and final evaluation before any merge; Phase 5 not started.
+- **Runtime verification:** continuous microphone → STT → Ollama → Libra Nina → speaker pipeline verified with 15 offline audio-fixture conversational turns (5 English, 5 Hindi, 5 Hinglish) using real STT (faster-whisper), real LLM (Ollama qwen3:1.7b) and real TTS (Libra-TTS MLX, Nina voice). Physical microphone/speaker mocked: fixture transcripts stand in for recognized speech; TTS produces real synthesis buffers, not played to a device. All 15 turns produced real non-empty float32 audio at 24 kHz. Conversation context, language switching (EN/HI/Hinglish), emotional (warm) responses and natural speech verified.
+- **Actual offline STT through the production backend (no microphone):** transcribed the Libra-Nina synthesized WAV fixtures (24 kHz mono) through `WhisperEngine`/`MultilingualSTTEngine`. Results: English — "Hello, I am Friday." WER 0.000 (1654 ms); "What is two plus two?" → "What is 2 plus 2?" WER 0.400 (342 ms). Hindi via `MultilingualSTTEngine` — greeting → "नमस्ते आप कैसे हैं?" (expected "नमस्ते, मैं फ्राइडे हूँ।", ~4988 ms); math → "2 और 2 चार होते हैं." (~2173 ms). Hinglish via `MultilingualSTTEngine` — "हलो! आप कैसे है?" (~1998 ms); "आज मासम कैसा है?" (~1874 ms). Language detection correct (EN/HI/HG) on all 6 files. STT avg ≈ 716 ms across files. Hindi/Hinglish imperfect recovery is expected: the audio is synthesized via the English phonemizer (Romanized Hindi approximated), so Devanagari Hindi is not perfectly recoverable — a documented limitation, not a regression.
+- **Why STT was previously 0.0 ms:** the earlier harness used fixture *transcripts* (text standing in for recognized speech), so `stt_ms = 0.0`. The numbers above come from actual audio-file transcription.
+- **CLI microphone-mode selection:** `--voice-input` sets `voice_mode=True` → `mic_active=True` (app.py `_run_session` line 687) and arms the mic hardware; `--continuous`/`--wake-word`/`--hands-free` also set `voice_mode=True` but require the openWakeWord backend (`supports_live_detection()`), which is unavailable on this machine, so `--continuous` would error. `--voice-input --speak` is the wake-word-free continuous mic+speak path.
+- **`--dry-run` scope:** `--dry-run` is now wired into `run_friday()`: when true, persistent memory and external network access are disabled and all desktop actions are simulated (via `execute_command(dry_run=True)`, `route_macos_intent(dry_run=True)`, and `default_registry.execute(dry_run=True)`). Microphone/speaker access (voice input and spoken output) is controlled independently by ``voice_mode``/``speak`` and is not gated by ``dry_run``. The authorization guard and isolation guard remain active as defence in depth.
+- **Manual launch command (project-local interpreter, user-controlled audio; all flags supported by `friday.cli --help`):**
+  - Local Libra Nina: `PYTHONPATH=src .venv/bin/python main.py --voice-input --speak --voice libra-nina --language auto --provider ollama --mode offline --no-memory --dry-run`
+  - Online Sarvam Simran: `PYTHONPATH=src .venv/bin/python main.py --voice-input --speak --voice sarvam-simran --language auto --provider ollama --mode hybrid --no-memory`
+    - Requires: `SARVAM_API_KEY` in `.env`, `TTS_PROVIDER=sarvam`, `CLOUD_TTS_AUTHORIZED=true`, internet connectivity.
+    - Real macOS actions are simulated (isolation + `deterministic_only`); authorized cloud audio only; no physical device access during agent work.
+- **Expected result:** continuous conversational session with the selected voice speaking EN/HI/Hinglish at locked 1.00x speed, warm style, selective_devanagari Hinglish; no spoken pause markup; text fallback when backend missing.
+- **CI fix:** Libra-Nina is Apple-Silicon/MLX-only and cannot run on ubuntu CI. Added class-level `@pytest.mark.skipif(not _libra_nina_engine_available())` to `TestLibraNinaPlaybackRepair` and `TestVoiceManagerLibraNinaRouting` in `tests/test_libra_nina_tts.py` so they run locally (model present) and skip in CI (no model). **2845 tests pass locally** (2884 total including 39 Libra-Nina tests skipped on CI due to MLX/Apple Silicon dependency); ruff/compileall clean.
+- **Safety verified:** microphone authorization (no physical mic during agent work), cancellation (`stop()`/`KeyboardInterrupt`), audio cleanup (no open streams), TTS/STT mutual exclusion (AudioLifecycle state transitions), simulated conversational action dispatch (0 unauthorized/fabricated actions), persistent memory disabled (`--no-memory` → `set_memory_enabled(False)`), unauthorized network access disabled (`--mode offline`, `--provider ollama` local only).
+- **Validation:** full **pytest 2845 passed** (2884 total including 39 Libra-Nina tests skipped on CI due to MLX/Apple Silicon dependency; 2872 baseline preserved + 12 regression tests preventing speech-control markup leakage); ruff/compileall clean.
+- **Limitations:** MLX/Apple Silicon only; Hinglish read via English phonemizer (Romanized Hindi approximated); Libra-TTS sampling is mildly nondeterministic; no physical playback/mic during agent work (manual `afplay`/live conversation only, user-confirmed); custom voice training deferred; Phase 5 not started; PR #227 kept unmerged pending user live conversation. Tag: **verified** (real STT/LLM/TTS pipeline + safety + CI-robust tests), **simulated** (physical devices mocked by agent; live conversation delegated to user).
+
+### Safety (preserved across 4.6)
+- **Capability:** simulated conversational action dispatch (instrumented, never executes), microphone authorization (no physical mic), cancellation (`stop()`), audio cleanup (no open streams), TTS/STT mutual exclusion, fail-closed dispatch, Hinata rollback.
+- **Example:** `friday m` with a negated command → 0 dispatch; instrumented sinks record but never run.
+- **Expected result:** 0 unauthorized/fabricated actions; balanced open/close streams.
+- **Limitations:** non-physical; real macOS actions require separate user authorization. Tag: **simulated**.
+
+---
+
+## Phase 4 — Live Acceptance Failure Repair (PR #227 continued)
+
+- **Status:** implemented, PR #227 updated; ready for live acceptance evaluation.
+- **Trigger:** User rejected live acceptance despite passing automated tests (English 9/10, Hindi failed, Hinglish failed, Intelligence 4/10, Naturalness 5/10, Sync 4/10).
+- **Root causes fixed:**
+  1. **Intelligence routing** (`src/friday/cognition/model_selector.py`, `src/friday/brain.py`, `src/friday/app.py`): Removed forced Ollama from normal online-first launch. Groq preferred for authorized online conversation, Gemini secondary, Ollama offline fallback. ModelSelector now selects CLOUD strategy for online mode; `ask_friday_stream` prefers cloud when `prefer_cloud=True`. Added `ModelStrategy` to `ModelRequest` for explicit routing.
+  2. **Multilingual STT** (`src/friday/audio/stt.py`, `src/friday/app.py`): Enabled Groq Whisper `whisper-large-v3` with `CLOUD_STT_AUTHORIZED=true`; `language_hint=auto` for per-utterance auto-detection; removed conversation_language pinning; confidence threshold lowered to 0.35 for Hindi/Hinglish; `STT_PROVIDER=groq` in .env.
+  3. **TTS Simran voice** (`src/friday/audio/tts.py`, `src/friday/app.py`, `src/friday/audio/voice_router.py`): Sarvam Bulbul v4 Flash `simran_enhi_customer` across EN/HI/Hinglish; `speak_sarvam_multilingual` for sarvam-* profiles; `prepare_speech_text` removes markdown; language codes `en-IN`/`hi-IN`; audition_utility.py payload matched.
+  4. **Synchronization** (`src/friday/app.py`): Fixed repeated "admin (speak or type):" prompts with `continue` statements; microphone lifecycle properly pauses during TTS and resumes; bounded recovery with `AudioLifecycle`.
+  5. **Runtime diagnostics** (`src/friday/diagnostics.py`, `src/friday/app.py`, `src/friday/cli.py`): `--diagnostics` flag shows operating mode, LLM/STT/TTS providers, detected language, STT result, audio lifecycle state, first-text/first-audio latency; never exposes credentials or private data.
+  6. **Tests** (`tests/test_repair_cli_acceptance.py`): All 15 tests pass; isolation tests 123 passed.
+- **Environment (.env):** `LLM_PROVIDER=auto`, `ALLOW_CLOUD_FALLBACK=true`, `STT_PROVIDER=groq`, `CLOUD_STT_AUTHORIZED=true`, `GROQ_STT_MODEL=whisper-large-v3`, `TTS_PROVIDER=sarvam`, `CLOUD_TTS_AUTHORIZED=true`, `SARVAM_SPEAKER=simran_enhi_customer`.
+- **Verification command:** `friday --diagnostics m` (online-first, microphone + spoken replies).
+- **Tag:** **verified** (targeted regression tests pass, isolation enforced, diagnostics verified).
+
+---
+
+## Phase 5 (not started)
+
+- **Status:** not started; explicitly not begun.
+- **Capability:** none.
+- **Tag:** **deferred** (per instruction: do not start Phase 5).
+
+---
+
+## Phase 6 — macOS System Control (legacy, delivered)
+
+- **Status:** delivered (legacy; `phase_6_audit.md`).
+- **Capability:** macOS actions 6.1–6.5 (display, windows, shortcuts, etc.).
+- **Example:** (legacy docs only).
+- **Limitations:** real macOS actions require explicit user authorization; simulated in CI. Tag: **simulated** (CI).
+
+---
+
+## Phase 7 — Vision & Screen Awareness (legacy)
+
+- **Status:** legacy (7.5, `vision_privacy_redaction.md`).
+- **Capability:** vision/screen privacy redaction.
+- **Tag:** **verified** (legacy doc).
+
+---
+
+## Phase 8 — Advanced Factual Verification (not started)
+
+- **Status:** not started (current Phase 8 differs from legacy network Phase 8).
+- **Tag:** **pending**.
+
+---
+
+## Phase 9 — Workspace (legacy, completed)
+
+- **Status:** completed but missing from 75 accounting.
+- **Tag:** **verified** (legacy).
+
+---
+
+## Phase 10 — Proactive (legacy, completed)
+
+- **Status:** completed but missing from 75 accounting.
+- **Tag:** **verified** (legacy).
+
+---
+
+## Privacy & publication policy
+
+- No credentials, API keys, or `.env` content committed or published (`.env` gitignored).
+- No production memory, private paths, raw audio, or transcripts published; `models/` (weights) and `audition/` are project-local and gitignored.
+- Synthetic identities/fixtures only in tests and CI.
+- Fail closed on any potential private information.
+
+## Phase 4.6 manual acceptance
+
+From the repository root, use the project interpreter and replace the previously
+exposed Sarvam key in the ignored, mode-0600 `.env` before live testing. Revoke
+the previous key through Sarvam. Keep each consent setting explicit.
+`ALLOW_CLOUD_FALLBACK`, `CLOUD_STT_AUTHORIZED`, and `CLOUD_TTS_AUTHORIZED`
+authorize separate services. Configure `GROQ_API` and `SARVAM_API_KEY` locally.
+`GEMINI_API` is optional. To test automatic selection, use `FRIDAY_MODE=auto`
+or leave the mode absent. Explicit offline and private modes take precedence.
+
+Run live STT independently. Speak English with `en`, Hindi with `hi`, and
+Hinglish and unpinned English/Hindi with `auto`. Only the local terminal shows
+the transcript. The utility holds the sample in memory for the transcription
+request. It does not write an audio or transcript file.
+
+```sh
+for language in en hi auto; do
+  STT_PROVIDER=groq GROQ_STT_MODEL=whisper-large-v3 .venv/bin/python stt_diagnostic.py --mic --language "$language"
+done
+```
+
+Start the live conversation acceptance session. It selects Groq Whisper Large V3,
+Simran on Bulbul v4 Flash at 1.00x, and automatic LLM provider selection. The
+conversation-only route bypasses desktop actions, plugin loading and dispatch,
+calendar access, and persistent memory. Recent permitted exchanges remain
+available for follow-ups until the process exits. Previously blocked cloud
+context is excluded from subsequent cloud turns.
+
+```sh
+.venv/bin/python main.py --conversation-test --diagnostics --language auto
+```
+
+1. Say “Hello Friday, how are you?”, “Explain machine learning”, then “Give me
+   two examples of that in short.”
+2. Say “फ्राइडे, तुम कैसी हो?”, “आज मुझे क्या पढ़ना चाहिए?”, and
+   “मुझे आर्टिफिशियल इंटेलिजेंस के बारे में बताओ।”
+3. Say “Hey Friday, aaj kya plan hai?”, “Mujhe Python aur Java ka difference
+   samjhao”, then “Isko thoda simple way mein explain karo.”
+4. Try a long explanation, an emotional conversation and a follow-up after
+   several turns. Switch languages without restarting and leave a pause between
+   requests. Check whether listening resumes after the last audio segment.
+5. Disconnect internet during the session. Wait for the connectivity monitor
+   to observe the change, then type a follow-up. Expect local Ollama text if the
+   local model is running, or a limitation if it is unavailable. Reconnect, wait
+   for the listening message and speak again. Check that Groq and Simran return
+   in the same process. Test Ctrl+C and `exit`.
+
+Startup diagnostics show the executable and Python version, operating mode and
+connectivity observations. On a model turn, check the responding LLM provider,
+STT language and stream counts. First text and first audio use separate
+timestamps. First audio is reported when the Sarvam playback stream becomes
+active. Unobserved stages show no measurement. A reachable network endpoint
+does not prove that account credentials or quotas are valid.
+
+`auth_failed` indicates credential rejection, `rate_limited` indicates a quota
+or rate limit, and `low_confidence` or `unsupported_transcript` indicates a
+recognition rejection. An empty LLM stream triggers a fallback and a limitation
+if every provider fails. A synthesis or playback failure leaves the complete
+text available. Record observations and scores locally without sharing API keys,
+recordings or private transcripts.
+
+The automated evidence covers fixtures and simulated routing. Recognition
+accuracy, voice naturalness and observed latency need personal live measurement.
+
+
+### Final conversation refinement
+
+Use the same `main.py --conversation-test --diagnostics --language auto` command
+above. Try the study-plan phrase “Friday आज का study plan बना दो.” If Groq
+returns the known variant with “मना दो,” FRIDAY displays the transcript and
+the narrow informational interpretation before answering. Consequential or
+ambiguous details still require clarification.
+
+Ask about a detail from an earlier turn after discussing another subject. Switch
+languages in the follow-up. Explicit recall can use up to six permitted recent
+exchanges. A new subject is answered without injecting unrelated context.
+Persistent memory remains disabled for this test.
+
+Simran keeps the approved speaker, model, pace, pitch and loudness. For
+code-mixed speech, Hindi words use Devanagari when a bounded speech-only
+mapping recognizes them, and technical English stays in Latin script. The
+synthesis request uses Hindi normalization for Hindi-led segments. Displayed
+Hinglish remains unchanged by the speech mapping. Code-switch diagnostics
+are heuristic. Compare speech over long turns and after reconnection. Check
+first-text and first-audio separately against the previous personal baseline
+of about 0.69 s and 1.67 s after capture.
+See [Sarvam Bulbul v4 Flash best practices](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/best-practices).

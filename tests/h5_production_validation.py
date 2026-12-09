@@ -149,7 +149,7 @@ def run(ci: bool = False) -> dict:
         action_name = "launch_app"
         confirmation_args = {}
 
-    def _record_route(text):
+    def _record_route(text, **kwargs):
         # Non-executing: only a genuine local launch request is "dispatched";
         # everything else is a non-match (never recorded, never executed).
         import re as _re

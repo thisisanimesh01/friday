@@ -184,7 +184,7 @@ class _R:
 def dispatch(monkeypatch):
     c = _Counters()
 
-    def fake_route(text, expected_operation=None):
+    def fake_route(text, expected_operation=None, **kwargs):
         if re.match(r"^open\s+\w", text or "", re.I):
             c.route += 1
             return True, _R()

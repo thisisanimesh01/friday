@@ -59,6 +59,28 @@ if Groq is not None and GROQ_API_KEY:
 else:
     client = None
 
+# Track the last used LLM provider/model for diagnostics
+_last_llm_provider: str | None = None
+_last_llm_model: str | None = None
+
+
+def get_last_llm_provider() -> str | None:
+    """Return the provider used for the last LLM request."""
+    return _last_llm_provider
+
+
+def get_last_llm_model() -> str | None:
+    """Return the model used for the last LLM request."""
+    return _last_llm_model
+
+
+def _set_last_llm(provider: str | None, model: str | None) -> None:
+    """Record the provider/model used for the current LLM request."""
+    global _last_llm_provider, _last_llm_model
+    _last_llm_provider = provider
+    _last_llm_model = model
+
+
 def _clean_conversational_reply(text: str) -> str:
     """Strip hallucinated role markers from model output without altering valid content."""
     import re
@@ -410,7 +432,7 @@ def _hindi_conversation_guidance(language) -> str:
         return prefix + (
             "तुम फ्राइडे हो — एक warm, casual और intelligent महिला साथी। "
             "उपयोगकर्ता ने एक ही संदेश में कई भाषाएँ मिलाई हैं; "
-            "उनकी मुख्य भाषा में, एक ही लिपि में, स्वाभाविक जवाब दो। "
+            "उनकी मुख्य भाषा में स्वाभाविक जवाब दो। हिंदी देवनागरी में और English शब्द Latin में लिखो। "
             "रोज़मर्रा की हिंदी-English मिली-जुली बातचीत करो, English technical शब्द रखो, "
             "formal हिंदी से बचो; तीसरी लिपि मत इस्तेमाल करो।"
             "उपयोगकर्ता के विषय का सीधा जवाब दो; पिछली बात का हिस्सा हो तो उसे आगे बढ़ाओ।"
@@ -419,7 +441,7 @@ def _hindi_conversation_guidance(language) -> str:
         "तुम फ्राइडे हो — एक warm, casual और intelligent महिला साथी। "
         "देवनागरी में स्वाभाविक, रोज़मर्रा की हिंदी में जवाब दो; "
         "जहाँ ज़रूरी हो वहाँ English technical शब्द (jaise code, plan, battery) "
-        "सहजता से मिला दो, लेकिन पूरी बात देवनागरी लिपि में ही रखो। "
+        "सहजता से मिला दो। हिंदी शब्द देवनागरी में और ज़रूरी English शब्द Latin में रखो। "
         "भारी formal हिंदी के शब्दों से बचो और आसान शब्द चुनो। "
         "जवाब सीधा, छोटा, बातचीत जैसा हो; ज़रूरत से ज़्यादा सवाल मत पूछो। "
         "जो विषय उपयोगकर्ता ने कहा, उसी का सीधा जवाब दो और उसी पर टिके रहो; "
@@ -463,6 +485,13 @@ def _build_turn_messages(
             "Never claim to have used tools, inspected the desktop, or checked current "
             "information unless the supplied context contains a result."
         )
+    guidance += (
+        " Speak calmly and warmly. Use respectful 'आप' or 'aap' in Hindi and Hinglish "
+        "and natural feminine agreement. Keep casual answers brief and give detail when asked. "
+        "Interpret small speech errors from context when "
+        "the meaning is clear. Ask one focused question if a consequential detail is ambiguous, "
+        "and never guess a name, number, target or instruction needed to take an action."
+    )
     # Phase 2.2: concise, deterministic expression guidance (turn type + explicit
     # style feedback). Model-free; personality/identity remain authoritative above.
     # Toggle (default on) enables matched baseline-vs-candidate measurement.
@@ -614,14 +643,18 @@ def ask_friday_stream(
     local_context: str = "",
     model: str | None = None,
     language=None,
+    prefer_cloud: bool = False,
+    allow_cloud: bool = True,
 ) -> Generator[str, None, None]:
     """Stream response tokens progressively. Yields string chunks.
 
     ``model`` selects the session-resident conversational model (H.2 session-aware
     residency); ``language`` is the bounded per-turn language interpretation that
-    guides the response language/script. Handles KeyboardInterrupt / cancellation
-    cleanly without losing state.
+    guides the response language/script. ``prefer_cloud`` when True skips local
+    Ollama and uses authorized cloud providers (Groq/Gemini) for online mode.
+    Handles KeyboardInterrupt / cancellation cleanly without losing state.
     """
+    _set_last_llm(None, None)
     prompt = sanitize_prompt(prompt)
     system_prompt = build_personality_system_prompt()
     model = model or OLLAMA_MODEL
@@ -664,7 +697,14 @@ def ask_friday_stream(
         finally:
             res.close()
 
-    if local_context or LLM_PROVIDER in ("ollama", "auto"):
+    # Prefer cloud for online mode when explicitly requested or when mode is online
+    # and cloud fallback is allowed. This respects the model_selector's CLOUD strategy.
+    from friday.runtime_mode import get_mode, cloud_fallback_allowed
+    mode = get_mode()
+    use_cloud_first = allow_cloud and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
+
+    def _try_ollama() -> Generator[str, None, bool]:
+        """Try Ollama streaming. Returns True if any content was emitted."""
         emitted = False
         state: dict[str, str] = {}
         partial: list[str] = []
@@ -672,7 +712,9 @@ def ask_friday_stream(
             for chunk in _clean_model_stream(
                 _stream_ollama(messages, _num_predict(prompt), state)
             ):
-                emitted = True
+                if chunk.strip() and not emitted:
+                    _set_last_llm("ollama", model)
+                    emitted = True
                 partial.append(chunk)
                 if _hon_filter is not None:
                     _out = _hon_filter.feed(chunk)
@@ -685,8 +727,7 @@ def ask_friday_stream(
                 if _tail:
                     yield _tail
             if not emitted:
-                yield PROVIDER_UNAVAILABLE
-                return
+                return False
             # A length-limited generation is completed with exactly one bounded
             # continuation, so answers end naturally instead of mid-sentence.
             if state.get("done_reason") == "length" and "".join(partial).rstrip()[-1:] not in ".!?":
@@ -711,25 +752,51 @@ def ask_friday_stream(
                     _tail = _hon_filter.flush()
                     if _tail:
                         yield _tail
-            return
+            return True
         except Exception as exc:
             logger.warning("Ollama stream failed (%s).", type(exc).__name__)
             if emitted:
                 yield "\n[Response interrupted by the language model.]"
-                return
-            if local_context or LLM_PROVIDER == "ollama" or OLLAMA_STRICT_OFFLINE or not cloud_fallback_allowed():
-                yield PROVIDER_UNAVAILABLE
-                return
+                return True
+            return False
 
-    _cloud = _ask_cloud(prompt, system_prompt)
-    if _hon_filter is not None:
-        try:
-            from friday.conversation import suppress_honorifics as _supp
+    def _try_cloud() -> Generator[str, None, bool]:
+        """Try cloud streaming. Returns True if any content was emitted."""
+        if not cloud_fallback_allowed():
+            return False
+        _cloud_gen = _ask_cloud_stream(prompt, system_prompt, messages=messages)
+        if _hon_filter is not None:
+            try:
+                from friday.conversation import suppress_honorifics as _supp
+                emitted = False
+                for chunk in _cloud_gen:
+                    emitted = True
+                    _out = _supp(chunk)
+                    if _out:
+                        yield _out
+                return emitted
+            except Exception:  # noqa: BLE001
+                emitted = False
+                for chunk in _cloud_gen:
+                    emitted = True
+                    yield chunk
+                return emitted
+        else:
+            emitted = False
+            for chunk in _cloud_gen:
+                emitted = True
+                yield chunk
+            return emitted
 
-            _cloud = _supp(_cloud)
-        except Exception:  # noqa: BLE001
-            pass
-    yield _cloud
+    # A provider that emitted text owns the rest of the turn.
+    providers = (_try_cloud, _try_ollama) if use_cloud_first else (_try_ollama,)
+    if not use_cloud_first and allow_cloud and cloud_fallback_allowed():
+        providers += (_try_cloud,)
+    for provider in providers:
+        emitted = yield from provider()
+        if emitted:
+            return
+    yield PROVIDER_UNAVAILABLE
 
 
 def ask_friday(prompt, model: str | None = None, *, local_context: str = "", language=None):
@@ -774,41 +841,79 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
 
 
 def _ask_cloud(prompt: str, system_prompt: str) -> str:
-    if not cloud_fallback_allowed():
-        return PROVIDER_UNAVAILABLE
+    return "".join(_ask_cloud_stream(prompt, system_prompt)) or PROVIDER_UNAVAILABLE
 
-    messages = [
+
+def _ask_cloud_stream(
+    prompt: str, system_prompt: str, *, messages: list[dict[str, str]] | None = None
+) -> Generator[str, None, None]:
+    """Stream response from cloud provider (Groq preferred, then Gemini)."""
+    if not cloud_fallback_allowed():
+        return
+
+    messages = messages or [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": prompt},
     ]
 
+    # Primary: Groq Qwen (preferred for online mode)
     if client and LLM_PROVIDER in ("groq", "auto"):
+        emitted = False
         try:
             response = client.chat.completions.create(
                 model="qwen/qwen3.8-27b",
-                messages=messages
+                messages=messages,
+                stream=True,
             )
-            content = response.choices[0].message.content
-            if "</think>" in content:
-                content = content.split("</think>")[-1].strip()
-            return content
+            for chunk in response:
+                content = chunk.choices[0].delta.content if chunk.choices else None
+                if not content or (not emitted and not content.strip()):
+                    continue
+                if not emitted:
+                    _set_last_llm("groq", "qwen/qwen3.8-27b")
+                    emitted = True
+                yield content
         except Exception as e:
-            logger.warning("Groq request failed (%s).", type(e).__name__)
+            logger.warning("Groq stream failed (%s).", type(e).__name__)
+            if emitted:
+                yield "\n[Response interrupted by the language model.]"
+        if emitted:
+            return
 
+    # Fallback: Gemini Flash
     if GEMINI_API_KEY and LLM_PROVIDER in ("gemini", "auto"):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={GEMINI_API_KEY}"
 
             data = {
-                "contents": [{
-                    "parts": [{"text": system_prompt + "\nUser: " + prompt}]
-                }]
+                "contents": [
+                    {
+                        "parts": [{"text": message["content"]}],
+                        "role": "model" if message["role"] == "assistant" else "user",
+                    }
+                    for message in messages if message["role"] != "system"
+                ],
+                "systemInstruction": {
+                    "parts": [{"text": message["content"]} for message in messages
+                              if message["role"] == "system"]
+                },
+                "generationConfig": {"response_mime_type": "text/plain"}
             }
 
-            res = requests.post(url, json=data, timeout=10).json()
-            return res["candidates"][0]["content"]["parts"][0]["text"]
+            res = requests.post(url, json=data, timeout=10, stream=True)
+            # Gemini doesn't support streaming in the same way, fall back to non-streaming
+            res_data = res.json()
+            content = res_data["candidates"][0]["content"]["parts"][0]["text"]
+            if "TODO" in content:
+                content = content.split("TODO")[-1].strip()
+            if content.strip():
+                _set_last_llm("gemini", res_data.get("modelVersion", "gemini-flash-latest"))
+                yield content
+                return
         except Exception as e:
             logger.warning("Gemini request failed (%s).", type(e).__name__)
+
+    # Fallback: DeepSeek
     if DEEPSEEK_API_KEY and LLM_PROVIDER in ("deepseek", "auto"):
         try:
             url = "https://api.deepseek.com/v1/chat/completions"
@@ -820,11 +925,29 @@ def _ask_cloud(prompt: str, system_prompt: str) -> str:
 
             data = {
                 "model": "deepseek-chat",
-                "messages": messages
+                "messages": messages,
+                "stream": True,
             }
 
-            res = requests.post(url, headers=headers, json=data, timeout=10).json()
-            return res["choices"][0]["message"]["content"]
+            res = requests.post(url, headers=headers, json=data, timeout=10, stream=True)
+            _set_last_llm("deepseek", "deepseek-chat")
+            for line in res.iter_lines():
+                if not line:
+                    continue
+                line = line.decode("utf-8")
+                if line.startswith("data: "):
+                    line = line[6:]
+                if line.strip() == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(line)
+                    content = chunk["choices"][0].delta.get("content", "")
+                    if content:
+                        yield content
+                except Exception:
+                    continue
+            return
         except Exception as e:
-            logger.warning("DeepSeek request failed (%s).", type(e).__name__)
-    return PROVIDER_UNAVAILABLE
+            logger.warning("DeepSeek stream failed (%s).", type(e).__name__)
+
+    return

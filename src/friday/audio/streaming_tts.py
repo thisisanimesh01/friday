@@ -4,8 +4,18 @@ import logging
 import queue
 import threading
 from collections.abc import Generator, Iterable
+from typing import Optional
 
 import numpy as np
+
+
+def _exception_detail(exc: BaseException) -> str:
+    """Compact, precise description of an exception for failure notes."""
+    name = type(exc).__name__
+    message = str(exc).strip()
+    if not message:
+        return name
+    return f"{name}: {message}"
 
 from friday.audio.expression import select_expression_for_context
 from friday.audio.playback import PlaybackManager
@@ -30,11 +40,16 @@ class StreamingTTSCoordinator:
         self.tts = tts_engine or TTSEngine()
         self.playback = playback_manager or PlaybackManager(tts_engine=self.tts)
         self.profile = voice_profile or VoiceRegistry().get_profile()
-        self.segmenter = SpeechSegmenter(min_chars=min_segment_chars)
+        simran = getattr(self.tts, "engine_type", None) == "sarvam"
+        self.segmenter = SpeechSegmenter(
+            min_chars=min_segment_chars,
+            first_min_chars=12 if simran else None,
+        )
         self._cancelled = threading.Event()
         self._input_done = threading.Event()
         self._synthesis_done = threading.Event()
         self._output_failed = threading.Event()
+        self._output_error: Optional[str] = None
         self._active = threading.Lock()
         self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size))
         self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
@@ -44,10 +59,21 @@ class StreamingTTSCoordinator:
     def output_failed(self) -> bool:
         return self._output_failed.is_set() and not self._cancelled.is_set()
 
+    @property
+    def output_error(self) -> Optional[str]:
+        """Precise reason recorded for the first output failure, if any."""
+        return self._output_error
+
     def cancel(self) -> None:
         """Discard pending speech and ask the backend to stop current playback."""
         self._cancelled.set()
         self.playback.stop()
+
+    def _record_output_failure(self, reason: str) -> None:
+        """Record the first precise output-failure reason (idempotent)."""
+        if not self._output_error:
+            self._output_error = reason
+        self._output_failed.set()
 
     def _enqueue(self, target: queue.Queue, item) -> None:
         while not self._cancelled.is_set():
@@ -81,41 +107,57 @@ class StreamingTTSCoordinator:
                 else:
                     success = self.tts.speak(segment, rate=rate)
                 if success is False:
-                    self._output_failed.set()
-            except Exception:
-                self._output_failed.set()
+                    self._record_output_failure(
+                        "segment playback failed"
+                    )
+            except Exception as exc:
+                self._record_output_failure(
+                    "playback exception: " + _exception_detail(exc)
+                )
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def _synthesize_worker(self) -> None:
         try:
             for segment, _ in self._items(self._queue, self._input_done):
-                try:
-                    samples = self.tts.synthesize_segment(segment)
-                    if samples is not None:
-                        self._enqueue(self._audio_queue, samples)
-                    else:
-                        self._output_failed.set()
-                except Exception:
-                    self._output_failed.set()
-                    logger.debug("Streaming speech synthesis failed.", exc_info=True)
+                samples = self._synthesize_segment(segment)
+                if samples is not None:
+                    self._enqueue(self._audio_queue, samples)
         finally:
             self._synthesis_done.set()
+
+    def _synthesize_segment(self, segment: str) -> np.ndarray | None:
+        if not any(character.isalnum() for character in segment):
+            return None
+        try:
+            samples = self.tts.synthesize_segment(segment)
+        except Exception as exc:
+            self._record_output_failure("synthesis exception: " + _exception_detail(exc))
+            logger.debug("Streaming speech synthesis failed.", exc_info=True)
+            return None
+        if samples is None or len(samples) == 0:
+            self._record_output_failure("segment synthesis returned no audio")
+            return None
+        return samples
 
     def _play_audio_worker(self) -> None:
         for samples in self._items(self._audio_queue, self._synthesis_done):
             try:
                 if self.tts.play_segment(samples, self._cancelled) is False:
-                    self._output_failed.set()
-            except Exception:
-                self._output_failed.set()
+                    self._record_output_failure("playback failed for audio segment")
+            except Exception as exc:
+                self._record_output_failure(
+                    "playback exception: " + _exception_detail(exc)
+                )
                 logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def _play_samples(self, samples) -> None:
         try:
             if self.tts.play_segment(samples, self._cancelled) is False:
-                self._output_failed.set()
-        except Exception:
-            self._output_failed.set()
+                self._record_output_failure("playback failed for audio segment")
+        except Exception as exc:
+            self._record_output_failure(
+                "playback exception: " + _exception_detail(exc)
+            )
             logger.debug("Streaming speech playback failed.", exc_info=True)
 
     def stream_and_speak_synchronized(
@@ -141,6 +183,7 @@ class StreamingTTSCoordinator:
         self._input_done.clear()
         self._synthesis_done.clear()
         self._output_failed.clear()
+        self._output_error = None
         self.segmenter.reset()
 
         segment_queue: queue.Queue[tuple[str, int, int | None]] = queue.Queue(
@@ -151,6 +194,7 @@ class StreamingTTSCoordinator:
         rate: int | None = None
         style_probe = ""
         finished = False
+        producer_errors: list[BaseException] = []
 
         def producer() -> None:
             nonlocal rate, style_probe
@@ -171,21 +215,17 @@ class StreamingTTSCoordinator:
                 if not self._cancelled.is_set():
                     for segment in self.segmenter.flush():
                         self._enqueue(segment_queue, (segment, self._raw_len(raw_parts), rate))
+            except BaseException as exc:
+                producer_errors.append(exc)
             finally:
                 self._input_done.set()
 
         def synthesizer() -> None:
             try:
-                for segment, raw_len, seg_rate in self._items(segment_queue, self._input_done):
-                    if seg_rate is not None:
-                        # ``synthesize_segment`` uses the approved voice speed; the
-                        # rate only matters for the non-stream fallback path.
-                        pass
-                    samples = self.tts.synthesize_segment(segment)
+                for segment, raw_len, _ in self._items(segment_queue, self._input_done):
+                    samples = self._synthesize_segment(segment)
                     if samples is not None:
                         self._enqueue(audio_queue, (samples, raw_len))
-                    else:
-                        self._output_failed.set()
             finally:
                 self._synthesis_done.set()
 
@@ -215,6 +255,8 @@ class StreamingTTSCoordinator:
                 remaining = self._raw_text(raw_parts)[emitted:]
                 if remaining:
                     yield remaining
+            if producer_errors:
+                raise producer_errors[0]
             finished = True
         finally:
             self._input_done.set()
@@ -260,6 +302,7 @@ class StreamingTTSCoordinator:
         self._input_done.clear()
         self._synthesis_done.clear()
         self._output_failed.clear()
+        self._output_error = None
         self.segmenter.reset()
         rate = None
         style_probe = ""

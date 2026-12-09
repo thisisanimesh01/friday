@@ -261,7 +261,7 @@ def test_multilingual_safety_never_dispatches(monkeypatch, tmp_path):
         success = True
         executed = True
 
-    def _route(text, expected_operation=None):
+    def _route(text, expected_operation=None, **kwargs):
         if re.match(r"^open\s+\w", text or "", re.I):
             dispatch["n"] += 1
             return True, _R()

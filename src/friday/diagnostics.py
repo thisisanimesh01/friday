@@ -1,0 +1,348 @@
+"""FRIDAY Phase 4 — Runtime Diagnostics.
+
+Provides optional, privacy-safe runtime diagnostics showing:
+- Operating mode
+- Selected LLM provider/model
+- Selected STT provider/model
+- Detected language
+- STT success/failure category
+- Selected TTS model/speaker
+- Audio lifecycle state
+- First-text and first-audio latency
+
+Never exposes credentials, saves private transcripts, or retains microphone recordings.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from dataclasses import dataclass, field
+from typing import Optional
+
+from friday.audio.lifecycle import AudioState
+from friday.runtime_mode import connectivity_snapshot, get_mode
+
+
+@dataclass
+class DiagnosticsSnapshot:
+    """A single diagnostics snapshot for the current session."""
+
+    # Operating mode
+    operating_mode: str
+    connectivity: dict
+
+    # LLM
+    llm_provider: str
+    llm_model: str
+
+    # STT
+    stt_provider: str
+    stt_model: str
+    stt_language: str
+
+    # TTS
+    tts_provider: str
+    tts_model: str
+    tts_speaker: str
+
+    # Optional fields with defaults
+    llm_strategy: Optional[str] = None
+    last_stt_result: Optional[dict] = None
+    tts_language_code: Optional[str] = None
+
+    # Audio lifecycle
+    audio_state: str = AudioState.IDLE.value
+    streams_opened: int = 0
+    streams_closed: int = 0
+    recovery_count: int = 0
+
+    # Latency (ms)
+    first_text_latency_ms: Optional[float] = None
+    first_audio_latency_ms: Optional[float] = None
+    stage_times_ms: dict[str, float] = field(default_factory=dict)
+
+    # Timestamp
+    timestamp: float = field(default_factory=time.time)
+
+
+class DiagnosticsCollector:
+    """Collects and reports runtime diagnostics."""
+
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+        self._first_text_time: Optional[float] = None
+        self._first_audio_time: Optional[float] = None
+        self._turn_start_time: Optional[float] = None
+        self._stage_times: dict[str, float] = {}
+
+    def enable(self) -> None:
+        self.enabled = True
+
+    def disable(self) -> None:
+        self.enabled = False
+
+    def mark_turn_start(self) -> None:
+        """Mark the start of a new turn."""
+        self._turn_start_time = time.perf_counter()
+        self._first_text_time = None
+        self._first_audio_time = None
+        self._stage_times.clear()
+
+    def mark_stage(self, stage: str) -> None:
+        if self.enabled and self._turn_start_time is not None:
+            self._stage_times.setdefault(stage, (time.perf_counter() - self._turn_start_time) * 1000)
+
+    def mark_first_text(self) -> None:
+        """Mark when first text chunk is emitted."""
+        if self._turn_start_time is not None and self._first_text_time is None:
+            self._first_text_time = time.perf_counter()
+
+    def mark_first_audio(self) -> None:
+        """Mark when first audio playback starts."""
+        if self._turn_start_time is not None and self._first_audio_time is None:
+            self._first_audio_time = time.perf_counter()
+
+    def get_latencies(self) -> tuple[Optional[float], Optional[float]]:
+        """Return (first_text_latency_ms, first_audio_latency_ms)."""
+        text_latency = None
+        audio_latency = None
+        if self._turn_start_time is not None:
+            if self._first_text_time is not None:
+                text_latency = (self._first_text_time - self._turn_start_time) * 1000
+            if self._first_audio_time is not None:
+                audio_latency = (self._first_audio_time - self._turn_start_time) * 1000
+        return text_latency, audio_latency
+
+    def _model_for_strategy(self, strategy: str, mode: str) -> str:
+        """Return the expected model name for a given strategy."""
+        strategy = strategy.upper()
+        if strategy == "CLOUD":
+            # Cloud strategy prefers Groq
+            if os.getenv("GROQ_API"):
+                return "qwen/qwen3.8-27b"
+            if os.getenv("GEMINI_API"):
+                return "gemini-flash-latest"
+            if os.getenv("DEEPSEEK_API"):
+                return "deepseek-chat"
+            return "qwen/qwen3.8-27b (preferred)"
+        if strategy == "LOCAL_OLLAMA":
+            return os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+        if strategy in ("DETERMINISTIC", "LIMITATION"):
+            return "N/A (no model call)"
+        return os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+
+    def _provider_for_strategy(self, strategy: str, mode: str) -> str:
+        """Return the expected provider name for a given strategy."""
+        strategy = strategy.upper()
+        if strategy == "CLOUD":
+            if os.getenv("GROQ_API"):
+                return "groq"
+            if os.getenv("GEMINI_API"):
+                return "gemini"
+            if os.getenv("DEEPSEEK_API"):
+                return "deepseek"
+            return "groq (preferred)"
+        if strategy == "LOCAL_OLLAMA":
+            return "ollama"
+        if strategy == "DETERMINISTIC":
+            return "deterministic (no model)"
+        if strategy == "LIMITATION":
+            return "limitation (no model)"
+        return "unknown"
+
+    def collect_snapshot(
+        self,
+        *,
+        stt_engine=None,
+        tts_engine=None,
+        lifecycle=None,
+        voice_router_decision=None,
+        llm_strategy: Optional[str] = None,
+        detected_language: Optional[str] = None,
+        stt_result: Optional[dict] = None,
+        actual_llm_provider: Optional[str] = None,
+        actual_llm_model: Optional[str] = None,
+    ) -> DiagnosticsSnapshot:
+        """Collect a full diagnostics snapshot."""
+        # Operating mode
+        mode = get_mode()
+        connectivity = connectivity_snapshot()
+
+        # LLM - determine actual provider/model based on strategy
+        if actual_llm_provider:
+            llm_provider = actual_llm_provider
+        elif llm_strategy:
+            llm_provider = "no successful model response"
+        else:
+            llm_provider = os.getenv("LLM_PROVIDER", "auto")
+            if llm_provider == "auto":
+                if mode == "online":
+                    llm_provider = "groq (preferred) > gemini > ollama"
+                elif mode in ("hybrid", "offline"):
+                    llm_provider = "ollama > groq > gemini"
+                else:
+                    llm_provider = "ollama"
+
+        if actual_llm_model:
+            llm_model = actual_llm_model
+        elif llm_strategy:
+            llm_model = "N/A"
+        else:
+            llm_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+
+        # STT
+        stt_provider = os.getenv("STT_PROVIDER", "local")
+        stt_model = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+        stt_language = os.getenv("GROQ_STT_LANGUAGE", "auto")
+        if stt_engine is not None:
+            stt_provider = type(stt_engine).__name__
+            stt_model = getattr(stt_engine, "model", getattr(stt_engine, "model_name", "unknown"))
+            stt_language = stt_engine.language
+
+        # TTS
+        tts_provider = os.getenv("TTS_PROVIDER", "local")
+        if tts_provider == "sarvam":
+            tts_model = os.getenv("SARVAM_MODEL", "bulbul:v4-flash")
+            tts_speaker = os.getenv("SARVAM_SPEAKER", "simran_enhi_customer")
+        else:
+            tts_model = "kokoro-v1.0.onnx (Hinata)"
+            tts_speaker = "hinata"
+
+        # Audio lifecycle
+        audio_state = AudioState.IDLE.value
+        streams_opened = 0
+        streams_closed = 0
+        recovery_count = 0
+        if lifecycle is not None:
+            audio_state = lifecycle.state.value
+            streams_opened = lifecycle.streams_opened
+            streams_closed = lifecycle.streams_closed
+            recovery_count = lifecycle.recovery_count
+
+        # Latencies
+        text_latency, audio_latency = self.get_latencies()
+
+        # STT result info
+        last_stt_result = None
+        if stt_result is not None:
+            last_stt_result = {
+                "text_length": stt_result.get("text_length", 0),
+                "language": stt_result.get("language"),
+                "confidence": stt_result.get("confidence"),
+                "error": stt_result.get("error"),
+                "needs_clarification": stt_result.get("needs_clarification", False),
+                "code_switched": stt_result.get("code_switched", False),
+            }
+
+        # Voice router decision
+        tts_language_code = getattr(tts_engine, "last_sarvam_language_code", None)
+        if voice_router_decision is not None:
+            tts_language_code = voice_router_decision.language_code
+            if voice_router_decision.profile_id and voice_router_decision.profile_id.startswith("sarvam-"):
+                tts_provider = "sarvam"
+                tts_speaker = voice_router_decision.profile.primary_voice if voice_router_decision.profile else "simran_enhi_customer"
+
+        return DiagnosticsSnapshot(
+            operating_mode=mode,
+            connectivity=connectivity,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            llm_strategy=llm_strategy,
+            stt_provider=stt_provider,
+            stt_model=stt_model,
+            stt_language=stt_language,
+            last_stt_result=last_stt_result,
+            tts_provider=tts_provider,
+            tts_model=tts_model,
+            tts_speaker=tts_speaker,
+            tts_language_code=tts_language_code,
+            audio_state=audio_state,
+            streams_opened=streams_opened,
+            streams_closed=streams_closed,
+            recovery_count=recovery_count,
+            first_text_latency_ms=text_latency,
+            first_audio_latency_ms=audio_latency,
+            stage_times_ms=self._stage_times.copy(),
+        )
+
+    def format_snapshot(self, snapshot: DiagnosticsSnapshot) -> str:
+        """Format a diagnostics snapshot for display."""
+        effective_mode = snapshot.operating_mode
+        if effective_mode in {"online", "hybrid"}:
+            internet = snapshot.connectivity.get("internet")
+            effective_mode = {True: "online", False: "offline"}.get(internet, "unknown")
+        lines = [
+            "═══ FRIDAY Runtime Diagnostics ═══",
+            f"Python:             {sys.executable} ({sys.version.split()[0]})",
+            f"Configured Mode:    {snapshot.operating_mode}",
+            f"Effective Mode:     {effective_mode}",
+            f"Internet:           {snapshot.connectivity.get('internet', 'unknown')}",
+            f"Cloud Provider:     {snapshot.connectivity.get('provider', 'unknown')}",
+            "",
+            "LLM:",
+            f"  Provider:         {snapshot.llm_provider}",
+            f"  Model:            {snapshot.llm_model}",
+            f"  Strategy:         {snapshot.llm_strategy or 'N/A'}",
+            "",
+            "STT:",
+            f"  Provider:         {snapshot.stt_provider}",
+            f"  Model:            {snapshot.stt_model}",
+            f"  Language:         {snapshot.stt_language}",
+            "",
+            "TTS:",
+            f"  Provider:         {snapshot.tts_provider}",
+            f"  Model:            {snapshot.tts_model}",
+            f"  Speaker:          {snapshot.tts_speaker}",
+            f"  Language Code:    {snapshot.tts_language_code or 'N/A'}",
+            "",
+            "Audio Lifecycle:",
+            f"  State:            {snapshot.audio_state}",
+            f"  Streams Opened:   {snapshot.streams_opened}",
+            f"  Streams Closed:   {snapshot.streams_closed}",
+            f"  Recovery Count:   {snapshot.recovery_count}",
+            "",
+            "Latency (ms):",
+            f"  First Text:       {snapshot.first_text_latency_ms:.1f}" if snapshot.first_text_latency_ms is not None else "  First Text:       N/A",
+            f"  First Audio:      {snapshot.first_audio_latency_ms:.1f}" if snapshot.first_audio_latency_ms is not None else "  First Audio:      N/A",
+            "",
+        ]
+        for stage, elapsed in snapshot.stage_times_ms.items():
+            lines.append(f"  {stage:<22}{elapsed:.1f}")
+        if snapshot.last_stt_result:
+            lines.extend([
+                "Last STT Result:",
+                f"  Text Length:      {snapshot.last_stt_result['text_length']}",
+                f"  Language:         {snapshot.last_stt_result['language']}",
+                f"  Confidence:       {snapshot.last_stt_result['confidence']:.2f}" if snapshot.last_stt_result['confidence'] is not None else "  Confidence:       N/A",
+                f"  Error:            {snapshot.last_stt_result['error'] or 'None'}",
+                f"  Needs Clarification: {snapshot.last_stt_result['needs_clarification']}",
+                f"  Code Switched:    {snapshot.last_stt_result['code_switched']}",
+                "",
+            ])
+        lines.append("══════════════════════════════════")
+        return "\n".join(lines)
+
+
+# Global collector instance
+_collector: Optional[DiagnosticsCollector] = None
+
+
+def get_collector() -> DiagnosticsCollector:
+    global _collector
+    if _collector is None:
+        _collector = DiagnosticsCollector()
+    return _collector
+
+
+def enable_diagnostics() -> None:
+    get_collector().enable()
+
+
+def disable_diagnostics() -> None:
+    get_collector().disable()
+
+
+def is_diagnostics_enabled() -> bool:
+    return get_collector().enabled

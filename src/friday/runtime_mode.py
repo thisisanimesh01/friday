@@ -59,16 +59,25 @@ def post_to_local_ollama(url: str, **kwargs):
 def get_mode() -> str:
     """Return the active operating mode.
 
-    Defaults to 'offline' if environment variable FRIDAY_MODE is not set.
-    Interactive dry-runs/launchers default to 'hybrid' via explicit CLI / app initialization.
+    Defaults to 'online' if cloud intelligence is authorized (CLOUD_TTS_AUTHORIZED or CLOUD_STT_AUTHORIZED
+    with valid API keys), otherwise 'offline' for local Ollama fallback.
+    Interactive launchers can still override via explicit CLI / app initialization.
     """
     if os.getenv("FRIDAY_PRIVATE_SESSION") == "1":
         return "private"
-    mode = os.getenv("FRIDAY_MODE", "offline").strip().lower()
+    mode = os.getenv("FRIDAY_MODE", "").strip().lower()
     if mode == "auto":
         return "hybrid"
     if mode in VALID_MODES:
         return mode
+    # Auto-detect: prefer online if cloud is authorized and configured
+    cloud_tts = os.getenv("CLOUD_TTS_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
+    cloud_stt = os.getenv("CLOUD_STT_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
+    has_tts_key = bool(os.getenv("SARVAM_API_KEY"))
+    has_stt_key = bool(os.getenv("GROQ_API"))
+    cloud_llm = os.getenv("ALLOW_CLOUD_FALLBACK", "").strip().lower() in {"1", "true", "yes"}
+    if (cloud_tts and has_tts_key) or (cloud_stt and has_stt_key) or (cloud_llm and _cloud_configured()):
+        return "online"
     return "offline"
 
 
@@ -122,10 +131,13 @@ def legacy_external_get(url: str, *, timeout: float, **kwargs):
     return requests.get(url, timeout=timeout, allow_redirects=False, **kwargs)
 
 def cloud_fallback_allowed() -> bool:
-    """Return True only if online mode is active AND cloud fallback is explicitly enabled."""
-    if not is_online_mode():
+    """Return whether independently authorized cloud inference may run now."""
+    mode = get_mode()
+    automatic = os.getenv("FRIDAY_MODE", "").strip().lower() == "auto"
+    if mode != "online" and not (mode == "hybrid" and automatic):
         return False
-    return os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
+    consent = os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
+    return consent and get_connectivity_status() != "unavailable"
 
 
 def _cached_connectivity(mode: str, ttl_seconds: float) -> bool | None:

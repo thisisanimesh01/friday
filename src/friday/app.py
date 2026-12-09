@@ -6,9 +6,11 @@ import threading
 import time
 import warnings
 from collections import deque
+from typing import Optional
 
 warnings.filterwarnings("ignore")
 
+# Silence transformers/huggingface logs BEFORE importing friday modules
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 os.environ["TRANSFORMERS_VERBOSITY"] = "error"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -18,32 +20,36 @@ os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
 os.environ.setdefault("CT2_VERBOSE", "0")
 
-from friday.adaptive_policy import record_feedback
+# ruff: noqa: E402 - imports after env setup for log silencing
+from friday import runtime_mode
+from friday.adaptive_policy import record_feedback  # noqa: F401
 from friday.audio.lifecycle import AudioLifecycle, AudioState
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
-from friday.commands import execute_command, extract_filename
-from friday.core.router import get_capability_router
 from friday.cognition import SessionContext, TurnKind, get_core
-from friday import runtime_mode
+from friday.cognition.contextual_interpretation import repair_spoken_conversation
+from friday.cognition.contracts import ModelStrategy
+from friday.commands import execute_command, extract_filename  # noqa: F401
+from friday.core.router import get_capability_router  # noqa: F401
+from friday.diagnostics import get_collector, is_diagnostics_enabled
 from friday.logger import get_logger
-from friday.macos.registry import default_registry
-from friday.macos.router import format_action_result, format_resource_result, route_macos_intent
-from friday.memory.intelligence import parse_memory_command
+from friday.macos.registry import default_registry  # noqa: F401
+from friday.macos.router import format_action_result, format_resource_result, route_macos_intent  # noqa: F401
+from friday.memory.intelligence import parse_memory_command  # noqa: F401
 from friday.memory.memory_manager import (
-    forget_memory,
-    handle_explicit_memory,
+    forget_memory,  # noqa: F401
+    handle_explicit_memory,  # noqa: F401
     is_memory_enabled,
-    store_memory,
+    store_memory,  # noqa: F401
 )
 from friday.personality import get_personality_config, sanitize_terminal_text
-from friday.plugin_loader import handle_plugin, load_plugins
-from friday.plugins.framework import SafeCalculator
+from friday.plugin_loader import handle_plugin, load_plugins  # noqa: F401
+from friday.plugins.framework import SafeCalculator  # noqa: F401
 from friday.runtime_mode import set_mode
-from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash
-from friday.security.permission_manager import confirm_action
+from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash  # noqa: F401
+from friday.security.permission_manager import confirm_action  # noqa: F401
 from friday.security.privacy_guard import references_protected_location
-from friday.time_date import answer_calendar_question
+from friday.time_date import answer_calendar_question  # noqa: F401
 
 
 def describe_audio_error(exc: BaseException) -> str:
@@ -66,6 +72,17 @@ def describe_audio_error(exc: BaseException) -> str:
     if code is not None:
         return f"{name}(code={code}): {message}"
     return f"{name}: {message}"
+
+
+def describe_tts_failure_note(stage: str, detail: Optional[str] = None) -> str:
+    """Build a precise audio-TTS failure note.
+
+    Never guesses the root cause: includes the failing stage and, when known,
+    the captured error detail.
+    """
+    if detail:
+        return f"[Audio {stage} failed: {detail}]"
+    return f"[Audio {stage} failed: no audio was produced]"
 
 
 def classify_audio_failure(stage: str, attempt: int, max_attempts: int) -> str:
@@ -125,7 +142,7 @@ def is_unsupported_transcription(text: str, language: str) -> bool:
     """
     detected = (language or "").casefold()
     has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
-    unsupported = detected not in ("", "en", "hi", "auto") and not text.isascii()
+    unsupported = detected not in ("", "en", "english", "hi", "hindi", "auto") and not text.isascii()
     return has_cjk or unsupported
 
 
@@ -567,7 +584,6 @@ def is_internet_dependent_target(app_name: str) -> bool:
 
 def _try_math(text: str) -> str | None:
     """Evaluate a natural-language arithmetic clause like 'add 6 plus 9'."""
-    from friday.plugins.framework import SafeCalculator
 
     t = text.casefold()
     t = re.sub(r"\b(divided by)\b", "/", t)
@@ -597,12 +613,30 @@ def handle_compound(user_input: str) -> str | None:
     return None
 
 
+# Re-export functions used by cognitive core via _app module
 _logger = get_logger("Session")
 
 
-def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False):
-    """Run an interactive session using the optional configured wake detector."""
+def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False, dry_run=False, conversation_test=False):
+    """Run an interactive session using the optional configured wake detector.
+
+    When ``dry_run`` is true, persistent memory and external network access are
+    disabled and all desktop actions are simulated. Microphone/speaker access
+    (voice input and spoken output) is controlled independently by
+    ``voice_mode``/``speak`` and is not gated by ``dry_run``.
+    """
     from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor
+
+    if conversation_test:
+        os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
+    if dry_run:
+        # Disable persistent memory and raw audio retention to disk for this session.
+        os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
+        # Disable external network access for DESKTOP ACTIONS only.
+        # Cloud STT/TTS and microphone access remain available per voice_mode/speak.
+        os.environ["FRIDAY_DRY_RUN"] = "1"
+        # Do NOT set_mode("offline") - that would block cloud STT/TTS.
+        # Desktop actions are simulated via deterministic_only=True in execute_command.
 
     memory_queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=32)
     memory_worker: threading.Thread | None = None
@@ -618,7 +652,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
     def persist_turn(question: str, answer: str) -> None:
         nonlocal memory_worker
-        if not is_memory_enabled():
+        if conversation_test or not is_memory_enabled():
             return
         if memory_worker is None:
             memory_worker = threading.Thread(target=drain_memory, name="FridayMemoryWriter")
@@ -630,7 +664,8 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
     start_connectivity_monitor()
     try:
-        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak)
+        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
+                     dry_run, conversation_test)
     finally:
         stop_connectivity_monitor()
         if memory_worker is not None:
@@ -638,36 +673,55 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
             memory_worker.join()
 
 
-def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak):
-    from friday.language_config import (
-        active_conversation_language,
-        active_stt_language,
-        is_multilingual_enabled,
-    )
+def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False,
+                 conversation_test=False):
+    from friday.language_config import is_multilingual_enabled
 
     pending_action = None
     conversation_history: list[tuple[str, str]] = []
-    # English-first: STT and conversation default to English; Hindi/Hinglish stay
-    # available only when multilingual mode is explicitly enabled.
-    stt_language = active_stt_language(language)
-    conversation_language = active_conversation_language(language)
+    cloud_context_history: list[tuple[str, str]] = []
+    cloud_voice_input = os.getenv("STT_PROVIDER", "").strip().lower() == "groq"
+    cloud_voice_output = (
+        os.getenv("TTS_PROVIDER", "").strip().lower() == "sarvam"
+        or os.getenv("TTS_VOICE", "").lower().startswith("sarvam")
+    )
+    turn_allows_cloud = False
+    user_input = ""
+    stt_result_dict = None
+
+    def cloud_link_available() -> bool:
+        return runtime_mode.get_connectivity_status() not in {"blocked", "unavailable"}
+    # ``--language auto`` (the CLI default) must reach the multilingual Whisper
+    # backend: an explicit "auto" is passed through for automatic English /
+    # Hindi / Hinglish recognition. An explicit "en" still pins English-only.
+    stt_language = (language or "auto").strip() or "auto"
+    conversation_language = stt_language
     # H.2 session-aware model residency: pick the conversational model once for
     # this session (English-only -> qwen2.5:3b, multilingual -> qwen3:1.7b) and
     # unload any different previously-resident model. No per-turn switching.
     from friday.model_residency import get_residency_manager
 
     residency = get_residency_manager()
-    session_model = residency.model_for_session(is_multilingual_enabled())
+    session_model = (
+        os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+        if conversation_test else residency.model_for_session(is_multilingual_enabled())
+    )
     residency.activate(session_model)
     last_input = None
     wake_deadline = 0.0
-    load_plugins()
+    if not conversation_test:
+        load_plugins()
+
+    # Diagnostics
+    diagnostics_enabled = is_diagnostics_enabled()
+    collector = get_collector()
+    if diagnostics_enabled:
+        collector.enable()
 
     p_cfg = get_personality_config()
     use_color = p_cfg.terminal_color and sys.stdout.isatty()
 
     CYAN = "\033[36m" if use_color else ""
-    GREEN = "\033[32m" if use_color else ""
     RESET = "\033[0m" if use_color else ""
 
     # Exact original startup animation
@@ -678,10 +732,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             time.sleep(0.1)
 
         print("\r\033[2K", end="", flush=True)
-        print("friday is online!", flush=True)
+        print("Friday is ready.", flush=True)
         print("Good day! What would you like to work on today?\n", flush=True)
     else:
-        print("friday is online!\n", flush=True)
+        print("Friday is ready.\n", flush=True)
+
+    # Show diagnostics at startup if enabled
+    if diagnostics_enabled:
+        snapshot = collector.collect_snapshot(lifecycle=None)
+        print(collector.format_snapshot(snapshot), flush=True)
 
     voice_active = voice_mode or speak
     mic_active = voice_mode
@@ -725,6 +784,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             mic = get_default_microphone()
             if mic is None:
                 return False
+            if stt_engine is None and cloud_voice_input:
+                stt_engine = make_stt_engine(stt_language, cloud_only=True)
             if stt_engine is None:
                 # Session-aware STT selection: English sessions keep the approved
                 # faster-whisper base; multilingual sessions use the lightweight
@@ -746,11 +807,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         mic_active = initialize_microphone()
 
     def speech_available() -> bool:
-        if sys.platform != "darwin":
+        if cloud_voice_output:
+            return (
+                turn_allows_cloud and cloud_link_available()
+                and speech_engine().is_available()
+                and not is_sensitive(user_input) and not references_protected_location(user_input)
+            )
+        if conversation_test or sys.platform != "darwin":
             return True
         from friday.macos.system_settings import get_audio_volume
-
-        output = get_audio_volume()
+        try:
+            output = get_audio_volume()
+        except Exception as e:
+            _logger.debug("speech_available: get_audio_volume failed: %s", e)
+            return True  # Default to available on error
         if output.get("muted") is True or output.get("volume") == 0:
             print("[Audio output is muted or at zero volume. Text mode remains available.]", flush=True)
             return False
@@ -765,6 +835,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return
         conversation_history.append((user_input, text))
         del conversation_history[:-6]
+        if turn_allows_cloud and cloud_link_available():
+            cloud_context_history.append((user_input, text))
+        del cloud_context_history[:-6]
         try:
             persist_turn(user_input, text)
         except Exception:
@@ -782,6 +855,23 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 # Hindi / Hinglish responses use the validated Hindi phonemization
                 # path with the same approved embedding. Playback echo can never
                 # authorize actions: authorization already happened on the input.
+                if cloud_voice_output:
+                    print(f"\n{prefix} {clean_text}\n", flush=True)
+                    collector.mark_first_text()
+                    engine.on_audio_start = collector.mark_first_audio
+                    engine.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
+                    lifecycle.transition(AudioState.SPEAKING)
+                    try:
+                        coordinator = StreamingTTSCoordinator(tts_engine=engine)
+                        for _ in coordinator.stream_and_speak(iter((clean_text,))):
+                            pass
+                        if coordinator.output_failed:
+                            print(describe_tts_failure_note("streaming TTS output", coordinator.output_error))
+                    finally:
+                        lifecycle.transition(AudioState.LISTENING)
+                    if user_input:
+                        record_turn(clean_text)
+                    return
                 decision = None
                 if is_multilingual_enabled():
                     try:
@@ -791,6 +881,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 use_multilingual_tts = decision is not None and decision.mode is not RoutingMode.NEURAL
                 if use_multilingual_tts:
                     print(f"\n{prefix} {clean_text}\n", flush=True)
+                    collector.mark_first_text()
                     # H.5: Hinglish / mixed responses use an honest text fallback
                     # (no rejected Hinglish speech). Show a concise note once per
                     # session and keep the complete text reply; never force Hindi.
@@ -802,41 +893,62 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
                         return
                     lifecycle.transition(AudioState.SPEAKING)
+                    played = False
+                    detail: Optional[str] = None
                     try:
-                        played = engine.speak_multilingual(clean_text, decision.language_code)
+                        # Use Sarvam TTS for sarvam-* profiles, Libra-TTS for others
+                        if decision.profile_id and decision.profile_id.startswith("sarvam-"):
+                            # Extract speaker from profile (e.g., "simran_enhi_customer")
+                            speaker = decision.profile.primary_voice if decision.profile else "simran_enhi_customer"
+                            played = engine.speak_sarvam_multilingual(clean_text, decision.language_code, speaker=speaker)
+                        else:
+                            played = engine.speak_multilingual(clean_text, decision.language_code)
+                        if played:
+                            collector.mark_first_audio()
                     except KeyboardInterrupt:
                         engine.stop()
-                        played = False
-                    except Exception:  # noqa: BLE001
-                        played = False
+                    except Exception as exc:  # noqa: BLE001
+                        detail = describe_audio_error(exc)
+                        _logger.error("Multilingual TTS failed: %s", detail)
                     lifecycle.transition(AudioState.LISTENING)
                     if played is False:
-                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                        print(describe_tts_failure_note("multilingual TTS playback", detail), flush=True)
                     return
                 if getattr(engine, "supports_stream_audio", lambda: False)():
                     # Coordinated path: reveal text as each spoken segment starts.
                     print(f"\n{prefix} ", end="", flush=True)
+                    collector.mark_first_text()
                     lifecycle.transition(AudioState.SPEAKING)
                     coordinator = StreamingTTSCoordinator(tts_engine=engine)
                     try:
                         for chunk in coordinator.stream_and_speak_synchronized(iter((clean_text,))):
+                            if not collector._first_audio_time:
+                                collector.mark_first_audio()
                             print(chunk, end="", flush=True)
                     except KeyboardInterrupt:
                         engine.stop()
                     print("\n", flush=True)
                     lifecycle.transition(AudioState.LISTENING)
                     if coordinator.output_failed:
-                        print("[Audio playback unavailable. Check the output device and local voice assets.]", flush=True)
+                        print(
+                            describe_tts_failure_note(
+                                "streaming TTS output", coordinator.output_error
+                            ),
+                            flush=True,
+                        )
                     return
             print(f"\n{prefix} {clean_text}\n", flush=True)
+            collector.mark_first_text()
             if should_speak:
                 try:
                     if engine.speak(clean_text) is False:
-                        print("[Audio playback unavailable. Check the output device and volume.]", flush=True)
+                        print(describe_tts_failure_note("neural TTS playback"), flush=True)
+                    else:
+                        collector.mark_first_audio()
                 except KeyboardInterrupt:
                     engine.stop()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _logger.error("Neural TTS failed: %s", describe_audio_error(exc))
         finally:
             record_turn(clean_text)
 
@@ -847,7 +959,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline, conversation_language
+        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict
+        collector.mark_turn_start()
+        stt_result_dict = None
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
@@ -862,6 +976,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         preroll: deque[bytes] = deque(maxlen=20)
         recovering = False
         recovery_silence = 0
+        waiting_for_stt = False
 
         def audio_callback(indata, frames, time_info, status):
             if getattr(status, "input_overflow", False):
@@ -874,6 +989,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         stage = "capture"
         try:
             while True:
+                if cloud_voice_input and not stt_engine.is_available():
+                    if not waiting_for_stt:
+                        print("\n[Cloud transcription unavailable. Type your request to continue.]",
+                              flush=True)
+                        waiting_for_stt = True
+                    if select.select([sys.stdin], [], [], 0.25)[0]:
+                        line = sys.stdin.readline()
+                        if line:
+                            return line.strip()
+                        raise EOFError
+                    continue
+                if waiting_for_stt:
+                    print("\n[Cloud transcription available. Listening.]", flush=True)
+                    waiting_for_stt = False
                 stage = "capture"
                 mic_detector.reset()
                 speech_buffer.clear()
@@ -884,6 +1013,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 lifecycle.transition(AudioState.LISTENING)
                 with lifecycle.capture(mic, audio_callback):
                     while True:
+                        if cloud_voice_input and not stt_engine.is_available():
+                            break
                         if select.select([sys.stdin], [], [], 0)[0]:
                             line = sys.stdin.readline()
                             if line:
@@ -934,49 +1065,81 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
+                if cloud_voice_input and not stt_engine.is_available():
+                    continue
                 # Stream is closed here (before transcription and while speaking).
+                collector.mark_stage("Speech capture ended")
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 stage = "transcribe"
                 started = time.perf_counter()
                 res = stt_engine.transcribe_pcm16(bytes(speech_buffer),
                                                   language_hint=conversation_language)
+                collector.mark_stage("STT completed")
                 _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
                               time.perf_counter() - started, len(speech_buffer) / 32000,
                               mic_detector.endpoint_reason)
                 if sys.stdout.isatty():
                     print("\r\033[2K", end="", flush=True)
+
+                # Collect STT diagnostics
+                if diagnostics_enabled:
+                    stt_result_dict = {
+                        "text_length": len(res.text),
+                        "language": res.language,
+                        "confidence": res.confidence,
+                        "error": res.error,
+                        "needs_clarification": getattr(res, "needs_clarification", False),
+                        "code_switched": getattr(res, "code_switched", False),
+                    }
+
                 if mic_detector.endpoint_reason == "limit":
                     recovering = True
                     recovery_silence = 0
                     if res.text.strip():
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
+                    continue
                 elif (res.error == "low_confidence" or getattr(res, "needs_clarification", False)) and res.text.strip():
-                    _repeat = ("I'm not sure I heard that clearly — could you repeat it in English?"
-                               if not is_multilingual_enabled() else
-                               "I'm not sure I heard that clearly — could you repeat it in English or Hindi?")
+                    _repeat = "I'm not sure I heard that clearly — could you repeat it in English or Hindi?"
                     print(f"\n[{_repeat}]", flush=True)
-                    print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                    continue
                 elif not res.error and res.text.strip() and not getattr(res, "needs_clarification", False):
                     transcribed = res.text.strip()
                     if is_unsupported_transcription(transcribed, res.language):
-                        _clarify = ("I didn't catch that clearly — could you say it again in English?"
-                                    if not is_multilingual_enabled() else
-                                    "I didn't catch that clearly — could you say it again in English or Hindi?")
+                        if stt_result_dict is not None:
+                            stt_result_dict["error"] = "unsupported_transcript"
+                        _clarify = "I didn't catch that clearly — could you say it again in English or Hindi?"
                         print(f"\n[{_clarify}]", flush=True)
-                        print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                         continue
-                    if (res.language or "").casefold() in ("en", "hi") and is_multilingual_enabled():
-                        conversation_language = res.language.casefold()
+                    # Keep conversation_language as "auto" for multilingual sessions to allow
+                    # free language switching. Only update if user explicitly requests a language.
+                    # The STT engine handles auto-detection per utterance.
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
                     lifecycle.transition(AudioState.THINKING)
                     lifecycle.reset_recovery()
-                    return transcribed
+                    interpreted = repair_spoken_conversation(transcribed)
+                    if interpreted != transcribed:
+                        print(f"[Interpreted: {sanitize_terminal_text(interpreted)}]", flush=True)
+                    return interpreted
                 else:
-                    print("\n[I couldn't transcribe that clearly. Please repeat or type it.]", flush=True)
-                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+                    # Provide specific guidance based on STT error category
+                    error = res.error or "unknown"
+                    if error in ("auth_failed", "rate_limited", "server_error", "bad_request"):
+                        msg = f"[STT service error ({error}). Please try again or type your request.]"
+                    elif error == "timeout":
+                        msg = "[STT request timed out. Please try again or type your request.]"
+                    elif error == "connection_failed":
+                        msg = "[STT connection failed. Check internet and try again, or type your request.]"
+                    elif error in ("network_error", "transcription_failed"):
+                        msg = "[STT network error. Please try again or type your request.]"
+                    elif error == "low_confidence":
+                        msg = "[Speech recognized with low confidence. Please repeat more clearly.]"
+                    else:
+                        msg = "[I couldn't transcribe that clearly. Please repeat or type it.]"
+                    print(f"\n{msg}", flush=True)
+                    continue
         except (KeyboardInterrupt, EOFError):
             raise
         except Exception as exc:
@@ -991,7 +1154,6 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     "Transcription failed (%s); microphone remains armed.", detail, exc_info=True
                 )
                 print("\n[Speech recognition failed for that turn. Please repeat or type it.]", flush=True)
-                print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
                 return input("admin: ").strip()
             if action == "device_retry":
                 lifecycle.transition(AudioState.RECOVERING)
@@ -1016,6 +1178,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         if not user_input:
             continue
+        turn_allows_cloud = cloud_link_available()
 
         # Multiline pasted command sanitization
         if "\n" in user_input or "\r" in user_input:
@@ -1037,6 +1200,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         )
         outcome = get_core().process_turn(
             user_input, session, mic_active=mic_active, voice_active=voice_active,
+            dry_run=dry_run,
+            **({"conversation_test": True} if conversation_test else {}),
         )
 
         # Apply the core's requested state effects (single authoritative route).
@@ -1049,6 +1214,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             set_mode(fx.set_mode)
         if fx.clear_history:
             conversation_history.clear()
+            cloud_context_history.clear()
         if fx.set_pending is not None:
             pending_action = fx.set_pending
         if fx.clear_pending:
@@ -1071,16 +1237,25 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         # 8. Conversational Streaming AI via Local Ollama / Brain
         context = outcome.model_request.local_context
         response_chunks = []
+        decision = None
         try:
             speak_turn = voice_active and speech_available()
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
 
+            # Pass strategy to prefer cloud for online mode
+            prefer_cloud = turn_allows_cloud and outcome.model_request.strategy == ModelStrategy.CLOUD
+            if prefer_cloud:
+                context = _conversation_context(user_input, cloud_context_history)
+
+            collector.mark_stage("LLM generation started")
             stream_gen = ask_friday_stream(
                 outcome.model_request.prompt,
                 local_context=context,
                 model=session_model,
                 language=outcome.model_request.language,
+                prefer_cloud=prefer_cloud,
+                allow_cloud=prefer_cloud,
             )
             # Language-aware TTS for multilingual non-English responses: buffer the
             # stream, then synthesize with the validated Hindi phonemization path
@@ -1088,9 +1263,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             lang_hint = outcome.model_request.language
             use_multilingual = is_multilingual_enabled() and getattr(
                 lang_hint, "value", "en") not in ("en",)
-            if speak_turn and use_multilingual:
+            sarvam_stream = speak_turn and getattr(speech_engine(), "engine_type", None) == "sarvam"
+            if speak_turn and use_multilingual and not sarvam_stream:
+                first_text_marked = False
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)
+                    if not first_text_marked and clean_chunk:
+                        collector.mark_first_text()
+                        first_text_marked = True
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
                 print("\n")
@@ -1109,48 +1289,112 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
                 else:
                     lifecycle.transition(AudioState.SPEAKING)
+                    played = False
+                    detail: Optional[str] = None
+                    sarvam_error_category: Optional[str] = None
                     try:
-                        played = speech_engine().speak_multilingual(
-                            response, decision.language_code or lang_hint
-                        )
+                        # Use Sarvam TTS for sarvam-* profiles, Libra-TTS for others
+                        if decision.profile_id and decision.profile_id.startswith("sarvam-"):
+                            speaker = decision.profile.primary_voice if decision.profile else "simran_enhi_customer"
+                            engine = speech_engine()
+                            played = engine.speak_sarvam_multilingual(
+                                response, decision.language_code or lang_hint, speaker=speaker
+                            )
+                            # Capture Sarvam error category if available
+                            if hasattr(engine, 'sarvam_engine') and engine.sarvam_engine:
+                                sarvam_error_category = engine.sarvam_engine.get_last_error_category()
+                        else:
+                            played = speech_engine().speak_multilingual(
+                                response, decision.language_code or lang_hint
+                            )
+                        if played:
+                            collector.mark_first_audio()
                     except KeyboardInterrupt:
                         speech_engine().stop()
-                        played = False
-                    except Exception:  # noqa: BLE001
-                        played = False
+                    except Exception as exc:  # noqa: BLE001
+                        detail = describe_audio_error(exc)
+                        _logger.error("Multilingual TTS failed: %s", detail)
                     lifecycle.transition(AudioState.LISTENING)
                     if played is False:
-                        print("[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
+                        # Include Sarvam error category in failure note
+                        if sarvam_error_category:
+                            detail = f"Sarvam TTS error: {sarvam_error_category}"
+                        print(describe_tts_failure_note("multilingual TTS playback", detail))
             elif speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
-                    chunks_iter = coordinator.stream_and_speak_synchronized(stream_gen)
+                    if sarvam_stream:
+                        coordinator.tts.on_audio_start = collector.mark_first_audio
+                        coordinator.tts.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
+                        chunks_iter = coordinator.stream_and_speak(stream_gen)
+                    else:
+                        chunks_iter = coordinator.stream_and_speak_synchronized(stream_gen)
                 else:
                     chunks_iter = coordinator.stream_and_speak(stream_gen)
+                first_text_marked = False
                 for chunk in chunks_iter:
                     clean_chunk = sanitize_terminal_text(chunk)
+                    if not first_text_marked and clean_chunk:
+                        collector.mark_first_text()
+                        first_text_marked = True
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
+                if sarvam_stream and collector.get_latencies()[1] is not None:
+                    collector.mark_stage("Playback completed")
                 lifecycle.transition(AudioState.LISTENING)
                 if coordinator.output_failed:
-                    print("\n[Some audio could not be played. Check the output device. Local voice assets may be missing.]")
+                    detail = coordinator.output_error
+                    if sarvam_stream:
+                        detail = coordinator.tts.sarvam_engine.get_last_error_category() or detail
+                    print(
+                        "\n" + describe_tts_failure_note(
+                            "streaming TTS output", detail
+                        )
+                    )
             else:
+                first_text_marked = False
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)
+                    if not first_text_marked and clean_chunk:
+                        collector.mark_first_text()
+                        first_text_marked = True
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
             print("\n")
             response = "".join(response_chunks).strip()
         except KeyboardInterrupt:
             print("\n[Response interrupted by user]")
-            response = "".join(response_chunks).strip()
+            break
         except Exception:
+            response = PROVIDER_UNAVAILABLE
+            display_response(response)
+
+        if not response:
             response = PROVIDER_UNAVAILABLE
             display_response(response)
 
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
             record_turn(postprocess_model_response(response))
+
+        # Collect diagnostics with actual LLM provider/model used
+        if diagnostics_enabled:
+            from friday.brain import get_last_llm_provider, get_last_llm_model
+
+            actual_provider = get_last_llm_provider()
+            actual_model = get_last_llm_model()
+            strategy_str = outcome.model_request.strategy.name if outcome.model_request.strategy else "N/A"
+            snapshot = collector.collect_snapshot(
+                lifecycle=lifecycle,
+                voice_router_decision=decision,
+                stt_engine=stt_engine,
+                stt_result=stt_result_dict,
+                tts_engine=tts_engine,
+                llm_strategy=strategy_str,
+                actual_llm_provider=actual_provider,
+                actual_llm_model=actual_model,
+            )
+            print(collector.format_snapshot(snapshot), flush=True)
 
 if __name__ == "__main__":
     run_friday()

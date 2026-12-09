@@ -57,6 +57,7 @@ class CognitiveCore:
     # -- model orchestration interface (single invocation path) -------------
     def _model_request(self, user_input: str, history: list[tuple[str, str]]) -> ModelRequest:
         from friday import app as _app
+        from friday.cognition.contracts import ModelStrategy
 
         context = _app._conversation_context(user_input, history)
         # H.2: bounded, context-aware language interpretation. Deterministic and
@@ -65,7 +66,15 @@ class CognitiveCore:
         from friday.language_detection import detect_language
 
         detection = detect_language(user_input, history)
-        return ModelRequest(prompt=user_input, local_context=context, language=detection)
+        # Map SelectionStrategy to ModelStrategy
+        strategy_map = {
+            SelectionStrategy.DETERMINISTIC: ModelStrategy.DETERMINISTIC,
+            SelectionStrategy.LOCAL_OLLAMA: ModelStrategy.LOCAL_OLLAMA,
+            SelectionStrategy.CLOUD: ModelStrategy.CLOUD,
+            SelectionStrategy.LIMITATION: ModelStrategy.LIMITATION,
+        }
+        strategy = strategy_map.get(getattr(self, "_last_model_strategy", None), ModelStrategy.LOCAL_OLLAMA)
+        return ModelRequest(prompt=user_input, local_context=context, language=detection, strategy=strategy)
 
     # -- NLU execution helpers (deterministic, verified, side-effect bounded) --
     @staticmethod
@@ -92,7 +101,7 @@ class CognitiveCore:
         return "Done."
 
     @staticmethod
-    def _launch_app(app: str) -> str:
+    def _launch_app(app: str, *, dry_run: bool = False) -> str:
         from friday import app as _app
         from friday.runtime_mode import is_offline_mode
 
@@ -107,7 +116,7 @@ class CognitiveCore:
                 f"मैं अभी ऑफ़लाइन हूँ, इसलिए {app} तक नहीं पहुँच सकती। "
                 "इंटरनेट से जुड़कर फिर कोशिश करें।",
             )
-        matched, result = _app.route_macos_intent(f"open {app}")
+        matched, result = _app.route_macos_intent(f"open {app}", dry_run=dry_run)
         if matched and result is not None:
             return _app.format_action_result(result)
         # Unknown / uncertain target: honest clarification, never a fabricated
@@ -136,6 +145,8 @@ class CognitiveCore:
         *,
         mic_active: bool = False,
         voice_active: bool = False,
+        dry_run: bool = False,
+        conversation_test: bool = False,
     ) -> TurnOutcome:
         """Decide exactly one authoritative action for ``user_input``."""
         started = time.perf_counter()
@@ -163,6 +174,23 @@ class CognitiveCore:
         if references_protected_location(user_input):
             effects.clear_pending = pending is not None
             return respond("FRIDAY can't access protected information.")
+
+        if conversation_test:
+            interpretation = self._nlu.interpret(user_input)
+            if interpretation.category in {
+                IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION,
+                IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
+            }:
+                return respond("Desktop actions and persistent memory are disabled in this conversation test.")
+            decision = self._model_selector.select(interpretation, user_input)
+            self._last_model_strategy = decision.strategy
+            if decision.strategy == SelectionStrategy.LIMITATION:
+                return respond("I don't have a reliable answer for that yet.")
+            if decision.strategy == SelectionStrategy.DETERMINISTIC:
+                reasoning = self._reasoner.reason(user_input, history=history)
+                if reasoning.is_answerable:
+                    return respond(reasoning.answer)
+            return request_model(self._model_request(user_input, history))
 
         # Deterministic voice-mode commands.
         if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
@@ -204,7 +232,7 @@ class CognitiveCore:
             effects.clear_pending = True
             if pending["type"] == "legacy_network":
                 if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
-                    response = _app.execute_command(pending["command"], deterministic_only=True, confirmed=True)
+                    response = _app.execute_command(pending["command"], deterministic_only=True, confirmed=True, dry_run=dry_run)
                     return respond(response or "I couldn't complete that request.")
                 return respond("Action cancelled or confirmation expired.")
             if pending["type"] == "memory_clear":
@@ -219,7 +247,7 @@ class CognitiveCore:
             if pending["type"] == "macos_action":
                 if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
                     result = _app.default_registry.execute(
-                        name=pending["name"], confirmed=True, **pending["args"],
+                        name=pending["name"], confirmed=True, dry_run=dry_run, **pending["args"],
                     )
                     return respond(_app.format_action_result(result))
                 return respond("Action cancelled or confirmation expired.")
@@ -328,13 +356,16 @@ class CognitiveCore:
         # ── Unified model selection (Phase 1.4) ────────────────────────────
         # Single authoritative model-selector component that evaluates deterministic
         # solvability, privacy classification, connectivity, and resource constraints.
-        # Strategy hierarchy: DETERMINISTIC → LOCAL_OLLAMA → LIMITATION.
+        # Strategy hierarchy: DETERMINISTIC → LOCAL_OLLAMA → CLOUD → LIMITATION.
         # Deterministic requests bypass unnecessary model calls; private/sensitive
         # requests remain local or return truthful limitation.
         interpretation_category = interpretation.category
         decision: SelectionDecision = self._model_selector.select(
             interpretation, user_input,
         )
+
+        # Store the strategy for the model request
+        self._last_model_strategy = decision.strategy
 
         # Execute the selected strategy
         if decision.strategy == SelectionStrategy.DETERMINISTIC:
@@ -349,6 +380,7 @@ class CognitiveCore:
             # Truthful limitation response, 0 model calls
             return respond("I don't have a reliable answer for that yet.")
 
+        # LOCAL_OLLAMA and CLOUD strategies fall through to model request below
         # If deterministic was selected but not answerable, continue to below checks
 
         # ── Bounded deterministic reasoning (Phase 1.3) ────────────────────
@@ -395,7 +427,7 @@ class CognitiveCore:
                         "इसलिए मैं कुछ नहीं चलाऊँगी। अगर आप ऐप खोलना चाहते हैं, "
                         "तो स्पष्ट रूप से कहें।",
                     ))
-                return respond(self._launch_app(app))
+                return respond(self._launch_app(app, dry_run=dry_run))
         if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
                 and interpretation.requested_operation:
             if interpretation.requested_operation == "ram_ambiguous":
@@ -458,17 +490,6 @@ class CognitiveCore:
             effects.clear_last_input = True
             return respond(f"Friday operating mode switched to {mode_arg.upper()}.")
 
-        matched_mac, mac_result = _app.route_macos_intent(user_input)
-        if matched_mac and mac_result is not None:
-            if mac_result.requires_confirmation:
-                effects.set_pending = {
-                    "type": "macos_action",
-                    "name": mac_result.action_name,
-                    "args": mac_result.confirmation_args,
-                    "expires": time.monotonic() + 30,
-                }
-            return respond(_app.format_action_result(mac_result))
-
         plugin_response = _app.handle_plugin(user_input)
         if plugin_response:
             return respond(plugin_response)
@@ -499,7 +520,19 @@ class CognitiveCore:
                 "रूप से कहें।",
             ))
 
-        result = _app.execute_command(user_input, deterministic_only=True)
+        # Canonical session, app and resource handlers retain priority.
+        matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
+        if matched_mac and mac_result is not None:
+            if mac_result.requires_confirmation:
+                effects.set_pending = {
+                    "type": "macos_action",
+                    "name": mac_result.action_name,
+                    "args": mac_result.confirmation_args,
+                    "expires": time.monotonic() + 30,
+                }
+            return respond(_app.format_action_result(mac_result))
+
+        result = _app.execute_command(user_input, deterministic_only=True, dry_run=dry_run)
         if result:
             if isinstance(result, dict) and result.get("status") == "confirmation_required":
                 if result.get("action_type") == "legacy_network":

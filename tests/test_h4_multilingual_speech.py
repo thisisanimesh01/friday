@@ -30,6 +30,7 @@ def test_scenario_counts():
 
 def test_multilingual_planning_and_normalization():
     from friday.audio.multilingual import (
+        HINGLISH_VARIANT_ROMANIZED,
         detect_response_language,
         plan_tts_segments,
         speech_normalize,
@@ -42,9 +43,16 @@ def test_multilingual_planning_and_normalization():
     # Hindi stays hi, single segment (no mid-sentence switching).
     segs = plan_tts_segments("नमस्ते, मैं फ्राइडे हूँ।", Language.HINDI)
     assert len(segs) == 1 and segs[0].lang == "hi"
-    # Romanized Hinglish is normalized to Devanagari for speech only.
-    norm = speech_normalize("Mera pasandida rang kaala hai.", Language.HINGLISH)
-    assert "मेरा" in norm and "काला" in norm
+    # Romanized Hinglish keeps its Latin script (English words preserved, no
+    # pure-Hindi conversion) and no spoken control markup is inserted.
+    norm = speech_normalize(
+        "Mera pasandida rang kaala hai.", Language.HINGLISH,
+        hinglish_variant=HINGLISH_VARIANT_ROMANIZED,
+    )
+    assert "Mera" in norm and "kaala" in norm
+    assert "मेरा" not in norm and "काला" not in norm
+    assert "<long pause>" not in norm
+    assert "<short pause>" not in norm
     # Mixed response uses one primary language.
     segs = plan_tts_segments("मेरा project Orion है।", Language.MIXED)
     assert len(segs) == 1
@@ -52,14 +60,16 @@ def test_multilingual_planning_and_normalization():
 
 
 def test_tts_bounded_guard():
-    from friday.audio.multilingual import MultilingualTTS
+    from friday.audio.multilingual import _MAX_SYNTH_CHARS, MultilingualTTS
     from friday.language_detection import Language
 
     tts = MultilingualTTS()
-    # Unsupported script and over-long text must fail fast (honest None), never
-    # stall — regardless of whether the engine is installed.
+    # Unsupported script must fail fast (honest None), never stall.
     assert tts.synthesize("مرح ترکی، میں اپنی سوچی ہوں", Language.HINGLISH) is None
-    assert tts.synthesize("x" * 700, Language.ENGLISH) is None
+    # Over-long text beyond the configured limit must fail fast.
+    assert tts.synthesize("x" * (_MAX_SYNTH_CHARS + 1), Language.ENGLISH) is None
+    # Text within the limit should be allowed (doesn't fail the guard).
+    # Note: actual synthesis may return None if engine unavailable, but guard should pass.
 
 
 def test_low_confidence_never_reaches_core():

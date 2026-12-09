@@ -11,7 +11,10 @@ from friday.audio.hindi_normalization import (
     hindi_number_words,
     normalize_hindi_for_speech,
 )
-from friday.audio.multilingual import speech_normalize
+from friday.audio.multilingual import (
+    HINGLISH_VARIANT_ROMANIZED,
+    speech_normalize,
+)
 from friday.language_detection import Language
 
 
@@ -97,17 +100,32 @@ def test_math_symbols_converted_not_dropped():
 
 
 def test_english_path_unchanged():
-    # English must keep the approved behavior (no Devanagari conversion).
+    # English keeps the approved behavior (no Devanagari conversion, numerals
+    # not expanded) and no spoken control markup is inserted.
     out = speech_normalize("Hello, I am Friday.", Language.ENGLISH)
     assert out == "Hello, I am Friday."
+    assert "नमस्ते" not in out
+    assert "<short pause>" not in out and "<long pause>" not in out
     # English numerals are not expanded on the English path.
     assert speech_normalize("I have 2 cats.", Language.ENGLISH) == "I have 2 cats."
+    assert "<long pause>" not in speech_normalize("I have 2 cats.", Language.ENGLISH)
 
 
-def test_hinglish_normalized_to_devanagari_with_pauses():
-    out = speech_normalize("Mera pasandida rang kaala hai।", Language.HINGLISH)
-    assert "मेरा" in out and "काला" in out
+def test_hinglish_preserves_latin_not_devanagari():
+    # Romanized Hinglish keeps its mixed-script Latin character: English words
+    # preserved, Romanized Hindi NOT converted to Devanagari (no pure-Hindi
+    # conversion). No spoken control markup is inserted.
+    out = speech_normalize(
+        "Mera pasandida rang kaala hai।", Language.HINGLISH,
+        hinglish_variant=HINGLISH_VARIANT_ROMANIZED,
+    )
+    assert "Mera" in out and "pasandida" in out and "rang" in out
+    assert "kaala" in out and "hai" in out
+    # No Devanagari conversion of Romanized Hindi words.
+    assert "मेरा" not in out and "काला" not in out
+    # Danda becomes ordinary sentence punctuation, never a spoken tag.
     assert "।" not in out
+    assert "<short pause>" not in out and "<long pause>" not in out
 
 
 def test_displayed_text_not_mutated():
