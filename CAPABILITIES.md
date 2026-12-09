@@ -33,7 +33,18 @@ coverage **56.62%**. The skips are the existing optional model, WAV or
 live Ollama cases. Ruff, compileall, the static security gate, privacy scans
 and dependency audits passed locally.
 
-Phase 5.3 release status: **candidate, awaiting explicit personal approval**.
+**Phase 5.3 personal acceptance: APPROVED.** English pronunciation, Hindi
+pronunciation, Hinglish naturalness, response speed and smoother overall
+conversation were satisfactory in the user's session.
+
+**Carry into Phase 5.4 final acceptance.** Text progression during speech,
+natural sentence transitions, Simran voice consistency, absence of duplicated
+or missing speech, and microphone recovery were not personally confirmed.
+Automated streaming evidence does not substitute for these listening checks.
+
+[PR #236](https://github.com/thisisanimesh01/friday/pull/236) is the release
+record. The milestone is released once the PR is merged and all ten required
+checks pass on the resulting main commit. Issue #235 tracks this release.
 The approved Simran voice, normalization, personality, memory and offline
 text-only policy remain in place. The VAD path records silence versus hard
 limit and does not expose enough evidence to distinguish early capture from
