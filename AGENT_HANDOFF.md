@@ -40,8 +40,9 @@ Pytest collected **2,927** tests. **2,889 passed**, **0 failed**, **38 skipped**
 **0 deselected**, in **60.45 seconds**. Ruff on `tests/` and compileall passed.
 
 Phase 4.6 remains unreleased pending review, green CI and manual merge of
-PR #227. The user confirmed revocation and replacement of the exposed Sarvam
-credential. Phase 5 remains frozen pending verification of the merged release.
+PR #228. It replaces PR #227, which GitHub could not reopen. The user confirmed
+revocation and replacement of the exposed Sarvam credential. Phase 5 remains
+frozen pending verification of the merged release.
 
 ## Phase 4.6 final conversation refinement checkpoint
 
