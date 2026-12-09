@@ -49,7 +49,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m compileall -q main.py src tests .github/ci
-      - run: python main.py --version
+      - name: Import the CLI parser without installing runtime packages
+        run: PYTHONPATH=src python -c 'from friday.cli import build_parser; build_parser()'
 
   pytest:
     name: Pytest
@@ -173,5 +174,6 @@ jobs:
       - run: |
           python -c 'import platform, sys; print(platform.system(), platform.machine(), sys.version)'
           bash .github/ci/offline-test.sh friday --version
+          bash .github/ci/offline-test.sh python main.py --version
           bash .github/ci/offline-test.sh friday --help > /dev/null
           bash .github/ci/offline-test.sh python -m pytest -ra tests/test_cli_launcher_regression.py tests/test_candidate_voice_entry.py
