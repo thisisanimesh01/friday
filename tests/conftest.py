@@ -75,3 +75,16 @@ def _isolation_reset():
 def simulated_macos():
     """Expose the process-wide simulated macOS state to tests."""
     return get_simulated()
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Emit explicit zeroes for release reports as well as nonzero pytest counts."""
+    counts = terminalreporter.stats
+    deselected = len(counts.get("deselected", ()))
+    collected = terminalreporter._numcollected
+    terminalreporter.write_line(
+        f"Regression counts: collected={collected}, "
+        f"passed={len(counts.get('passed', ()))}, failed={len(counts.get('failed', ()))}, "
+        f"skipped={len(counts.get('skipped', ()))}, deselected={deselected}, "
+        f"errors={len(counts.get('error', ()))}"
+    )
