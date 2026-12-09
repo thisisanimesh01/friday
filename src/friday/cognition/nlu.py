@@ -82,6 +82,18 @@ _SYS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:ram|memory)\b", re.IGNORECASE), "ram_ambiguous"),
 ]
 
+# Allow generic component questions before the legacy broad CPU/RAM patterns.
+# Keep device ownership, current metrics and imperative requests outside this exception.
+_COMPONENT = r"(?:cpu|gpu|ram|processor)"
+_COMPONENT_LIST = rf"{_COMPONENT}(?:\s*(?:,|/|and\b|or\b|aur\b|और|या)\s*{_COMPONENT})*"
+_COMPONENT_EDUCATIONAL = re.compile(
+    rf"(?:what (?:is|are) |(?:explain|define|compare) |difference between ){_COMPONENT_LIST}"
+    rf"|{_COMPONENT_LIST}\s+(?:(?:mein|me|में)\s+)?"
+    r"(?:kya (?:hai|hain)|kya (?:far[aq]k|difference) hai|क्या (?:है|हैं)|क्या फर्क है|का मतलब क्या है)",
+    re.IGNORECASE,
+)
+
+
 # ── action + application vocabulary ─────────────────────────────────────────
 _APP_NAMES = [
     "Calculator", "Safari", "Chrome", "Firefox", "Notes", "Terminal", "Mail",
@@ -223,7 +235,7 @@ class NaturalLanguageInterpreter:
                               provenance="deterministic", confidence=0.95)
 
         # Educational / how-to (never an action).
-        if _EDUCATIONAL_RE.search(normalized):
+        if _EDUCATIONAL_RE.search(normalized) or _COMPONENT_EDUCATIONAL.fullmatch(normalized.rstrip("?.!। ")):
             return self._make(original, normalized, IntentCategory.EDUCATIONAL_FACTUAL,
                               provenance="semantic", confidence=0.8)
 

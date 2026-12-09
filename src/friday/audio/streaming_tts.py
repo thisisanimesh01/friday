@@ -1,9 +1,12 @@
 """Play completed response segments in order while text generation continues."""
 
 import logging
+import os
 import queue
 import threading
 from collections.abc import Generator, Iterable
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from time import monotonic
 from typing import Optional
 
 import numpy as np
@@ -35,12 +38,19 @@ class StreamingTTSCoordinator:
         tts_engine: TTSEngine | None = None,
         voice_profile: VoiceProfile | None = None,
         min_segment_chars: int = 25,
-        max_queue_size: int = 10,
+        max_queue_size: int | None = None,
+        synthesis_workers: int | None = None,
+        on_stage=None,
     ):
         self.tts = tts_engine or TTSEngine()
         self.playback = playback_manager or PlaybackManager(tts_engine=self.tts)
         self.profile = voice_profile or VoiceRegistry().get_profile()
         simran = getattr(self.tts, "engine_type", None) == "sarvam"
+        configured = os.getenv("FRIDAY_SARVAM_SYNTHESIS_WORKERS", "1")
+        requested = synthesis_workers if synthesis_workers is not None else (2 if configured == "2" else 1)
+        self._synthesis_workers = min(2, max(1, requested)) if simran else 1
+        self._simran = simran
+        self._on_stage = on_stage
         self.segmenter = SpeechSegmenter(
             min_chars=min_segment_chars,
             first_min_chars=12 if simran else None,
@@ -51,13 +61,30 @@ class StreamingTTSCoordinator:
         self._output_failed = threading.Event()
         self._output_error: Optional[str] = None
         self._active = threading.Lock()
-        self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size))
+        self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size if max_queue_size is not None else (64 if simran else 10)))
         self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
         self._worker_thread: threading.Thread | None = None
+        self._speech_queue_peak = 0
+        self._audio_queue_peak = 0
+        self._recovery_count = 0
+        self._drain_timed_out = False
+
+    @property
+    def streaming_metrics(self) -> dict[str, int]:
+        return {
+            "Pending speech peak": self._speech_queue_peak,
+            "Ordered audio slots peak": self._audio_queue_peak,
+            "Synthesis workers": self._synthesis_workers,
+            "Speech recovery count": self._recovery_count,
+        }
+
+    def _stage(self, name: str) -> None:
+        if self._on_stage is not None:
+            self._on_stage(name)
 
     @property
     def output_failed(self) -> bool:
-        return self._output_failed.is_set() and not self._cancelled.is_set()
+        return self._output_failed.is_set() and (self._drain_timed_out or not self._cancelled.is_set())
 
     @property
     def output_error(self) -> Optional[str]:
@@ -79,6 +106,10 @@ class StreamingTTSCoordinator:
         while not self._cancelled.is_set():
             try:
                 target.put(item, timeout=0.05)
+                if target is self._queue:
+                    self._speech_queue_peak = max(self._speech_queue_peak, target.qsize())
+                elif target is self._audio_queue:
+                    self._audio_queue_peak = max(self._audio_queue_peak, target.qsize())
                 return
             except queue.Full:
                 continue
@@ -125,18 +156,71 @@ class StreamingTTSCoordinator:
         finally:
             self._synthesis_done.set()
 
+    def _queue_simran_audio(self) -> None:
+        # A single scheduler publishes futures in sequence order. The bounded
+        # handoff also bounds submissions to the executor ahead of playback.
+        executor = ThreadPoolExecutor(self._synthesis_workers, thread_name_prefix="FridaySimran")
+        try:
+            for sequence, (segment, _) in enumerate(self._items(self._queue, self._input_done)):
+                future = executor.submit(self._synthesize_segment, segment)
+                self._enqueue(self._audio_queue, (sequence, future))
+        finally:
+            executor.shutdown(wait=False, cancel_futures=self._cancelled.is_set())
+            self._synthesis_done.set()
+
+    def _ordered_simran_audio(self):
+        for _, future in self._items(self._audio_queue, self._synthesis_done):
+            deadline = monotonic() + 15
+            while not self._cancelled.is_set():
+                try:
+                    samples = future.result(timeout=0.05)
+                    break
+                except TimeoutError:
+                    if monotonic() >= deadline:
+                        future.cancel()
+                        self._record_output_failure("speech synthesis timed out")
+                        self._recovery_count += 1
+                        samples = None
+                        break
+            else:
+                return
+            if samples is not None:
+                yield samples
+
+    def _play_simran_audio(self) -> None:
+        try:
+            audio = self._ordered_simran_audio()
+            # Production opens a single audio stream per turn. The fallback is
+            # for injected/test adapters that implement only segment playback.
+            player = getattr(self.tts, "play_continuous_segments", None)
+            if player is not None and hasattr(self.tts, "sarvam_engine"):
+                if not player(audio, self._cancelled):
+                    self._record_output_failure("streaming playback failed")
+            else:
+                for samples in audio:
+                    self._play_samples(samples)
+        except Exception as exc:
+            self._record_output_failure("playback exception: " + type(exc).__name__)
+        finally:
+            # A terminal playback failure must not leave synthesis blocked on
+            # its results queue. Drain results while text continues.
+            for _, future in self._items(self._audio_queue, self._synthesis_done):
+                future.cancel()
+
     def _synthesize_segment(self, segment: str) -> np.ndarray | None:
         if not any(character.isalnum() for character in segment):
             return None
         try:
             samples = self.tts.synthesize_segment(segment)
         except Exception as exc:
-            self._record_output_failure("synthesis exception: " + _exception_detail(exc))
-            logger.debug("Streaming speech synthesis failed.", exc_info=True)
+            self._record_output_failure("synthesis exception: " + type(exc).__name__)
+            self._recovery_count += 1
             return None
         if samples is None or len(samples) == 0:
             self._record_output_failure("segment synthesis returned no audio")
+            self._recovery_count += 1
             return None
+        self._stage("First synthesized audio")
         return samples
 
     def _play_audio_worker(self) -> None:
@@ -304,6 +388,8 @@ class StreamingTTSCoordinator:
         self._output_failed.clear()
         self._output_error = None
         self.segmenter.reset()
+        self._speech_queue_peak = self._audio_queue_peak = self._recovery_count = 0
+        self._drain_timed_out = False
         rate = None
         style_probe = ""
         finished = False
@@ -311,10 +397,12 @@ class StreamingTTSCoordinator:
         try:
             if listener is None and isinstance(self.tts, TTSEngine) and self.tts.supports_stream_audio():
                 self._worker_thread = threading.Thread(
-                    target=self._play_audio_worker, daemon=True, name="StreamingTTSPlayback",
+                    target=self._play_simran_audio if self._simran else self._play_audio_worker,
+                    daemon=True, name="StreamingTTSPlayback",
                 )
                 workers.append(threading.Thread(
-                    target=self._synthesize_worker, daemon=True, name="StreamingTTSSynthesis",
+                    target=self._queue_simran_audio if self._simran else self._synthesize_worker,
+                    daemon=True, name="StreamingTTSSynthesis",
                 ))
             else:
                 self._worker_thread = threading.Thread(
@@ -333,25 +421,39 @@ class StreamingTTSCoordinator:
                         expression = select_expression_for_context(style_probe, explicit_style=explicit_style)
                         rate = int(self.profile.speech_rate * expression.rate_multiplier)
                 for segment in self.segmenter.add_chunk(chunk):
+                    self._stage("First speech segment available")
                     self._enqueue(self._queue, (segment, rate))
 
+            self._stage("Final text")
             if not self._cancelled.is_set():
                 for segment in self.segmenter.flush():
+                    self._stage("First speech segment available")
                     self._enqueue(self._queue, (segment, rate))
             finished = True
             self._input_done.set()
-            # Waiting here keeps the microphone closed until playback completes.
+            # A long answer may take time to speak, but a stalled backend must
+            # not hold the session indefinitely after the final text.
+            deadline = monotonic() + 180
             for worker in workers:
-                while worker.is_alive():
+                while worker.is_alive() and not self._cancelled.is_set():
+                    if monotonic() >= deadline:
+                        self._drain_timed_out = True
+                        self._record_output_failure("speech drain timed out")
+                        self.cancel()
+                        break
                     worker.join(timeout=0.05)
+            self._stage("Final audio")
         finally:
             self._input_done.set()
             try:
                 if not finished or any(worker.is_alive() for worker in workers):
                     self.cancel()
+                deadline = monotonic() + 2
                 for worker in workers:
                     if worker.is_alive():
-                        worker.join()
+                        worker.join(timeout=max(0, deadline - monotonic()))
+                if any(worker.is_alive() for worker in workers):
+                    self._record_output_failure("speech worker did not stop before the cleanup deadline")
                 for pending in (self._queue, self._audio_queue):
                     while True:
                         try:

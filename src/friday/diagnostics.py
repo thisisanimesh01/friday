@@ -49,6 +49,8 @@ class DiagnosticsSnapshot:
 
     # Optional fields with defaults
     llm_strategy: Optional[str] = None
+    requested_llm_strategy: Optional[str] = None
+    streaming_metrics: dict[str, int | float] = field(default_factory=dict)
     last_stt_result: Optional[dict] = None
     tts_language_code: Optional[str] = None
 
@@ -164,6 +166,7 @@ class DiagnosticsCollector:
         stt_result: Optional[dict] = None,
         actual_llm_provider: Optional[str] = None,
         actual_llm_model: Optional[str] = None,
+        streaming_metrics: Optional[dict[str, int | float]] = None,
     ) -> DiagnosticsSnapshot:
         """Collect a full diagnostics snapshot."""
         # Operating mode
@@ -249,7 +252,10 @@ class DiagnosticsCollector:
             connectivity=connectivity,
             llm_provider=llm_provider,
             llm_model=llm_model,
-            llm_strategy=llm_strategy,
+            llm_strategy=("LOCAL_OLLAMA" if actual_llm_provider == "ollama" else
+                          "CLOUD" if actual_llm_provider else None),
+            requested_llm_strategy=llm_strategy,
+            streaming_metrics=streaming_metrics or {},
             stt_provider=stt_provider,
             stt_model=stt_model,
             stt_language=stt_language,
@@ -285,6 +291,7 @@ class DiagnosticsCollector:
             f"  Provider:         {snapshot.llm_provider}",
             f"  Model:            {snapshot.llm_model}",
             f"  Strategy:         {snapshot.llm_strategy or 'N/A'}",
+            f"  Planned strategy: {snapshot.requested_llm_strategy or 'N/A'}",
             "",
             "STT:",
             f"  Provider:         {snapshot.stt_provider}",
@@ -322,6 +329,9 @@ class DiagnosticsCollector:
                 "",
             ])
         lines.append("══════════════════════════════════")
+        if snapshot.streaming_metrics:
+            lines.extend(["", "Streaming:"])
+            lines.extend(f"  {name}: {value}" for name, value in snapshot.streaming_metrics.items())
         return "\n".join(lines)
 
 

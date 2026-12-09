@@ -1237,6 +1237,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         # 8. Conversational Streaming AI via Local Ollama / Brain
         context = outcome.model_request.local_context
         response_chunks = []
+        streaming_metrics = {}
         decision = None
         try:
             speak_turn = voice_active and speech_available()
@@ -1321,12 +1322,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             detail = f"Sarvam TTS error: {sarvam_error_category}"
                         print(describe_tts_failure_note("multilingual TTS playback", detail))
             elif speak_turn:
-                coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
+                coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
                 if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
                     if sarvam_stream:
                         coordinator.tts.on_audio_start = collector.mark_first_audio
                         coordinator.tts.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
+                        gaps = []
+                        coordinator.tts.on_audio_gap = lambda gap: gaps.append(round(gap * 1000, 2)) if len(gaps) < 64 else None
                         chunks_iter = coordinator.stream_and_speak(stream_gen)
                     else:
                         chunks_iter = coordinator.stream_and_speak_synchronized(stream_gen)
@@ -1340,13 +1343,17 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         first_text_marked = True
                     print(clean_chunk, end="", flush=True)
                     response_chunks.append(clean_chunk)
-                if sarvam_stream and collector.get_latencies()[1] is not None:
-                    collector.mark_stage("Playback completed")
+                if sarvam_stream:
+                    streaming_metrics = coordinator.streaming_metrics
+                    if gaps:
+                        streaming_metrics["Max estimated feed gap (ms)"] = max(gaps)
+                    if collector.get_latencies()[1] is not None:
+                        collector.mark_stage("Playback completed")
+                    coordinator.tts.on_audio_gap = None
                 lifecycle.transition(AudioState.LISTENING)
+                collector.mark_stage("Microphone ready")
                 if coordinator.output_failed:
                     detail = coordinator.output_error
-                    if sarvam_stream:
-                        detail = coordinator.tts.sarvam_engine.get_last_error_category() or detail
                     print(
                         "\n" + describe_tts_failure_note(
                             "streaming TTS output", detail
@@ -1393,6 +1400,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 llm_strategy=strategy_str,
                 actual_llm_provider=actual_provider,
                 actual_llm_model=actual_model,
+                streaming_metrics=streaming_metrics,
             )
             print(collector.format_snapshot(snapshot), flush=True)
 

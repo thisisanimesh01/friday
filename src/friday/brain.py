@@ -55,7 +55,7 @@ DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API")
 
 # Initialize Groq client lazily only if Groq class is available
 if Groq is not None and GROQ_API_KEY:
-    client = Groq(api_key=GROQ_API_KEY)
+    client = Groq(api_key=GROQ_API_KEY, timeout=6, max_retries=0)
 else:
     client = None
 
@@ -859,6 +859,7 @@ def _ask_cloud_stream(
     # Primary: Groq Qwen (preferred for online mode)
     if client and LLM_PROVIDER in ("groq", "auto"):
         emitted = False
+        response = None
         try:
             response = client.chat.completions.create(
                 model="qwen/qwen3.8-27b",
@@ -877,13 +878,18 @@ def _ask_cloud_stream(
             logger.warning("Groq stream failed (%s).", type(e).__name__)
             if emitted:
                 yield "\n[Response interrupted by the language model.]"
+        finally:
+            close = getattr(response, "close", None)
+            if close is not None:
+                close()
         if emitted:
             return
 
     # Fallback: Gemini Flash
     if GEMINI_API_KEY and LLM_PROVIDER in ("gemini", "auto"):
+        res = None
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={GEMINI_API_KEY}"
+            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
 
             data = {
                 "contents": [
@@ -900,8 +906,9 @@ def _ask_cloud_stream(
                 "generationConfig": {"response_mime_type": "text/plain"}
             }
 
-            res = requests.post(url, json=data, timeout=10, stream=True)
-            # Gemini doesn't support streaming in the same way, fall back to non-streaming
+            res = requests.post(url, headers={"x-goog-api-key": GEMINI_API_KEY},
+                                json=data, timeout=(3, 7), stream=True)
+            # The provider returns its response as one JSON payload.
             res_data = res.json()
             content = res_data["candidates"][0]["content"]["parts"][0]["text"]
             if "TODO" in content:
@@ -912,9 +919,13 @@ def _ask_cloud_stream(
                 return
         except Exception as e:
             logger.warning("Gemini request failed (%s).", type(e).__name__)
+        finally:
+            close = getattr(res, "close", None)
+            if close is not None:
+                close()
 
-    # Fallback: DeepSeek
-    if DEEPSEEK_API_KEY and LLM_PROVIDER in ("deepseek", "auto"):
+    # DeepSeek remains available as an explicit provider.
+    if DEEPSEEK_API_KEY and LLM_PROVIDER == "deepseek":
         try:
             url = "https://api.deepseek.com/v1/chat/completions"
 
