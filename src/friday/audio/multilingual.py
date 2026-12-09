@@ -114,12 +114,53 @@ _ABBREV: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bapprox\.?\b", re.IGNORECASE), " approximately "),
     (re.compile(r"\bDr\.?\b", re.IGNORECASE), " Doctor "),
     (re.compile(r"\bMr\.?\b", re.IGNORECASE), " Mister "),
+    (re.compile(r"\bMrs\.?\b", re.IGNORECASE), " Missus "),
+    (re.compile(r"\bMs\.?\b", re.IGNORECASE), " Miss "),
+    (re.compile(r"\bProf\.?\b", re.IGNORECASE), " Professor "),
+    (re.compile(r"\bSr\.?\b", re.IGNORECASE), " Senior "),
+    (re.compile(r"\bJr\.?\b", re.IGNORECASE), " Junior "),
+    (re.compile(r"\bSt\.?\b", re.IGNORECASE), " Street "),
+    (re.compile(r"\bAve\.?\b", re.IGNORECASE), " Avenue "),
+    (re.compile(r"\bBlvd\.?\b", re.IGNORECASE), " Boulevard "),
+    (re.compile(r"\bRd\.?\b", re.IGNORECASE), " Road "),
+)
+
+# Number pronunciation patterns for speech
+# Order matters: more specific patterns first (versions, years) before general decimals
+_NUMBER_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Version numbers: "v1.2.3" -> "v one two three"
+    (re.compile(r"\bv(\d+(?:\.\d+)+)\b", re.IGNORECASE), lambda m: "v " + " ".join(_pronounce_number(d) for d in m.group(1).split("."))),
+    # Years: "2024" -> "twenty twenty four"
+    (re.compile(r"\b(19|20)\d{2}\b"), lambda m: _pronounce_year(m.group(0))),
+    # Decimal numbers: "3.14" -> "three point one four"
+    (re.compile(r"\b(\d+)\.(\d+)\b"), lambda m: _pronounce_decimal(m.group(1), m.group(2))),
+    # Two-digit numbers (10-99): "21" -> "twenty one"
+    (re.compile(r"\b(\d{2})\b"), lambda m: _pronounce_number(m.group(1))),
+    # Single digits (not already spaced): "5" -> "five"
+    (re.compile(r"(?<!\s)(\d)(?!\s)"), lambda m: _DIGIT_WORDS.get(m.group(1), m.group(1))),
 )
 
 _ROMANIZED_RE = re.compile(
     r"\b(" + "|".join(sorted(_ROMANIZED_HI, key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
+
+# Number word mappings for pronunciation
+_DIGIT_WORDS = {
+    "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
+    "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+}
+
+_TEEN_WORDS = {
+    "10": "ten", "11": "eleven", "12": "twelve", "13": "thirteen",
+    "14": "fourteen", "15": "fifteen", "16": "sixteen",
+    "17": "seventeen", "18": "eighteen", "19": "nineteen",
+}
+
+_TENS_WORDS = {
+    "20": "twenty", "30": "thirty", "40": "forty", "50": "fifty",
+    "60": "sixty", "70": "seventy", "80": "eighty", "90": "ninety",
+}
 
 # Hinglish normalization variants for controlled comparison (4.6.4).
 # romanized:         all Latin script, natural code-switching (lang="en")
@@ -138,6 +179,51 @@ _SUPPORTED_HINGLISH_VARIANTS = frozenset({
 # Emotional delivery styles offered for refinement (4.6.4). Only these plus
 # None (default) are used; unsupported styles fall back to default delivery.
 SUPPORTED_EMOTIONAL_STYLES = frozenset({"warm", "tender", "calm", "cheerful"})
+
+
+def _pronounce_decimal(whole: str, fractional: str) -> str:
+    """Pronounce a decimal number (e.g., '3.14' -> 'three point one four')."""
+    whole_words = _pronounce_number(whole)
+    fractional_words = " ".join(_DIGIT_WORDS[d] for d in fractional if d in _DIGIT_WORDS)
+    return f"{whole_words} point {fractional_words}"
+
+
+def _pronounce_year(year: str) -> str:
+    """Pronounce a year (e.g., '2024' -> 'twenty twenty four')."""
+    if len(year) == 4:
+        first = year[:2]
+        second = year[2:]
+        return f"{_pronounce_number(first)} {_pronounce_number(second)}"
+    return _pronounce_number(year)
+
+
+def _pronounce_number(num: str) -> str:
+    """Pronounce a number up to 99."""
+    if num in _TEEN_WORDS:
+        return _TEEN_WORDS[num]
+    if num in _TENS_WORDS:
+        return _TENS_WORDS[num]
+    if len(num) == 2 and num[0] in "23456789":
+        tens = num[0] + "0"
+        ones = num[1]
+        if ones == "0":
+            return _TENS_WORDS[tens]
+        return f"{_TENS_WORDS[tens]} {_DIGIT_WORDS[ones]}"
+    # Single digit or fallback
+    return " ".join(_DIGIT_WORDS.get(d, d) for d in num)
+
+
+def expand_abbrev(text: str) -> str:
+    """Apply bounded speech-only abbreviation/symbol expansion and number pronunciation."""
+    if not text:
+        return text
+    out = text
+    for pattern, repl in _ABBREV:
+        out = pattern.sub(repl, out)
+    # Apply number pronunciation patterns
+    for pattern, repl_func in _NUMBER_PATTERNS:
+        out = pattern.sub(repl_func, out)
+    return out
 
 
 def _selective_devanagari_normalize(text: str) -> str:
@@ -201,7 +287,20 @@ def _latin_pause_tags(text: str) -> str:
         return text
     out = text.replace(_DANDA, ". ")
     out = out.replace(_DOUBLE_DANDA, ". ")
-    out = re.sub(r"\s+", " ", out).strip()
+    # Add slight pause after commas for natural rhythm
+    out = re.sub(r",\s*", ", ", out)
+    # Ensure proper spacing after sentence endings
+    out = re.sub(r"\.\s*", ". ", out)
+    out = re.sub(r"\?\s*", "? ", out)
+    out = re.sub(r"!\s*", "! ", out)
+    # Collapse internal whitespace but preserve trailing space after punctuation
+    out = re.sub(r"[ \t]+", " ", out)
+    # Don't strip trailing space after sentence-ending punctuation
+    # Only strip leading/trailing whitespace that's not after punctuation
+    out = out.rstrip()
+    # If the string ends with sentence punctuation, ensure it has a trailing space
+    if out and out[-1] in ".?!":
+        out = out + " "
     return out
 
 
@@ -331,16 +430,6 @@ def detect_response_language(
     return detect_language(text, history, session_language=session_language).language
 
 
-def expand_abbrev(text: str) -> str:
-    """Apply bounded speech-only abbreviation/symbol expansion."""
-    if not text:
-        return text
-    out = text
-    for pattern, repl in _ABBREV:
-        out = pattern.sub(repl, out)
-    return out
-
-
 def romanized_to_devanagari(
     text: str, *, preserve_ambiguous: bool = False
 ) -> tuple[str, int]:
@@ -425,7 +514,11 @@ def speech_normalize(
     # English (and any other): optimized path with pause tags.
     out = expand_abbrev(text)
     out = _latin_pause_tags(out)
-    out = re.sub(r"\s+", " ", out).strip()
+    # Collapse internal whitespace but preserve trailing space after punctuation
+    out = re.sub(r"[ \t]+", " ", out)
+    out = out.rstrip()
+    if out and out[-1] in ".?!":
+        out = out + " "
     return out
 
 
