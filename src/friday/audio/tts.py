@@ -341,6 +341,12 @@ class TTSEngine:
             return False
         return self.sarvam_engine.play_samples(samples)
 
+    def play_continuous_segments(self, segments, cancelled) -> bool:
+        return self.sarvam_engine.play_continuous_segments(
+            segments, cancelled, on_audio_start=getattr(self, "on_audio_start", None),
+            on_gap=getattr(self, "on_audio_gap", None),
+        )
+
     def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
         """Play a prepared segment without changing the selected voice."""
         if self.engine_type == "sarvam":

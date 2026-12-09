@@ -46,6 +46,8 @@ class SpeechSegmenter:
                     continue
             candidate = self._buffer[consumed:end].strip()
             minimum = self.min_chars if self._emitted else self.first_min_chars
+            if len(candidate) > self.max_chars:
+                break
             if len(candidate) >= minimum:
                 self._emitted = True
                 segments.append(candidate)

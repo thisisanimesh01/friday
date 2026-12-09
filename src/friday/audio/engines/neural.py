@@ -14,7 +14,9 @@ import logging
 import os
 import threading
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
+from time import monotonic
 from typing import Optional, Union
 
 import numpy as np
@@ -551,9 +553,10 @@ class SarvamTTSEngine:
         self.pitch = pitch
         self.loudness = loudness
         self.sample_rate = 22050  # Sarvam default output sample rate
-        self._synthesis_lock = threading.Lock()
+        self._synthesis_lock = threading.BoundedSemaphore(2)
         self._playback_lock = threading.Lock()
         self._playback_generation = 0
+        self._continuous_stream = None
         self._last_error_category: Optional[str] = None
 
     def get_last_error_category(self) -> Optional[str]:
@@ -633,7 +636,7 @@ class SarvamTTSEngine:
         try:
             with self._synthesis_lock:
                 self._last_error_category = None
-                response = requests.post(self.API_URL, headers=headers, json=payload, timeout=30)
+                response = requests.post(self.API_URL, headers=headers, json=payload, timeout=(3, 8))
                 if response.status_code != 200:
                     logger.error("Sarvam API error %d", response.status_code)
                     # Categorize common API errors
@@ -665,7 +668,6 @@ class SarvamTTSEngine:
 
                 # Parse WAV and convert to float32 numpy array
                 import io
-                import struct
                 import wave
 
                 with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
@@ -682,8 +684,9 @@ class SarvamTTSEngine:
                     logger.warning("Sarvam TTS error category: invalid_sample_width")
                     return None
 
-                samples = struct.unpack(f"<{len(frames)//2}h", frames)
-                float_samples = np.array(samples, dtype=np.float32) / 32768.0
+                float_samples = np.frombuffer(frames, dtype="<i2").astype(np.float32)
+                float_samples /= 32768
+
 
                 # Downmix to mono if stereo
                 if n_channels == 2:
@@ -705,7 +708,7 @@ class SarvamTTSEngine:
                         float_samples = np.interp(new_indices, old_indices, float_samples).astype(np.float32)
 
                 self.sample_rate = 24000
-                return float_samples.astype(np.float32)
+                return float_samples.astype(np.float32, copy=False)
 
         except requests.Timeout:
             logger.error("Sarvam API request timeout")
@@ -771,6 +774,64 @@ class SarvamTTSEngine:
             logger.error("Sarvam TTS playback error: %s", e)
             return False
 
+    def play_continuous_segments(self, segments, cancelled, *, on_audio_start=None, on_gap=None) -> bool:
+        """Feed a single device stream with bounded writes and cooperative cancellation."""
+        if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
+            return False
+        source = iter(segments)
+        first = next(source, None)
+        if first is None:
+            return True
+        if cancelled.is_set():
+            return False
+        stream = sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype="float32",
+                                 blocksize=480)
+        completed = False
+        started = False
+        previous_end = None
+        try:
+            with self._playback_lock:
+                if cancelled.is_set():
+                    return False
+                stream.start()
+                self._continuous_stream = stream
+            for waveform in chain((first,), source):
+                samples = np.asarray(waveform, dtype=np.float32)
+                if not samples.size or not np.any(samples):
+                    continue
+                cursor = 0
+                deadline = monotonic() + len(samples) / self.sample_rate + 2
+                while cursor < len(samples):
+                    if cancelled.is_set() or monotonic() >= deadline or not stream.active:
+                        return False
+                    size = min(480, len(samples) - cursor, stream.write_available)
+                    if size <= 0:
+                        cancelled.wait(0.005)
+                        continue
+                    now = monotonic()
+                    if cursor == 0 and previous_end is not None and on_gap is not None:
+                        on_gap(max(0, now - previous_end))
+                    stream.write(samples[cursor:cursor + size].reshape(-1, 1))
+                    if not started:
+                        started = True
+                        if on_audio_start is not None:
+                            on_audio_start()
+                    cursor += size
+                    previous_end = max(now, previous_end or now) + size / self.sample_rate
+            if cancelled.is_set():
+                return False
+            stream.stop()
+            completed = True
+            return True
+        finally:
+            with self._playback_lock:
+                self._continuous_stream = None
+            try:
+                if not completed and stream.active:
+                    stream.abort()
+            finally:
+                stream.close()
+
     def speak(
         self,
         text: str,
@@ -799,6 +860,8 @@ class SarvamTTSEngine:
         """Interrupt any pending synthesis/playback."""
         with self._playback_lock:
             self._playback_generation += 1
+            if self._continuous_stream is not None:
+                self._continuous_stream.abort()
             if AUDIO_PLAYBACK_AVAILABLE and sd is not None:
                 try:
                     sd.stop()

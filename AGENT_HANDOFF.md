@@ -1,5 +1,63 @@
 # FRIDAY Agent Handoff
 
+## Phase 5.3 — Streaming and Apple Silicon efficiency
+
+Phase 5.2 merged through PR #234 at
+`1ed13cdd74780c0420d44e7db12aa9951c226903`. Issue #231 is closed and the
+post-merge main workflow passed. The user approved personal listening at
+**85/100**. English 9, Hindi 8, Hinglish 9, naturalness 8, pronunciation 9,
+rhythm 9, emotion 8, synchronization 8, speed 8 and overall experience 9 (each
+out of 10). The Phase 4.6 **87/100** was a different conversation evaluation.
+
+The existing Simran stream previously blocked visible text when its speech
+queue filled behind serial synthesis and per-segment playback. Phase 5.3
+keeps provider text incremental, buffers up to 64 short speech segments,
+and publishes synthesized results to two ordered handoff slots. Synthesis
+defaults to one worker and supports up to two where provider capacity permits.
+A single output stream writes bounded PCM blocks and drains before microphone
+recovery. Empty or failed synthesis segments leave text visible and later
+audio playable. Provider or playback failure reasons are redacted.
+
+Groq remains first, Gemini second, and Ollama the local fallback. Groq uses
+a six-second operation timeout with SDK retries disabled. Gemini uses bounded
+connect/read timeouts and keeps the key out of the URL. Successful partial
+cloud output owns its turn. Diagnostics show the intended strategy separately
+from the provider that actually emitted output, including `LOCAL_OLLAMA`.
+Connectivity alone is not provider health. Gemini emits its current JSON
+response as a single chunk, and local Hindi quality remains model-dependent.
+
+A matched 12-turn synthetic benchmark used Phase 5.1 cases on the Apple
+Silicon host, with fake provider and playback timing. Median text completion
+moved from **619.52 to 37.06 ms** (p95 **639.03 to 38.86 ms**). Median first
+playback in the simulation moved from **28.48 to 22.32 ms**. Peak sampled RSS
+was **80.52 to 76.05 MiB**, measured process CPU time **0.219 to 0.218 s**,
+and peak OS threads **8 to 9**. Pending speech peaked at **10 to 27**. This
+benchmark isolates queue pressure and does not measure acoustic gaps, device
+latency or real provider performance. The prior live five-turn means were
+approximately 0.89 s to text and 1.88 s to audio after capture. The separate
+slow Ollama observation was approximately 22.71 s to text and 27.91 s to audio.
+
+Milestone tracking is in issue #235. The full isolated Python 3.11.13 suite
+collected **3,045** tests with **3,003 passed**, **42 skipped**, **0 failed**
+and **0 deselected** in **60.25 s**. Line coverage was **68.43%** and branch
+coverage **56.62%**. The skips are the existing optional model, WAV or
+live Ollama cases. Ruff, compileall, the static security gate, privacy scans
+and dependency audits passed locally.
+
+Phase 5.3 release status: **candidate, awaiting explicit personal approval**.
+The approved Simran voice, normalization, personality, memory and offline
+text-only policy remain in place. The VAD path records silence versus hard
+limit and does not expose enough evidence to distinguish early capture from
+recognition truncation in the reported case, so its thresholds were kept.
+Generic CPU/GPU/RAM questions can reach the model without enabling desktop
+or memory actions in conversation-test mode. Phase 5.4 has not started.
+
+Supervised listening check from the project checkout:
+
+```bash
+.venv/bin/python main.py --conversation-test --diagnostics --language auto
+```
+
 ## Phase 4.6 verified release
 
 Live personal acceptance was approved at **87/100**. The user verified
@@ -195,7 +253,7 @@ Subjective ratings (kept separate from actual performance measurements):
 - Prepare linked draft PR
 - No automatic merge
 
-## Phase 5.2 — Advanced Bilingual Synthesis and Natural Delivery (2026-12-09; in progress)
+## Phase 5.2 — Advanced Bilingual Synthesis and Natural Delivery (released)
 
 - **GitHub Issue:** #231
 - **Branch:** `feat/friday-phase-5.2-bilingual-synthesis` from main
