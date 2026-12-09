@@ -1,5 +1,45 @@
 # FRIDAY Roadmap
 
+## Current Phase 4 release status
+
+Phase 4.1 through 4.4 are released through merged PRs #219, #221, #224 and #226.
+Phase 4.5, custom human voice, remains deferred. Phase 4.6 remains unreleased.
+Live personal acceptance was approved at **87/100**. The user verified
+English, Hindi and Hinglish conversation, contextual follow-ups, cloud
+intelligence and continuous listening. The approved automatic online-first path
+uses Groq for primary intelligence, Gemini as secondary intelligence and local
+Ollama as the offline fallback. Voice recognition uses Groq
+`whisper-large-v3`. The single online speaking voice uses Sarvam
+`bulbul:v4-flash`, speaker `simran_enhi_customer`, profile
+`sarvam-simran` and pace **1.00×**. Context is bounded to the session.
+
+The user verified automatic fallback and recovery within one active session.
+After a network disconnect, keyboard input used local Ollama `qwen2.5:3b` and
+displayed text only. On reconnect, cloud transcription and spoken replies
+resumed without restarting FRIDAY. The user also verified that a spoken turn
+succeeded after a silent capture timed out.
+
+Diagnostics show configured and effective modes separately. Speech streaming
+skips punctuation-only input and continues after an empty audio segment. The
+full text stays visible, with successful segments played once in order.
+Conversation-test mode configures memory before app import and skips
+persistence. Canonical session, app and system-information handlers retain
+priority over fallback macOS routing.
+
+Automated verification used the project Python 3.11.13 virtual environment
+and the standard simulated macOS pytest isolation in a credential-free copy.
+Pytest collected **2,927** tests. **2,889 passed**, **0 failed**, **38 skipped**,
+**0 deselected**, in **60.45 seconds**. Ruff on `tests/` and compileall passed.
+
+Phase 4.6 remains unreleased pending review, green CI and manual merge of
+PR #227. The user confirmed revocation and replacement of the exposed Sarvam
+credential. Phase 5 remains frozen pending verification of the merged release.
+
+Phase 4 has 4 of 6 original milestones released (66.67%). A verified Phase 4.6
+release would bring it to 5 of 6 (83.33%) and complete the current online-first
+operational scope. The historical overall count stays at 20/75 (26.67%).
+Phase 5 remains frozen.
+
 ## Phase 1 — Core Intelligence (closed, conditional)
 - Merged PR #172/#174; main `f09d7fe` (will advance on H.1 merge). Conditional acceptance (physical voice avg 6.67/10). Milestone #2 closed.
 
@@ -374,3 +414,21 @@ not started; Phase 5 not started — stop for the user's 10–15 minute live con
 evaluation; PR #227 kept unmerged. The 75-counter is deliberately unchanged until Phase 4 is authorized
 and merged; this note documents the proposed Phase 4 scope separately so the historical 20/75
 accounting is never rewritten.
+
+## Phase 4 — Live Acceptance Failure Repair (PR #227 continued)
+
+**Trigger:** User rejected live acceptance despite passing automated tests (English 9/10, Hindi failed, Hinglish failed, Intelligence 4/10, Naturalness 5/10, Sync 4/10).
+
+**Root causes fixed:**
+1. **Intelligence routing** (`src/friday/cognition/model_selector.py`, `src/friday/brain.py`, `src/friday/app.py`): Removed forced Ollama from normal online-first launch. Groq preferred for authorized online conversation, Gemini secondary, Ollama offline fallback. ModelSelector now selects CLOUD strategy for online mode; `ask_friday_stream` prefers cloud when `prefer_cloud=True`. Added `ModelStrategy` to `ModelRequest` for explicit routing.
+2. **Multilingual STT** (`src/friday/audio/stt.py`, `src/friday/app.py`): Enabled Groq Whisper `whisper-large-v3` with `CLOUD_STT_AUTHORIZED=true`; `language_hint=auto` for per-utterance auto-detection; removed conversation_language pinning; confidence threshold lowered to 0.35 for Hindi/Hinglish; `STT_PROVIDER=groq` in .env.
+3. **TTS Simran voice** (`src/friday/audio/tts.py`, `src/friday/app.py`, `src/friday/audio/voice_router.py`): Sarvam Bulbul v4 Flash `simran_enhi_customer` across EN/HI/Hinglish; `speak_sarvam_multilingual` for sarvam-* profiles; `prepare_speech_text` removes markdown; language codes `en-IN`/`hi-IN`; audition_utility.py payload matched.
+4. **Synchronization** (`src/friday/app.py`): Fixed repeated "admin (speak or type):" prompts with `continue` statements; microphone lifecycle properly pauses during TTS and resumes; bounded recovery with `AudioLifecycle`.
+5. **Runtime diagnostics** (`src/friday/diagnostics.py`, `src/friday/app.py`, `src/friday/cli.py`): `--diagnostics` flag shows operating mode, LLM/STT/TTS providers, detected language, STT result, audio lifecycle state, first-text/first-audio latency; never exposes credentials or private data.
+6. **Tests** (`tests/test_repair_cli_acceptance.py`): All 15 tests pass; isolation tests 123 passed.
+
+**Environment (.env):** `LLM_PROVIDER=auto`, `ALLOW_CLOUD_FALLBACK=true`, `STT_PROVIDER=groq`, `CLOUD_STT_AUTHORIZED=true`, `GROQ_STT_MODEL=whisper-large-v3`, `TTS_PROVIDER=sarvam`, `CLOUD_TTS_AUTHORIZED=true`, `SARVAM_SPEAKER=simran_enhi_customer`.
+
+**Verification command:** `friday --diagnostics m` (online-first, microphone + spoken replies).
+
+**Status:** Ready for live acceptance. Phase 5 frozen.

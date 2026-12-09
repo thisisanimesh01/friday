@@ -41,9 +41,10 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 # Logical TTS backends understood by the registry. ``neural`` = Kokoro-82M ONNX
-# (approved Hinata path); ``native`` = macOS ``say`` fallback. Future adapters
-# (e.g. a custom human-voice backend) register under a new id here.
-KNOWN_BACKENDS: frozenset[str] = frozenset({"neural", "native"})
+# (approved Hinata path); ``native`` = macOS ``say`` fallback. ``sarvam`` = Sarvam
+# AI Bulbul v4 Flash online TTS. Future adapters (e.g. a custom human-voice backend)
+# register under a new id here.
+KNOWN_BACKENDS: frozenset[str] = frozenset({"neural", "native", "sarvam"})
 
 # Spoken languages a profile may declare. ``hinglish`` is Romanized Hindi; the
 # honest text fallback for Hinglish/mixed responses is routing behaviour and is
@@ -187,7 +188,8 @@ def backend_available(engine: str) -> bool:
 
     Lightweight capability probe only — it never imports the heavy backend or
     loads model weights. ``native`` requires the macOS ``say`` binary; ``neural``
-    requires the ``kokoro_onnx`` package to be importable.
+    requires the ``kokoro_onnx`` package to be importable; ``sarvam`` requires
+    network access and valid SARVAM_API_KEY.
     """
     engine = (engine or "").strip().lower()
     if engine == "native":
@@ -197,6 +199,11 @@ def backend_available(engine: str) -> bool:
             return importlib.util.find_spec("kokoro_onnx") is not None
         except (ImportError, ValueError):
             return False
+    if engine == "sarvam":
+        # Sarvam requires API key and online authorization
+        if not os.getenv("SARVAM_API_KEY"):
+            return False
+        return os.getenv("CLOUD_TTS_AUTHORIZED", "false").lower() in ("1", "true", "yes")
     return False
 
 
@@ -371,6 +378,69 @@ class VoiceRegistry:
                 supported_languages=["en", "hi", "hinglish"],
                 description="Temporary unified female voice (Libra-TTS Nina) across English/Hindi/Hinglish; rollback to Hinata.",
                 target_style="calm",
+                rollback_to="hinata",
+                is_custom=False,
+            )
+        )
+
+        # 4. sarvam-ishita: Sarvam AI Bulbul v4 Flash - Ishita (Hinglish customer care)
+        # Soft, warm, youthful female voice for natural Hinglish conversation
+        self.register(
+            VoiceProfile(
+                profile_id="sarvam-ishita",
+                display_name="Sarvam Ishita (Hinglish Customer Care)",
+                engine="sarvam",
+                backend="sarvam",
+                primary_voice="ishita_enhi_customer",
+                hindi_voice="ishita_enhi_customer",
+                speech_rate=200,
+                fallback_voice="Samantha",
+                volume=1.0,
+                supported_languages=["en", "hi", "hinglish"],
+                description="Sarvam Bulbul v4 Flash - Ishita: soft, warm, youthful female voice for natural Hinglish conversation.",
+                target_style="warm",
+                rollback_to="hinata",
+                is_custom=False,
+            )
+        )
+
+        # 5. sarvam-simran: Sarvam AI Bulbul v4 Flash - Simran (Hinglish customer care)
+        # Soft, warm, youthful female voice for natural Hinglish conversation
+        self.register(
+            VoiceProfile(
+                profile_id="sarvam-simran",
+                display_name="Sarvam Simran (Hinglish Customer Care)",
+                engine="sarvam",
+                backend="sarvam",
+                primary_voice="simran_enhi_customer",
+                hindi_voice="simran_enhi_customer",
+                speech_rate=200,
+                fallback_voice="Samantha",
+                volume=1.0,
+                supported_languages=["en", "hi", "hinglish"],
+                description="Sarvam Bulbul v4 Flash - Simran: soft, warm, youthful female voice for natural Hinglish conversation.",
+                target_style="warm",
+                rollback_to="hinata",
+                is_custom=False,
+            )
+        )
+
+        # 6. sarvam-ritu: Sarvam AI Bulbul v4 Flash - Ritu (Hindi customer care warm)
+        # Soft, warm, youthful female voice for Hindi and Hinglish conversation
+        self.register(
+            VoiceProfile(
+                profile_id="sarvam-ritu",
+                display_name="Sarvam Ritu (Hindi Customer Care Warm)",
+                engine="sarvam",
+                backend="sarvam",
+                primary_voice="ritu_hi_customer_warm",
+                hindi_voice="ritu_hi_customer_warm",
+                speech_rate=200,
+                fallback_voice="Samantha",
+                volume=1.0,
+                supported_languages=["en", "hi", "hinglish"],
+                description="Sarvam Bulbul v4 Flash - Ritu: soft, warm, youthful female voice for Hindi/Hinglish conversation.",
+                target_style="warm",
                 rollback_to="hinata",
                 is_custom=False,
             )

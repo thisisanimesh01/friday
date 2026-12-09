@@ -99,7 +99,7 @@ def test_voice_manager_neural_speech_execution():
     success = manager.speak("Test sentence", rate=200)
 
     assert success is True
-    mock_neural.speak.assert_called_once_with("Test sentence", speed=1.14, voice=None)
+    mock_neural.speak.assert_called_once_with("Test sentence", speed=1.14)
     mock_native.speak.assert_not_called()
 
 

@@ -28,6 +28,15 @@ class TurnKind(str, Enum):
     EXIT = "exit"         # terminate the session cleanly
 
 
+class ModelStrategy(str, Enum):
+    """The model execution strategy selected by the model_selector."""
+
+    DETERMINISTIC = "deterministic"
+    LOCAL_OLLAMA = "local_ollama"
+    CLOUD = "cloud"
+    LIMITATION = "limitation"
+
+
 @dataclass
 class UserInput:
     """A single user turn plus how it was captured."""
@@ -58,6 +67,8 @@ class ModelRequest:
     # entry point should apply the session default (English-only unless the
     # multilingual mode is explicitly enabled).
     language: Optional["object"] = None
+    # Model execution strategy selected by the unified model_selector (Phase 1.4).
+    strategy: Optional[ModelStrategy] = None
 
 
 @dataclass

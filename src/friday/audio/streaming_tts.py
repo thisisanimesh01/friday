@@ -3,8 +3,8 @@
 import logging
 import queue
 import threading
-from typing import Optional
 from collections.abc import Generator, Iterable
+from typing import Optional
 
 import numpy as np
 
@@ -40,7 +40,11 @@ class StreamingTTSCoordinator:
         self.tts = tts_engine or TTSEngine()
         self.playback = playback_manager or PlaybackManager(tts_engine=self.tts)
         self.profile = voice_profile or VoiceRegistry().get_profile()
-        self.segmenter = SpeechSegmenter(min_chars=min_segment_chars)
+        simran = getattr(self.tts, "engine_type", None) == "sarvam"
+        self.segmenter = SpeechSegmenter(
+            min_chars=min_segment_chars,
+            first_min_chars=12 if simran else None,
+        )
         self._cancelled = threading.Event()
         self._input_done = threading.Event()
         self._synthesis_done = threading.Event()
@@ -104,7 +108,7 @@ class StreamingTTSCoordinator:
                     success = self.tts.speak(segment, rate=rate)
                 if success is False:
                     self._record_output_failure(
-                        "playback failed for segment: " + repr(segment)
+                        "segment playback failed"
                     )
             except Exception as exc:
                 self._record_output_failure(
@@ -115,21 +119,25 @@ class StreamingTTSCoordinator:
     def _synthesize_worker(self) -> None:
         try:
             for segment, _ in self._items(self._queue, self._input_done):
-                try:
-                    samples = self.tts.synthesize_segment(segment)
-                    if samples is not None:
-                        self._enqueue(self._audio_queue, samples)
-                    else:
-                        self._record_output_failure(
-                            "segment synthesis returned no audio: " + repr(segment)
-                        )
-                except Exception as exc:
-                    self._record_output_failure(
-                        "synthesis exception: " + _exception_detail(exc)
-                    )
-                    logger.debug("Streaming speech synthesis failed.", exc_info=True)
+                samples = self._synthesize_segment(segment)
+                if samples is not None:
+                    self._enqueue(self._audio_queue, samples)
         finally:
             self._synthesis_done.set()
+
+    def _synthesize_segment(self, segment: str) -> np.ndarray | None:
+        if not any(character.isalnum() for character in segment):
+            return None
+        try:
+            samples = self.tts.synthesize_segment(segment)
+        except Exception as exc:
+            self._record_output_failure("synthesis exception: " + _exception_detail(exc))
+            logger.debug("Streaming speech synthesis failed.", exc_info=True)
+            return None
+        if samples is None or len(samples) == 0:
+            self._record_output_failure("segment synthesis returned no audio")
+            return None
+        return samples
 
     def _play_audio_worker(self) -> None:
         for samples in self._items(self._audio_queue, self._synthesis_done):
@@ -186,6 +194,7 @@ class StreamingTTSCoordinator:
         rate: int | None = None
         style_probe = ""
         finished = False
+        producer_errors: list[BaseException] = []
 
         def producer() -> None:
             nonlocal rate, style_probe
@@ -206,23 +215,17 @@ class StreamingTTSCoordinator:
                 if not self._cancelled.is_set():
                     for segment in self.segmenter.flush():
                         self._enqueue(segment_queue, (segment, self._raw_len(raw_parts), rate))
+            except BaseException as exc:
+                producer_errors.append(exc)
             finally:
                 self._input_done.set()
 
         def synthesizer() -> None:
             try:
-                for segment, raw_len, seg_rate in self._items(segment_queue, self._input_done):
-                    if seg_rate is not None:
-                        # ``synthesize_segment`` uses the approved voice speed; the
-                        # rate only matters for the non-stream fallback path.
-                        pass
-                    samples = self.tts.synthesize_segment(segment)
+                for segment, raw_len, _ in self._items(segment_queue, self._input_done):
+                    samples = self._synthesize_segment(segment)
                     if samples is not None:
                         self._enqueue(audio_queue, (samples, raw_len))
-                    else:
-                        self._record_output_failure(
-                            "segment synthesis returned no audio: " + repr(segment)
-                        )
             finally:
                 self._synthesis_done.set()
 
@@ -252,6 +255,8 @@ class StreamingTTSCoordinator:
                 remaining = self._raw_text(raw_parts)[emitted:]
                 if remaining:
                     yield remaining
+            if producer_errors:
+                raise producer_errors[0]
             finished = True
         finally:
             self._input_done.set()

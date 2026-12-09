@@ -136,15 +136,15 @@ def test_synthesize_long_text_under_new_limit():
     audio failures for typical long user responses. Increased to 1500 so that
     realistic conversation texts (up to ~80 words) always produce audio.
     """
-    from friday.audio.multilingual import MultilingualTTS, _MAX_SYNTH_CHARS
-    from friday.language_detection import Language
     from friday.audio.engines.neural import LibraTTSEngine
-    
+    from friday.audio.multilingual import MultilingualTTS
+    from friday.language_detection import Language
+
     # Skip if Libra engine not available
     engine = LibraTTSEngine()
     if not engine.is_available():
         pytest.skip("Libra engine not available in CI")
-    
+
     tts = MultilingualTTS()
     # 500-char response: well under the new limit
     s = tts.synthesize("Hello how are you doing today. I hope you are having a wonderful day today as well. Is there anything I can help you with?", Language.ENGLISH)
@@ -158,13 +158,13 @@ def test_synthesize_long_text_under_new_limit():
 
 def test_synthesize_text_at_old_boundary_now_works():
     """Phase 4.6.7: Text at the former 600-char boundary now synthesizes."""
-    from friday.audio.multilingual import MultilingualTTS
     from friday.audio.engines.neural import LibraTTSEngine
-    
+    from friday.audio.multilingual import MultilingualTTS
+
     engine = LibraTTSEngine()
     if not engine.is_available():
         pytest.skip("Libra engine not available in CI")
-    
+
     tts = MultilingualTTS()
     # Exactly 600 chars: should now work with the increased limit
     s = tts.synthesize("This response has exactly six hundred characters " * 20, Language.ENGLISH)
@@ -174,13 +174,13 @@ def test_synthesize_text_at_old_boundary_now_works():
 
 def test_synthesize_text_just_over_old_limit_now_works():
     """Phase 4.6.7: Text just over the old 601-char limit now synthesizes."""
-    from friday.audio.multilingual import MultilingualTTS
     from friday.audio.engines.neural import LibraTTSEngine
-    
+    from friday.audio.multilingual import MultilingualTTS
+
     engine = LibraTTSEngine()
     if not engine.is_available():
         pytest.skip("Libra engine not available in CI")
-    
+
     tts = MultilingualTTS()
     # 601 chars: should now work with the increased limit
     s = tts.synthesize("This response has six hundred and one characters " * 20, Language.ENGLISH)
@@ -190,13 +190,13 @@ def test_synthesize_text_just_over_old_limit_now_works():
 
 def test_synthesize_still_guards_beyond_new_limit():
     """Phase 4.6.7: Text beyond the new 1500-char limit is still properly blocked."""
-    from friday.audio.multilingual import MultilingualTTS
     from friday.audio.engines.neural import LibraTTSEngine
-    
+    from friday.audio.multilingual import MultilingualTTS
+
     engine = LibraTTSEngine()
     if not engine.is_available():
         pytest.skip("Libra engine not available in CI")
-    
+
     tts = MultilingualTTS()
     # 1501+ chars: should be blocked by the guard
     very_long = "This text is way too long for a single response " * 200

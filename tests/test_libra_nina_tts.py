@@ -25,8 +25,6 @@ except ModuleNotFoundError:
     sf = None
     HAS_SOUNDFILE = False
 
-import numpy as np
-import pytest
 
 from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
 from friday.audio.multilingual import (

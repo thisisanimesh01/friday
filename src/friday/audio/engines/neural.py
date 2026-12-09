@@ -505,3 +505,316 @@ class LibraTTSEngine:
             device="Apple Silicon ARM64 (MLX)",
             supported_languages=supported,
         )
+
+
+class SarvamTTSEngine:
+    """Online Neural TTS Engine using Sarvam AI Bulbul v4 Flash model.
+
+    Uses the Sarvam AI REST API for high-quality multilingual TTS.
+    Supports English (en-IN), Hindi (hi-IN), and Hinglish (code-mixed) with
+    200+ persona voices. Requires explicit cloud audio authorization.
+
+    Features:
+    - Female voices: ishita_enhi_customer, simran_enhi_customer, ritu_hi_customer_warm
+    - Natural, warm, conversational delivery
+    - Code-mixed Hinglish support (en-IN language code with mixed script)
+    - REST API with base64-encoded WAV response
+    - Explicit cloud authorization required (never transmits during offline/private/dry-run)
+    """
+
+    DEFAULT_MODEL = "bulbul:v4-flash"
+    API_URL = "https://api.sarvam.ai/text-to-speech"
+    SUPPORTED_LANGUAGES = ["en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "ta-IN", "te-IN", "od-IN"]
+
+    # Approved female speakers for FRIDAY (warm, natural, youthful)
+    APPROVED_SPEAKERS = {
+        "ishita_enhi_customer": "Ishita (Hinglish customer care)",
+        "simran_enhi_customer": "Simran (Hinglish customer care)",
+        "ritu_hi_customer_warm": "Ritu (Hindi customer care warm)",
+    }
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = DEFAULT_MODEL,
+        speaker: str = "ishita_enhi_customer",
+        language_code: str = "en-IN",
+        pace: float = 1.0,
+        pitch: float = 0.0,
+        loudness: float = 1.0,
+        ):
+        self.api_key = api_key or os.getenv("SARVAM_API_KEY")
+        self.model = model
+        self.speaker = speaker
+        self.language_code = language_code
+        self.pace = pace
+        self.pitch = pitch
+        self.loudness = loudness
+        self.sample_rate = 22050  # Sarvam default output sample rate
+        self._synthesis_lock = threading.Lock()
+        self._playback_lock = threading.Lock()
+        self._playback_generation = 0
+        self._last_error_category: Optional[str] = None
+
+    def get_last_error_category(self) -> Optional[str]:
+        """Return the error category from the last synthesis attempt."""
+        return self._last_error_category
+
+    def is_available(self) -> bool:
+        """Check consent and network policy before sending any synthesis text."""
+        from friday.runtime_mode import get_connectivity_status
+
+        authorized = os.getenv("CLOUD_TTS_AUTHORIZED", "").strip().lower() in {"1", "true", "yes"}
+        return bool(
+            authorized and self.api_key and self.speaker in self.APPROVED_SPEAKERS
+            and get_connectivity_status() not in {"blocked", "unavailable"}
+        )
+
+    def is_speaker_approved(self, speaker: str) -> bool:
+        """Check if a speaker is in the approved list."""
+        return speaker in self.APPROVED_SPEAKERS
+
+    def set_speaker(self, speaker: str) -> bool:
+        """Set speaker if approved."""
+        if speaker in self.APPROVED_SPEAKERS:
+            self.speaker = speaker
+            return True
+        return False
+
+    def synthesize(
+        self,
+        text: str,
+        speaker: Optional[str] = None,
+        language_code: Optional[str] = None,
+        pace: Optional[float] = None,
+        pitch: Optional[float] = None,
+        loudness: Optional[float] = None,
+    ) -> Optional[np.ndarray]:
+        """Synthesize text via Sarvam API and return float32 audio samples.
+
+        Returns None on failure (honest fallback). Never raises.
+        """
+        import base64
+
+        import requests
+
+        if not any(character.isalnum() for character in text):
+            return None
+
+        if not self.is_available():
+            logger.warning("Sarvam TTS not available: missing API key or unapproved speaker")
+            return None
+
+        target_speaker = speaker or self.speaker
+        if target_speaker not in self.APPROVED_SPEAKERS:
+            logger.warning("Speaker '%s' not approved for Sarvam TTS", target_speaker)
+            return None
+
+        target_lang = language_code or self.language_code
+        target_pace = pace if pace is not None else self.pace
+        target_pitch = pitch if pitch is not None else self.pitch
+        target_loudness = loudness if loudness is not None else self.loudness
+
+        headers = {
+            "api-subscription-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+
+        payload = {
+            "text": text,
+            "language_code": target_lang,
+            "model": self.model,
+            "speaker": target_speaker,
+            "pace": target_pace,
+            "pitch": target_pitch,
+            "loudness": target_loudness,
+        }
+
+        try:
+            with self._synthesis_lock:
+                self._last_error_category = None
+                response = requests.post(self.API_URL, headers=headers, json=payload, timeout=30)
+                if response.status_code != 200:
+                    logger.error("Sarvam API error %d", response.status_code)
+                    # Categorize common API errors
+                    if response.status_code == 401:
+                        error_category = "auth_failed"
+                    elif response.status_code == 429:
+                        error_category = "rate_limited"
+                    elif response.status_code >= 500:
+                        error_category = "server_error"
+                    elif response.status_code == 400:
+                        error_category = "bad_request"
+                    else:
+                        error_category = f"api_error_{response.status_code}"
+                    self._last_error_category = error_category
+                    logger.warning("Sarvam TTS error category: %s", error_category)
+                    return None
+
+                data = response.json()
+                audios = data.get("audios", [])
+                if not audios:
+                    logger.error("Sarvam API returned no audio")
+                    self._last_error_category = "no_audio_returned"
+                    logger.warning("Sarvam TTS error category: no_audio_returned")
+                    return None
+
+                # Decode base64 WAV audio
+                audio_b64 = audios[0]
+                audio_bytes = base64.b64decode(audio_b64)
+
+                # Parse WAV and convert to float32 numpy array
+                import io
+                import struct
+                import wave
+
+                with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+                    n_channels = wf.getnchannels()
+                    sampwidth = wf.getsampwidth()
+                    framerate = wf.getframerate()
+                    n_frames = wf.getnframes()
+                    frames = wf.readframes(n_frames)
+
+                # Convert to mono float32 at 24kHz for internal consistency
+                if sampwidth != 2:
+                    logger.error("Unexpected sample width: %d", sampwidth)
+                    self._last_error_category = "invalid_sample_width"
+                    logger.warning("Sarvam TTS error category: invalid_sample_width")
+                    return None
+
+                samples = struct.unpack(f"<{len(frames)//2}h", frames)
+                float_samples = np.array(samples, dtype=np.float32) / 32768.0
+
+                # Downmix to mono if stereo
+                if n_channels == 2:
+                    float_samples = float_samples.reshape(-1, 2).mean(axis=1)
+
+                # Resample to 24kHz if needed
+                if framerate != 24000:
+                    try:
+                        import scipy.signal
+                        float_samples = scipy.signal.resample(
+                            float_samples, int(len(float_samples) * 24000 / framerate)
+                        )
+                    except ImportError:
+                        # Fallback: linear interpolation using numpy
+                        ratio = 24000 / framerate
+                        new_length = int(len(float_samples) * ratio)
+                        old_indices = np.arange(len(float_samples))
+                        new_indices = np.arange(new_length) / ratio
+                        float_samples = np.interp(new_indices, old_indices, float_samples).astype(np.float32)
+
+                self.sample_rate = 24000
+                return float_samples.astype(np.float32)
+
+        except requests.Timeout:
+            logger.error("Sarvam API request timeout")
+            self._last_error_category = "timeout"
+            logger.warning("Sarvam TTS error category: timeout")
+            return None
+        except requests.ConnectionError:
+            logger.error("Sarvam API connection error")
+            self._last_error_category = "connection_failed"
+            logger.warning("Sarvam TTS error category: connection_failed")
+            return None
+        except requests.RequestException as e:
+            logger.error("Sarvam API network error: %s", type(e).__name__)
+            self._last_error_category = "network_error"
+            logger.warning("Sarvam TTS error category: network_error")
+            return None
+        except ImportError:
+            logger.error("scipy not available for resampling")
+            self._last_error_category = "missing_dependency"
+            logger.warning("Sarvam TTS error category: missing_dependency")
+            return None
+        except Exception as e:
+            logger.error("Sarvam TTS synthesis failed: %s", type(e).__name__)
+            self._last_error_category = "synthesis_failed"
+            logger.warning("Sarvam TTS error category: synthesis_failed")
+            return None
+
+    def play_samples(
+        self,
+        samples: np.ndarray,
+        *,
+        generation: int | None = None,
+        cancelled: threading.Event | None = None,
+        on_audio_start=None,
+    ) -> bool:
+        """Play a prepared Sarvam waveform through sounddevice."""
+        if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
+            logger.error("Sarvam TTS playback failed: sounddevice not available")
+            return False
+
+        samples = np.asarray(samples, dtype=np.float32)
+        if samples.size == 0 or not (samples != 0).any():
+            logger.error("Sarvam TTS playback refused: empty/silent waveform")
+            return False
+
+        try:
+            with self._playback_lock:
+                if (generation is not None and generation != self._playback_generation) or (
+                    cancelled is not None and cancelled.is_set()
+                ):
+                    return False
+                generation = self._playback_generation
+                sd.stop()
+                sd.play(samples, samplerate=self.sample_rate)
+                stream = sd.get_stream()
+                if stream is not None and stream.active and on_audio_start is not None:
+                    on_audio_start()
+            while stream is not None and stream.active:
+                sd.sleep(20)
+            with self._playback_lock:
+                return generation == self._playback_generation
+        except Exception as e:
+            logger.error("Sarvam TTS playback error: %s", e)
+            return False
+
+    def speak(
+        self,
+        text: str,
+        speaker: Optional[str] = None,
+        language_code: Optional[str] = None,
+        pace: Optional[float] = None,
+        pitch: Optional[float] = None,
+        loudness: Optional[float] = None,
+    ) -> bool:
+        """Synthesize and play text via Sarvam TTS."""
+        with self._playback_lock:
+            generation = self._playback_generation
+        samples = self.synthesize(
+            text,
+            speaker=speaker,
+            language_code=language_code,
+            pace=pace,
+            pitch=pitch,
+            loudness=loudness,
+        )
+        if samples is None:
+            return False
+        return self.play_samples(samples, generation=generation)
+
+    def stop(self) -> None:
+        """Interrupt any pending synthesis/playback."""
+        with self._playback_lock:
+            self._playback_generation += 1
+            if AUDIO_PLAYBACK_AVAILABLE and sd is not None:
+                try:
+                    sd.stop()
+                except Exception:
+                    pass
+
+    def get_info(self) -> NeuralVoiceInfo:
+        """Return engine status metadata."""
+        return NeuralVoiceInfo(
+            engine_name="Sarvam AI Bulbul v4 Flash (Online)",
+            model_name=self.model,
+            model_path="cloud",
+            voices_path="cloud",
+            voice_vector_path="cloud",
+            is_available=self.is_available(),
+            sample_rate=self.sample_rate,
+            device="Cloud (Sarvam AI API)",
+            supported_languages=self.SUPPORTED_LANGUAGES,
+        )

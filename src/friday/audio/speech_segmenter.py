@@ -8,8 +8,10 @@ class SpeechSegmenter:
 
     _sentence_ending = re.compile(r"[.!?।\n]+")
 
-    def __init__(self, min_chars: int = 25, max_chars: int = 250):
+    def __init__(self, min_chars: int = 25, max_chars: int = 250, *,
+                 first_min_chars: int | None = None):
         self.min_chars = min_chars
+        self.first_min_chars = first_min_chars or min_chars
         self.max_chars = max(1, max_chars)
         self.reset()
 
@@ -43,17 +45,22 @@ class SpeechSegmenter:
                 if end == len(self._buffer) or self._buffer[end].isdigit():
                     continue
             candidate = self._buffer[consumed:end].strip()
-            if len(candidate) >= self.min_chars:
+            minimum = self.min_chars if self._emitted else self.first_min_chars
+            if len(candidate) >= minimum:
+                self._emitted = True
                 segments.append(candidate)
                 consumed = end
         self._buffer = self._buffer[consumed:]
 
         while len(self._buffer) >= self.max_chars:
-            split = self._buffer.rfind(" ", 1, self.max_chars + 1)
+            clause = max(self._buffer.rfind(mark, self.max_chars // 2, self.max_chars)
+                         for mark in (",", ";", ":"))
+            split = clause + 1 if clause >= 0 else self._buffer.rfind(" ", 1, self.max_chars + 1)
             if split < 0:
                 split = self.max_chars
             segment = self._buffer[:split].strip()
             if segment:
+                self._emitted = True
                 segments.append(segment)
             self._buffer = self._buffer[split:].lstrip()
         return segments
@@ -69,5 +76,6 @@ class SpeechSegmenter:
 
     def reset(self) -> None:
         self._buffer = ""
+        self._emitted = False
         self._trailing_ticks = ""
         self._in_code = False

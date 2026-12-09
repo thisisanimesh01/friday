@@ -3,6 +3,7 @@
 Coordinates:
 - Primary Neural TTS backend (Kokoro-82M with Hinata neural voice vector).
 - Secondary Neural TTS backend (Libra-TTS MLX with Libra-Nina voice).
+- Online Neural TTS backend (Sarvam AI Bulbul v4 Flash).
 - Native macOS fallback backend (explicitly logged when active, never silent).
 - Voice enumeration, switching, and configuration inspection.
 - Audio synthesis with custom voice vector conditioning and emotional tuning.
@@ -16,7 +17,12 @@ from pathlib import Path
 from typing import Optional
 
 from friday.audio.engines.native import NativeTTSEngine, Voice
-from friday.audio.engines.neural import LIBRA_MODEL_DIR, LibraTTSEngine, NeuralTTSEngine
+from friday.audio.engines.neural import (
+    LIBRA_MODEL_DIR,
+    LibraTTSEngine,
+    NeuralTTSEngine,
+    SarvamTTSEngine,
+)
 from friday.audio.voice_profile import VoiceRegistry
 
 logger = logging.getLogger(__name__)
@@ -64,6 +70,10 @@ class VoiceManager:
         # Kokoro/Hinata assets and never reads the home voices/ directory.
         self.neural_libra_nina = LibraTTSEngine(model_dir=LIBRA_MODEL_DIR)
 
+        # Sarvam online neural engine (female voices for EN/HI/Hinglish)
+        # Requires SARVAM_API_KEY and explicit cloud authorization.
+        self.neural_sarvam = SarvamTTSEngine()
+
         self.native = native_engine or NativeTTSEngine()
         self.registry = profile_registry or VoiceRegistry()
         self.allow_native_fallback = allow_native_fallback
@@ -76,6 +86,7 @@ class VoiceManager:
         self._neural_engines: dict[str, object] = {
             "hinata": self.neural_hinata,
             "libra-nina": self.neural_libra_nina,
+            "sarvam": self.neural_sarvam,
         }
 
         # Default neural engine is hinata (existing behaviour)
@@ -84,7 +95,9 @@ class VoiceManager:
     @property
     def is_neural_ready(self) -> bool:
         """Return True if any neural TTS model and weights are ready."""
-        return self.neural_hinata.is_available() or self.neural_libra_nina.is_available()
+        return (self.neural_hinata.is_available()
+                or self.neural_libra_nina.is_available()
+                or self.neural_sarvam.is_available())
 
     def _neural_engine_for_voice(self, voice: Optional[str]) -> object:
         """Return the neural engine instance for the given voice profile."""
@@ -170,7 +183,7 @@ class VoiceManager:
 
         with self._speech_lock:
             generation = self._speech_generation
-        success = neural_engine.speak(text, speed=target_speed, voice=voice)
+        success = neural_engine.speak(text, speed=target_speed)
         if not success:
             with self._speech_lock:
                 if generation != self._speech_generation:
@@ -202,6 +215,11 @@ class VoiceManager:
                 name="libra-nina",
                 locale="en_US",
                 example="Hello! I am Friday, your unified multilingual assistant.",
+            ),
+            Voice(
+                name="sarvam",
+                locale="en_IN",
+                example="Hello! I am Friday, speaking with Sarvam AI.",
             ),
         ]
         voices.extend(self.native.list_voices())

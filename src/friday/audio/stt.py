@@ -1,7 +1,10 @@
-"""Local Speech-to-Text (STT) interface and Whisper engine integration.
+"""Local and Online Speech-to-Text (STT) interface and Whisper engine integration.
 
 Supports local transcription using whisper.cpp (CLI/dylib) or faster-whisper/whisper,
 processing 16kHz mono PCM16 audio without cloud transmission.
+
+Online STT: Groq Whisper API (whisper-large-v3-turbo, whisper-large-v3) for
+English, Hindi, and Hinglish with explicit cloud audio authorization.
 """
 
 import logging
@@ -14,8 +17,11 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
+import requests
+
 from friday.audio.processing import pcm16_to_wav_bytes
 from friday.logger import get_logger
+from friday.runtime_mode import external_network_allowed
 
 logger = get_logger("STT")
 
@@ -294,6 +300,184 @@ class WhisperEngine:
                 os.unlink(tmp_path)
 
 
+class GroqSTTEngine:
+    """Online Speech-to-Text using Groq Whisper API.
+
+    Primary model: whisper-large-v3-turbo
+    Optional accuracy alternative: whisper-large-v3
+    Supports English, Hindi, and natural Hinglish.
+    Requires explicit cloud audio authorization (CLOUD_STT_AUTHORIZED=true).
+    Never transmits microphone audio during offline, private, or dry-run sessions.
+    """
+
+    DEFAULT_MODEL = "whisper-large-v3-turbo"
+    ACCURACY_MODEL = "whisper-large-v3"
+    API_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+    SUPPORTED_LANGUAGES = ["en", "hi", "auto"]
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = DEFAULT_MODEL,
+        language: str = "auto",
+        temperature: float = 0.0,
+    ):
+        self.api_key = api_key or os.getenv("GROQ_API")
+        self.model = model or os.getenv("GROQ_STT_MODEL", self.DEFAULT_MODEL)
+        self.language = language or os.getenv("GROQ_STT_LANGUAGE", "auto")
+        self.temperature = temperature
+        self._available = self._check_availability()
+
+    def _check_availability(self) -> bool:
+        """Check if Groq API key is available and network is allowed."""
+        if not self.api_key:
+            return False
+        # Online STT requires explicit authorization
+        return os.getenv("CLOUD_STT_AUTHORIZED", "false").lower() in ("1", "true", "yes")
+
+    def is_available(self) -> bool:
+        """Return True if online STT is configured and authorized."""
+        from friday.runtime_mode import get_connectivity_status
+
+        if not external_network_allowed() or get_connectivity_status() == "unavailable":
+            return False
+        return self._check_availability()
+
+    def prewarm(self) -> None:
+        """No local model to prewarm for online STT."""
+        pass
+
+    def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000,
+                         language_hint: str | None = None) -> TranscriptionResult:
+        """Transcribe raw 16kHz mono PCM16 bytes via Groq Whisper API."""
+        if not pcm_bytes or sample_rate <= 0:
+            return TranscriptionResult(text="", language=self.language, duration_s=0.0)
+
+        duration = len(pcm_bytes) / (sample_rate * 2)
+
+        if not self.is_available():
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                confidence=0.0,
+                error="Online STT not authorized or network unavailable. Set CLOUD_STT_AUTHORIZED=true and ensure GROQ_API is configured.",
+            )
+
+        # Convert PCM16 to WAV bytes
+        wav_data = pcm16_to_wav_bytes(pcm_bytes, sample_rate=sample_rate)
+
+        # Prepare multipart form data
+        files = {
+            "file": ("audio.wav", wav_data, "audio/wav"),
+            "model": (None, self.model),
+            "temperature": (None, str(self.temperature)),
+            "response_format": (None, "verbose_json"),
+        }
+        # Use language_hint if provided, otherwise fall back to configured language
+        # For auto-detection, omit the language parameter entirely
+        effective_language = language_hint if language_hint is not None else self.language
+        if effective_language and effective_language != "auto":
+            files["language"] = (None, effective_language)
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+        }
+
+        try:
+            response = requests.post(self.API_URL, headers=headers, files=files, timeout=30)
+            if response.status_code != 200:
+                logger.error("Groq STT API error %d", response.status_code)
+                # Categorize common API errors
+                if response.status_code == 401:
+                    error_category = "auth_failed"
+                elif response.status_code == 429:
+                    error_category = "rate_limited"
+                elif response.status_code >= 500:
+                    error_category = "server_error"
+                elif response.status_code == 400:
+                    error_category = "bad_request"
+                else:
+                    error_category = f"api_error_{response.status_code}"
+                return TranscriptionResult(
+                    text="",
+                    language=self.language,
+                    duration_s=round(duration, 2),
+                    confidence=0.0,
+                    error=error_category,
+                )
+
+            data = response.json()
+            text = data.get("text", "").strip()
+            detected_lang = data.get("language", self.language)
+
+            # Calculate confidence from segments if available
+            confidence = 1.0
+            segments = data.get("segments", [])
+            if segments:
+                import math
+                logprobs = [seg.get("avg_logprob", 0.0) for seg in segments]
+                if logprobs:
+                    confidence = max(0.0, min(1.0, math.exp(sum(logprobs) / len(logprobs))))
+
+            from friday.audio.multilingual import romanized_to_devanagari, script_of
+            from friday.language_detection import Language, detect_language
+
+            code_switched = script_of(text) == "mixed"
+            if not code_switched and detect_language(text).language == Language.HINGLISH:
+                native_script, _ = romanized_to_devanagari(text)
+                code_switched = script_of(native_script) == "mixed"
+
+            # Low confidence handling - use a lower threshold for multilingual
+            error = "low_confidence" if (text and confidence < 0.35) else None
+
+            return TranscriptionResult(
+                text=text,
+                language=detected_lang,
+                duration_s=round(duration, 2),
+                confidence=confidence,
+                error=error,
+                code_switched=code_switched,
+            )
+
+        except requests.Timeout:
+            logger.error("Groq STT request timeout")
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                confidence=0.0,
+                error="timeout",
+            )
+        except requests.ConnectionError:
+            logger.error("Groq STT connection error")
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                confidence=0.0,
+                error="connection_failed",
+            )
+        except requests.RequestException as e:
+            logger.error("Groq STT network error: %s", type(e).__name__)
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                confidence=0.0,
+                error="network_error",
+            )
+        except Exception as e:
+            logger.error("Groq STT failed: %s", type(e).__name__)
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                confidence=0.0,
+                error="transcription_failed",
+            )
+
+
 class SherpaSTTEngine:
     """Hindi/Indic speech recognition via sherpa-onnx (AI4Bharat IndicConformer).
 
@@ -457,7 +641,7 @@ class MultilingualSTTEngine(WhisperEngine):
         )
 
 
-def make_stt_engine(preferred: str | None = None):
+def make_stt_engine(preferred: str | None = None, *, cloud_only: bool = False):
     """Return the session's single STT engine for the active language mode.
 
     An explicit ``"auto"``/``None`` preference (the CLI default) reaches the
@@ -465,10 +649,24 @@ def make_stt_engine(preferred: str | None = None):
     :class:`MultilingualSTTEngine` (faster-whisper, auto language) is used,
     falling back to the sherpa-onnx IndicConformer Hindi engine, then to
     Whisper base. An explicit ``"en"`` keeps the approved English-only base
-    engine. Only one engine is constructed per session (no per-turn model
-    loading).
+    engine.
+
+    Online STT (Groq Whisper) is selected via STT_PROVIDER=groq environment
+    variable and requires CLOUD_STT_AUTHORIZED=true and valid GROQ_API key.
+    Only one engine is constructed per session (no per-turn model loading).
     """
     from friday.language_config import is_multilingual_enabled
+
+    # Check for explicit online STT provider
+    stt_provider = os.getenv("STT_PROVIDER", "local").lower()
+    if stt_provider == "groq":
+        engine = GroqSTTEngine(
+            model=os.getenv("GROQ_STT_MODEL", GroqSTTEngine.ACCURACY_MODEL),
+            language=preferred or "auto",
+        )
+        if cloud_only or engine.is_available():
+            return engine
+        logger.warning("Groq STT requested but not available; falling back to local")
 
     pref = (preferred or "auto").strip()
     if pref in ("", "auto") or is_multilingual_enabled():

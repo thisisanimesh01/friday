@@ -18,12 +18,12 @@ def test_whisper_engine_unconfigured_returns_empty_text_with_error():
     assert "Local STT engine not configured" in res.error
 
 
-def test_startup_animation_clears_line_before_online_message():
+def test_startup_animation_clears_line_before_ready_message():
     app_path = os.path.join(os.path.dirname(__file__), "..", "src", "friday", "app.py")
     with open(app_path, "r", encoding="utf-8") as f:
         src = f.read()
     assert 'print("\\r\\033[2K", end="", flush=True)' in src
-    assert 'print("friday is online!", flush=True)' in src
+    assert 'print("Friday is ready.", flush=True)' in src
 
 
 def test_direct_memory_recall_does_not_intercept_system_queries(monkeypatch, tmp_path):

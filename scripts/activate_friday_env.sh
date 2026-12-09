@@ -10,14 +10,19 @@
 # It only sets environment variables and PATH for the current shell. It never
 # prints, copies, or publishes authentication tokens.
 
-# Resolve the repository root (this script lives in scripts/).
-_FRIDAY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-
-# Shared, repaired virtual environment (do not modify global Python).
-if [ -x "$HOME/Desktop/project/venv/bin/python" ]; then
-    export VIRTUAL_ENV="$HOME/Desktop/project/venv"
-    export PATH="$VIRTUAL_ENV/bin:$PATH"
+# Resolve this file when sourced from Bash or Zsh.
+if [ -n "${ZSH_VERSION:-}" ]; then
+    _FRIDAY_SCRIPT="${(%):-%x}"
+else
+    _FRIDAY_SCRIPT="${BASH_SOURCE[0]}"
 fi
+_FRIDAY_ROOT="$(cd "$(dirname "$_FRIDAY_SCRIPT")/.." && pwd)"
+
+if [ ! -x "$_FRIDAY_ROOT/.venv/bin/python" ]; then
+    echo "FRIDAY project .venv interpreter is unavailable" >&2
+    return 1
+fi
+. "$_FRIDAY_ROOT/.venv/bin/activate"
 
 # Project-local Hugging Face storage (tokens, cache, models) — never global.
 export HF_HOME="$_FRIDAY_ROOT/.local/huggingface"
@@ -28,4 +33,4 @@ mkdir -p "$HF_HUB_CACHE"
 # Keep experimental model downloads/caches inside the project-local tree.
 export PIP_CACHE_DIR="$_FRIDAY_ROOT/.local/pip-cache"
 
-echo "FRIDAY env ready: python=$(python --version 2>&1 | awk '{print $2}') HF_HOME=$_FRIDAY_ROOT/.local/huggingface"
+echo "FRIDAY env ready: python=$(command "$_FRIDAY_ROOT/.venv/bin/python" -V) HF_HOME=$_FRIDAY_ROOT/.local/huggingface"

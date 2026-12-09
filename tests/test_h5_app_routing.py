@@ -34,7 +34,7 @@ def test_offline_local_app_still_launches(monkeypatch):
     monkeypatch.setenv("FRIDAY_MODE", "offline")
     called = {}
 
-    def _fake_route(text):
+    def _fake_route(text, *, dry_run=False):
         called["text"] = text
         return True, "RESULT"
 
@@ -48,7 +48,7 @@ def test_offline_local_app_still_launches(monkeypatch):
 
 def test_unknown_target_clarifies(monkeypatch):
     monkeypatch.setenv("FRIDAY_MODE", "offline")
-    monkeypatch.setattr(_app, "route_macos_intent", lambda _t: (False, None))
+    monkeypatch.setattr(_app, "route_macos_intent", lambda _t, **_kwargs: (False, None))
     # Unknown target reaches the launcher with no match -> honest clarification.
     msg = get_core()._launch_app("zzzznotanapp")
     assert "which app" in msg.lower() or "किस ऐप" in msg

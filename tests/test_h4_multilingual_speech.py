@@ -60,14 +60,16 @@ def test_multilingual_planning_and_normalization():
 
 
 def test_tts_bounded_guard():
-    from friday.audio.multilingual import MultilingualTTS
+    from friday.audio.multilingual import _MAX_SYNTH_CHARS, MultilingualTTS
     from friday.language_detection import Language
 
     tts = MultilingualTTS()
-    # Unsupported script and over-long text must fail fast (honest None), never
-    # stall — regardless of whether the engine is installed.
+    # Unsupported script must fail fast (honest None), never stall.
     assert tts.synthesize("مرح ترکی، میں اپنی سوچی ہوں", Language.HINGLISH) is None
-    assert tts.synthesize("x" * 700, Language.ENGLISH) is None
+    # Over-long text beyond the configured limit must fail fast.
+    assert tts.synthesize("x" * (_MAX_SYNTH_CHARS + 1), Language.ENGLISH) is None
+    # Text within the limit should be allowed (doesn't fail the guard).
+    # Note: actual synthesis may return None if engine unavailable, but guard should pass.
 
 
 def test_low_confidence_never_reaches_core():

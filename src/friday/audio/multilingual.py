@@ -90,6 +90,7 @@ _ROMANIZED_HI: dict[str, str] = {
     "din": "दिन", "raat": "रात", "subah": "सुबह", "shaam": "शाम",
     "mausam": "मौसम", "ghar": "घर", "kaam": "काम", "pani": "पानी",
     "paani": "पानी", "khana": "खाना", "kitaab": "किताब", "kitab": "किताब",
+    "samjhao": "समझाओ", "samjhaao": "समझाओ",
     "banao": "बनाओ", "batao": "बताओ", "bata": "बता", "karo": "करो",
     "karna": "करना", "kiya": "किया", "hua": "हुआ", "hui": "हुई",
     "raha": "रहा", "rahi": "रही", "gaya": "गया", "gayi": "गई",
@@ -340,7 +341,9 @@ def expand_abbrev(text: str) -> str:
     return out
 
 
-def romanized_to_devanagari(text: str) -> tuple[str, int]:
+def romanized_to_devanagari(
+    text: str, *, preserve_ambiguous: bool = False
+) -> tuple[str, int]:
     """Return ``(text, replacements)`` with Romanized Hindi words mapped to
     Devanagari for *speech only*. Latin words that are not in the bounded
     lexicon are left untouched."""
@@ -350,8 +353,12 @@ def romanized_to_devanagari(text: str) -> tuple[str, int]:
 
     def _sub(match: re.Match[str]) -> str:
         nonlocal count
+        word = match.group(1).casefold()
+        if preserve_ambiguous and (word in {"main", "mat", "par", "ya", "ho"}
+                                   or match.group(1).isupper()):
+            return match.group(1)
         count += 1
-        return _ROMANIZED_HI[match.group(1).casefold()]
+        return _ROMANIZED_HI[word]
 
     return _ROMANIZED_RE.sub(_sub, text), count
 
