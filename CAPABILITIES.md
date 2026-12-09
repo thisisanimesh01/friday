@@ -1,6 +1,6 @@
 # FRIDAY Capabilities
 
-## Phase 4.6 release candidate
+## Phase 4.6 verified release
 
 Live personal acceptance was approved at **87/100**. The user verified
 English, Hindi and Hinglish conversation, contextual follow-ups, cloud
@@ -39,10 +39,21 @@ and the standard simulated macOS pytest isolation in a credential-free copy.
 Pytest collected **2,927** tests. **2,889 passed**, **0 failed**, **38 skipped**,
 **0 deselected**, in **60.45 seconds**. Ruff on `tests/` and compileall passed.
 
-Phase 4.6 remains unreleased pending review, green CI and manual merge of
-PR #228. It replaces PR #227, which GitHub could not reopen. The user confirmed
-revocation and replacement of the exposed Sarvam credential. Phase 5 remains
-frozen pending verification of the merged release.
+Phase 4.6 was manually merged through [PR #228](https://github.com/thisisanimesh01/friday/pull/228)
+on 2026-12-09. The merged main commit is
+`51f517d412a2f565851b4df8e6069458f08cf6a3` and its tracked tree matches
+the approved PR head. The [main push CI run](https://github.com/thisisanimesh01/friday/actions/runs/48341816053)
+passed Ruff Lint, Python Syntax and Pytest on the merge commit. Phase 4 is
+operationally complete for the approved online-first scope with **5 of 6
+milestones released (83.33%)**. Phase 4.5 custom offline human voice remains
+deferred. Historical project accounting remains **20/75 (26.67%)**.
+
+The installed `friday` launcher reported version 2.1.0, resolved the merged
+checkout through its Python 3.11.13 venv and parsed `friday --diagnostics m`.
+The help and version smoke checks ran without credentials or live I/O. A
+credential-free copy of merged main passed **51/51** entrypoint, streaming and
+voice lifecycle tests in **13.71 seconds** with simulated I/O. Live acceptance
+remains **87/100** and is based on the user's supervised session.
 
 Established phases and milestones, completion status, practical capability, example command,
 expected result, and limitations. Each capability is tagged **verified** (real evidence),
@@ -50,7 +61,7 @@ expected result, and limitations. Each capability is tagged **verified** (real e
 approval or authorization), or **deferred** (explicitly deferred, not started).
 
 The 75-milestone counter is preserved at 20/75 (Phase 1 + H.1–H.5 = 1–10; Phase 2 = 11–15;
-Phase 3 = 16–20). Phase 4 is tracked separately and not counted until authorized and merged.
+Phase 3 = 16–20). Phase 4 release progress is tracked separately from this historical counter.
 Custom human-voice training is deferred; Phase 5 is not started.
 
 ---
@@ -249,11 +260,69 @@ Custom human-voice training is deferred; Phase 5 is not started.
 
 ---
 
-## Phase 5 (not started)
+## Phase 5.1 — Voice Quality Baseline and Acceptance Framework (complete, verification passed)
 
-- **Status:** not started; explicitly not begun.
-- **Capability:** none.
-- **Tag:** **deferred** (per instruction: do not start Phase 5).
+- **Status:** implementation complete, all verification passed; GitHub issue #229; branch `feat/friday-phase-5.1-voice-quality-baseline`
+- **Capability:** reproducible voice-quality and performance baseline for the released FRIDAY architecture (Simran 1.00× profile) before implementing advanced speech improvements
+- **Example:** run `PYTHONPATH=src .venv/bin/python -m pytest tests/test_phase_5_1_baseline.py -v` to execute baseline tests
+- **Expected result:** all 43 tests pass; synthetic evaluation cases, measurement framework, and acceptance criteria validated
+- **Limitations:** baseline establishment only — no synthesis or streaming changes; targets provisional pending user approval. Tag: **verified** (tests), **simulated** (measurements), **pending** (user approval of targets).
+
+### Corrected Baseline (Phase 4.6 personal acceptance 87/100)
+
+Subjective ratings (kept separate from actual performance measurements):
+- English recognition: 9/10
+- Hindi recognition: 9/10
+- Hinglish recognition: 9/10
+- Intelligence: 7/10
+- Voice naturalness: 8/10
+- Response speed: 8/10
+- Synchronization: 7/10
+- Continuous listening: 8/10
+- Context understanding: 7/10
+- Overall experience: 8/10
+
+### Proposed Phase 5 Targets (subject to personal user approval)
+
+- English, Hindi and Hinglish recognition: 9/10 each.
+- Intelligence: at least 9/10.
+- Voice naturalness: 9/10.
+- Response speed: at least 9/10.
+- Synchronization: 9/10.
+- Continuous listening: at least 9/10.
+- Context understanding: at least 9/10.
+- Overall experience: at least 9/10.
+
+### Deliverables
+
+1. **Frozen Approved Voice Configuration** — Sarvam bulbul:v4-flash, speaker `simran_enhi_customer`, profile `sarvam-simran`, pace 1.00×; Groq whisper-large-v3 STT; existing online-first routing; Ollama offline fallback.
+
+2. **Synthetic Evaluation Cases** (`src/friday/audio/baseline.py`) — 36 reusable cases across 12 categories: English greetings/conversation, Hindi Devanagari, Roman Hindi, Hinglish code-switching, technical English in Hindi, short/long responses, questions/numbers/punctuation, calm emotional, sentence segmentation, empty segments/recovery. Synthetic text only.
+
+3. **Baseline Measurement Framework** (`src/friday/audio/baseline.py`) — 11 measurement types (naturalness, pronunciation, prosody, voice consistency, first-text/audio latency, text/audio sync, playback continuity, audio queue size, CPU/memory, stream cleanup/recovery); three sources (ACTUAL, SIMULATED, PROPOSED_TARGET); `BaselineSession` and `run_full_baseline_session()`.
+
+4. **Acceptance Framework** (`src/friday/audio/baseline.py`) — 10 measurable criteria with proposed targets: English/Hindi/Hinglish recognition 9/10, intelligence ≥9/10 (baseline 7/10), naturalness ≥9/10 (baseline 8/10), response speed ≥9/10 (baseline 8/10), sync ≥9/10 (baseline 7/10), continuous listening ≥9/10 (baseline 8/10), context understanding ≥9/10 (baseline 7/10), overall experience ≥9/10 (baseline 8/10). All provisional.
+
+5. **Regression Tests** (`tests/test_phase_5_1_baseline.py`) — 43 tests: synthetic cases, measurements, acceptance evaluation, safe commands, measurement source distinction, real synthesis integration (when available).
+
+6. **Safe Evaluation Commands** — documented in baseline module; all use project venv; no dangerous operations.
+
+### Verification
+- All 43 baseline tests pass
+- Ruff lint clean on new files
+- Compile check clean
+- Related TTS/voice routing tests pass (114 tests)
+
+---
+
+## Phase 5 — Human-like Hinglish speech (deferred)
+
+Future improvements include tighter text/audio synchronization (7/10),
+lower speech latency on slow or empty provider segments, more natural Hindi
+word choice and Hinglish prosody, more reliable language classification and
+Hindi farewells, and explicit session-only recall that remains isolated from
+persistent memory and desktop actions. Phase 4 development is closed.
+The milestone sequence and acceptance gates are in [ROADMAP.md](ROADMAP.md). Phase 5 requires explicit authorization and has not started.
 
 ---
 
