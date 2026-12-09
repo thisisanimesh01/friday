@@ -27,16 +27,19 @@ import datetime
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 import uuid
 import zipfile
-from xml.etree import ElementTree
 from dataclasses import asdict, dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+from xml.etree.ElementTree import ParseError
+
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 from friday.logger import get_logger
 from friday.security.privacy_guard import (
@@ -158,7 +161,7 @@ def get_pdf_extract_helper_path() -> Path:
     if swift_src.exists():
         bin_dir.mkdir(parents=True, exist_ok=True)
         try:
-            swiftc_bin = shutil.which("swiftc") or "/usr/bin/swiftc"
+            swiftc_bin = "/usr/bin/swiftc"
             subprocess.run(
                 [swiftc_bin, "-O", str(swift_src), "-o", str(bin_path)],
                 check=True,
@@ -295,10 +298,10 @@ def _read_docx(path: Path) -> tuple[str, list[list[str]]]:
         if member.file_size > limit:
             raise ValueError("DOCX text exceeds the analysis size limit.")
         with archive.open(member) as stream:
-            xml = stream.read(limit + 1).decode("utf-8-sig")
-    if len(xml) > limit or re.search(r"<!\s*(?:DOCTYPE|ENTITY)", xml, re.IGNORECASE):
-        raise ValueError("DOCX markup is not supported for safe analysis.")
-    root = ElementTree.fromstring(xml)
+            xml = stream.read(limit + 1)
+    if len(xml) > limit:
+        raise ValueError("DOCX text exceeds the analysis size limit.")
+    root = ElementTree.fromstring(xml, forbid_dtd=True)
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     body = root.find(f"{ns}body")
     if body is None:
@@ -403,7 +406,7 @@ def process_document(
     elif ext == ".docx":
         try:
             content, rows = _read_docx(valid_path)
-        except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, ElementTree.ParseError):
+        except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, ParseError, DefusedXmlException):
             return DocumentAnalysisResult(
                 status="failed", file_name=valid_path.name, file_type=ext,
                 page_count=0, pages=[], full_text="", error="Could not read the DOCX document.",
@@ -734,22 +737,29 @@ def create_synthetic_pdf(
     workspace_dir = get_workspace_path(subfolder)
     out_path = validate_workspace_path(workspace_dir / output_filename, subfolder=subfolder)
 
-    escaped_text = text.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
-    swift_script = f"""
+    swift_script = r"""
 import Foundation
 import PDFKit
 import CoreGraphics
 
+struct Fixture: Decodable {
+    let text: String
+    let outputPath: String
+    let pageCount: Int
+}
+let fixture = try JSONDecoder().decode(Fixture.self, from: FileHandle.standardInput.readDataToEndOfFile())
+let pageCount = fixture.pageCount
+guard pageCount >= 0 else { exit(1) }
 let doc = PDFDocument()
-for i in 0..<{page_count} {{
+for i in 0..<pageCount {
     let pageRect = CGRect(x: 0, y: 0, width: 612, height: 792)
     let data = NSMutableData()
     var mediaBox = pageRect
     guard let consumer = CGDataConsumer(data: data as CFMutableData),
-          let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {{ continue }}
+          let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else { continue }
 
     ctx.beginPage(mediaBox: &mediaBox)
-    let str = "Page \\(i + 1)\\n\\n{escaped_text}"
+    let str = "Page \(i + 1)\n\n" + fixture.text
     let font = CTFontCreateWithName("Helvetica" as CFString, 16, nil)
     let attrStr = NSAttributedString(string: str, attributes: [
         NSAttributedString.Key(kCTFontAttributeName as String): font
@@ -760,22 +770,23 @@ for i in 0..<{page_count} {{
     ctx.endPage()
     ctx.closePDF()
 
-    if let pageDoc = PDFDocument(data: data as Data), let p = pageDoc.page(at: 0) {{
+    if let pageDoc = PDFDocument(data: data as Data), let p = pageDoc.page(at: 0) {
         doc.insert(p, at: i)
-    }}
-}}
-doc.write(toFile: "{out_path}")
+    }
+}
+doc.write(toFile: fixture.outputPath)
 """
 
-    temp_script = Path(f"/tmp/synth_pdf_{uuid.uuid4().hex[:6]}.swift")
-    try:
+    with TemporaryDirectory(prefix="friday-pdf-") as directory:
+        temp_script = Path(directory) / "fixture.swift"
         temp_script.write_text(swift_script, encoding="utf-8")
-        p_res = subprocess.run(["/usr/bin/swift", str(temp_script)], capture_output=True, text=True, timeout=20)
+        p_res = subprocess.run(
+            ["/usr/bin/swift", str(temp_script)],
+            input=json.dumps({"text": text, "outputPath": str(out_path), "pageCount": page_count}),
+            capture_output=True, text=True, timeout=20,
+        )
         if p_res.returncode != 0 or not out_path.exists():
-            logger.warning(f"Swift PDF gen failed: {p_res.stderr}. Using fallback.")
-    finally:
-        if temp_script.exists():
-            temp_script.unlink()
+            logger.warning("Swift PDF generation failed. Using fallback.")
 
     # If swift didn't write it or failed, create via pypdf / standard PDF writer
     if not out_path.exists():

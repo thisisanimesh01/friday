@@ -2,50 +2,184 @@ name: Friday CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: friday-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_DOTENV_DISABLED: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  FRIDAY_TEST_MODE: "1"
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   ruff-lint:
     name: Ruff Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          python-version: '3.12'
-      - name: Install Ruff
-        run: pip install ruff
-      - name: Run Ruff
-        run: ruff check tests/
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ruff==0.17.6
+      - run: ruff check tests .github/ci
+      - run: python .github/ci/ruff_delta.py
 
   python-syntax:
     name: Python Syntax
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          python-version: '3.12'
-      - name: Run compileall
-        run: python -m compileall -q .
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - run: python -m compileall -q main.py src tests .github/ci
+      - name: Import the CLI parser without installing runtime packages
+        run: PYTHONPATH=src python -c 'from friday.cli import build_parser; build_parser()'
 
   pytest:
     name: Pytest
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          python-version: '3.12'
-      - name: Install package and test dependencies
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            .github/ci/requirements-test.txt
+      - run: python -m pip install -r requirements.txt -r .github/ci/requirements-test.txt
+      - name: Full regression with line and branch coverage
+        run: bash .github/ci/offline-test.sh python -m pytest -ra --durations=10 --cov=friday --cov-branch --cov-report=term-missing
+
+      - name: Coverage baseline for critical modules
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest
-      - name: Run pytest
-        run: pytest
+          python -m coverage json -o "$RUNNER_TEMP/friday-coverage.json"
+          python .github/ci/coverage_summary.py "$RUNNER_TEMP/friday-coverage.json"
+
+  static-security:
+    name: Static Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install bandit==1.9.4
+      - run: python .github/ci/static_security.py
+
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pip-audit==2.10.1
+      - name: Audit the supported runtime manifest and transitive dependencies
+        run: pip-audit --strict -r requirements.txt
+      - name: Audit CI dependencies
+        if: success() || failure()
+        run: pip-audit --strict -r .github/ci/requirements-test.txt
+
+      - name: Audit the published optional audio extra
+        if: success() || failure()
+        run: |
+          python .github/ci/audio_audit_manifest.py > "$RUNNER_TEMP/friday-audio-requirements.txt"
+          pip-audit --strict -r "$RUNNER_TEMP/friday-audio-requirements.txt"
+
+  publication-safety:
+    name: Secret and Artifact Detection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - run: python .github/ci/publication_scan.py
+
+  focused-regressions:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [Privacy and Isolation, Voice Intelligence and Memory]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            .github/ci/requirements-test.txt
+      - run: python -m pip install -e . -r .github/ci/requirements-test.txt
+      - if: matrix.check == 'Privacy and Isolation'
+        run: bash .github/ci/offline-test.sh python -m pytest -ra tests/test_privacy_guard.py tests/test_privacy_boundaries_end_to_end.py tests/test_memory_privacy.py tests/test_vision_privacy_redaction.py tests/test_network_gateway.py tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_ci_publication.py tests/test_ci_provider_consent.py tests/test_ci_security_blockers.py
+      - if: matrix.check == 'Voice Intelligence and Memory'
+        run: bash .github/ci/offline-test.sh python -m pytest -ra tests/test_candidate_voice_entry.py tests/test_phase4_release_blockers.py tests/test_phase_5_1_baseline.py tests/test_voice_pipeline_reliability.py tests/test_streaming.py tests/test_streaming_tts.py tests/test_continuous_listening.py
+
+  cli-compatibility:
+    name: CLI and Platform (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: macos-15
+            python: "3.11"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/ci/requirements-test.txt
+      - run: python -m pip install -e . -r .github/ci/requirements-test.txt
+      - run: |
+          python -c 'import platform, sys; print(platform.system(), platform.machine(), sys.version)'
+          bash .github/ci/offline-test.sh friday --version
+          bash .github/ci/offline-test.sh python main.py --version
+          bash .github/ci/offline-test.sh friday --help > /dev/null
+          bash .github/ci/offline-test.sh python -m pytest -ra tests/test_cli_launcher_regression.py tests/test_candidate_voice_entry.py

@@ -11,6 +11,7 @@ authors = [
 dependencies = [
     "groq",
     "python-dotenv",
+    "defusedxml>=0.7.1",
     "requests",
     "yt-dlp",
     "psutil",
