@@ -429,8 +429,9 @@ def get_memory_record(uid: str):
         return None
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
+        # The projection is a fixed module constant and uid is a bound value.
         c.execute(
-            f"SELECT {_RECORD_COLUMNS} FROM memory_records WHERE uid = ?", (uid,)
+            f"SELECT {_RECORD_COLUMNS} FROM memory_records WHERE uid = ?", (uid,)  # nosec B608
         )
         row = c.fetchone()
         return _row_to_record(row) if row else None
@@ -679,7 +680,8 @@ def get_entity(eid):
         return None
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
-        c.execute(f"SELECT {_ENTITY_COLUMNS} FROM memory_entities WHERE eid = ?", (eid,))
+        # The projection is a fixed module constant and eid is a bound value.
+        c.execute(f"SELECT {_ENTITY_COLUMNS} FROM memory_entities WHERE eid = ?", (eid,))  # nosec B608
         row = c.fetchone()
         return _row_to_entity(row) if row else None
 

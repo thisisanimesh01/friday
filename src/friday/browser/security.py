@@ -81,12 +81,12 @@ class BrowserSecurityEnforcer:
             return False, "Invalid or missing hostname in target URL."
 
         # SSRF checks: private networks, loopback, cloud metadata
-        if hostname in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "169.254.169.254", "metadata.google.internal"):
+        if hostname in ("localhost", "127.0.0.1", "::1", "169.254.169.254", "metadata.google.internal"):
             return False, f"Access to private/loopback destination '{hostname}' is blocked."
 
         try:
             ip = ipaddress.ip_address(hostname)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            if ip.is_unspecified or ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
                 return False, f"Access to private IP address '{hostname}' is blocked."
         except ValueError:
             # Domain name, check resolved IP if possible

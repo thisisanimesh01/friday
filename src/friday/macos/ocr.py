@@ -39,6 +39,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from friday.logger import get_logger
@@ -149,7 +150,7 @@ def get_ocr_helper_binary_path() -> Path:
     if swift_src.exists():
         bin_dir.mkdir(parents=True, exist_ok=True)
         try:
-            swiftc_bin = shutil.which("swiftc") or "/usr/bin/swiftc"
+            swiftc_bin = "/usr/bin/swiftc"
             subprocess.run(
                 [swiftc_bin, "-O", str(swift_src), "-o", str(bin_path)],
                 check=True,
@@ -161,11 +162,6 @@ def get_ocr_helper_binary_path() -> Path:
             return bin_path
         except Exception as e:
             logger.warning(f"Failed to compile native Vision OCR helper: {e}")
-
-    # Fallback to tmp compiled helper if exists
-    tmp_path = Path("/tmp/friday_vision_ocr")
-    if tmp_path.exists() and os.access(tmp_path, os.X_OK):
-        return tmp_path
 
     return bin_path
 
@@ -634,30 +630,39 @@ def create_synthetic_ground_truth_image(
     workspace_dir = get_workspace_path(subfolder)
     out_path = validate_workspace_path(workspace_dir / output_filename, subfolder=subfolder)
 
-    escaped_text = text.replace('"', '\\"')
     # Native CoreGraphics image generator script via Swift
-    swift_script = f"""
+    swift_script = r"""
 import Foundation
 import CoreGraphics
 import CoreText
 import ImageIO
 
-let width = {width}
-let height = {height}
-let text = "{escaped_text}"
-let outputPath = "{out_path}"
+struct Fixture: Decodable {
+    let text: String
+    let outputPath: String
+    let fontName: String
+    let width: Int
+    let height: Int
+    let fontSize: Int
+}
+let fixture = try JSONDecoder().decode(Fixture.self, from: FileHandle.standardInput.readDataToEndOfFile())
+let width = fixture.width
+let height = fixture.height
+guard width > 0, height > 0, fixture.fontSize > 0 else { exit(1) }
+let text = fixture.text
+let outputPath = fixture.outputPath
 
 let colorSpace = CGColorSpaceCreateDeviceRGB()
-guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {{
+guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
     exit(1)
-}}
+}
 
 // Fill white
 context.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
 context.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
 // Render text
-let font = CTFontCreateWithName("{font_name}" as CFString, {font_size}, nil)
+let font = CTFontCreateWithName(fixture.fontName as CFString, CGFloat(fixture.fontSize), nil)
 let color = CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
 let attributes: [NSAttributedString.Key: Any] = [
     NSAttributedString.Key(kCTFontAttributeName as String): font,
@@ -668,21 +673,23 @@ let line = CTLineCreateWithAttributedString(attrStr)
 context.textPosition = CGPoint(x: 20, y: 45)
 CTLineDraw(line, context)
 
-guard let cgImage = context.makeImage() else {{ exit(1) }}
+guard let cgImage = context.makeImage() else { exit(1) }
 let url = URL(fileURLWithPath: outputPath) as CFURL
-guard let dest = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil) else {{ exit(1) }}
+guard let dest = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil) else { exit(1) }
 CGImageDestinationAddImage(dest, cgImage, nil)
 CGImageDestinationFinalize(dest)
 """
 
-    temp_script = Path(f"/tmp/synth_{uuid.uuid4().hex[:6]}.swift")
-    try:
+    with TemporaryDirectory(prefix="friday-image-") as directory:
+        temp_script = Path(directory) / "fixture.swift"
         temp_script.write_text(swift_script, encoding="utf-8")
-        proc = subprocess.run(["/usr/bin/swift", str(temp_script)], capture_output=True, text=True, timeout=15)
+        proc = subprocess.run(
+            ["/usr/bin/swift", str(temp_script)],
+            input=json.dumps({"text": text, "outputPath": str(out_path), "fontName": font_name,
+                              "width": width, "height": height, "fontSize": font_size}),
+            capture_output=True, text=True, timeout=15,
+        )
         if proc.returncode != 0:
-            raise RuntimeError(f"Synthetic image generation failed: {proc.stderr}")
-    finally:
-        if temp_script.exists():
-            temp_script.unlink()
+            raise RuntimeError("Synthetic image generation failed.")
 
     return out_path

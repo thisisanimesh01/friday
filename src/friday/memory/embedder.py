@@ -45,9 +45,9 @@ def embed(text: str) -> List[float]:
     words = re.findall(r"\b\w+\b", clean)
     if not words and clean:
         words = [clean]
-    # Word unigram features
+    # Preserve the existing non-cryptographic buckets for stored vectors.
     for w in words:
-        h = int(hashlib.md5(w.encode("utf-8")).hexdigest(), 16)
+        h = int(hashlib.md5(w.encode("utf-8"), usedforsecurity=False).hexdigest(), 16)
         idx = h % dim
         sign = 1.0 if (h >> 8) % 2 == 0 else -1.0
         vec[idx] += 2.0 * sign
@@ -55,7 +55,7 @@ def embed(text: str) -> List[float]:
     padded = f" {clean} "
     for i in range(len(padded) - 2):
         ngram = padded[i:i+3]
-        h = int(hashlib.md5(ngram.encode("utf-8")).hexdigest(), 16)
+        h = int(hashlib.md5(ngram.encode("utf-8"), usedforsecurity=False).hexdigest(), 16)
         idx = h % dim
         sign = 1.0 if (h >> 8) % 2 == 0 else -1.0
         vec[idx] += 0.5 * sign

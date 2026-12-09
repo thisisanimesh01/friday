@@ -5,6 +5,8 @@ Baseline is main at `c5b696a`, the Phase 5.1 release. This branch changes CI,
 test tooling and tests. The Phase 5.2 implementation and shared release records
 are outside its scope.
 
+The initial security findings are resolved in the [security gate review](ci_security_review.md).
+
 ## Existing coverage and gaps
 
 The original workflow ran Ruff on tests, compiled Python and ran all pytest
@@ -73,19 +75,19 @@ git diff --cached --check
 ```
 
 Production Ruff recorded 110 existing findings and zero new findings.
-Bandit returned 12 gate-level findings on baseline. The wildcard bind literal
+The initial Bandit baseline returned 12 gate-level findings. The wildcard bind literal
 is a denylist value. Five hash findings occur in feature bucketing or stable
 identifiers, and two SQL findings interpolate fixed column lists with bound
 user inputs. The document parser has existing size and markup checks that
 warrant separate review. Three temporary-file or helper-path findings remain
-unresolved. No findings were suppressed and no production code was changed.
+unresolved. The initial infrastructure commit left these findings visible and did not change production code.
 The full Bandit metrics also show 228 low, 11 medium and 5 high severity
 findings across all confidence levels.
 
 Initial test-manifest audit flagged pytest 9.0.2 (PYSEC-2026-1845).
 After pinning 9.2.0, both audited manifests resolved successfully with no known
 vulnerabilities locally. This covers the CI runtime and test manifests.
-Optional voice extras require a separate dependency audit before changing them.
+The follow-up security review adds a separate audit of the published optional audio extra.
 
 The skipped tests are model-backed Libra variants, two live Ollama cases and
 one WAV compatibility case requiring optional `soundfile`. These jobs do not

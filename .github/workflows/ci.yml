@@ -108,6 +108,12 @@ jobs:
         if: success() || failure()
         run: pip-audit --strict -r .github/ci/requirements-test.txt
 
+      - name: Audit the published optional audio extra
+        if: success() || failure()
+        run: |
+          python .github/ci/audio_audit_manifest.py > "$RUNNER_TEMP/friday-audio-requirements.txt"
+          pip-audit --strict -r "$RUNNER_TEMP/friday-audio-requirements.txt"
+
   publication-safety:
     name: Secret and Artifact Detection
     runs-on: ubuntu-latest
@@ -143,7 +149,7 @@ jobs:
             .github/ci/requirements-test.txt
       - run: python -m pip install -e . -r .github/ci/requirements-test.txt
       - if: matrix.check == 'Privacy and Isolation'
-        run: bash .github/ci/offline-test.sh python -m pytest -ra tests/test_privacy_guard.py tests/test_privacy_boundaries_end_to_end.py tests/test_memory_privacy.py tests/test_vision_privacy_redaction.py tests/test_network_gateway.py tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_ci_publication.py tests/test_ci_provider_consent.py
+        run: bash .github/ci/offline-test.sh python -m pytest -ra tests/test_privacy_guard.py tests/test_privacy_boundaries_end_to_end.py tests/test_memory_privacy.py tests/test_vision_privacy_redaction.py tests/test_network_gateway.py tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_ci_publication.py tests/test_ci_provider_consent.py tests/test_ci_security_blockers.py
       - if: matrix.check == 'Voice Intelligence and Memory'
         run: bash .github/ci/offline-test.sh python -m pytest -ra tests/test_candidate_voice_entry.py tests/test_phase4_release_blockers.py tests/test_phase_5_1_baseline.py tests/test_voice_pipeline_reliability.py tests/test_streaming.py tests/test_streaming_tts.py tests/test_continuous_listening.py
 

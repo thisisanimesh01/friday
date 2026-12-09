@@ -117,7 +117,8 @@ class Resolution:
 
 
 def _eid(entity_type: str, canonical: str) -> str:
-    h = hashlib.sha1(f"{entity_type}|{canonical}".encode("utf-8")).hexdigest()
+    # Preserve legacy database identifiers used for lookups, not authentication.
+    h = hashlib.sha1(f"{entity_type}|{canonical}".encode("utf-8"), usedforsecurity=False).hexdigest()
     return "ent_" + h[:16]
 
 
@@ -286,7 +287,7 @@ def record_from_text(text: str, record_uid: Optional[str]) -> list[str]:
                                 records._CONFIDENCE[records.Kind.EXPLICIT], records.Provenance.USER_STATEMENT)
             local.create_entity(oeid, EntityType.PERSON, obj, "[]", record_uid,
                                 records._CONFIDENCE[records.Kind.EXPLICIT], records.Provenance.USER_STATEMENT)
-            local.create_link("lnk_" + hashlib.sha1(f"{seid}|{rtype}|{oeid}".encode()).hexdigest()[:16],
+            local.create_link("lnk_" + hashlib.sha1(f"{seid}|{rtype}|{oeid}".encode(), usedforsecurity=False).hexdigest()[:16],
                               seid, oeid, rtype, records._CONFIDENCE[records.Kind.EXPLICIT],
                               records.Provenance.USER_STATEMENT, record_uid)
             affected.extend([seid, oeid])
@@ -305,7 +306,7 @@ def record_from_text(text: str, record_uid: Optional[str]) -> list[str]:
             relation = Relation.WORKS_ON if etype == EntityType.PROJECT else Relation.HAS
             for seid in self_eids:
                 local.create_link(
-                    "lnk_" + hashlib.sha1(f"{seid}|{relation}|{eid}".encode()).hexdigest()[:16],
+                    "lnk_" + hashlib.sha1(f"{seid}|{relation}|{eid}".encode(), usedforsecurity=False).hexdigest()[:16],
                     seid, eid, relation, records._CONFIDENCE[records.Kind.EXPLICIT],
                     records.Provenance.USER_STATEMENT, record_uid,
                 )
