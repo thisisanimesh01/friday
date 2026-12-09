@@ -3,7 +3,6 @@
 ## Current Phase 4 release status
 
 Phase 4.1 through 4.4 are released through merged PRs #219, #221, #224 and #226.
-Phase 4.5, custom human voice, remains deferred. Phase 4.6 remains unreleased.
 Live personal acceptance was approved at **87/100**. The user verified
 English, Hindi and Hinglish conversation, contextual follow-ups, cloud
 intelligence and continuous listening. The approved automatic online-first path
@@ -31,15 +30,151 @@ and the standard simulated macOS pytest isolation in a credential-free copy.
 Pytest collected **2,927** tests. **2,889 passed**, **0 failed**, **38 skipped**,
 **0 deselected**, in **60.45 seconds**. Ruff on `tests/` and compileall passed.
 
-Phase 4.6 remains unreleased pending review, green CI and manual merge of
-PR #228. It replaces PR #227, which GitHub could not reopen. The user confirmed
-revocation and replacement of the exposed Sarvam credential. Phase 5 remains
-frozen pending verification of the merged release.
+Phase 4.6 was manually merged through [PR #228](https://github.com/thisisanimesh01/friday/pull/228)
+on 2026-12-09. The merged main commit is
+`51f517d412a2f565851b4df8e6069458f08cf6a3` and its tracked tree matches
+the approved PR head. The [main push CI run](https://github.com/thisisanimesh01/friday/actions/runs/48341816053)
+passed Ruff Lint, Python Syntax and Pytest on the merge commit. Phase 4 is
+operationally complete for the approved online-first scope with **5 of 6
+milestones released (83.33%)**. Phase 4.5 custom offline human voice remains
+deferred. Historical project accounting remains **20/75 (26.67%)**.
 
-Phase 4 has 4 of 6 original milestones released (66.67%). A verified Phase 4.6
-release would bring it to 5 of 6 (83.33%) and complete the current online-first
-operational scope. The historical overall count stays at 20/75 (26.67%).
-Phase 5 remains frozen.
+The installed `friday` launcher reported version 2.1.0, resolved the merged
+checkout through its Python 3.11.13 venv and parsed `friday --diagnostics m`.
+The help and version smoke checks ran without credentials or live I/O. A
+credential-free copy of merged main passed **51/51** entrypoint, streaming and
+voice lifecycle tests in **13.71 seconds** with simulated I/O. Live acceptance
+remains **87/100** and is based on the user's supervised session.
+
+Future improvements include tighter text/audio synchronization (7/10),
+lower speech latency on slow or empty provider segments, more natural Hindi
+word choice and Hinglish prosody, more reliable language classification and
+Hindi farewells, and explicit session-only recall that remains isolated from
+persistent memory and desktop actions. Phase 4 development is closed.
+
+## Phase 5 — Human-like Hinglish speech (deferred plan)
+
+The approved scope comes from [TASKS.md](TASKS.md). The sequence below groups
+that scope into verification gates. Phase 5 requires explicit authorization
+before implementation, listening sessions, downloads or provider calls.
+
+1. **Baseline and acceptance setup.** Use the released Simran 1.00× profile as
+   the baseline and define synthetic English, Hindi and mixed-language cases.
+   Agree on naturalness, prosody, emotional range, latency, resource use and
+   regression criteria before evaluating changes.
+2. **Native bilingual synthesis and delivery.** Evaluate a consistent female
+   voice through Hindi–English code switches, with natural rhythm and restrained
+   emotional expression. Keep the released voice available as the baseline
+   and rollback path.
+3. **Streaming and Apple Silicon efficiency.** Measure first-audio latency,
+   audio/text alignment, memory use, and responsiveness on representative Apple
+   Silicon. Verify ordered playback and bounded silence, cancellation, and
+   network recovery with simulated devices and providers.
+4. **Multilingual regression and personal listening approval.** Preserve
+   English/Hindi recognition, approved behavior, and text-only offline fallback
+   across language changes. Require separate supervised personal listening
+   approval. The recorded **8/10 overall** target remains provisional pending
+   user approval.
+
+Phase 4.5 remains a separate deferred milestone. Phase 5 is frozen.
+
+## Phase 5.1 — Voice Quality Baseline and Acceptance Framework (complete, verification passed)
+
+- **GitHub Issue:** #229
+- **Branch:** `feat/friday-phase-5.1-voice-quality-baseline`
+- **Status:** Implementation complete, all verification passed
+- **Scope:** Establish reproducible voice-quality and performance baseline for the released FRIDAY architecture before implementing advanced speech improvements.
+
+### Corrected Baseline (Phase 4.6 personal acceptance 87/100)
+
+Subjective ratings (kept separate from actual performance measurements):
+- English recognition: 9/10
+- Hindi recognition: 9/10
+- Hinglish recognition: 9/10
+- Intelligence: 7/10
+- Voice naturalness: 8/10
+- Response speed: 8/10
+- Synchronization: 7/10
+- Continuous listening: 8/10
+- Context understanding: 7/10
+- Overall experience: 8/10
+
+### Proposed Phase 5 Targets (subject to personal user approval)
+
+- English, Hindi and Hinglish recognition: 9/10 each.
+- Intelligence: at least 9/10.
+- Voice naturalness: 9/10.
+- Response speed: at least 9/10.
+- Synchronization: 9/10.
+- Continuous listening: at least 9/10.
+- Context understanding: at least 9/10.
+- Overall experience: at least 9/10.
+
+### Completed Deliverables
+
+1. **Frozen Approved Voice Configuration**
+   - Sarvam bulbul:v4-flash, speaker `simran_enhi_customer`, profile `sarvam-simran`, pace 1.00×
+   - Groq whisper-large-v3 STT
+   - Existing online-first intelligence routing (Groq → Gemini → Ollama fallback)
+   - Existing multilingual conversation and privacy policies
+
+2. **Synthetic Evaluation Cases** (`src/friday/audio/baseline.py`)
+   - 36 reusable synthetic cases across 12 categories:
+     - Natural English greetings and conversation (4 cases)
+     - Everyday Hindi Devanagari (3 cases)
+     - Roman Hindi (3 cases)
+     - Hinglish code-switching (4 cases)
+     - Technical English terms inside Hindi sentences (3 cases)
+     - Short responses (3 cases)
+     - Long responses (3 cases)
+     - Questions, numbers and punctuation (4 cases)
+     - Calm emotional responses (3 cases)
+     - Sentence segmentation (3 cases)
+     - Empty speech segments and synthesis failure recovery (3 cases)
+   - All synthetic text only — no private user transcripts
+
+3. **Baseline Measurement Framework** (`src/friday/audio/baseline.py`)
+   - 11 measurement types: naturalness, pronunciation, prosody/rhythm, voice consistency, first-text latency, first-audio latency, text/audio sync, playback continuity, audio queue size, CPU/memory, stream cleanup/recovery
+   - Three measurement sources distinguished: ACTUAL (measured), SIMULATED (test env), PROPOSED_TARGET (acceptance criteria)
+   - `BaselineSession` class for recording and querying measurements
+   - Full measurement pipeline: `run_full_baseline_session()`
+
+4. **Acceptance Framework** (`src/friday/audio/baseline.py`)
+   - 10 measurable Phase 5 acceptance criteria with proposed targets:
+     - English recognition: maintain 9/10
+     - Hindi recognition: maintain 9/10
+     - Hinglish recognition: maintain 9/10
+     - Intelligence: at least 9/10 (baseline 7/10)
+     - Voice naturalness: 9/10 (baseline 8/10)
+     - Response speed: at least 9/10 (baseline 8/10)
+     - Synchronization: 9/10 (baseline 7/10)
+     - Continuous listening: at least 9/10 (baseline 8/10)
+     - Context understanding: at least 9/10 (baseline 7/10)
+     - Overall experience: at least 9/10 (baseline 8/10)
+   - All targets provisional pending personal user approval
+   - Evaluation function: `evaluate_against_criteria()`
+
+5. **Regression Tests** (`tests/test_phase_5_1_baseline.py`)
+   - 43 tests covering synthetic cases, measurements, acceptance framework, safe commands
+   - Real synthesis integration tests (when Libra Nina available)
+   - Measurement source distinction tests (actual vs simulated vs proposed)
+   - All tests use simulated/mocked audio — no physical devices
+
+6. **Safe Evaluation Commands** (documented in baseline module)
+   - `run_baseline_tests`, `run_baseline_with_audio`, `run_synthesis_only`, `run_sarvam_baseline`, `check_diagnostics`, `lint_tests`, `compile_check`
+   - All use project venv, no dangerous operations
+
+7. **Verification Results**
+   - All 43 baseline tests pass
+   - Ruff lint clean on new files
+   - Compile check clean
+   - Related TTS/voice routing tests pass (114 tests)
+
+### Next Steps
+- Run full release regression before merge readiness
+- Personal user approval of proposed acceptance targets
+- Prepare linked draft PR
+- No automatic merge
 
 ## Phase 1 — Core Intelligence (closed, conditional)
 - Merged PR #172/#174; main `f09d7fe` (will advance on H.1 merge). Conditional acceptance (physical voice avg 6.67/10). Milestone #2 closed.
@@ -402,19 +537,7 @@ legacy Phase 5 memory is **superseded** by current Phase 3; legacy Phase 8 (netw
 is performed. **Roadmap: 20/75 milestones (26.67%); Phase 3 complete (5/5). Next: Phase 4 (proposed —
 await authorization; do not begin).**
 
-**Proposed Phase 4 accounting (NOT counted in the 75; historical counter preserved at 20/75):** Phase 4 is a
-*new* phase (the legacy "Phase 4 = voice output" is already complete and is recorded under reconciliation
-only). Status: **4.1 Voice abstraction hardening — IMPLEMENTED (PR #219 merged); 4.2 Voice routing
-consolidation — MERGED (PR #221; merge 68cd839); 4.3 Voice candidate evaluation & audition prep —
-IMPLEMENTED (PR pending; listening approval pending user); 4.4 Advanced Hinglish STT — MERGED (PR
-#226 merged; merge a5d89b8); 4.5 — deferred, not started; 4.6 Voice Safety & Privacy — 4.6.1 through
-4.6.6 IMPLEMENTED (draft PR #227, unmerged for review; genuine Libra-TTS Nina synthesis + playback
-verified for EN/HI/Hinglish, spoken pause bug fixed, voice configuration locked, live conversation
-acceptance test verified, pytest 2884 passed, ruff/compileall clean). 4 = 5/6 on merge.** 4.5 deferred,
-not started; Phase 5 not started — stop for the user's 10–15 minute live conversation and final
-evaluation; PR #227 kept unmerged. The 75-counter is deliberately unchanged until Phase 4 is authorized
-and merged; this note documents the proposed Phase 4 scope separately so the historical 20/75
-accounting is never rewritten.
+Current Phase 4 accounting is recorded under **Current Phase 4 release status** above.
 
 ## Phase 4 — Live Acceptance Failure Repair (PR #227 continued)
 
