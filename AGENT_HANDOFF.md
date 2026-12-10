@@ -9,7 +9,13 @@ Personal approval covers **86/100 voice quality**, **5/5 streaming**, and
 The numbered current inventory is **34/35 (97.14%)**. The
 [release-integrity audit](docs/phase_5_release_integrity.md) defines that
 denominator, inventories legacy scopes separately, and records the test,
-endpoint and model evidence. Phase 6 has not started.
+endpoint and model evidence.
+
+Phase 6.1 (macOS Control Foundation) merged via PR #242 at
+`b80a961ef208b933f765a93280688be533c7f43d`. All ten post-merge checks passed.
+
+Phase 6.2 (Advanced Application and Window Management) merged via PR #244 at
+`4e9bb9d`. All ten post-merge checks passed. Issue #59 closed.
 
 ## Phase 5.4 — Final Voice Quality and Regression Acceptance
 
@@ -1008,4 +1014,142 @@ Added 16 new regression tests covering all foundation capabilities. All 165 core
 - Baseline commit: c70a613
 - Merge commit: b80a961
 
-**Next: Phase 6.2 — Application and Window Management (await authorization; do not begin).**
+---
+
+## Phase 6.2 — Advanced Application and Window Management
+
+**Status:** COMPLETE — Merged via PR #244 at `4e9bb9d`. All ten post-merge checks passed. Issue #59 closed.
+
+### Scope & Requirements
+
+1. **Application Lifecycle Management:**
+   - Application discovery and fuzzy matching for installed macOS applications.
+   - Launch application (`launch_app`).
+   - Quit application gracefully (`quit_app`) and force-quit with explicit confirmation.
+   - Switch / bring to front (`switch_app`).
+   - Hide application (`hide_app`).
+   - Unhide application (`unhide_app`).
+   - Active frontmost application detection (`get_active_app`) with bundle identifier.
+
+2. **Window Control & Geometry Management:**
+   - Minimize front window (`minimize_window`).
+   - Restore / unminimize window (`restore_window`).
+   - Toggle full-screen mode (`fullscreen_window`).
+   - Zoom window (`zoom_window`) — macOS native green traffic light behavior.
+   - Window positioning & sizing (`position_window`): left half, right half, top half, bottom half, center, maximize.
+   - Custom bounds (`set_window_bounds`) — exact pixel positioning with display boundary validation.
+   - List all windows for an application (`list_application_windows`).
+   - Focus specific window by title (`focus_window`).
+
+3. **Natural-Language Routing (English, Hindi, Hinglish):**
+   - English: "open safari", "minimize window", "snap left", "maximize window", "center window", "unhide Terminal", "list windows".
+   - Hindi: "safari kholo", "window chhoti karo", "left half karo", "pura bada karo".
+   - Hinglish: "terminal pe switch karo", "window wapas lao", "upar karo", "neeche karo", "dikhay Terminal".
+   - Educational query blocking: explanations ("how to minimize"), translations, hypotheticals ("what would happen").
+
+4. **Permission & Safety Guards:**
+   - Handle macOS Accessibility (System Events) and Automation permissions gracefully — return clear error messages.
+   - Safe confirmation for destructive actions (force-quit requires explicit confirmation).
+   - Ambiguous app name resolution with fuzzy matching and alias map.
+   - Execution timeouts and privacy-safe audit logging.
+   - Never force-quit based on untrusted name; verified PID termination only.
+   - Distinguish maximize (full screen bounds), zoom (green button), fullscreen (native fullscreen).
+
+5. **Verification:**
+   - 26 regression tests in `tests/test_apps_windows.py` covering all new handlers and routing.
+   - Full test coverage: 3121 collected, 3079 passed, 42 skipped, 0 failed.
+   - Line coverage: 68.5%, Branch coverage: 56.6%.
+   - All ten required GitHub CI checks passed.
+
+### Implementation Summary
+
+**Files Modified:**
+- `src/friday/macos/apps_windows.py` — Core handlers for app lifecycle and window management.
+- `src/friday/macos/registry.py` — ActionRegistry registration for 7 new actions.
+- `src/friday/macos/router.py` — ROUTING_PATTERNS for multilingual commands and formatters.
+- `tests/test_apps_windows.py` — 26 comprehensive regression tests.
+
+**New Actions Registered:**
+- `list_windows` (READ_ONLY) — List all windows for an app.
+- `focus_window` (LOW) — Focus specific window by title.
+- `unhide_app` (LOW) — Unhide hidden application(s).
+- `zoom_window` (LOW) — Native macOS zoom (green button).
+- `set_window_bounds` (LOW) — Exact pixel bounds with validation.
+- Enhanced: `position_window` (top_half, bottom_half), `launch_app` (bundle_id), `switch_app` (bundle_id), `get_active_app` (bundle_id).
+
+**Routing Patterns Added:**
+- Window: minimize/restore/fullscreen/zoom/position/list/focus (EN/HI/Hinglish).
+- App: unhide (EN/HI/Hinglish).
+- Educational blocking: "how to", "explain", "translate", "what would happen".
+
+### Verification Results
+
+- **Targeted tests:** 194 tests pass (apps_windows, macOS control, AppleScript/Shortcuts, isolation).
+- **Phase 5 regression:** 127 tests pass.
+- **Privacy boundaries:** 6 tests pass.
+- **Full suite:** 3121 collected, 3079 passed, 42 skipped, 0 failed.
+- **Coverage:** Line 68.5%, Branch 56.6%.
+- **CI:** All 10 required checks PASS on PR HEAD and post-merge main.
+- **Ruff lint:** PASS on all modified files.
+- **Compile check:** PASS.
+- **Security audit:** PASS (no vulnerabilities, no secrets).
+
+### Safe Usage Commands (Dry-Run)
+
+```bash
+# Application management (simulated)
+PYTHONPATH=src .venv/bin/python -m pytest tests/test_apps_windows.py -v
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('open calculator', dry_run=True))"
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('terminal kholo', dry_run=True))"
+
+# Window management (simulated)
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('minimize window', dry_run=True))"
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('snap left', dry_run=True))"
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('list windows', dry_run=True))"
+
+# Multilingual (simulated)
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('window chhoti karo', dry_run=True))"
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('upar karo', dry_run=True))"
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('dikhay Terminal', dry_run=True))"
+
+# Educational query blocking (simulated)
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('how to minimize a window on mac'))"
+PYTHONPATH=src .venv/bin/python -c "from friday.macos.router import route_macos_intent; print(route_macos_intent('explain window management'))"
+```
+
+All commands use `dry_run=True` — no real macOS actions executed. Simulated verification only.
+
+### Permission Requirements
+
+- **Accessibility (System Events):** Required for window management (minimize, restore, position, zoom, focus, list).
+- **Automation:** Required for AppleScript-based app quit/switch/hide/unhide.
+- **No automatic permission granting** — user must grant via System Settings > Privacy & Security.
+- **Graceful error handling:** Clear "Accessibility permission required" messages when permissions missing.
+
+### Privacy & Safety
+
+- All automated tests use simulated adapters — no real macOS actions.
+- Fail-closed subprocess isolation (`src/friday/isolation.py`) enforced.
+- Protected folders (`~/Desktop/me and she/`) never exposed via window titles or app listing.
+- Camera/screen capture confined to `~/Desktop/friday workspace/`.
+- No physical device activation during unattended testing.
+- Audit logging for all executed actions (suppressed in private sessions).
+
+### Remaining Limitations
+
+- Real macOS actions require explicit user authorization and Accessibility/Automation permissions.
+- Simulated verification does not prove real macOS compatibility.
+- Window listing requires Accessibility permission; returns empty list with clear error if denied.
+- Force-quit only terminates verified PIDs matching exact process name — no regex/pkill.
+- Bundle identifier resolution depends on `osascript` and may fail for non-standard apps.
+- Multiple windows per app supported via `list_windows` and `focus_window` but requires Accessibility permission.
+- No live acceptance test performed — all verification simulated.
+
+### References
+
+- Issue: #59 (closed)
+- PR: #244 (merged)
+- Baseline commit: `b80a961` (Phase 6.1 merge)
+- Merge commit: `4e9bb9d`
+
+**Next: Phase 6.3 — AppleScript & Shortcuts Automation (await authorization; do not begin).**
