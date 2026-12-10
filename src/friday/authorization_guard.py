@@ -133,6 +133,12 @@ def is_executable_request(text: str) -> bool:
     return bool(_ACTION_REQUEST.match(text.strip()))
 
 
+_STANDALONE_RELATIVE_SETTING = re.compile(
+    r"(?:friday[, ]+)?(?:volume|brightness) thod[ai] (?:badha|kam) (?:kar )?do[.!।]?",
+    re.IGNORECASE,
+)
+
+
 def blocks_dispatch(text: str) -> bool:
     """Boundary defense: block dispatch for non-executable phrasing that mentions
     an action across **any** executable category (H.3).
@@ -142,6 +148,8 @@ def blocks_dispatch(text: str) -> bool:
     pass raw user text to the executor.
     """
     if not text or not isinstance(text, str):
+        return False
+    if _STANDALONE_RELATIVE_SETTING.fullmatch(text.strip()):
         return False
     return bool(_NON_EXECUTABLE.search(text) and _ACTION_VERB_RE.search(text))
 

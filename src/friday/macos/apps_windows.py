@@ -241,10 +241,13 @@ def launch_application(app_name: str) -> dict[str, Any]:
         return {"error": str(e)}
 
 
-def quit_application(app_name: str, force: bool = False) -> dict[str, Any]:
+def quit_application(app_name: str, force: bool = False, *, confirmed: bool = False) -> dict[str, Any]:
     """Quit an application gracefully. Force-quit terminates specific verified PIDs only."""
     if not app_name:
         return {"error": "Application name required"}
+
+    if force and not confirmed:
+        return {"error": "Explicit confirmation is required to force-quit an application."}
 
     resolved = resolve_app_name(app_name) or app_name
 

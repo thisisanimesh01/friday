@@ -1,5 +1,28 @@
 # FRIDAY Roadmap
 
+## Phase 6.3 — Advanced macOS System Settings Control
+
+Tracking issue #246. Personal acceptance and release are pending. Current Phase 6
+inventory includes 6.1 (control foundation, released), 6.2 (application and window
+management, released), and 6.3 (system settings, acceptance pending). Historical
+milestone numbering is retained in historical sections. Phase 6.4 remains unstarted.
+
+The existing action registry routes English, Hindi, and Hinglish settings requests.
+Volume and mute are separate, and supported writes require readback. Relative
+changes default to ten percentage points when the amount is omitted. Explicit
+restores use the previous verified in-session value and check the current state
+before writing. Appearance restoration covers the observed Dark/Light mode.
+Automatic scheduling is available through System Settings. Brightness requires an
+already available utility and a supported single built-in display. Focus and
+connectivity mutations gain no new permissions.
+
+Run \`bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_phase63_settings.py\`
+from the repository root to exercise simulations. Production appearance uses
+macOS System Events automation permission. Supervised acceptance is required
+before merge. Phase 5 voice and microphone configuration retains its existing
+release record.
+
+
 ## Current release record
 
 Phase 5 is complete (**4/4**). Phase 5.4 merged via PR #238 at
@@ -1173,4 +1196,4 @@ All commands use `dry_run=True` — no real macOS actions executed. Simulated ve
 
 **Phase 6.2 personal acceptance: SIMULATED VERIFICATION COMPLETE.** All automated gates passed. No live system actions executed during development. Real macOS actions require separate supervised user authorization.
 
-**Next: Phase 6.3 — AppleScript & Shortcuts Automation (await authorization; do not begin).**
+**Historical planning note:** The current Phase 6.3 scope is Advanced macOS System Settings Control.

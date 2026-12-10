@@ -93,11 +93,12 @@ def test_volume_set_changes_simulated_state_only():
     assert get_audio_volume()["volume"] == 37
 
 
-def test_volume_set_clamps_in_simulator():
+def test_volume_set_rejects_invalid_value_in_simulator():
     from friday.macos.system_settings import set_audio_volume
 
-    set_audio_volume(250)
-    assert get_simulated().volume == 100
+    before = get_simulated().volume
+    assert "error" in set_audio_volume(250)
+    assert get_simulated().volume == before
 
 
 def test_registry_volume_set_simulated():
@@ -379,18 +380,19 @@ def test_power_event_from_applescript_recorded():
 # ── 13. Brightness (simulated) ───────────────────────────────────────────────
 
 
-def test_brightness_get_is_simulated():
+def test_brightness_get_is_simulated(monkeypatch):
     from friday.macos.system_settings import get_display_brightness
 
-    res = get_display_brightness()
-    assert "brightness" in res
+    monkeypatch.setattr("friday.macos.system_settings.shutil.which", lambda name: "brightness")
+    assert get_display_brightness()["brightness"] == get_simulated().brightness
 
 
-def test_brightness_set_is_simulated_or_unsupported():
+def test_brightness_set_is_simulated(monkeypatch):
     from friday.macos.system_settings import set_display_brightness
 
-    res = set_display_brightness(60)
-    assert "brightness" in res or res.get("status") == "unsupported"
+    monkeypatch.setattr("friday.macos.system_settings.shutil.which", lambda name: "brightness")
+    assert set_display_brightness(60)["brightness"] == 60
+    assert get_simulated().brightness == 60
 
 
 # ── 14. Shortcuts (recorded) ─────────────────────────────────────────────────

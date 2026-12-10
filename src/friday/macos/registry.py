@@ -19,10 +19,20 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 from typing import Any, Callable, Dict
 
 from friday.logger import get_logger
+from friday.macos.system_settings import (
+    adjust_brightness,
+    adjust_volume,
+    automatic_appearance,
+    get_audio_volume,
+    restore_appearance,
+    restore_mute,
+    restore_volume,
+    set_audio_volume,
+)
 
 logger = get_logger("MacOSControl")
 
@@ -95,7 +105,7 @@ class ActionRegistry:
         self._actions: dict[str, ActionDefinition] = {}
         self._active_executions: dict[str, dict[str, Any]] = {}
         self._recent_executions: list[dict[str, Any]] = []  # Track recently completed executions
-        self._execution_lock = Lock()
+        self._execution_lock = RLock()
         self._max_recent_executions = 100  # Limit history size
 
     def register(self, action: ActionDefinition):
@@ -170,6 +180,8 @@ class ActionRegistry:
         with self._execution_lock:
             for key, exec_info in list(self._active_executions.items()):
                 if exec_info["execution_id"] == execution_id:
+                    if exec_info["name"] in _SETTINGS_RESULTS:
+                        return False  # A synchronous OS write may already have taken effect.
                     del self._active_executions[key]
                     return True
             return False
@@ -254,7 +266,10 @@ class ActionRegistry:
 
         # 4. Duplicate execution prevention
         execution_id = str(uuid.uuid4())[:8]
-        duplicate_id = self._check_duplicate_execution(name, kwargs, act.risk)
+        with self._execution_lock:
+            duplicate_id = self._check_duplicate_execution(name, kwargs, act.risk)
+            if not duplicate_id:
+                self._register_execution(name, kwargs, execution_id)
         if duplicate_id:
             return ActionResult(
                 success=False,
@@ -263,7 +278,6 @@ class ActionRegistry:
                 risk=act.risk.value,
                 metadata={"duplicate_of": duplicate_id},
             )
-        self._register_execution(name, kwargs, execution_id)
 
         # 5. Timed execution with timeout guard
         t0 = time.time()
@@ -271,6 +285,18 @@ class ActionRegistry:
             handler_args = {**kwargs, "confirmed": confirmed} if act.forward_confirmation else kwargs
             res = act.handler(**handler_args)
             duration = time.time() - t0
+
+            if name in _SETTINGS_RESULTS and isinstance(res, dict):
+                error = res.get("error")
+                if res.get("status") == "unsupported":
+                    error = res.get("message", "Setting unavailable.")
+                if error:
+                    record_audit_log(name, act.risk.value, kwargs, success=False, error=error, duration_s=duration)
+                    self._unregister_execution(name, kwargs)
+                    return ActionResult(
+                        success=False, data=res, error=error, action_name=name,
+                        risk=act.risk.value, duration_s=duration, execution_id=execution_id,
+                    )
 
             # 6. Result validation against schema if provided
             if act.result_schema and isinstance(res, dict):
@@ -397,27 +423,19 @@ def get_system_battery() -> dict[str, Any]:
         is_discharging = "discharging" in lower_out
         is_charging = ("charging" in lower_out or "ac power" in lower_out) and not is_discharging
         percent = int(percent_match.group(1)) if percent_match else None
-        return {"percentage": percent, "is_charging": is_charging, "raw": out.strip()}
+        return {"percentage": percent, "is_charging": is_charging}
     except Exception as e:
         return {"error": str(e)}
 
 
 def get_system_volume() -> dict[str, Any]:
     """Read macOS audio output volume via AppleScript."""
-    try:
-        script = "output volume of (get volume settings)"
-        out = subprocess.check_output(["osascript", "-e", script], text=True, timeout=3.0).strip()
-        return {"volume": int(out)}
-    except Exception as e:
-        return {"error": str(e)}
+    return get_audio_volume()
 
 
 def set_system_volume(level: int) -> dict[str, Any]:
-    """Set macOS audio output volume (0 - 100)."""
-    level = max(0, min(100, int(level)))
-    script = f"set volume output volume {level}"
-    subprocess.check_call(["osascript", "-e", script], timeout=3.0)
-    return {"volume": level, "status": "updated"}
+    """Set and verify macOS audio output volume."""
+    return set_audio_volume(level)
 
 
 def get_running_applications() -> list[str]:
@@ -460,8 +478,57 @@ def get_system_storage() -> dict[str, Any]:
 
 
 # ── Global Registry Setup ─────────────────────────────────────────────────────
+_SETTINGS_RESULTS = frozenset({
+    "get_volume", "set_volume", "set_mute", "toggle_mute", "adjust_volume",
+    "get_brightness", "set_brightness", "adjust_brightness", "get_appearance",
+    "set_appearance", "toggle_appearance", "automatic_appearance",
+    "restore_volume", "restore_mute", "restore_appearance",
+})
+
+
 def create_default_registry() -> ActionRegistry:
     reg = ActionRegistry()
+
+    for name, handler, permission in (
+        ("adjust_volume", adjust_volume, "audio_output"),
+        ("adjust_brightness", adjust_brightness, "display"),
+    ):
+        reg.register(ActionDefinition(
+            name=name,
+            description=f"{name.replace('_', ' ').capitalize()} by percentage points.",
+            risk=RiskTier.LOW,
+            handler=handler,
+            required_args=frozenset({"delta"}),
+            arg_schema={"delta": int},
+            arg_constraints={"delta": lambda value: (
+                type(value) is int and 1 <= abs(value) <= 100, "Adjustment must be 1–100 points"
+            )},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({permission}),
+        ))
+    for name, handler, permission in (
+        ("restore_volume", restore_volume, "audio_output"),
+        ("restore_mute", restore_mute, "audio_output"),
+        ("restore_appearance", restore_appearance, "display"),
+    ):
+        reg.register(ActionDefinition(
+            name=name,
+            description=f"{name.replace('_', ' ').capitalize()} from the previous verified change.",
+            risk=RiskTier.LOW,
+            handler=handler,
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({permission}),
+        ))
+    reg.register(ActionDefinition(
+        name="automatic_appearance",
+        description="Explain availability of automatic appearance.",
+        risk=RiskTier.READ_ONLY,
+        handler=automatic_appearance,
+        platform_requirements=frozenset({"macos"}),
+        simulation_supported=True,
+    ))
 
     # 1. Battery status
     reg.register(
@@ -504,7 +571,7 @@ def create_default_registry() -> ActionRegistry:
             handler=set_system_volume,
             required_args=frozenset({"level"}),
             arg_schema={"level": int},
-            arg_constraints={"level": lambda v: (0 <= v <= 100, "Volume must be between 0 and 100")},
+            arg_constraints={"level": lambda v: (type(v) is int and 0 <= v <= 100, "Volume must be between 0 and 100")},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"audio_output"}),
@@ -602,6 +669,7 @@ def create_default_registry() -> ActionRegistry:
             description="Quit a running macOS application (force-quit requires confirmation).",
             risk=RiskTier.HIGH,
             handler=quit_application,
+            forward_confirmation=True,
             required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str, "force": bool},
             platform_requirements=frozenset({"macos"}),
@@ -1199,8 +1267,8 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=set_display_brightness,
             required_args=frozenset({"level"}),
-            arg_schema={"level": int},
-            arg_constraints={"level": lambda v: (0 <= v <= 100, "Brightness must be between 0 and 100")},
+            arg_schema={"level": int, "target": str},
+            arg_constraints={"level": lambda v: (type(v) is int and 0 <= v <= 100, "Brightness must be between 0 and 100")},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"display"}),

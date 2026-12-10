@@ -134,13 +134,13 @@ def test_built_in_harmless_handlers_mocked():
         assert batt["percentage"] == 85
         assert batt["is_charging"] is False
 
-    with patch("subprocess.check_output", return_value="65\n"):
+    with patch("friday.macos.system_settings._settings_command", return_value="65,false"):
         vol = get_system_volume()
-        assert vol["volume"] == 65
+        assert vol == {"volume": 65, "muted": False}
 
-    with patch("subprocess.check_call", return_value=0):
+    with patch("friday.macos.system_settings._settings_command", side_effect=["65,false", "", "50,false"]):
         set_vol = set_system_volume(50)
-        assert set_vol["volume"] == 50
+        assert set_vol["volume"] == 50 and set_vol["changed"]
 
     with patch("subprocess.check_output", return_value="Finder, Terminal, Safari\n"):
         apps = get_running_applications()
