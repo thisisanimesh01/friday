@@ -24,7 +24,11 @@ from friday.runtime_mode import (
 
 
 def test_operating_modes_default_offline(monkeypatch):
-    monkeypatch.delenv("FRIDAY_MODE", raising=False)
+    monkeypatch.setenv("FRIDAY_MODE", "offline")  # Restore the original value after set_mode calls.
+    monkeypatch.delenv("FRIDAY_MODE")
+    monkeypatch.delenv("FRIDAY_PRIVATE_SESSION", raising=False)
+    for name in ("ALLOW_CLOUD_FALLBACK", "CLOUD_STT_AUTHORIZED", "CLOUD_TTS_AUTHORIZED"):
+        monkeypatch.setenv(name, "false")
     assert get_mode() == "offline"
     assert external_network_allowed() is False
     assert cloud_fallback_allowed() is False

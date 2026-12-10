@@ -24,6 +24,7 @@ import os
 
 # Enable isolation before the friday package (or any adapter) is imported.
 os.environ["FRIDAY_TEST_MODE"] = "1"
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
 import pytest  # noqa: E402
 
@@ -88,3 +89,13 @@ def pytest_terminal_summary(terminalreporter):
         f"skipped={len(counts.get('skipped', ()))}, deselected={deselected}, "
         f"errors={len(counts.get('error', ()))}"
     )
+
+
+@pytest.fixture
+def local_voice_providers(monkeypatch):
+    """Use the local provider branches instrumented by the legacy voice fixtures."""
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "english")
+    monkeypatch.setenv("STT_PROVIDER", "local")
+    monkeypatch.setenv("TTS_PROVIDER", "local")
+    monkeypatch.delenv("TTS_VOICE", raising=False)

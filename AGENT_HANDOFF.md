@@ -1,11 +1,21 @@
 # FRIDAY Agent Handoff
 
+## Current release record
+
+Phase 5 is complete (**4/4**). Phase 5.4 merged via PR #238 at
+`2022cf57249356b354818c6c96e99e45dcf44b51`. All ten post-merge checks passed.
+Personal approval covers **86/100 voice quality**, **5/5 streaming**, and
+**8/8 microphone correction**. Phase 4 remains 5/6 with 4.5 deferred.
+The numbered current inventory is **34/35 (97.14%)**. The
+[release-integrity audit](docs/phase_5_release_integrity.md) defines that
+denominator, inventories legacy scopes separately, and records the test,
+endpoint and model evidence. Phase 6 has not started.
+
 ## Phase 5.4 — Final Voice Quality and Regression Acceptance
 
 Phase 5.3 merged through PR #236 at
 `9092f4fa7613f01e13f3a08d715c41b3ac87edf0`. Issue #235 is closed and the
-post-merge main workflow passed. The user approved personal listening at
-**85/100** for Phase 5.3. Phase 5.4 completes the final verification.
+post-merge main workflow passed. The user approved Phase 5.3 separately. The **85/100** score belongs to Phase 5.2.
 
 ### Microphone Endpoint Reliability Correction
 
@@ -66,14 +76,14 @@ Added 21 microphone endpoint reliability tests (`tests/test_phase_5_4_microphone
 
 ### Remaining Known Defects (Reviewed)
 
-- Microphone capture/transcription truncation: VAD thresholds kept (insufficient evidence to distinguish early capture from recognition truncation)
-- Occasional incoherent Hindi during Ollama fallback: model-dependent (qwen3:1.7b), documented
+- Phase 5.4 raised multilingual endpoint silence to 2,000 ms with a 1.5 s adaptive floor. English remains at 1,200 ms with a 0.85 s floor.
+- Conversation-test Ollama fallback defaults to `qwen2.5:3b`. Ordinary multilingual residency defaults to `qwen3:1.7b`. Local Hindi quality remains model-dependent.
 - Live latency outliers: synthetic benchmarks isolate queue pressure, not acoustic gaps
 - Natural voice transitions: pause tags removed; natural punctuation preserved
 - Language consistency: conservative classification; occasional misclassification possible
 - Selected-provider diagnostics: intended vs actual provider shown separately
 
-No broad modifications to VAD, intelligence architecture, voice config, or personality. No paid services or new large models.
+The microphone correction changed the multilingual endpoint policy described above. No paid services or new large models.
 
 ### Performance Verification
 
@@ -116,7 +126,7 @@ All permanent FRIDAY restrictions preserved:
 - Complete isolated regression suite: passed
 - Security/dependency checks, secret detection, Ruff, compileall, coverage, whitespace: all passed
 
-**Results:** 3,087 collected, 3,075 passed, 12 failed, 0 skipped, 0 deselected. All ten mandatory GitHub CI checks preserved. The 12 failures are pre-existing environment issues unrelated to Phase 5.4 (candidate voice entry, H.4 production integration, network gateway, Phase 2.3 farewell).
+**Verified Phase 5.4 results:** 3,087 collected, 3,045 passed, 42 skipped, 0 failed, 0 deselected and 0 errors on isolated local and GitHub runs. The twelve configuration-dependent failures reproduced on both released trees. See the integrity audit.
 
 ### Roadmap Reconciliation
 

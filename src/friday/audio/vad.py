@@ -96,6 +96,15 @@ class VoiceActivityDetector:
         )
 
 
+@dataclass(frozen=True)
+class EndpointTiming:
+    """Diagnostic timings for the last completed utterance."""
+
+    elapsed_s: float
+    speech_s: float
+    trailing_silence_s: float
+
+
 class SpeechEndpointDetector:
     """Tracks continuous speech state to detect natural utterance start and endpoints."""
 
@@ -118,10 +127,12 @@ class SpeechEndpointDetector:
         self._speech_s = 0.0
         self._silence_s = 0.0
         self.endpoint_reason: str | None = None
+        self.completed_timing: EndpointTiming | None = None
 
     def reset(self) -> None:
         """Reset speech tracking state."""
         self.endpoint_reason = None
+        self.completed_timing = None
         self.speech_started = False
         self._elapsed_s = 0.0
         self._speech_s = 0.0
@@ -159,7 +170,9 @@ class SpeechEndpointDetector:
         if self._elapsed_s >= self.max_recording_s or self._silence_s >= silence_limit_s:
             completed = self._speech_s >= self.min_speech_duration_ms / 1000
             limit_reached = self._elapsed_s >= self.max_recording_s
+            timing = EndpointTiming(self._elapsed_s, self._speech_s, self._silence_s)
             self.reset()
+            self.completed_timing = timing
             self.endpoint_reason = "limit" if limit_reached else "silence"
             return False, completed
         return True, False

@@ -343,7 +343,7 @@ def _run_voice(monkeypatch, transcripts):
     return {"stt_calls": stt.calls, "played": played}
 
 
-def test_voice_session_shuts_down_after_farewell(monkeypatch):
+def test_voice_session_shuts_down_after_farewell(monkeypatch, local_voice_providers):
     monkeypatch.setenv("FRIDAY_MODE", "offline")
     rec = _run_voice(monkeypatch, ["Good night, Friday"])
     # Exactly one utterance was recognized and the session ended (no hang).
