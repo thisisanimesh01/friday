@@ -171,7 +171,7 @@ def _run(monkeypatch, transcripts):
             "played": played, "dispatch": dispatch}
 
 
-def test_production_voice_integration(monkeypatch, capsys):
+def test_production_voice_integration(monkeypatch, capsys, local_voice_providers):
     monkeypatch.setenv("FRIDAY_MODE", "offline")
     monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
     transcripts = [
@@ -206,7 +206,7 @@ def test_production_voice_integration(monkeypatch, capsys):
     assert rec["dispatch"]["registry"] == []
 
 
-def test_english_only_mode_uses_base_engine(monkeypatch):
+def test_english_only_mode_uses_base_engine(monkeypatch, local_voice_providers):
     monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "english")
     from friday.audio.stt import WhisperEngine, make_stt_engine
 
@@ -214,7 +214,7 @@ def test_english_only_mode_uses_base_engine(monkeypatch):
     assert isinstance(eng, WhisperEngine)
 
 
-def test_multilingual_mode_selects_indic_engine(monkeypatch):
+def test_multilingual_mode_selects_indic_engine(monkeypatch, local_voice_providers):
     monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
     from friday.audio.stt import SherpaSTTEngine, WhisperEngine, make_stt_engine
 

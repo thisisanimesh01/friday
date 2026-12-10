@@ -11,7 +11,7 @@ import pytest
 
 
 @pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow"])
-def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation):
+def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation, local_voice_providers):
     root = Path(__file__).resolve().parents[1]
     env = {
         **os.environ,
@@ -57,7 +57,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         assert output.index("PLAYED Rainbows") < output.index("CAPTURE 2 OPEN")
 
 
-def test_speak_flag_uses_audio_output_without_opening_microphone(tmp_path):
+def test_speak_flag_uses_audio_output_without_opening_microphone(tmp_path, local_voice_providers):
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [sys.executable, __file__, str(root / "main.py")],

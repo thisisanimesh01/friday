@@ -1085,11 +1085,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
                 # Collect STT diagnostics
                 if diagnostics_enabled:
-                    frame_size = 320  # samples per frame at 16kHz (20ms)
-                    frames_captured = len(speech_buffer) // 2  # bytes to samples
-                    # Estimate speech/silence frames from detector state
-                    frames_speech = int(mic_detector._speech_s * 16000 / frame_size) if mic_detector._speech_s > 0 else 0
-                    frames_silence = int(mic_detector._silence_s * 16000 / frame_size) if mic_detector._silence_s > 0 else 0
+                    timing = getattr(mic_detector, "completed_timing", None)
+                    sample_rate = 16000
                     stt_result_dict = {
                         "text_length": len(res.text),
                         "language": res.language,
@@ -1097,14 +1094,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         "error": res.error,
                         "needs_clarification": getattr(res, "needs_clarification", False),
                         "code_switched": getattr(res, "code_switched", False),
-                        "capture_duration_ms": mic_detector._elapsed_s * 1000,
-                        "speech_duration_ms": mic_detector._speech_s * 1000,
-                        "silence_duration_ms": mic_detector._silence_s * 1000,
+                        "capture_duration_ms": timing.elapsed_s * 1000 if timing else None,
+                        "speech_duration_ms": timing.speech_s * 1000 if timing else None,
+                        "silence_duration_ms": timing.trailing_silence_s * 1000 if timing else None,
                         "endpoint_reason": mic_detector.endpoint_reason,
-                        "frames_captured": frames_captured,
-                        "frames_speech": frames_speech,
-                        "frames_silence": frames_silence,
-                        "buffer_limit_reached": len(speech_buffer) >= (16000 * 2 * 30),  # 30s max from AudioConfig
+                        "frames_captured": len(speech_buffer) // 2,
+                        "frames_speech": round(timing.speech_s * sample_rate) if timing else None,
+                        "frames_silence": round(timing.trailing_silence_s * sample_rate) if timing else None,
+                        "buffer_limit_reached": mic_detector.endpoint_reason == "limit",
                         "audio_encoding_duration_ms": None,  # Not measured separately
                         "stt_processing_duration_ms": (time.perf_counter() - started) * 1000,
                     }

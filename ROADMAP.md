@@ -1,5 +1,16 @@
 # FRIDAY Roadmap
 
+## Current release record
+
+Phase 5 is complete (**4/4**). Phase 5.4 merged via PR #238 at
+`2022cf57249356b354818c6c96e99e45dcf44b51`. All ten post-merge checks passed.
+Personal approval covers **86/100 voice quality**, **5/5 streaming**, and
+**8/8 microphone correction**. Phase 4 remains 5/6 with 4.5 deferred.
+The numbered current inventory is **34/35 (97.14%)**. The
+[release-integrity audit](docs/phase_5_release_integrity.md) defines that
+denominator, inventories legacy scopes separately, and records the test,
+endpoint and model evidence. Phase 6 has not started.
+
 ## Phase 5.3 — Streaming and Apple Silicon efficiency
 
 Phase 5.2 merged through PR #234 at
@@ -38,12 +49,8 @@ approximately 0.89 s to text and 1.88 s to audio after capture. The separate
 slow Ollama observation was approximately 22.71 s to text and 27.91 s to audio.
 
 Milestone tracking is in issue #235. The full isolated Python 3.11.13 suite
-collected **3,062** tests with **3,060 passed**, **0 skipped**, **2 failed**
-and **0 deselected** in **396 s**. Line coverage is **69%** (branch coverage
-not measured in final run). The 2 failures are pre-existing environment issues
-(test_network_gateway and test_phase_2_3_final_correction) unrelated to Phase 5.4
-changes. Ruff, compileall, the static security gate, privacy scans and dependency
-audits passed locally.
+collected **3,045** tests with **3,003 passed**, **42 skipped**, **0 failed**
+and **0 deselected**, as verified for the released Phase 5.3 commit.
 
 **Phase 5.3 personal acceptance: APPROVED.** English pronunciation, Hindi
 pronunciation, Hinglish naturalness, response speed and smoother overall
@@ -74,8 +81,7 @@ Supervised listening check from the project checkout:
 
 Phase 5.3 merged through PR #236 at
 `9092f4fa7613f01e13f3a08d715c41b3ac87edf0`. Issue #235 is closed and the
-post-merge main workflow passed. The user approved personal listening at
-**85/100** for Phase 5.3. Phase 5.4 completes the final verification.
+post-merge main workflow passed. The user approved Phase 5.3 separately. The **85/100** score belongs to Phase 5.2.
 
 ### Scope
 
@@ -126,14 +132,14 @@ Added meaningful production-path regression tests where coverage was insufficien
 
 ### Remaining Known Defects (Reviewed)
 
-- **Microphone capture/transcription truncation:** VAD path records silence versus hard limit; insufficient evidence to distinguish early capture from recognition truncation; thresholds kept.
-- **Occasional incoherent Hindi output during Ollama fallback:** Local Hindi quality remains model-dependent (qwen3:1.7b); documented limitation.
+- Phase 5.4 raised multilingual endpoint silence to 2,000 ms with a 1.5 s adaptive floor. English remains at 1,200 ms with a 0.85 s floor.
+- Conversation-test Ollama fallback defaults to `qwen2.5:3b`. Ordinary multilingual residency defaults to `qwen3:1.7b`. Local Hindi quality remains model-dependent.
 - **Live latency outliers:** Synthetic benchmarks isolate queue pressure; do not measure acoustic gaps, device latency, or real provider performance.
 - **Natural voice transitions:** Pause tags removed from synthesis input; ordinary punctuation and natural sentence boundaries preserved.
 - **Language consistency:** Conservative classification; Roman-Hindi vs Hinglish lexicon curated; occasional misclassification possible.
 - **Actual selected-provider diagnostics:** Diagnostics show intended strategy separately from actual provider (including `LOCAL_OLLAMA`).
 
-Minimal fixes applied only where reproducible defects established. No broad modifications to VAD thresholds, intelligence architecture, voice configuration, or personality prompts. No paid services or new large models introduced. Unresolved limitations documented truthfully.
+Minimal fixes applied only where reproducible defects established. The microphone correction changed the multilingual endpoint policy described above. No paid services or new large models introduced. Unresolved limitations documented truthfully.
 
 ### Performance Verification
 
@@ -169,7 +175,7 @@ All permanent FRIDAY restrictions preserved:
 Ran:
 - Phase 5.1 baseline tests (43 tests)
 - Phase 5.2 bilingual synthesis tests (31 tests)
-- Phase 5.3 streaming tests (12 tests)
+- Phase 5.3 streaming tests (11 tests)
 - New Phase 5.4 regression tests (21 tests)
 - Existing intelligence, memory, privacy, and connectivity tests
 - Complete isolated regression suite
@@ -179,7 +185,7 @@ Ran:
 - Coverage measurements
 - Git whitespace checks
 
-**Results:** 3,087 collected, 3,075 passed, 12 failed, 0 skipped, 0 deselected. All ten mandatory GitHub CI checks preserved. No tests weakened; no genuine security findings suppressed. The 12 failures are pre-existing environment issues unrelated to Phase 5.4 (candidate voice entry, H.4 production integration, network gateway, Phase 2.3 farewell).
+**Verified Phase 5.4 results:** 3,087 collected, 3,045 passed, 42 skipped, 0 failed, 0 deselected and 0 errors on isolated local and GitHub runs. The twelve configuration-dependent failures reproduced on both released trees. See the integrity audit.
 
 ### Roadmap Reconciliation
 
@@ -207,7 +213,7 @@ Inspected authoritative project roadmap. Reconciled actual completed, released, 
 |-------|------------|-----------------|-----------------|
 | 5.1 | Baseline measurement | `pytest tests/test_phase_5_1_baseline.py -v` | 43 tests pass |
 | 5.2 | Natural bilingual delivery | `pytest tests/test_phase_5_2_bilingual_synthesis.py -v` | 31 tests pass |
-| 5.3 | Streaming efficiency | `pytest tests/test_phase_5_3_streaming.py -v` | 12 tests pass |
+| 5.3 | Streaming efficiency | `pytest tests/test_phase_5_3_streaming.py -v` | 11 tests pass |
 | 5.4 | Final regression acceptance | `pytest tests/test_phase_5_4_final_acceptance.py -v` | 21 tests pass |
 | 5.4 | Microphone endpoint reliability | `pytest tests/test_phase_5_4_microphone_endpoint.py -v` | 21 tests pass |
 | All | Supervised conversation | `.venv/bin/python main.py --conversation-test --diagnostics --language auto` | Live EN/HI/Hinglish with Simran |
@@ -361,7 +367,7 @@ word choice and Hinglish prosody, more reliable language classification and
 Hindi farewells, and explicit session-only recall that remains isolated from
 persistent memory and desktop actions. Phase 4 development is closed.
 
-## Phase 5 — Human-like Hinglish speech (deferred plan)
+## Phase 5 — Human-like Hinglish speech (historical plan)
 
 The approved scope comes from [TASKS.md](TASKS.md). The sequence below groups
 that scope into verification gates. Phase 5 requires explicit authorization
