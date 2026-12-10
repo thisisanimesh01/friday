@@ -174,7 +174,8 @@ def handle_input(user_input):
     matched_mac, mac_result = route_macos_intent(user_input)
     if matched_mac and mac_result is not None:
         mac_resp = format_action_result(mac_result)
-        store_memory(user_input, mac_resp)
+        if not mac_result.action_name.startswith("workspace_"):
+            store_memory(user_input, mac_resp)
         return mac_resp
 
     intent = detect_intent(user_input)
@@ -194,7 +195,8 @@ def handle_input(user_input):
         command_response = execute_command(user_input)
 
     if command_response:
-        store_memory(user_input, command_response)
+        if first_word not in {"read", "list", "open", "restore", "delete", "remove", "empty"}:
+            store_memory(user_input, command_response)
         return command_response
 
     # Context integration:

@@ -25,13 +25,12 @@ from friday.sandbox.file_manager import (
     restore_file,
 )
 from friday.security.action_guard import is_dangerous
-from friday.security.permission_manager import get_browser_for_url, require_confirmation
+from friday.security.permission_manager import get_browser_for_url
 from friday.time_date import get_date, get_day, get_time
 from friday.weather import get_weather
 
 logger = get_logger("Browser")
 from friday.llm_router import route_command
-from friday.security.path_validator import get_safe_path
 
 
 def extract_filename(command: str):
@@ -192,36 +191,16 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
     elif intent == "create_file":
         filename = args.get("filename")
         if not filename: return "Invalid file name."
-        try:
-            path = get_safe_path(filename)
-            if os.path.exists(path):
-                return f"File '{filename}' already exists."
-        except (ValueError, OSError) as e:
-            logger.warning(f"Invalid file name '{filename}': {e}")
-            return "Invalid file name."
         return create_file(filename, "Hello sir , its Friday v2")
 
     elif intent == "delete_file":
         filename = args.get("filename")
         if not filename:
             return "Please specify a file name."
-        try:
-            path = get_safe_path(filename)
-        except (ValueError, OSError) as e:
-            logger.warning(f"Invalid file path '{filename}': {e}")
-            return "Invalid file path."
-        if not os.path.exists(path):
-            return f"File '{filename}' does not exist."
-        return require_confirmation(f"delete the file '{filename}'", action_type="delete_file", target=filename)
+        return "File removal is unavailable through FRIDAY."
 
     elif intent == "delete_folder":
-        folder_name = args.get("folder_name")
-        if not folder_name:
-            return "Please specify a folder name."
-        path = os.path.join(os.path.expanduser("~/Desktop/friday_workspace"), folder_name)
-        if not os.path.exists(path):
-            return f"'{folder_name}' does not exist."
-        return require_confirmation(f"delete the folder '{folder_name}'", action_type="delete_folder", target=folder_name)
+        return "Folder removal is unavailable through FRIDAY."
 
     elif intent == "open_file":
         filename = args.get("filename")
@@ -245,7 +224,7 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
         return list_trash()
 
     elif intent == "empty_trash":
-        return require_confirmation("empty the trash", action_type="empty_trash")
+        return "Trash purging is unavailable through FRIDAY."
 
     elif intent == "list_files":
         return list_files()

@@ -200,6 +200,9 @@ class CognitiveCore:
             effects.voice_active = False
             return respond("Voice mode deactivated.")
 
+        if pending and str(pending.get("name", "")).startswith("workspace_"):
+            effects.local_only = True
+
         if pending is None:
             feedback = _app.record_feedback(user_input)
             if feedback is not None:
@@ -523,6 +526,7 @@ class CognitiveCore:
         # Canonical session, app and resource handlers retain priority.
         matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
+            effects.local_only = mac_result.action_name.startswith("workspace_")
             if mac_result.requires_confirmation:
                 effects.set_pending = {
                     "type": "macos_action",
@@ -560,6 +564,12 @@ class CognitiveCore:
                     else:
                         effects.clear_pending = True
                 return respond(result["message"])
+            from friday.intent_parser import detect_intent
+
+            effects.local_only = detect_intent(user_input) in {
+                "read_file", "list_files", "create_file", "create_folder",
+                "open_file", "delete_file", "delete_folder", "restore_file", "list_trash", "empty_trash",
+            }
             return respond(result)
 
         runtime_answer = _app.answer_runtime_state_question(user_input)

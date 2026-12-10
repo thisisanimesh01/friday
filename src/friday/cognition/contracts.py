@@ -110,6 +110,7 @@ class TurnEffects:
     last_input: Optional[str] = None
     clear_last_input: bool = False
     speak: bool = False
+    local_only: bool = False
 
 
 @dataclass

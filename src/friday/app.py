@@ -845,10 +845,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except Exception:
             pass
 
-    def display_response(text: str, speak: bool = False):
+    def display_response(text: str, speak: bool = False, *, local_only: bool = False):
         clean_text = sanitize_terminal_text(str(text))
         try:
             prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
+            if local_only:
+                print(f"\n{prefix} {clean_text}\n", flush=True)
+                collector.mark_first_text()
+                return
             should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
             if should_speak:
                 engine = speech_engine()
@@ -952,7 +956,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 except Exception as exc:
                     _logger.error("Neural TTS failed: %s", describe_audio_error(exc))
         finally:
-            record_turn(clean_text)
+            if not local_only:
+                record_turn(clean_text)
 
     def get_input(_attempt: int = 0) -> str:
         """Capture input from microphone if active, with bounded recovery.
@@ -1245,7 +1250,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         if outcome.kind != TurnKind.MODEL:
             if outcome.response is not None:
-                display_response(outcome.response, speak=fx.speak)
+                display_response(outcome.response, speak=fx.speak, local_only=fx.local_only)
             continue
 
         # 8. Conversational Streaming AI via Local Ollama / Brain
