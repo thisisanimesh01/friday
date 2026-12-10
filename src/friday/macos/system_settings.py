@@ -89,12 +89,12 @@ def _write_setting(command, read, before, expected):
     try:
         _settings_command(command)
     except subprocess.TimeoutExpired:
-        return {"error": "Settings request timed out. Read the current state before retrying."}
+        return {"status": "unverified", "error": "Settings request timed out. Read the current state before retrying."}
     except OSError:
         return {"error": "macOS rejected the settings request or permission is unavailable."}
     observed = read()
     if any(observed.get(key) != value for key, value in expected.items()):
-        return {"error": "Could not verify the requested state. No rollback was attempted."}
+        return {"status": "unverified", "error": "Could not verify the requested state. No rollback was attempted."}
     return {**observed, "status": "success", "changed": True}
 
 

@@ -378,6 +378,9 @@ def _validate_argv(argv: list[str]) -> None:
 
 def _osascript_response(script: str) -> tuple[int, str, str]:
     s = script.lower()
+    if s.startswith('application id "') and s.endswith('" is running'):
+        bundle_id = script.split('"')[1]
+        return 0, ("true\n" if bundle_id in _SIMULATED.launched_apps else "false\n"), ""
     if "output muted" in s and ("output volume of (get volume settings)" in s or "output volume of audiosettings" in s):
         return 0, f"{_SIMULATED.volume},{'true' if _SIMULATED.muted else 'false'}\n", ""
     if "output volume of (get volume settings)" in s:

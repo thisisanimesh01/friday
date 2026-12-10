@@ -174,9 +174,10 @@ def handle_input(user_input):
     matched_mac, mac_result = route_macos_intent(user_input)
     if matched_mac and mac_result is not None:
         mac_resp = format_action_result(mac_result)
-        from friday.macos.registry import LOCAL_AUTOMATION_ACTIONS
+        from friday.macos.registry import LOCAL_AUTOMATION_ACTIONS, LOCAL_WORKFLOW_ACTIONS
 
-        if not mac_result.action_name.startswith("workspace_") and mac_result.action_name not in LOCAL_AUTOMATION_ACTIONS:
+        if (not mac_result.action_name.startswith("workspace_")
+                and mac_result.action_name not in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS):
             store_memory(user_input, mac_resp)
         return mac_resp
 

@@ -1,5 +1,32 @@
 # FRIDAY Roadmap
 
+## Phase 6.6 — Intelligent Multi-Step Workflows
+
+Issue #252 tracks this release candidate. The existing workflow engine reviews
+up to five ordered registry steps, with a 30-second execution budget and a
+45-second single-use review. Supported plans use exact Safari and Visual Studio
+Code bundle IDs, explicit output volume, battery and volume reads, or creation
+of a new folder under an existing workspace parent. A typed volume reference can
+only consume a validated volume reading from a named dependency. Plans remain
+local and are excluded from conversational memory and cloud speech.
+
+Confirm a preview by replying “yes” in the same FRIDAY conversation. “Show me
+the plan again,” “Change the volume in that plan to 40%,” “Remove the folder
+creation step,” and “Cancel this workflow” act on the current review. An edit
+invalidates its old authorization. Execution stops on failure or an unverified
+result and reports per-step status. Cancellation requests stop before the next
+step after the current action returns. Workflows do not retry or roll back.
+
+Legacy routines containing unsupported actions cannot run. Stored routines are
+preserved on disk and unavailable for execution or editing. Native app identity
+is scoped to the macOS bundle identifier. Unsupported targets and ambiguous
+clauses require clarification.
+
+Run `bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_workflows.py`
+for simulated verification. Supervised acceptance is pending. Phase 6.7 remains
+unstarted.
+
+
 ## Phase 6.5 — Secure AppleScript and Shortcuts Integration
 
 Issue #250 and PR #251 track this milestone. The fixed AppleScript templates read
@@ -28,7 +55,7 @@ Ask “Friday, list my approved shortcuts” inside a FRIDAY conversation for th
 approved list. Opaque shortcut execution remains unavailable.
 
 Milestone 6.5 counts as released after merge and successful post-merge main CI.
-Phase 6.6 remains unstarted.
+Phase 6.6 is awaiting supervised acceptance.
 
 
 ## Phase 6.4 — Secure File and Workspace Management

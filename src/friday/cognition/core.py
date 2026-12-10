@@ -229,10 +229,29 @@ class CognitiveCore:
         if not _app.is_sensitive(user_input):
             effects.last_input = user_input
 
+        def review_workflow(result):
+            effects.local_only = True
+            effects.clear_last_input = True
+            if isinstance(result.data, dict) and result.data.get("status") == "PENDING":
+                effects.clear_pending = False
+                effects.set_pending = {"type": "workflow_review", "token": result.data["workflow_id"]}
+            return respond(_app.format_action_result(result))
+
         # Confirmation / pending-action resolution.
         if pending:
             # A pending action is consumed on this turn regardless of outcome.
             effects.clear_pending = True
+            if pending["type"] == "workflow_review":
+                token = pending["token"]
+                if _app.confirm_action(user_input):
+                    result = _app.default_registry.execute(
+                        "workflow_execute", token=token, confirmed=True, dry_run=dry_run,
+                    )
+                else:
+                    result = _app.default_registry.execute(
+                        "workflow_followup", token=token, instruction=user_input, dry_run=dry_run,
+                    )
+                return review_workflow(result)
             if pending["type"] == "legacy_network":
                 if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
                     response = _app.execute_command(pending["command"], deterministic_only=True, confirmed=True, dry_run=dry_run)
@@ -340,6 +359,12 @@ class CognitiveCore:
 
         if needs_action_target(user_input):
             return respond("Which target do you want FRIDAY to use?")
+
+        from friday.macos.router import route_workflow_intent
+
+        matched_workflow, proposal = route_workflow_intent(user_input, dry_run=dry_run)
+        if matched_workflow and proposal is not None:
+            return review_workflow(proposal)
 
         if interpretation.is_compound and has_action_clause(
             [segment.text for segment in interpretation.segments]
@@ -526,8 +551,10 @@ class CognitiveCore:
         # Canonical session, app and resource handlers retain priority.
         matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
-            from friday.macos.registry import LOCAL_AUTOMATION_ACTIONS
+            from friday.macos.registry import LOCAL_AUTOMATION_ACTIONS, LOCAL_WORKFLOW_ACTIONS
 
+            if mac_result.action_name in LOCAL_WORKFLOW_ACTIONS:
+                return review_workflow(mac_result)
             effects.local_only = (
                 mac_result.action_name.startswith("workspace_") or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS
             )
