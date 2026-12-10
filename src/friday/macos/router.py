@@ -252,55 +252,6 @@ ROUTING_PATTERNS = [
         "discover_displays",
         lambda m, text: {},
     ),
-    # ── Milestone 6.3 AppleScript & Shortcuts Patterns ─────────────────────────
-    # Notification template (e.g., "show notification Hello", "notification dikhao World")
-    (
-        re.compile(r"(?i)\b(?:show\s+notification|display\s+notification|notification\s+bhejo|notification\s+dikhao)\s+(.+)$"),
-        "run_script_template",
-        lambda m, text: {"template_name": "display_notification", "params": {"title": "FRIDAY", "message": m.group(1).strip()}},
-    ),
-    # Note creation template (e.g., "create note Buy groceries", "note banao Meeting notes")
-    (
-        re.compile(r"(?i)\b(?:create\s+note|make\s+note|new\s+note|note\s+banao|note\s+likho)\s+(.+)$"),
-        "run_script_template",
-        lambda m, text: {"template_name": "create_note", "params": {"title": m.group(1).strip(), "body": "Created by FRIDAY"}},
-    ),
-    # Music play/pause template (e.g., "play music", "pause music", "music chalao", "gaana bajao", "gaana roko")
-    (
-        re.compile(r"(?i)\b(?:play\s+music|pause\s+music|toggle\s+music|music\s+chalao|music\s+roko|gaana\s+bajao|gaana\s+roko)\b"),
-        "run_script_template",
-        lambda m, text: {"template_name": "music_play_pause", "params": {}},
-    ),
-    # Current music track query (e.g., "what is playing", "current track", "kaunsa gaana chal raha hai")
-    (
-        re.compile(r"(?i)\b(?:what\s+(?:is\s+)?playing|current\s+song|current\s+track|which\s+song|kaunsa\s+gaana\s+chal\s+raha\s+hai)\b"),
-        "run_script_template",
-        lambda m, text: {"template_name": "get_current_track", "params": {}},
-    ),
-    # Empty trash template (Destructive, e.g., "empty trash", "kachra saaf karo", "trash khali karo")
-    (
-        re.compile(r"(?i)\b(?:empty\s+trash|clear\s+trash|trash\s+khali\s+karo|kachra\s+saaf\s+karo)\b"),
-        "run_script_template",
-        lambda m, text: {"template_name": "empty_trash", "params": {}},
-    ),
-    # List AppleScript templates (e.g., "list scripts", "list automation templates", "scripts dikhao")
-    (
-        re.compile(r"(?i)\b(?:list\s+scripts|available\s+scripts|automation\s+templates|scripts\s+dikhao)\b"),
-        "list_script_templates",
-        lambda m, text: {},
-    ),
-    # List Shortcuts (e.g., "list shortcuts", "available shortcuts", "shortcuts dikhao")
-    (
-        re.compile(r"(?i)\b(?:list\s+shortcuts|available\s+shortcuts|my\s+shortcuts|shortcuts\s+dikhao)\b"),
-        "list_shortcuts",
-        lambda m, text: {},
-    ),
-    # Run shortcut (e.g., "run shortcut Charger Sound", "execute shortcut Quick Note", "shortcut chalao Charger Sound")
-    (
-        re.compile(r"(?i)\b(?:run\s+shortcut|execute\s+shortcut|shortcut\s+chalao)\s+([a-zA-Z0-9_\s]+?)$"),
-        "run_shortcut",
-        lambda m, text: {"shortcut_name": m.group(1).strip()},
-    ),
     # ── Milestone 6.4 System Settings, Hardware & Monitoring Patterns ──────────
     # Audio Devices
     (
@@ -760,6 +711,61 @@ def _workspace_intent(text: str) -> tuple[str, dict] | None:
     return None
 
 
+_AUTOMATION_PATTERNS = (
+    # Notification template (e.g., "show notification Hello", "notification dikhao World")
+    (
+        re.compile(r"(?i)^(?:show\s+notification|display\s+notification|notification\s+bhejo|notification\s+dikhao)\s+(.+)$"),
+        "run_script_template",
+        lambda m, text: {"template_name": "display_notification", "params": {"title": "FRIDAY", "message": m.group(1).strip()}},
+    ),
+    # Note creation template (e.g., "create note Buy groceries", "note banao Meeting notes")
+    (
+        re.compile(r"(?i)^(?:create\s+note|make\s+note|new\s+note|note\s+banao|note\s+likho)\s+(.+)$"),
+        "run_script_template",
+        lambda m, text: {"template_name": "create_note", "params": {"title": m.group(1).strip(), "body": "Created by FRIDAY"}},
+    ),
+    # Music play/pause template (e.g., "play music", "pause music", "music chalao", "gaana bajao", "gaana roko")
+    (
+        re.compile(r"(?i)^(?:play\s+music|pause\s+music|toggle\s+music|music\s+chalao|music\s+roko|gaana\s+bajao|gaana\s+roko)$"),
+        "run_script_template",
+        lambda m, text: {"template_name": "music_play_pause", "params": {}},
+    ),
+    # Current music track query (e.g., "what is playing", "current track", "kaunsa gaana chal raha hai")
+    (
+        re.compile(r"(?i)^(?:what\s+(?:is\s+)?playing|current\s+song|current\s+track|which\s+song|kaunsa\s+gaana\s+chal\s+raha\s+hai)$"),
+        "run_script_template",
+        lambda m, text: {"template_name": "get_current_track", "params": {}},
+    ),
+    # Empty trash template (Destructive, e.g., "empty trash", "kachra saaf karo", "trash khali karo")
+    (
+        re.compile(r"(?i)^(?:empty\s+trash|clear\s+trash|trash\s+khali\s+karo|kachra\s+saaf\s+karo)$"),
+        "run_script_template",
+        lambda m, text: {"template_name": "empty_trash", "params": {}},
+    ),
+    # List AppleScript templates (e.g., "list scripts", "list automation templates", "scripts dikhao")
+    (
+        re.compile(r"(?i)^(?:list\s+scripts|available\s+scripts|automation\s+templates|scripts\s+dikhao)$"),
+        "list_script_templates",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:list (?:my )?approved shortcuts|approved shortcuts dikhao|स्वीकृत शॉर्टकट दिखाओ)$"),
+        "list_shortcuts",
+        lambda m, text: {"approved_only": True},
+    ),
+    (
+        re.compile(r"(?i)^(?:list shortcuts|available shortcuts|my shortcuts|shortcuts dikhao)$"),
+        "list_shortcuts",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:(?:run|execute) shortcut (.+)|run my (.+?) shortcut|mera (.+?) shortcut chala do|मेरा (.+?) शॉर्टकट चलाओ)$"),
+        "run_shortcut",
+        lambda m, text: {"shortcut_name": next(label for label in m.groups() if label is not None)},
+    ),
+)
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -788,6 +794,14 @@ def route_macos_intent(
 
     if blocks_dispatch(cleaned):
         return False, None
+
+    automation_request = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).rstrip(".?!।").strip()
+    for pattern, action, arguments in _AUTOMATION_PATTERNS:
+        match = pattern.fullmatch(automation_request)
+        if match:
+            return True, default_registry.execute(
+                action, dry_run=dry_run, confirmed=confirmed, **arguments(match, automation_request),
+            )
 
     workspace = _workspace_intent(cleaned)
     if workspace:
@@ -1089,31 +1103,20 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Frontmost Window: {data.get('app_name')} - '{data.get('window_title')}' [{data.get('width')}x{data.get('height')} at ({data.get('x')}, {data.get('y')})]"
 
     if act == "run_script_template" and isinstance(data, dict):
-        if "error" in data:
-            return f"Script error: {data['error']}"
-        if data.get("status") == "dry_run":
-            return f"[Dry-Run Preview] Template '{data.get('template')}':\n{data.get('script_preview')}"
-        return f"Automation '{data.get('template')}' executed: {data.get('output', 'Success')}"
+        if data.get("template") == "get_output_volume":
+            return f"Current output volume is {data['volume']}% (muted: {data['muted']})."
+        return str(data["output"])
 
     if act == "list_script_templates" and isinstance(data, list):
-        names = [f"• {t['name']} - {t['description']}" for t in data]
-        return "Available AppleScript templates:\n" + "\n".join(names)
-
-    if act == "run_shortcut" and isinstance(data, dict):
-        if "error" in data:
-            return f"Shortcut error: {data['error']}"
-        if data.get("status") == "dry_run":
-            return f"[Dry-Run Preview] Shortcut '{data.get('shortcut')}':\nBoundary: {data.get('resource_boundary')}\nSummary: {data.get('actions_summary')}"
-        return f"Shortcut '{data.get('shortcut')}' executed successfully in {data.get('duration_s', 0)}s."
+        return "AppleScript templates:\n" + "\n".join(
+            f"• {item['name']} {'(available)' if item['enabled'] else '(unavailable)'}"
+            for item in data
+        )
 
     if act == "list_shortcuts" and isinstance(data, list):
         if not data:
-            return "No shortcuts found."
-        lines = []
-        for s in data:
-            appr = "✓ Approved" if s.get("approved") else "✗ Unverified"
-            lines.append(f"• {s['name']} [{appr}] - {s.get('actions_summary', 'No summary')}")
-        return "macOS Shortcuts:\n" + "\n".join(lines)
+            return "No shortcuts are available in this list."
+        return "Installed shortcuts (execution unavailable):\n" + "\n".join(item["name"] for item in data)
 
     # ── Milestone 6.4 Formatters ─────────────────────────────────────────────
     if act in ("set_mute", "toggle_mute", "restore_mute") and isinstance(data, dict):

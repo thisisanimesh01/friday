@@ -1,271 +1,222 @@
-"""Unit and Security Tests for Milestone 6.3 AppleScript & Shortcuts Automation.
-
-Covers:
-1. Allowlisted AppleScript templates (compilation, sanitization, execution).
-2. Argument sanitization and injection prevention (escaping quotes, backslashes, newlines).
-3. Prohibition gates: blocks 'do shell script', 'administrator privileges', 'sudo', 'rm -rf'.
-4. Timeout and process-group termination (clean termination on timeout).
-5. Shortcuts discovery, allowlisted default definitions, approval registry.
-6. Execution gating: blocks unverified or modified shortcuts until approved.
-7. Absolute PrivacyGuard enforcement: blocks 'me and she' across templates and shortcut inputs.
-8. Workspace confinement for shortcut outputs strictly under ~/Desktop/friday workspace/.
-9. Intent routing (English, Hindi, Hinglish queries for automation).
-"""
+"""Automation trust boundary tests with simulated native launchers."""
 
 from __future__ import annotations
 
+import subprocess
+from threading import Event, Thread
+from unittest.mock import Mock
+
 import pytest
 
-from friday.macos.applescript_automation import (
-    APPLESCRIPT_TEMPLATES,
-    _sanitize_applescript_arg,
-    execute_template,
-    run_compiled_applescript,
-)
-from friday.macos.registry import default_registry
+from friday.macos import applescript_automation as scripting
+from friday.macos.registry import create_default_registry
 from friday.macos.router import route_macos_intent
-from friday.macos.shortcuts_automation import (
-    ShortcutsManager,
-)
-from friday.security.privacy_guard import (
-    PROTECTED_FOLDER_NAME,
-    PROTECTED_FOLDER_PATH,
-)
-
-# ── 1. AppleScript Sanitization & Security Gates ─────────────────────────────
+from friday.macos.shortcuts_automation import ShortcutsManager
+from friday.security.privacy_guard import PROTECTED_FOLDER_NAME
 
 
-def test_sanitize_applescript_arg_escaping():
-    """Verify that quotes and backslashes are escaped safely."""
-    raw = 'Hello "World" \\ and newline\nsecond line'
-    sanitized = _sanitize_applescript_arg(raw)
-    assert '\\"' in sanitized
-    assert "\\\\" in sanitized
-    assert "\n" not in sanitized
+@pytest.mark.parametrize("source", [
+    'tell application "Finder" to sleep',
+    'tell application "Finder" to do shell script "whoami"',
+    'tell application "System Events" with administrator privileges',
+    'return "harmless"',
+])
+def test_raw_source_has_no_launcher(monkeypatch, source):
+    native = Mock()
+    monkeypatch.setattr(subprocess, "run", native)
+    assert not scripting.run_compiled_applescript(source)[0]
+    native.assert_not_called()
 
 
-def test_sanitize_applescript_arg_blocks_protected_folder():
-    """Verify that any argument pointing to 'me and she' is immediately rejected."""
-    with pytest.raises(PermissionError):
-        _sanitize_applescript_arg(f"/Users/user/Desktop/{PROTECTED_FOLDER_NAME}/file.txt")
+def test_allowlist_and_fixed_argv(monkeypatch):
+    assert {"echo_text", "get_output_volume", "empty_trash"} <= set(scripting.APPLESCRIPT_TEMPLATES)
+    assert not scripting.APPLESCRIPT_TEMPLATES["empty_trash"].enabled
+    text = '-e "return something" \\ literal'
+    native = Mock(return_value=subprocess.CompletedProcess([], 0, text + "\n", ""))
+    monkeypatch.setattr(subprocess, "run", native)
+    result = create_default_registry().execute("run_script_template", template_name="echo_text", params={"text": text})
+    assert result.success and result.data["verified"] and result.data["output"] == text
+    argv = native.call_args.args[0]
+    assert argv[:5] == ["/usr/bin/osascript", "-l", "AppleScript", "-e", scripting._ECHO_SCRIPT]
+    assert argv[5:] == ["--", text]
+    assert native.call_args.kwargs["timeout"] == 3
 
 
-def test_run_compiled_applescript_prohibits_dangerous_tokens():
-    """Verify rejection of prohibited AppleScript tokens like 'do shell script'."""
-    forbidden = [
-        'tell application "Finder" to do shell script "whoami"',
-        'tell application "System Events" with administrator privileges',
-        'do shell script "sudo rm -rf /"',
-    ]
-    for script in forbidden:
-        success, out, err = run_compiled_applescript(script)
-        assert not success
-        assert "Security Violation: Prohibited token" in err
+@pytest.mark.parametrize(("template", "params"), [
+    ("custom", {}),
+    ("empty_trash", {}),
+    ("create_note", {"title": "test"}),
+    ("echo_text", {"text": False}),
+    ("echo_text", {"text": "text", "source": "custom"}),
+    ("echo_text", {"text": "line\nbreak"}),
+    ("echo_text", {"text": "a" * 129}),
+    ("echo_text", {"text": f"/Users/user/Desktop/{PROTECTED_FOLDER_NAME}/fixture.txt"}),
+    ("get_output_volume", {"path": "anything.txt"}),
+])
+def test_invalid_parameters_and_unsupported_templates_are_blocked(monkeypatch, template, params):
+    native = Mock()
+    monkeypatch.setattr(subprocess, "run", native)
+    registry = create_default_registry()
+    for options in ({}, {"confirmed": True}, {"dry_run": True}):
+        result = registry.execute("run_script_template", template_name=template, params=params, **options)
+        assert not result.success
+    native.assert_not_called()
 
 
-def test_run_compiled_applescript_blocks_me_and_she_target():
-    """Verify script source mentioning 'me and she' is rejected immediately."""
-    script = 'tell application "Finder" to open folder "me and she"'
-    success, out, err = run_compiled_applescript(script)
-    assert not success
-    assert "Privacy Violation" in err
-
-
-def test_run_compiled_applescript_timeout_process_group():
-    """Verify that long-running scripts hit the timeout and terminate process group.
-
-    Isolation note: this test must never execute a real ``osascript`` (the real
-    ``delay 10`` would be a physical system action). It drives the timeout path
-    deterministically with a simulated hanging process so the process-group
-    termination logic is exercised without touching the real machine.
-    """
-    import subprocess
-    from unittest.mock import MagicMock, patch
-
-    mock_proc = MagicMock()
-    mock_proc.communicate.side_effect = subprocess.TimeoutExpired(cmd=["osascript"], timeout=0.2)
-    mock_proc.pid = 99999
-    with patch("subprocess.Popen", return_value=mock_proc):
-        with patch("os.killpg") as mock_killpg:
-            with patch("os.getpgid", return_value=99999):
-                success, out, err = run_compiled_applescript("delay 10", timeout_s=0.2)
-                assert not success
-                assert "timed out" in err
-                mock_killpg.assert_called_once()
-
-
-# ── 2. Allowlisted Templates & Execution ─────────────────────────────────────
-
-
-def test_allowlisted_templates_definitions():
-    """Verify all expected templates exist in APPLESCRIPT_TEMPLATES."""
-    expected = [
-        "display_notification",
-        "create_note",
-        "music_play_pause",
-        "get_current_track",
-        "set_volume",
-        "empty_trash",
-    ]
-    for name in expected:
-        assert name in APPLESCRIPT_TEMPLATES
-        tmpl = APPLESCRIPT_TEMPLATES[name]
-        assert tmpl.name == name
-        assert callable(tmpl.builder)
-
-
-def test_execute_template_dry_run():
-    """Verify dry-run mode returns script preview without executing."""
-    res = execute_template(
-        "display_notification",
-        params={"title": "Test Title", "message": "Test Body"},
-        dry_run=True,
+def test_dry_run_produces_no_native_call(monkeypatch):
+    native = Mock()
+    monkeypatch.setattr(subprocess, "run", native)
+    result = create_default_registry().execute(
+        "run_script_template", template_name="echo_text", params={"text": "synthetic"}, dry_run=True,
     )
-    assert res.get("status") == "dry_run"
-    assert "display notification \"Test Body\" with title \"Test Title\"" in res.get("script_preview")
+    assert result.success and result.simulated and "No script" in result.data
+    native.assert_not_called()
 
 
-def test_execute_template_destructive_requires_confirmation():
-    """Verify that destructive templates like empty_trash require confirmation."""
-    res = execute_template("empty_trash", confirmed=False)
-    assert res.get("requires_confirmation") is True
-    assert "Confirmation required" in res.get("prompt", "")
-
-
-def test_execute_template_unrecognized_fails():
-    """Verify that un-allowlisted template names are rejected."""
-    res = execute_template("arbitrary_hacker_script")
-    assert "error" in res
-    assert "not allowlisted" in res["error"]
-
-
-def test_execute_template_privacy_violation_param():
-    """Verify that protected folder references in parameters are caught."""
-    res = execute_template(
-        "create_note",
-        params={"title": "Secret", "body": f"See {PROTECTED_FOLDER_PATH}"},
+@pytest.mark.parametrize(("failure", "message"), [
+    (subprocess.TimeoutExpired(["osascript"], 3), "timed out"),
+    (subprocess.CompletedProcess([], 1, "", "private diagnostic -1743"), "permission"),
+    (subprocess.CompletedProcess([], 0, "wrong value\n", ""), "expected"),
+])
+def test_unverified_launcher_results_fail_without_retries(monkeypatch, failure, message):
+    native = Mock(side_effect=failure) if isinstance(failure, Exception) else Mock(return_value=failure)
+    monkeypatch.setattr(subprocess, "run", native)
+    result = create_default_registry().execute(
+        "run_script_template", template_name="echo_text", params={"text": "synthetic"},
     )
-    assert "error" in res
-    assert "Privacy" in res["error"] or "Access denied" in res["error"]
+    assert not result.success and message in result.error
+    assert "private diagnostic" not in result.error
+    native.assert_called_once()
 
 
-# ── 3. Shortcuts Management & Approval Registry ──────────────────────────────
+def test_in_flight_cancellation_does_not_unlock_duplicate_dispatch(monkeypatch):
+    started = Event()
+    finish = Event()
+
+    def native(*args, **kwargs):
+        started.set()
+        assert finish.wait(3)
+        return subprocess.CompletedProcess([], 0, "synthetic\n", "")
+
+    monkeypatch.setattr(subprocess, "run", native)
+    registry = create_default_registry()
+    kwargs = {"template_name": "echo_text", "params": {"text": "synthetic"}}
+    results = []
+    thread = Thread(target=lambda: results.append(registry.execute("run_script_template", **kwargs)))
+    thread.start()
+    try:
+        assert started.wait(3)
+        execution_id = next(iter(registry._active_executions.values()))["execution_id"]
+        assert not registry.cancel_execution(execution_id)
+        assert not registry.execute("run_script_template", **kwargs).success
+    finally:
+        finish.set()
+        thread.join(timeout=3)
+    assert results[0].success
 
 
-def test_shortcuts_manager_approval_flow(tmp_path):
-    """Test approval and revoking lifecycle in ShortcutsManager."""
-    approvals_file = tmp_path / "approved_shortcuts.json"
-    mgr = ShortcutsManager(approvals_file=approvals_file)
-
-    # Initially unverified shortcut
-    status = mgr.get_shortcut_status("Custom Routine")
-    assert not status["approved"]
-    assert status["source"] == "unverified"
-
-    # Approve shortcut
-    appr_res = mgr.approve_shortcut(
-        "Custom Routine",
-        actions_summary="Runs daily briefing",
-        resource_boundary="Safe standard boundaries",
-    )
-    assert appr_res["status"] == "approved"
-
-    # Status check after approval
-    status2 = mgr.get_shortcut_status("Custom Routine")
-    assert status2["approved"] is True
-    assert status2["source"] == "user_approved"
-
-    # Revoke shortcut
-    rev_res = mgr.revoke_shortcut("Custom Routine")
-    assert rev_res["status"] == "revoked"
-
-    status3 = mgr.get_shortcut_status("Custom Routine")
-    assert not status3["approved"]
+def test_discovery_only_exact_resolution_and_legacy_approvals_ignored(tmp_path, monkeypatch):
+    approvals = tmp_path / "approvals.json"
+    legacy = '{"Study": {"approved": true}}'
+    approvals.write_text(legacy)
+    launch = Mock(return_value=subprocess.CompletedProcess(
+        [], 0, f"Study\nReading\nREADING\n{PROTECTED_FOLDER_NAME}\n", "",
+    ))
+    monkeypatch.setattr(subprocess, "run", launch)
+    manager = ShortcutsManager(approvals)
+    assert manager.list_installed_shortcuts() == ["Study", "Reading", "READING"]
+    assert manager.get_shortcut_status("Reading")["status"] == "ambiguous"
+    assert manager.get_shortcut_status("study")["status"] == "not_found"
+    assert manager.get_shortcut_status("Study")["status"] == "definition_unverified"
+    assert not manager.get_shortcut_status("Study")["approved"]
+    assert manager.list_all_shortcuts(approved_only=True) == []
+    assert "error" in manager.approve_shortcut("Study")
+    assert "error" in manager.run_shortcut("Study")
+    assert "error" in manager.run_shortcut("Study", input_path="synthetic.txt")
+    assert "error" in manager.run_shortcut("Study", output_filename="synthetic.txt")
+    assert approvals.read_text() == legacy
+    assert all(call.args[0] == ["/usr/bin/shortcuts", "list"] for call in launch.call_args_list)
 
 
-def test_shortcuts_manager_default_known_shortcuts(tmp_path):
-    """Verify default known shortcuts and security auditing behavior."""
-    mgr = ShortcutsManager(approvals_file=tmp_path / "approvals.json")
-    # Charger Sound and Open Workspace have verified boundaries
-    for name in ["Charger Sound", "Open Workspace"]:
-        st = mgr.get_shortcut_status(name)
-        assert st["approved"] is True
-        assert st["source"] == "allowlisted_default"
-
-    # Quick Note has unverified external boundary and must be disabled
-    qn = mgr.get_shortcut_status("Quick Note")
-    assert qn["approved"] is False
+def test_confirmation_and_name_reuse_never_authorize_an_opaque_workflow(monkeypatch):
+    launcher = Mock()
+    monkeypatch.setattr(subprocess, "run", launcher)
+    registry = create_default_registry()
+    for name in ("Study", "Changed Study"):
+        result = registry.execute("run_shortcut", shortcut_name=name, confirmed=True)
+        assert not result.success and result.data["status"] == "unsupported"
+    replay = registry.execute("run_shortcut", shortcut_name="Study", confirmed=True)
+    assert not replay.success and replay.metadata["duplicate_of"]
+    launcher.assert_not_called()
 
 
-def test_run_shortcut_blocks_unverified(tmp_path):
-    """Verify unapproved shortcut execution is blocked."""
-    mgr = ShortcutsManager(approvals_file=tmp_path / "approvals.json")
-    res = mgr.run_shortcut("Suspicious Shortcut")
-    assert "error" in res
-    assert "unverified or not approved" in res["error"]
-    assert res.get("approval_required") is True
+def test_registry_discovery_distinguishes_failure_from_empty_inventory(monkeypatch):
+    discovery = Mock(side_effect=subprocess.TimeoutExpired(["shortcuts", "list"], 5))
+    monkeypatch.setattr(subprocess, "run", discovery)
+    registry = create_default_registry()
+    assert not registry.execute("list_shortcuts").success
+    assert registry.execute("list_shortcuts", approved_only=True).data == []
+    discovery.assert_called_once()
 
 
-def test_run_shortcut_privacy_guard_rejection(tmp_path):
-    """Verify input path pointing to 'me and she' is blocked."""
-    mgr = ShortcutsManager(approvals_file=tmp_path / "approvals.json")
-    # Even if shortcut is approved (e.g. Charger Sound), protected input must be rejected
-    res = mgr.run_shortcut("Charger Sound", input_path=str(PROTECTED_FOLDER_PATH / "notes.txt"))
-    assert "error" in res
-    assert "Privacy violation" in res["error"]
+@pytest.mark.parametrize("text", [
+    "Friday, list my approved shortcuts.",
+    "Friday, approved shortcuts dikhao.",
+    "स्वीकृत शॉर्टकट दिखाओ",
+])
+def test_multilingual_approved_inventory(text):
+    matched, result = route_macos_intent(text)
+    assert matched and result.success and result.action_name == "list_shortcuts" and result.data == []
 
 
-def test_run_shortcut_dry_run_command_construction(tmp_path):
-    """Verify dry-run returns command array with verified boundaries."""
-    mgr = ShortcutsManager(approvals_file=tmp_path / "approvals.json")
-    res = mgr.run_shortcut("Charger Sound", dry_run=True)
-    assert res.get("status") == "dry_run"
-    assert res.get("command") == ["/usr/bin/shortcuts", "run", "Charger Sound"]
+@pytest.mark.parametrize("text", [
+    "Friday, run my study shortcut.",
+    "Friday, mera study shortcut chala do.",
+    "Friday, मेरा study शॉर्टकट चलाओ।",
+])
+def test_multilingual_shortcut_requests_fail_closed(text):
+    matched, result = route_macos_intent(text)
+    assert matched and result.action_name == "run_shortcut" and not result.success
 
 
-# ── 4. ActionRegistry and Intent Router Integration ──────────────────────────
+@pytest.mark.parametrize("text", [
+    "Friday, explain how AppleScript works.",
+    "Translate run the shortcut into Hindi.",
+    "Did you run shortcut Study yesterday?",
+    'Repeat "run shortcut Study"',
+    "Do not run shortcut Study.",
+    "What if I run shortcut Study?",
+])
+def test_conversation_is_not_authorization(text):
+    assert route_macos_intent(text) == (False, None)
 
 
-def test_registry_contains_automation_actions():
-    """Verify all Milestone 6.3 actions are present in default_registry."""
-    actions = {a["name"] for a in default_registry.list_actions()}
-    assert "run_script_template" in actions
-    assert "list_script_templates" in actions
-    assert "run_shortcut" in actions
-    assert "list_shortcuts" in actions
+def test_private_inventory_stays_local(monkeypatch):
+    from friday.cognition.contracts import SessionContext
+    from friday.cognition.core import get_core
+
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0, "Synthetic\n", "")))
+    outcome = get_core().process_turn("list shortcuts", SessionContext())
+    assert outcome.effects.local_only
+    assert "Synthetic" in outcome.response
+    assert outcome.model_request is None and not outcome.record
 
 
-def test_router_applescript_intent_notification():
-    """Verify English natural-language routing for notifications."""
-    matched, res = route_macos_intent("show notification All tasks complete", dry_run=True)
-    assert matched is True
-    assert res.action_name == "run_script_template"
+
+def test_echo_template_is_simulated_by_the_subprocess_boundary():
+    result = scripting.execute_template("echo_text", {"text": "synthetic"})
+    assert result["verified"] and result["output"] == "synthetic"
 
 
-def test_router_applescript_intent_hindi_note():
-    """Verify Hindi/Hinglish routing for creating notes."""
-    matched, res = route_macos_intent("note banao Buy milk and coffee", dry_run=True)
-    assert matched is True
-    assert res.action_name == "run_script_template"
+def test_cli_dry_run_and_shortcut_approval_do_not_start_native_tools(monkeypatch, capsys):
+    from friday.cli import main
 
-
-def test_router_applescript_intent_music_toggle():
-    """Verify English/Hinglish routing for music toggle."""
-    matched, res = route_macos_intent("gaana bajao", dry_run=True)
-    assert matched is True
-    assert res.action_name == "run_script_template"
-
-    matched2, res2 = route_macos_intent("what is playing", dry_run=True)
-    assert matched2 is True
-    assert res2.action_name == "run_script_template"
-
-
-def test_router_shortcuts_intent():
-    """Verify routing for shortcuts."""
-    matched, res = route_macos_intent("list shortcuts", dry_run=True)
-    assert matched is True
-    assert res.action_name == "list_shortcuts"
-
-    matched2, res2 = route_macos_intent("run shortcut Charger Sound", dry_run=True)
-    assert matched2 is True
-    assert res2.action_name == "run_shortcut"
+    native = Mock()
+    monkeypatch.setattr(subprocess, "run", native)
+    assert main(["--run-script", "echo_text", "--script-message", "synthetic", "--dry-run"]) == 0
+    assert "No script was started" in capsys.readouterr().out
+    assert main(["--approve-shortcut", "Study"]) == 1
+    assert "requires a verifiable workflow definition" in capsys.readouterr().out
+    assert main(["--run-shortcut", "Study", "--yes"]) == 1
+    assert "cannot be verified" in capsys.readouterr().out
+    native.assert_not_called()

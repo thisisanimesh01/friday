@@ -256,18 +256,16 @@ def test_bluetooth_power_change_is_simulated():
 
 
 def test_music_playpause_recorded():
-    from friday.macos.applescript_automation import execute_template
-
-    res = execute_template("music_play_pause")
-    assert res.get("status") == "success"
+    subprocess.run(["osascript", "-e", 'tell application "Music" to playpause'], check=True)
     assert get_simulated().media_events
 
 
-def test_current_track_is_simulated():
+def test_read_only_volume_template_is_simulated():
     from friday.macos.applescript_automation import execute_template
 
-    res = execute_template("get_current_track")
-    assert res.get("status") == "success"
+    result = execute_template("get_output_volume")
+    assert result["verified"]
+    assert result["volume"] == get_simulated().volume
 
 
 def test_audio_devices_is_simulated():
@@ -281,18 +279,15 @@ def test_audio_devices_is_simulated():
 
 
 def test_notification_recorded_not_displayed():
-    from friday.macos.applescript_automation import execute_template
-
-    res = execute_template("display_notification", params={"title": "FRIDAY", "message": "hello"})
-    assert res.get("status") == "success"
+    subprocess.run(["osascript", "-e", 'display notification "hello" with title "FRIDAY"'], check=True)
     assert get_simulated().notifications
 
 
-def test_notification_does_not_touch_real_system():
+def test_notification_template_does_not_touch_real_system():
     from friday.macos.applescript_automation import execute_template
 
-    execute_template("display_notification", params={"title": "T", "message": "M"})
-    assert get_simulated().notifications
+    assert "error" in execute_template("display_notification", params={"title": "T", "message": "M"})
+    assert not get_simulated().notifications
     assert get_simulated().blocked_commands == []
 
 
@@ -373,7 +368,10 @@ def test_shutdown_recorded():
 def test_power_event_from_applescript_recorded():
     from friday.macos.applescript_automation import run_compiled_applescript
 
-    run_compiled_applescript('tell application "Finder" to sleep')
+    script = 'tell application "Finder" to sleep'
+    assert not run_compiled_applescript(script)[0]
+    assert not get_simulated().power_events
+    subprocess.run(["osascript", "-e", script], check=True)
     assert "sleep" in get_simulated().power_events
 
 
@@ -410,8 +408,9 @@ def test_shortcut_run_is_recorded():
     from friday.macos.shortcuts_automation import ShortcutsManager
 
     mgr = ShortcutsManager()
-    res = mgr.run_shortcut("Charger Sound")
-    assert res.get("status") == "success"
+    assert mgr.run_shortcut("Synthetic Study")["status"] == "unsupported"
+    assert not get_simulated().shortcut_events
+    subprocess.run(["/usr/bin/shortcuts", "run", "Synthetic Study"], check=True)
     assert get_simulated().shortcut_events
 
 

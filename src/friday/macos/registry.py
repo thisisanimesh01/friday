@@ -181,7 +181,7 @@ class ActionRegistry:
         with self._execution_lock:
             for key, exec_info in list(self._active_executions.items()):
                 if exec_info["execution_id"] == execution_id:
-                    if exec_info["name"] in _SETTINGS_RESULTS:
+                    if exec_info["name"] in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS:
                         return False  # A synchronous OS write may already have taken effect.
                     del self._active_executions[key]
                     return True
@@ -256,6 +256,17 @@ class ActionRegistry:
                     action_name=name,
                     risk=act.risk.value,
                 )
+            if name in {"run_script_template", "run_shortcut", "approve_shortcut"}:
+                preview = act.handler(**kwargs, dry_run=True)
+                return ActionResult(
+                    success="error" not in preview,
+                    data=preview.get("message"),
+                    error=preview.get("error"),
+                    action_name=name,
+                    risk=act.risk.value,
+                    dry_run=True,
+                    simulated=True,
+                )
             return ActionResult(
                 success=True,
                 data=f"[DRY-RUN] Simulated execution of '{name}' with args {kwargs}",
@@ -287,10 +298,10 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS or name.startswith("workspace_")) and isinstance(res, dict):
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
-                    error = res.get("message", "Setting unavailable.")
+                    error = error or res.get("message", "Action unavailable.")
                 if error:
                     record_audit_log(name, act.risk.value, kwargs, success=False, error=error, duration_s=duration)
                     self._unregister_execution(name, kwargs)
@@ -380,7 +391,7 @@ def record_audit_log(
         # Sanitize parameters against sensitive info
         sanitized_params = {}
         for k, v in params.items():
-            if action_name.startswith("workspace_"):
+            if action_name.startswith("workspace_") or action_name in LOCAL_AUTOMATION_ACTIONS:
                 sanitized_params[k] = "[REDACTED]"
                 continue
             if any(s in k.lower() for s in ("key", "pass", "token", "auth", "secret")):
@@ -482,6 +493,11 @@ def get_system_storage() -> dict[str, Any]:
 
 
 # ── Global Registry Setup ─────────────────────────────────────────────────────
+LOCAL_AUTOMATION_ACTIONS = frozenset({
+    "run_script_template", "list_script_templates", "list_shortcuts", "run_shortcut", "approve_shortcut",
+})
+
+
 _SETTINGS_RESULTS = frozenset({
     "get_volume", "set_volume", "set_mute", "toggle_mute", "adjust_volume",
     "get_brightness", "set_brightness", "adjust_brightness", "get_appearance",
@@ -1079,8 +1095,8 @@ def create_default_registry() -> ActionRegistry:
             {
                 "name": t.name,
                 "description": t.description,
-                "requires_confirmation": t.requires_confirmation,
-                "parameters": list(t.param_schema.keys()),
+                "enabled": t.enabled,
+                "parameters": list(t.parameters),
             }
             for t in APPLESCRIPT_TEMPLATES.values()
         ]
@@ -1101,8 +1117,8 @@ def create_default_registry() -> ActionRegistry:
             dry_run=dry_run,
         )
 
-    def _list_shortcuts(**kwargs) -> list[dict]:
-        return shortcuts_mgr.list_all_shortcuts()
+    def _list_shortcuts(approved_only: bool = False) -> list[dict] | dict:
+        return shortcuts_mgr.list_all_shortcuts(approved_only=approved_only)
 
     # 18. Run allowlisted AppleScript template
     reg.register(
@@ -1140,7 +1156,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="run_shortcut",
-            description="Execute a verified, approved macOS shortcut with argument validation.",
+            description="Report why opaque macOS shortcuts cannot be executed.",
             risk=RiskTier.LOW,
             handler=_run_shortcut,
             required_args=frozenset({"shortcut_name"}),
@@ -1156,17 +1172,26 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="list_shortcuts",
-            description="List installed macOS shortcuts and their security approval status.",
+            description="List installed shortcut names without granting execution permission.",
             risk=RiskTier.READ_ONLY,
             handler=_list_shortcuts,
             required_args=frozenset(),
-            arg_schema={},
+            arg_schema={"approved_only": bool},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset(),
             result_schema={"__list__": dict},
         )
     )
+
+    reg.register(ActionDefinition(
+        name="approve_shortcut",
+        description="Report why name-only shortcut approval is unavailable.",
+        risk=RiskTier.READ_ONLY,
+        handler=shortcuts_mgr.approve_shortcut,
+        arg_schema={"shortcut_name": str},
+        required_args=frozenset({"shortcut_name"}),
+    ))
 
     # ── Milestone 6.4 System Settings, Hardware Controls & Monitoring ──────────
     from friday.macos.system_settings import (

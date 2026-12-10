@@ -1,5 +1,19 @@
 # FRIDAY Agent Handoff
 
+## Phase 6.5 — Secure AppleScript and Shortcuts Integration
+
+Issue #250 tracks this release candidate. The fixed AppleScript templates read
+output volume or return bounded synthetic text. Raw script execution is closed.
+The Shortcuts adapter supports local name discovery only because the system CLI
+does not establish workflow contents or an immutable identity for execution.
+Existing name-only approvals cannot authorize native execution. Workspace and
+other released settings actions retain their separate permissions.
+
+Run `bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_applescript_shortcuts.py`
+for synthetic verification. Supervised acceptance is pending. Phase 6.6 remains
+unstarted.
+
+
 ## Phase 6.4 — Secure File and Workspace Management
 
 Issue #248 and PR #249 track this milestone. The existing PrivacyGuard supplies the
@@ -30,7 +44,7 @@ All supervised assertions passed. The user-reported targeted run collected and
 passed 27 tests in 2.73 seconds, with zero failures, skips, deselections or errors.
 
 Milestone 6.4 counts as released after merge and successful post-merge main CI.
-Phase 6.5 remains unstarted.
+Phase 6.5 is awaiting supervised acceptance.
 
 
 ## Milestone 6.3 settings release candidate

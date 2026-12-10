@@ -1,218 +1,44 @@
-"""Modular AppleScript Templates and Execution Framework for Milestone 6.3.
-
-Security and Privacy Invariants:
-1. STRICTLY ALLOWLISTED TEMPLATES ONLY:
-   - FRIDAY NEVER executes raw, unvalidated, or LLM-generated AppleScript / JXA code.
-   - Every automation is instantiated from a predefined, reviewed template.
-2. ARGUMENT VALIDATION & SANITIZATION:
-   - All string arguments are checked against PrivacyGuard. If any argument references
-     'me and she' or blocked personal repositories, it is rejected before execution.
-   - Parameter values are sanitized against AppleScript quotation injection.
-3. OUTPUT WORKSPACE CONFINEMENT:
-   - Any script producing a file or document is confined strictly to:
-     ~/Desktop/friday workspace/
-4. TIMEOUT & SUBPROCESS TREE TERMINATION:
-   - Execution uses process groups (os.setsid / os.killpg) to terminate the entire process
-     tree upon timeout or cancellation.
-5. OS-LEVEL ACCESSIBILITY & AUTOMATION HANDLING:
-   - Catches macOS permission errors (-1719, -1743) gracefully without crashing.
-"""
+"""Fixed AppleScript templates. User values are passed only as data."""
 
 from __future__ import annotations
 
-import os
-import signal
 import subprocess
-from dataclasses import dataclass, field
-from typing import Any, Callable
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any
 
-from friday.logger import get_logger
-from friday.security.privacy_guard import (
-    is_path_permanently_protected,
-)
+from friday.macos.system_settings import get_audio_volume
+from friday.security.privacy_guard import references_protected_location
 
-logger = get_logger("MacOSAutomation")
-
-
-def _sanitize_applescript_arg(val: Any) -> str:
-    """Escape characters for safe insertion into AppleScript double-quoted string literals."""
-    if val is None:
-        return ""
-    s = str(val)
-    # Check against privacy guard first
-    if is_path_permanently_protected(s):
-        raise PermissionError(f"Access denied: Argument references protected location: {s}")
-    # Escape backslashes and double quotes
-    escaped = s.replace("\\", "\\\\").replace('"', '\\"')
-    # Prevent newline breakouts in string literals
-    escaped = escaped.replace("\r", " ").replace("\n", " ")
-    return escaped
+_ECHO_SCRIPT = "on run argv\nreturn item 1 of argv\nend run"
 
 
-def run_compiled_applescript(
-    script_source: str,
-    timeout_s: float = 5.0,
-) -> tuple[bool, str, str]:
-    """Execute AppleScript via osascript with process-group timeout cancellation.
-
-    Returns:
-        (success: bool, stdout: str, stderr: str)
-    """
-    # Pre-execution check: Ensure no reference to protected targets in the script
-    if "me and she" in script_source.lower() or "me_and_she" in script_source.lower():
-        return False, "", "Privacy Violation: AppleScript references permanently protected folder 'me and she'."
-
-    # Pre-execution check: block shell execution or privilege escalation
-    forbidden_tokens = ["do shell script", "administrator privileges", "sudo", "rm -rf"]
-    for token in forbidden_tokens:
-        if token in script_source.lower():
-            return False, "", f"Security Violation: Prohibited token '{token}' detected in AppleScript."
-
-    try:
-        proc = subprocess.Popen(
-            ["osascript", "-e", script_source],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            preexec_fn=os.setsid,  # Create process group for child tree cleanup
-        )
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout_s)
-            success = proc.returncode == 0
-            return success, stdout.strip(), stderr.strip()
-        except subprocess.TimeoutExpired:
-            # Terminate the entire process group
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except Exception:
-                pass
-            proc.kill()
-            proc.wait()
-            return False, "", f"Execution timed out after {timeout_s}s (child process tree terminated)."
-    except Exception as e:
-        return False, "", str(e)
-
-
-# ── Allowlisted AppleScript Templates ──────────────────────────────────────────
-
-@dataclass
+@dataclass(frozen=True)
 class AppleScriptTemplate:
     name: str
     description: str
-    builder: Callable[..., str]
-    param_schema: dict[str, type] = field(default_factory=dict)
-    timeout_s: float = 5.0
-    requires_confirmation: bool = False
+    parameters: tuple[str, ...] = ()
+    enabled: bool = True
 
 
-# Template 1: Display system dialog / notification
-def _build_display_notification(title: str = "FRIDAY", message: str = "", sound: str = "") -> str:
-    s_title = _sanitize_applescript_arg(title)
-    s_msg = _sanitize_applescript_arg(message)
-    s_sound = f' sound name "{_sanitize_applescript_arg(sound)}"' if sound else ""
-    return f'display notification "{s_msg}" with title "{s_title}"{s_sound}'
-
-
-# Template 2: Create a quick note in Apple Notes
-# SECURITY AUDIT NOTE (Milestone 6.4):
-# Direct Apple Notes creation is DISABLED by default because Notes.app synchronizes with
-# iCloud/system stores outside the dedicated workspace boundary (~/Desktop/friday workspace/).
-# All document/note outputs must be created strictly within the workspace directory.
-def _build_create_apple_note(title: str, body: str = "") -> str:
-    raise PermissionError(
-        "Apple Notes automation is disabled: external note creation cannot satisfy dedicated "
-        "workspace confinement requirements. Save documents directly to ~/Desktop/friday workspace/documents/ instead."
+APPLESCRIPT_TEMPLATES = MappingProxyType({
+    item.name: item
+    for item in (
+        AppleScriptTemplate("echo_text", "Return synthetic text without invoking another application.", ("text",)),
+        AppleScriptTemplate("get_output_volume", "Read and validate current output volume and mute state."),
+        AppleScriptTemplate("display_notification", "Unavailable in the generic automation runner.", enabled=False),
+        AppleScriptTemplate("create_note", "Unavailable because Notes can sync outside the workspace.", enabled=False),
+        AppleScriptTemplate("music_play_pause", "Unavailable in the generic automation runner.", enabled=False),
+        AppleScriptTemplate("get_current_track", "Unavailable in the generic automation runner.", enabled=False),
+        AppleScriptTemplate("set_volume", "Use the existing verified set_volume action.", enabled=False),
+        AppleScriptTemplate("empty_trash", "Permanently unavailable.", enabled=False),
     )
+})
 
 
-# Template 3: Toggle music playback (Music.app)
-def _build_music_play_pause() -> str:
-    return '''
-    tell application "Music"
-        playpause
-    end tell
-    '''
-
-
-# Template 4: Set system output volume via AppleScript
-def _build_set_volume(level: int) -> str:
-    lvl = max(0, min(100, int(level)))
-    return f"set volume output volume {lvl}"
-
-
-# Template 5: Empty macOS Trash
-# SECURITY AUDIT NOTE (Milestone 6.4):
-# Global empty_trash is PERMANENTLY DISABLED. FRIDAY must never delete files or purge system
-# directories outside the authorized workspace (~/Desktop/friday workspace/).
-def _build_empty_trash() -> str:
-    raise PermissionError(
-        "Security Restriction: empty_trash is permanently disabled. "
-        "FRIDAY cannot delete files or directories outside ~/Desktop/friday workspace/."
-    )
-
-
-# Template 6: Get currently playing track in Music.app
-def _build_get_current_track() -> str:
-    return '''
-    if application "Music" is running then
-        tell application "Music"
-            if player state is playing then
-                set trackName to name of current track
-                set artistName to artist of current track
-                return trackName & " by " & artistName
-            else
-                return "Paused"
-            end if
-        end tell
-    else
-        return "Music.app is not running"
-    end if
-    '''
-
-
-# Template Registry
-APPLESCRIPT_TEMPLATES: dict[str, AppleScriptTemplate] = {
-    "display_notification": AppleScriptTemplate(
-        name="display_notification",
-        description="Display a native macOS banner notification.",
-        builder=_build_display_notification,
-        param_schema={"title": str, "message": str, "sound": str},
-        timeout_s=3.0,
-    ),
-    "create_note": AppleScriptTemplate(
-        name="create_note",
-        description="Create a note (DISABLED: cannot satisfy workspace confinement).",
-        builder=_build_create_apple_note,
-        param_schema={"title": str, "body": str},
-        timeout_s=5.0,
-    ),
-    "music_play_pause": AppleScriptTemplate(
-        name="music_play_pause",
-        description="Play or pause current track in Music.app.",
-        builder=_build_music_play_pause,
-        timeout_s=3.0,
-    ),
-    "get_current_track": AppleScriptTemplate(
-        name="get_current_track",
-        description="Get currently playing track info from Music.app.",
-        builder=_build_get_current_track,
-        timeout_s=3.0,
-    ),
-    "set_volume": AppleScriptTemplate(
-        name="set_volume",
-        description="Set macOS output volume (0-100).",
-        builder=_build_set_volume,
-        param_schema={"level": int},
-        timeout_s=3.0,
-    ),
-    "empty_trash": AppleScriptTemplate(
-        name="empty_trash",
-        description="Empty macOS system Trash (PERMANENTLY DISABLED).",
-        builder=_build_empty_trash,
-        timeout_s=5.0,
-        requires_confirmation=True,
-    ),
-}
+def run_compiled_applescript(script_source: str, timeout_s: float = 5.0) -> tuple[bool, str, str]:
+    """Fail closed for callers of the retired raw AppleScript entrypoint."""
+    return False, "", "Raw AppleScript is unavailable. Use a registered template."
 
 
 def execute_template(
@@ -221,68 +47,50 @@ def execute_template(
     dry_run: bool = False,
     confirmed: bool = False,
 ) -> dict[str, Any]:
-    """Execute a predefined allowlisted AppleScript template.
+    """Validate the fixed template and verify its typed result."""
+    template = APPLESCRIPT_TEMPLATES.get(template_name)
+    if template is None:
+        return {"error": "AppleScript template is not allowlisted."}
+    if not template.enabled:
+        return {"status": "unsupported", "error": template.description}
 
-    Parameters:
-        template_name: Key in APPLESCRIPT_TEMPLATES.
-        params: Arguments matching template's param_schema.
-        dry_run: If True, previews script without running.
-        confirmed: Confirmation for destructive templates.
-    """
-    tmpl = APPLESCRIPT_TEMPLATES.get(template_name)
-    if not tmpl:
-        return {"error": f"Template '{template_name}' not allowlisted or recognized."}
+    arguments = {} if params is None else params
+    if not isinstance(arguments, dict) or set(arguments) != set(template.parameters):
+        return {"error": "Supply exactly the named template parameters."}
 
-    params = params or {}
+    if template_name == "echo_text":
+        value = arguments["text"]
+        if type(value) is not str or not 1 <= len(value) <= 128 or not value.isprintable():
+            return {"error": "Supply 1 to 128 printable characters as synthetic text."}
+        if references_protected_location(value):
+            return {"error": "PrivacyGuard rejected a protected location reference."}
+    if dry_run:
+        return {"status": "dry_run", "template": template_name, "message": "Validated preview. No script was started."}
 
-    # Validate argument types and schemas
-    for arg_name, expected_type in tmpl.param_schema.items():
-        if arg_name in params:
-            val = params[arg_name]
-            if not isinstance(val, expected_type):
-                return {
-                    "error": f"Argument '{arg_name}' must be of type {expected_type.__name__}, got {type(val).__name__}."
-                }
-            # Deep check string against privacy guard
-            if isinstance(val, str) and is_path_permanently_protected(val):
-                return {
-                    "error": f"Privacy violation: Argument '{arg_name}' points to protected privacy location."
-                }
-
-    # Destructive confirmation check
-    if tmpl.requires_confirmation and not confirmed and not dry_run:
-        return {
-            "requires_confirmation": True,
-            "prompt": f"Confirmation required to execute destructive automation '{template_name}'.",
-            "template": template_name,
-        }
+    if template_name == "get_output_volume":
+        reading = get_audio_volume()
+        if "error" in reading:
+            return {"error": reading["error"], "status": "unverified"}
+        return {"status": "success", "template": template_name, "verified": True, **reading}
 
     try:
-        script = tmpl.builder(**params)
-    except PermissionError as pe:
-        return {"error": f"Privacy restriction: {pe}"}
-    except Exception as e:
-        return {"error": f"Failed to build script template: {e}"}
+        result = subprocess.run(
+            ["/usr/bin/osascript", "-l", "AppleScript", "-e", _ECHO_SCRIPT, "--", value],
+            capture_output=True, text=True, timeout=3, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "unverified", "error": "AppleScript launcher timed out. No retry was attempted."}
+    except (OSError, UnicodeError):
+        return {"status": "unverified", "error": "AppleScript launcher or its result is unavailable."}
 
-    if dry_run:
+    if result.returncode:
+        denied = "-1743" in result.stderr or "-1719" in result.stderr
         return {
-            "status": "dry_run",
-            "template": template_name,
-            "params": params,
-            "script_preview": script.strip(),
+            "status": "unverified",
+            "error": "macOS denied automation permission." if denied else "AppleScript launcher reported failure.",
         }
 
-    success, stdout, stderr = run_compiled_applescript(script, timeout_s=tmpl.timeout_s)
-    if success:
-        return {
-            "status": "success",
-            "template": template_name,
-            "output": stdout or "Executed successfully.",
-        }
-    else:
-        # Check for standard permission error codes
-        if "-1719" in stderr or "-1743" in stderr:
-            return {
-                "error": f"macOS Accessibility or Automation permission required in System Settings: {stderr}"
-            }
-        return {"error": f"Execution failed: {stderr or 'Unknown error'}"}
+    output = result.stdout.removesuffix("\n")
+    if output != value:
+        return {"status": "unverified", "error": "AppleScript output did not match the expected result."}
+    return {"status": "success", "template": template_name, "verified": True, "output": output}
