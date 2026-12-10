@@ -2,7 +2,7 @@
 
 ## Phase 6.5 — Secure AppleScript and Shortcuts Integration
 
-Issue #250 tracks this release candidate. The fixed AppleScript templates read
+Issue #250 and PR #251 track this milestone. The fixed AppleScript templates read
 output volume or return bounded synthetic text. Raw script execution is closed.
 The Shortcuts adapter supports local name discovery only because the system CLI
 does not establish workflow contents or an immutable identity for execution.
@@ -10,8 +10,25 @@ Existing name-only approvals cannot authorize native execution. Workspace and
 other released settings actions retain their separate permissions.
 
 Run `bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_applescript_shortcuts.py`
-for synthetic verification. Supervised acceptance is pending. Phase 6.6 remains
-unstarted.
+for synthetic verification.
+
+**Personal acceptance approved, 5/6 passed and 1 untested.** Safe automated
+simulation passed. The live read-only AppleScript returned the current output
+volume and mute state, and the user observed no unintended system changes.
+The user reported that unauthorized shortcut execution was blocked. Approved
+shortcuts listing was untested because the request was entered in the shell,
+outside FRIDAY. Live shortcut discovery and execution were not verified.
+The user-reported targeted suite collected and passed 37 tests in 1.02 seconds
+with no failures, skips, deselections or errors. Automated tests cover local
+inventory, approved-list routing and rejection of unauthorized execution.
+
+From the project checkout, use `.venv/bin/python main.py --list-shortcuts`
+for local installed-name discovery, or add `--dry-run` to preview routing.
+Ask “Friday, list my approved shortcuts” inside a FRIDAY conversation for the
+approved list. Opaque shortcut execution remains unavailable.
+
+Milestone 6.5 counts as released after merge and successful post-merge main CI.
+Phase 6.6 remains unstarted.
 
 
 ## Phase 6.4 — Secure File and Workspace Management
@@ -44,7 +61,7 @@ All supervised assertions passed. The user-reported targeted run collected and
 passed 27 tests in 2.73 seconds, with zero failures, skips, deselections or errors.
 
 Milestone 6.4 counts as released after merge and successful post-merge main CI.
-Phase 6.5 is awaiting supervised acceptance.
+Phase 6.5 passed supervised acceptance.
 
 
 ## Phase 6.3 — Advanced macOS System Settings Control

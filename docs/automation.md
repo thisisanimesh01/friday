@@ -34,7 +34,10 @@ to cancel an in-flight native request.
 - \`--run-script get_output_volume --dry-run\` verifies template routing.
 - \`--run-script echo_text --script-message "Synthetic FRIDAY check" --dry-run\`
   verifies the synthetic-text template without executing AppleScript.
-- “Friday, list my approved shortcuts” shows the empty approved list.
+- From the project checkout, run `.venv/bin/python main.py --list-shortcuts`
+  for local installed-name discovery. Append `--dry-run` to preview routing.
+- In a FRIDAY conversation, “Friday, list my approved shortcuts” shows the
+  empty approved list.
 - “Friday, mera study shortcut chala do” returns an execution-unavailable result.
 
 Supervised acceptance may run the read-only volume template. Shortcuts
