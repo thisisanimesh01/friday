@@ -796,7 +796,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 stt_engine = stt
                 threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
             mic_detector = SpeechEndpointDetector(
-                speech_end_silence_ms=1200, min_speech_duration_ms=250,
+                speech_end_silence_ms=2000 if is_multilingual_enabled() else 1200,
+                min_speech_duration_ms=250,
+                min_silence_floor_s=1.5 if is_multilingual_enabled() else 0.85,
             )
             return True
         except Exception as exc:
@@ -1083,6 +1085,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
                 # Collect STT diagnostics
                 if diagnostics_enabled:
+                    frame_size = 320  # samples per frame at 16kHz (20ms)
+                    frames_captured = len(speech_buffer) // 2  # bytes to samples
+                    # Estimate speech/silence frames from detector state
+                    frames_speech = int(mic_detector._speech_s * 16000 / frame_size) if mic_detector._speech_s > 0 else 0
+                    frames_silence = int(mic_detector._silence_s * 16000 / frame_size) if mic_detector._silence_s > 0 else 0
                     stt_result_dict = {
                         "text_length": len(res.text),
                         "language": res.language,
@@ -1090,6 +1097,16 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         "error": res.error,
                         "needs_clarification": getattr(res, "needs_clarification", False),
                         "code_switched": getattr(res, "code_switched", False),
+                        "capture_duration_ms": mic_detector._elapsed_s * 1000,
+                        "speech_duration_ms": mic_detector._speech_s * 1000,
+                        "silence_duration_ms": mic_detector._silence_s * 1000,
+                        "endpoint_reason": mic_detector.endpoint_reason,
+                        "frames_captured": frames_captured,
+                        "frames_speech": frames_speech,
+                        "frames_silence": frames_silence,
+                        "buffer_limit_reached": len(speech_buffer) >= (16000 * 2 * 30),  # 30s max from AudioConfig
+                        "audio_encoding_duration_ms": None,  # Not measured separately
+                        "stt_processing_duration_ms": (time.perf_counter() - started) * 1000,
                     }
 
                 if mic_detector.endpoint_reason == "limit":
@@ -1386,7 +1403,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         # Collect diagnostics with actual LLM provider/model used
         if diagnostics_enabled:
-            from friday.brain import get_last_llm_provider, get_last_llm_model
+            from friday.brain import get_last_llm_model, get_last_llm_provider
 
             actual_provider = get_last_llm_provider()
             actual_model = get_last_llm_model()

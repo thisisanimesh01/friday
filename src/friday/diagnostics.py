@@ -60,6 +60,18 @@ class DiagnosticsSnapshot:
     streams_closed: int = 0
     recovery_count: int = 0
 
+    # Microphone capture diagnostics
+    capture_duration_ms: Optional[float] = None
+    speech_duration_ms: Optional[float] = None
+    silence_duration_ms: Optional[float] = None
+    endpoint_reason: Optional[str] = None
+    frames_captured: Optional[int] = None
+    frames_speech: Optional[int] = None
+    frames_silence: Optional[int] = None
+    buffer_limit_reached: bool = False
+    audio_encoding_duration_ms: Optional[float] = None
+    stt_processing_duration_ms: Optional[float] = None
+
     # Latency (ms)
     first_text_latency_ms: Optional[float] = None
     first_audio_latency_ms: Optional[float] = None
@@ -247,6 +259,29 @@ class DiagnosticsCollector:
                 tts_provider = "sarvam"
                 tts_speaker = voice_router_decision.profile.primary_voice if voice_router_decision.profile else "simran_enhi_customer"
 
+        # Microphone capture diagnostics (passed via stt_result or separate)
+        capture_duration_ms = None
+        speech_duration_ms = None
+        silence_duration_ms = None
+        endpoint_reason = None
+        frames_captured = None
+        frames_speech = None
+        frames_silence = None
+        buffer_limit_reached = False
+        audio_encoding_duration_ms = None
+        stt_processing_duration_ms = None
+        if stt_result is not None:
+            capture_duration_ms = stt_result.get("capture_duration_ms")
+            speech_duration_ms = stt_result.get("speech_duration_ms")
+            silence_duration_ms = stt_result.get("silence_duration_ms")
+            endpoint_reason = stt_result.get("endpoint_reason")
+            frames_captured = stt_result.get("frames_captured")
+            frames_speech = stt_result.get("frames_speech")
+            frames_silence = stt_result.get("frames_silence")
+            buffer_limit_reached = stt_result.get("buffer_limit_reached", False)
+            audio_encoding_duration_ms = stt_result.get("audio_encoding_duration_ms")
+            stt_processing_duration_ms = stt_result.get("stt_processing_duration_ms")
+
         return DiagnosticsSnapshot(
             operating_mode=mode,
             connectivity=connectivity,
@@ -271,6 +306,16 @@ class DiagnosticsCollector:
             first_text_latency_ms=text_latency,
             first_audio_latency_ms=audio_latency,
             stage_times_ms=self._stage_times.copy(),
+            capture_duration_ms=capture_duration_ms,
+            speech_duration_ms=speech_duration_ms,
+            silence_duration_ms=silence_duration_ms,
+            endpoint_reason=endpoint_reason,
+            frames_captured=frames_captured,
+            frames_speech=frames_speech,
+            frames_silence=frames_silence,
+            buffer_limit_reached=buffer_limit_reached,
+            audio_encoding_duration_ms=audio_encoding_duration_ms,
+            stt_processing_duration_ms=stt_processing_duration_ms,
         )
 
     def format_snapshot(self, snapshot: DiagnosticsSnapshot) -> str:
@@ -313,6 +358,18 @@ class DiagnosticsCollector:
             "Latency (ms):",
             f"  First Text:       {snapshot.first_text_latency_ms:.1f}" if snapshot.first_text_latency_ms is not None else "  First Text:       N/A",
             f"  First Audio:      {snapshot.first_audio_latency_ms:.1f}" if snapshot.first_audio_latency_ms is not None else "  First Audio:      N/A",
+            "",
+            "Microphone Capture:",
+            f"  Capture Duration: {snapshot.capture_duration_ms:.1f} ms" if snapshot.capture_duration_ms is not None else "  Capture Duration: N/A",
+            f"  Speech Duration:  {snapshot.speech_duration_ms:.1f} ms" if snapshot.speech_duration_ms is not None else "  Speech Duration:  N/A",
+            f"  Silence Duration: {snapshot.silence_duration_ms:.1f} ms" if snapshot.silence_duration_ms is not None else "  Silence Duration: N/A",
+            f"  Endpoint Reason:  {snapshot.endpoint_reason or 'N/A'}",
+            f"  Frames Captured:  {snapshot.frames_captured}" if snapshot.frames_captured is not None else "  Frames Captured:  N/A",
+            f"  Speech Frames:    {snapshot.frames_speech}" if snapshot.frames_speech is not None else "  Speech Frames:    N/A",
+            f"  Silence Frames:   {snapshot.frames_silence}" if snapshot.frames_silence is not None else "  Silence Frames:   N/A",
+            f"  Buffer Limit:     {'Yes' if snapshot.buffer_limit_reached else 'No'}",
+            f"  Audio Encoding:   {snapshot.audio_encoding_duration_ms:.1f} ms" if snapshot.audio_encoding_duration_ms is not None else "  Audio Encoding:   N/A",
+            f"  STT Processing:   {snapshot.stt_processing_duration_ms:.1f} ms" if snapshot.stt_processing_duration_ms is not None else "  STT Processing:   N/A",
             "",
         ]
         for stage, elapsed in snapshot.stage_times_ms.items():
