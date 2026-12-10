@@ -497,6 +497,8 @@ def _simulate(argv: list[str]) -> tuple[int, str, str]:
     exe = os.path.basename(str(argv[0]))
     if exe == "osascript":
         script = argv[argv.index("-e") + 1] if "-e" in argv else " ".join(argv[1:])
+        if script == "on run argv\nreturn item 1 of argv\nend run" and argv[-2] == "--":
+            return 0, argv[-1] + "\n", ""
         return _osascript_response(script)
     return _generic_response(argv)
 

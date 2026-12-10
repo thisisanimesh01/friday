@@ -288,30 +288,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--run-shortcut",
         type=str,
         default=None,
-        help="Execute a verified macOS shortcut by name.",
+        help="Report whether a named shortcut can be executed.",
     )
     parser.add_argument(
         "--list-shortcuts",
         action="store_true",
-        help="List installed macOS shortcuts and their security approval status.",
+        help="List installed macOS shortcut names locally.",
     )
     parser.add_argument(
         "--shortcut-input",
         type=str,
         default=None,
-        help="Optional input file path for running a macOS shortcut.",
+        help="Legacy shortcut input option. File inputs are unavailable.",
     )
     parser.add_argument(
         "--shortcut-output",
         type=str,
         default=None,
-        help="Optional output filename (confined to friday workspace/reports/) for a shortcut.",
+        help="Legacy shortcut output option. File outputs are unavailable.",
     )
     parser.add_argument(
         "--approve-shortcut",
         type=str,
         default=None,
-        help="Approve an installed macOS shortcut for automated execution.",
+        help="Report the limitation of name-only shortcut approval.",
     )
     # Milestone 6.4 System Settings & Hardware Controls flags
     parser.add_argument(
@@ -2084,9 +2084,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         params = {}
         if args.script_title:
             params["title"] = args.script_title
-        if args.script_message:
-            params["message"] = args.script_message
-            params["body"] = args.script_message
+        if args.script_message is not None:
+            params["text" if args.run_script == "echo_text" else "message"] = args.script_message
 
         res = default_registry.execute(
             name="run_script_template",
@@ -2102,17 +2101,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.macos.registry import default_registry
         from friday.macos.router import format_action_result
 
-        res = default_registry.execute(name="list_shortcuts")
+        res = default_registry.execute(name="list_shortcuts", dry_run=args.dry_run)
         print(format_action_result(res))
-        return 0
+        return 0 if res.success else 1
 
     if args.approve_shortcut:
-        from friday.macos.shortcuts_automation import ShortcutsManager
+        from friday.macos.registry import default_registry
+        from friday.macos.router import format_action_result
 
-        sm = ShortcutsManager()
-        sm.approve_shortcut(args.approve_shortcut)
-        print(f"Approved shortcut '{args.approve_shortcut}' for automated execution.")
-        return 0
+        res = default_registry.execute("approve_shortcut", shortcut_name=args.approve_shortcut, dry_run=args.dry_run)
+        print(format_action_result(res))
+        return 0 if res.success else 1
 
     if args.run_shortcut:
         from friday.macos.registry import default_registry
@@ -2121,9 +2120,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         kwargs = {
             "shortcut_name": args.run_shortcut,
         }
-        if args.shortcut_input:
+        if args.shortcut_input is not None:
             kwargs["input_path"] = args.shortcut_input
-        if args.shortcut_output:
+        if args.shortcut_output is not None:
             kwargs["output_filename"] = args.shortcut_output
 
         res = default_registry.execute(

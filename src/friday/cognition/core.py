@@ -526,7 +526,11 @@ class CognitiveCore:
         # Canonical session, app and resource handlers retain priority.
         matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
-            effects.local_only = mac_result.action_name.startswith("workspace_")
+            from friday.macos.registry import LOCAL_AUTOMATION_ACTIONS
+
+            effects.local_only = (
+                mac_result.action_name.startswith("workspace_") or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS
+            )
             if mac_result.requires_confirmation:
                 effects.set_pending = {
                     "type": "macos_action",
