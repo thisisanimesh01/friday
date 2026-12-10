@@ -2,10 +2,16 @@
 
 ## Milestone 6.3 settings release candidate
 
-Tracking issue #246. Personal acceptance and release are pending. Current Phase 6
-inventory includes 6.1 (control foundation, released), 6.2 (application and window
-management, released), and 6.3 (system settings, acceptance pending). Historical
-milestone numbering is retained in historical sections. Phase 6.4 remains unstarted.
+Issue #246 and PR #247 track this milestone. Supervised personal acceptance
+was **approved, 8/8**. The user confirmed safe simulation, current volume
+detection, volume adjustment, original volume restoration, mute and restoration,
+appearance control and restoration, brightness control, and read-only system
+information. Brightness was personally verified on the user's tested Mac
+configuration. Support depends on the display, macOS version, and available utility.
+
+Phase 6.1 (control foundation) and 6.2 (application and window management) are
+released. Phase 6.3 counts as released after merge and successful post-merge
+main CI. Phase 6.4 remains unstarted.
 
 The existing action registry routes English, Hindi, and Hinglish settings requests.
 Volume and mute are separate, and supported writes require readback. Relative
@@ -16,11 +22,10 @@ Automatic scheduling is available through System Settings. Brightness requires a
 already available utility and a supported single built-in display. Focus and
 connectivity mutations gain no new permissions.
 
-Run \`bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_phase63_settings.py\`
+Run `bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_phase63_settings.py`
 from the repository root to exercise simulations. Production appearance uses
-macOS System Events automation permission. Supervised acceptance is required
-before merge. Phase 5 voice and microphone configuration retains its existing
-release record.
+macOS System Events automation permission. The Phase 5 release record covers
+the approved voice and microphone configuration.
 
 
 ## Current release record
