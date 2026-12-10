@@ -562,15 +562,20 @@ def create_default_registry() -> ActionRegistry:
 
     # ── Milestone 6.2 Actions ─────────────────────────────────────────────────
     from friday.macos.apps_windows import (
+        focus_window,
         get_active_application,
         hide_application,
         launch_application,
+        list_application_windows,
         minimize_window,
         position_window,
         quit_application,
         restore_window,
+        set_window_bounds,
         switch_application,
         toggle_fullscreen_window,
+        unhide_application,
+        zoom_window,
     )
     from friday.macos.media_capture import capture_camera_photo, capture_screenshot
 
@@ -706,16 +711,96 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="position_window",
-            description="Position and snap window (left_half, right_half, center, maximize).",
+            description="Position and snap window (left_half, right_half, top_half, bottom_half, center, maximize, custom).",
             risk=RiskTier.LOW,
             handler=position_window,
             required_args=frozenset({"position"}),
             arg_schema={"position": str, "app_name": str},
-            arg_constraints={"position": lambda v: (v in {"left_half", "right_half", "center", "maximize"}, "Invalid position value")},
+            arg_constraints={"position": lambda v: (v in {"left_half", "right_half", "top_half", "bottom_half", "center", "maximize", "left", "right", "top", "bottom", "max"}, "Invalid position value")},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"window_management"}),
             result_schema={"position": str, "status": str},
+        )
+    )
+
+    # 15b. Set exact window bounds
+    reg.register(
+        ActionDefinition(
+            name="set_window_bounds",
+            description="Set exact window position and size with display boundary validation.",
+            risk=RiskTier.LOW,
+            handler=set_window_bounds,
+            required_args=frozenset({"x", "y", "width", "height"}),
+            arg_schema={"x": int, "y": int, "width": int, "height": int, "app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"status": str, "bounds": dict},
+        )
+    )
+
+    # 15c. Zoom window (macOS native green traffic light behavior)
+    reg.register(
+        ActionDefinition(
+            name="zoom_window",
+            description="Zoom (green traffic light) the frontmost window - macOS native maximize behavior.",
+            risk=RiskTier.LOW,
+            handler=zoom_window,
+            required_args=frozenset({"app_name"}),
+            arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"status": str, "target": str},
+        )
+    )
+
+    # 15d. List application windows
+    reg.register(
+        ActionDefinition(
+            name="list_windows",
+            description="List all windows for an application or the frontmost application.",
+            risk=RiskTier.READ_ONLY,
+            handler=list_application_windows,
+            required_args=frozenset({"app_name"}),
+            arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"windows": list, "application": str},
+        )
+    )
+
+    # 15e. Focus specific window
+    reg.register(
+        ActionDefinition(
+            name="focus_window",
+            description="Focus a specific window by title within an application.",
+            risk=RiskTier.LOW,
+            handler=focus_window,
+            required_args=frozenset({"window_title"}),
+            arg_schema={"window_title": str, "app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"status": str, "window": str, "application": str},
+        )
+    )
+
+    # 15f. Unhide application
+    reg.register(
+        ActionDefinition(
+            name="unhide_app",
+            description="Unhide/show a hidden application or all hidden applications.",
+            risk=RiskTier.LOW,
+            handler=unhide_application,
+            required_args=frozenset({"app_name"}),
+            arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"app_focus"}),
+            result_schema={"status": str, "application": str},
         )
     )
 

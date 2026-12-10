@@ -115,7 +115,7 @@ ROUTING_PATTERNS = [
     ),
     # Switch application (e.g., "switch to terminal", "focus notes", "terminal pe switch karo")
     (
-        re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
+        re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode|window\s+)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
         "switch_app",
         lambda m, text: {"app_name": m.group(1).strip()},
     ),
@@ -138,52 +138,106 @@ ROUTING_PATTERNS = [
     # ── Milestone 6.2 Window Patterns ─────────────────────────────────────────
     # Minimize window (e.g., "minimize window", "window minimize karo", "minimize calculator")
     (
-        re.compile(r"(?i)\b(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+))?"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+))?|(?:minimize\s+karo)\b)(?:[?!.]*)$"),
         "minimize_window",
-        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) else {},
+        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
     ),
     (
-        re.compile(r"(?i)\b(?:window\s+chhoti\s+karo|minimize\s+karo)\b"),
+        re.compile(r"(?i)\b(?:window\s+(?:chhoti|minimize)\s+karo)\b"),
+        "minimize_window",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:chhoti\s+karo)\b)(?:[?!.]*)$"),
         "minimize_window",
         lambda m, text: {},
     ),
     # Restore window (e.g., "restore window", "unminimize", "window wapas lao")
     (
-        re.compile(r"(?i)\b(?:restore\s+window|restore|unminimize)\b(?:\s+([a-zA-Z0-9_\s]+))?"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:restore\s+window|restore|unminimize)\b(?:\s+([a-zA-Z0-9_\s]+))?|(?:restore\s+karo)\b)(?:[?!.]*)$"),
         "restore_window",
-        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) else {},
+        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
     ),
     (
-        re.compile(r"(?i)\b(?:window\s+wapas\s+lao|restore\s+karo)\b"),
+        re.compile(r"(?i)\b(?:window\s+wapas\s+lao)\b"),
         "restore_window",
         lambda m, text: {},
     ),
     # Fullscreen window (e.g., "full screen", "fullscreen karo", "toggle fullscreen")
     (
-        re.compile(r"(?i)\b(?:fullscreen|full\s+screen|toggle\s+fullscreen|badi\s+screen)\b"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:fullscreen|full\s+screen|toggle\s+fullscreen)\b|(?:badi\s+screen)\b)(?:[?!.]*)$"),
         "fullscreen_window",
         lambda m, text: {},
     ),
     # Position window (e.g., "snap left", "left half karo", "maximize window", "center window")
     (
-        re.compile(r"(?i)\b(?:snap\s+left|left\s+half|left\s+side|left\s+karo)\b"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:snap\s+left|left\s+half|left\s+side)\b|(?:left\s+(?:half\s+)?karo)\b)(?:[?!.]*)$"),
         "position_window",
         lambda m, text: {"position": "left_half"},
     ),
     (
-        re.compile(r"(?i)\b(?:snap\s+right|right\s+half|right\s+side|right\s+karo)\b"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:snap\s+right|right\s+half|right\s+side)\b|(?:right\s+(?:half\s+)?karo)\b)(?:[?!.]*)$"),
         "position_window",
         lambda m, text: {"position": "right_half"},
     ),
     (
-        re.compile(r"(?i)\b(?:maximize\s+window|maximize|pura\s+bada\s+karo|maximize\s+karo)\b"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:snap\s+top|top\s+half|top\s+side)\b|(?:upar\s+karo)\b)(?:[?!.]*)$"),
+        "position_window",
+        lambda m, text: {"position": "top_half"},
+    ),
+    (
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:snap\s+bottom|bottom\s+half|bottom\s+side)\b|(?:neeche\s+karo)\b)(?:[?!.]*)$"),
+        "position_window",
+        lambda m, text: {"position": "bottom_half"},
+    ),
+    (
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:maximize\s+window|maximize)\b|(?:pura\s+bada\s+karo|maximize\s+karo)\b)(?:[?!.]*)$"),
         "position_window",
         lambda m, text: {"position": "maximize"},
     ),
     (
-        re.compile(r"(?i)\b(?:center\s+window|center\s+karo)\b"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:center\s+window|center)\b|(?:center\s+karo)\b)(?:[?!.]*)$"),
         "position_window",
         lambda m, text: {"position": "center"},
+    ),
+    # Zoom window (macOS native green traffic light behavior)
+    (
+        re.compile(r"(?i)\b(?:zoom\s+window|zoom\s+karo|green\s+button|native\s+maximize)\b"),
+        "zoom_window",
+        lambda m, text: {},
+    ),
+    # List windows
+    (
+        re.compile(r"(?i)\b(?:list\s+windows|show\s+windows|what\s+windows|windows\s+list|kaunse\s+windows)\b"),
+        "list_windows",
+        lambda m, text: {},
+    ),
+    # Focus specific window
+    (
+        re.compile(r"(?i)\b(?:focus\s+window|window\s+focus)\s+(.+)$"),
+        "focus_window",
+        lambda m, text: {"window_title": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:focus\s+window)\s+(.+?)\s+(?:in|of)\s+([a-zA-Z0-9_\s]+)$"),
+        "focus_window",
+        lambda m, text: {"window_title": m.group(1).strip(), "app_name": m.group(2).strip()},
+    ),
+    # Unhide application
+    (
+        re.compile(r"(?i)\b(?:unhide|dikhay)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
+        "unhide_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:show)\s+([a-zA-Z0-9_\s]+?)\s+(?:app|application)$"),
+        "unhide_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:unhide\s+all|show\s+all\s+hidden|dikhay\s+sab)\b"),
+        "unhide_app",
+        lambda m, text: {},
     ),
     # ── Milestone 6.2 Media Capture Patterns ──────────────────────────────────
     # Camera capture (e.g., "take a photo", "capture photo", "camera se photo lo", "photo khicho")
@@ -908,6 +962,37 @@ def format_action_result(action_result: ActionResult) -> str:
         if "error" in data:
             return f"Window position error: {data['error']}"
         return f"Window positioned to '{data.get('position')}'."
+
+    if act == "set_window_bounds" and isinstance(data, dict):
+        if "error" in data:
+            return f"Window bounds error: {data['error']}"
+        bounds = data.get("bounds", {})
+        return f"Window positioned to custom bounds: {bounds.get('width')}x{bounds.get('height')} at ({bounds.get('x')}, {bounds.get('y')})."
+
+    if act == "zoom_window" and isinstance(data, dict):
+        if "error" in data:
+            return f"Window zoom error: {data['error']}"
+        return f"Window zoomed (native maximize) on {data.get('target', 'active app')}."
+
+    if act == "list_windows" and isinstance(data, dict):
+        if "error" in data:
+            return f"Window listing error: {data['error']}"
+        windows = data.get("windows", [])
+        if not windows:
+            return f"No windows found for {data.get('application', 'active app')}."
+        lines = [f"  • {w['title']} [{w['size']['width']}x{w['size']['height']} at ({w['position']['x']},{w['position']['y']})]{' (minimized)' if w.get('minimized') else ''}" for w in windows]
+        return f"Windows for {data.get('application', 'active app')} ({len(windows)}):\n" + "\n".join(lines)
+
+    if act == "focus_window" and isinstance(data, dict):
+        if "error" in data:
+            return f"Window focus error: {data['error']}"
+        return f"Focused window '{data.get('window')}' in {data.get('application', 'active app')}."
+
+    if act == "unhide_app" and isinstance(data, dict):
+        if "error" in data:
+            return f"Unhide error: {data['error']}"
+        app = data.get("application", "all hidden applications")
+        return f"Application '{app}' unhidden."
 
     if act == "capture_photo" and isinstance(data, dict):
         if "error" in data:
