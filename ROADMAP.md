@@ -928,3 +928,103 @@ Current Phase 4 accounting is recorded under **Current Phase 4 release status** 
 **Verification command:** `friday --diagnostics m` (online-first, microphone + spoken replies).
 
 **Status:** Ready for live acceptance. Phase 5 frozen.
+
+## Phase 6.1 — Advanced macOS Control Foundation (PR #242)
+
+**Scope:** Strengthen the existing production macOS action execution architecture into a consistent, secure, and auditable foundation for all desktop control capabilities. This milestone consolidates, hardens, and verifies what already exists without expanding individual system-control capabilities.
+
+### Core Objectives Completed
+
+1. **Consistent Action Lifecycle**
+   - Natural-language intent → Registered action → Typed argument validation → Risk classification → Privacy authorization → Confirmation when required → Execution → Outcome verification → User-facing response
+   - Unknown and unregistered actions fail closed
+   - Never execute arbitrary LLM-generated shell commands
+
+2. **Action Metadata Standardization**
+   - Stable identifier, description, typed input schema, required permissions
+   - Risk classification (READ_ONLY, LOW, MEDIUM, HIGH, CRITICAL)
+   - Confirmation requirements, execution timeout, platform requirements
+   - Simulation support, structured success/failure result
+   - New fields: `required_args`, `arg_constraints`, `platform_requirements`, `simulation_supported`, `required_permissions`, `result_schema`
+
+3. **Risk and Permission Model**
+   - Preserved existing risk tiers and their safeguards
+   - Distinguish: Read-only information, Low-risk reversible, User state modifying, Sensitive/destructive, Forbidden
+   - Enforce permissions at execution boundaries, not only through LLM prompts
+   - Confirmation requirements cannot be bypassed via alternative routing, malformed arguments, or multi-step workflows
+   - Prevent conversational/educational queries from being incorrectly treated as system actions
+   - Conversation-test restrictions preserved
+
+4. **Safe Action Execution**
+   - Typed argument validation (required args, unexpected args rejection, value constraints)
+   - Action allowlisting, execution timeout, cancellation support
+   - Error handling, resource cleanup, duplicate-execution prevention
+   - Structured outcome reporting with `execution_id` and `metadata`
+   - Dry-run simulation mode with `simulation_supported` flag
+   - Never claim success without execution evidence
+   - Never execute unvalidated AppleScript, shell strings, or arbitrary LLM-generated code
+   - External system adapters behind testable execution interfaces
+   - READ_ONLY actions exempt from duplicate-execution prevention (idempotent)
+
+5. **Natural-Language Action Routing (EN/HI/Hinglish)**
+   - Safe intent recognition for English, Hindi, and Hinglish
+   - Hindi/Hinglish volume control patterns: "volume pachas kar do", "volume fifty percent kar do", "volume 75 kar do"
+   - Educational queries blocked: "explain how to set volume", "translate 'set volume' to Hindi", "what would happen if...", "don't set volume", "did you set volume?"
+   - Authorization guard (`blocks_dispatch`) applied at all dispatch boundaries
+   - Validated routing, argument extraction, and authorization without executing actual macOS actions
+
+6. **Preserve Approved Voice and Intelligence**
+   - Sarvam bulbul:v4-flash, speaker simran_enhi_customer, profile sarvam-simran, pace 1.00×
+   - Groq whisper-large-v3, Groq primary intelligence, Gemini secondary, Ollama local fallback
+   - Existing personality, memory, privacy, offline text-only operation
+   - Verified conversation-test fallback configuration preserved
+
+7. **Permanent Privacy and Safety**
+   - Preserved all existing privacy protections
+   - Protected locations: ~/Desktop/me and she/, Photos Library, Messages, Keychains, Mail, credential directories
+   - Camera and screenshot access on-demand only
+   - All automated tests simulate physical actions (no real macOS actions during unattended testing)
+   - No global installations, paid services or system modifications
+   - Fail-closed subprocess isolation preserved
+
+### Testing
+Added 16 new regression tests covering:
+- Enhanced ActionDefinition metadata
+- Required/required argument validation
+- Unexpected argument rejection
+- Value constraint validation
+- Duplicate execution prevention
+- Cancellation support
+- Dry-run respect for simulation_supported flag
+- Execution metadata (execution_id, metadata)
+- Registry list_actions includes new fields
+- Router blocks educational queries
+- Router allows executable requests
+- Confirmation bypass prevention via dry_run
+- Hindi/Hinglish routing
+- Unregistered action fail-closed
+- Result schema validation warnings
+- Network action blocking in offline mode
+
+All 165 core tests pass (macOS control, privacy, isolation, workflows).
+All 32 NLU tests pass (system information, intent classification).
+Full regression suite: 3089 collected, 3047 passed, 42 skipped, 0 failures.
+Line coverage: 68.46%, Branch coverage: 56.63%.
+All ten required GitHub CI checks passed.
+
+### Verification Gates
+- Ruff lint: PASS on modified files
+- Python compilation: PASS
+- Test suite: 165/165 PASS (core), 32/32 PASS (NLU)
+- No regressions in existing functionality
+- All ten required CI checks PASS on PR HEAD and post-merge main
+
+### References
+- Issue: #241 (closed)
+- PR: #242 (merged)
+- Baseline commit: c70a613
+- Merge commit: b80a961
+
+**Phase 6.1 personal acceptance: SIMULATED VERIFICATION COMPLETE.** Foundation milestone primarily uses simulated verification. No live system actions executed during development. If implementation materially changes live command execution or authorization behaviour requiring personal acceptance, stop before merging and provide focused supervised test. Otherwise, proceed with authorized agent-executed release after all mandatory gates pass.
+
+**Next: Phase 6.2 — Application and Window Management (await authorization; do not begin).**

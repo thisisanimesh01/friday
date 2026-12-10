@@ -745,3 +745,80 @@ are heuristic. Compare speech over long turns and after reconnection. Check
 first-text and first-audio separately against the previous personal baseline
 of about 0.69 s and 1.67 s after capture.
 See [Sarvam Bulbul v4 Flash best practices](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/best-practices).
+
+---
+
+## Phase 6.1 — Advanced macOS Control Foundation
+
+**Scope:** Strengthen the existing production macOS action execution architecture into a consistent, secure, and auditable foundation for all desktop control capabilities. This milestone consolidates, hardens, and verifies what already exists without expanding individual system-control capabilities.
+
+### Core Architecture Enhancements
+
+1. **Consistent Action Lifecycle**
+   - Natural-language intent → Registered action → Typed argument validation → Risk classification → Privacy authorization → Confirmation when required → Execution → Outcome verification → User-facing response
+   - Unknown and unregistered actions fail closed
+   - Never execute arbitrary LLM-generated shell commands
+
+2. **Action Metadata Standardization** (`ActionDefinition`)
+   - Stable identifier, description, typed input schema (`arg_schema`), required arguments (`required_args`), value constraints (`arg_constraints`)
+   - Risk classification (READ_ONLY, LOW, MEDIUM, HIGH, CRITICAL)
+   - Confirmation requirements, execution timeout, platform requirements (`platform_requirements`)
+   - Simulation support (`simulation_supported`), required permissions (`required_permissions`)
+   - Structured result schema validation (`result_schema`)
+
+3. **Risk and Permission Model**
+   - Preserved existing risk tiers and their safeguards
+   - Distinguish: Read-only information, Low-risk reversible, User state modifying, Sensitive/destructive, Forbidden
+   - Enforce permissions at execution boundaries, not only through LLM prompts
+   - Confirmation requirements cannot be bypassed via alternative routing, malformed arguments, or multi-step workflows
+   - Prevent conversational/educational queries from being incorrectly treated as system actions
+   - Conversation-test restrictions preserved
+
+4. **Safe Action Execution** (`ActionRegistry.execute`)
+   - Comprehensive argument validation (required args, unexpected args rejection, value constraints)
+   - Action allowlisting, execution timeout, cancellation support (`cancel_execution`)
+   - Error handling, resource cleanup, duplicate-execution prevention (5s window for recent executions)
+   - Structured outcome reporting with `execution_id` and `metadata`
+   - Dry-run simulation mode with `simulation_supported` flag
+   - Never claim success without execution evidence
+   - Never execute unvalidated AppleScript, shell strings, or arbitrary LLM-generated code
+   - External system adapters behind testable execution interfaces
+   - READ_ONLY actions exempt from duplicate-execution prevention (idempotent)
+
+5. **Natural-Language Action Routing (EN/HI/Hinglish)**
+   - Safe intent recognition for English, Hindi, and Hinglish
+   - Hindi/Hinglish volume control patterns: "volume pachas kar do", "volume fifty percent kar do", "volume 75 kar do"
+   - Educational queries blocked: "explain how to set volume", "translate 'set volume' to Hindi", "what would happen if...", "don't set volume", "did you set volume?"
+   - Authorization guard (`blocks_dispatch`) applied at all dispatch boundaries
+   - Validated routing, argument extraction, and authorization without executing actual macOS actions
+
+6. **Preserve Approved Voice and Intelligence**
+   - Sarvam bulbul:v4-flash, speaker simran_enhi_customer, profile sarvam-simran, pace 1.00×
+   - Groq whisper-large-v3, Groq primary intelligence, Gemini secondary, Ollama local fallback
+   - Existing personality, memory, privacy, offline text-only operation
+   - Verified conversation-test fallback configuration preserved
+
+7. **Permanent Privacy and Safety**
+   - Preserved all existing privacy protections
+   - Protected locations: ~/Desktop/me and she/, Photos Library, Messages, Keychains, Mail, credential directories
+   - Camera and screenshot access on-demand only
+   - All automated tests simulate physical actions (no real macOS actions during unattended testing)
+   - No global installations, paid services or system modifications
+   - Fail-closed subprocess isolation preserved
+
+### Testing
+Added 16 new regression tests covering all foundation capabilities. All 165 core tests pass (macOS control, privacy, isolation, workflows). All 32 NLU tests pass. Full regression suite: 3089 collected, 3047 passed, 42 skipped, 0 failures. Line coverage: 68.46%, Branch coverage: 56.63%. All ten required GitHub CI checks passed.
+
+### Verification
+- Ruff lint: PASS on modified files
+- Python compilation: PASS
+- Test suite: 165/165 PASS (core), 32/32 PASS (NLU)
+- No regressions in existing functionality
+
+### References
+- Issue: #241 (closed)
+- PR: #242 (merged)
+- Baseline commit: c70a613
+- Merge commit: b80a961
+
+**Next: Phase 6.2 — Application and Window Management (await authorization; do not begin).**

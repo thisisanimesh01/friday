@@ -933,3 +933,79 @@ Branch `fix/friday-h5-multilingual-acceptance` (from main `405c3a5`). Not merged
 - **Finalization:** incremental append (0 rebuilds in alternating loop; 10k p50 30 ms); broad warm 211 ms ON vs 717 OFF; update 222 ms; peak 88 MB; parity 0 mismatches; consolidation/forget/rollback/concurrency/privacy verified; micro(TP/FP/FN)+macro separated. pytest 2726 passed (2725 + 1). Pre-merge roadmap 19/75, Phase 3 4/5.
 - **Phase 4–7 recovery (documentation audit only):** current ROADMAP.md has NO Phase 4–7 entries (uses Phase 1/2/3/8 + H.1–H.5). Legacy numbering exists in docs: Phase 4 = voice output/TTS (4.1 Local TTS PASSED — full-system-audit.md:45, voice-system-audit.md); Phase 5 = personality/terminal (5.1 PASSED — full-system-audit.md:50) + natural multilingual speech DEFERRED (h4/h5); Phase 6 = macOS system control 6.1–6.5 DELIVERED (phase_6_audit.md); Phase 7 = Vision & Screen Awareness 7.5 (vision_privacy_redaction.md). Conflict: legacy Phase 3 = voice input vs current Phase 3 = Advanced Memory; legacy Phase 5 = personality vs current Phase 2 = personality. Do not renumber/invent; confirm mapping before Phase 4.
 - **MERGED & CLOSED:** PR #214 merge commit `7f2d901c0b1f3ac22aa5123702bfb318f3bedd52`; issue #213 CLOSED; main CI `47714346692` SUCCESS; post-merge pytest 2726 passed. **Phase 3 complete (5/5); Roadmap 20/75 (26.67%).** Phase 4 scope undefined — confirm before starting; do not begin.
+
+## Phase 6.1 — Advanced macOS Control Foundation (issue #241 / PR #242 — MERGED)
+
+- **MERGED; Phase 6.1 COMPLETE; do not begin Phase 6.2.** PR #242 **MERGED** (merge commit `b80a961`); issue #241 **CLOSED**; exact-main-SHA CI on `b80a961` **SUCCESS** (all ten required checks). Phase 6 milestone #1 **COMPLETE**; roadmap **21/75 (28%)**.
+- **Scope:** Strengthen the existing production macOS action execution architecture into a consistent, secure, and auditable foundation for all desktop control capabilities. This milestone consolidates, hardens, and verifies what already exists without expanding individual system-control capabilities.
+
+### Core Objectives Completed
+
+1. **Consistent Action Lifecycle**
+   - Natural-language intent → Registered action → Typed argument validation → Risk classification → Privacy authorization → Confirmation when required → Execution → Outcome verification → User-facing response
+   - Unknown and unregistered actions fail closed
+   - Never execute arbitrary LLM-generated shell commands
+
+2. **Action Metadata Standardization** (`ActionDefinition`)
+   - New fields: `required_args`, `arg_constraints`, `platform_requirements`, `simulation_supported`, `required_permissions`, `result_schema`
+   - Stable identifier, description, typed input schema, required permissions
+   - Risk classification (READ_ONLY, LOW, MEDIUM, HIGH, CRITICAL)
+   - Confirmation requirements, execution timeout, platform requirements
+   - Simulation support, structured success/failure result
+
+3. **Risk and Permission Model**
+   - Preserved existing risk tiers and their safeguards
+   - Distinguish: Read-only information, Low-risk reversible, User state modifying, Sensitive/destructive, Forbidden
+   - Enforce permissions at execution boundaries, not only through LLM prompts
+   - Confirmation requirements cannot be bypassed via alternative routing, malformed arguments, or multi-step workflows
+   - Prevent conversational/educational queries from being incorrectly treated as system actions
+   - Conversation-test restrictions preserved
+
+4. **Safe Action Execution** (`ActionRegistry.execute`)
+   - Comprehensive argument validation (required args, unexpected args rejection, value constraints)
+   - Action allowlisting, execution timeout, cancellation support (`cancel_execution`)
+   - Error handling, resource cleanup, duplicate-execution prevention (5s window for recent executions)
+   - Structured outcome reporting with `execution_id` and `metadata`
+   - Dry-run simulation mode with `simulation_supported` flag
+   - Never claim success without execution evidence
+   - Never execute unvalidated AppleScript, shell strings, or arbitrary LLM-generated code
+   - External system adapters behind testable execution interfaces
+   - READ_ONLY actions exempt from duplicate-execution prevention (idempotent)
+
+5. **Natural-Language Action Routing (EN/HI/Hinglish)**
+   - Safe intent recognition for English, Hindi, and Hinglish
+   - Hindi/Hinglish volume control patterns: "volume pachas kar do", "volume fifty percent kar do", "volume 75 kar do"
+   - Educational queries blocked: "explain how to set volume", "translate 'set volume' to Hindi", "what would happen if...", "don't set volume", "did you set volume?"
+   - Authorization guard (`blocks_dispatch`) applied at all dispatch boundaries
+   - Validated routing, argument extraction, and authorization without executing actual macOS actions
+
+6. **Preserve Approved Voice and Intelligence**
+   - Sarvam bulbul:v4-flash, speaker simran_enhi_customer, profile sarvam-simran, pace 1.00×
+   - Groq whisper-large-v3, Groq primary intelligence, Gemini secondary, Ollama local fallback
+   - Existing personality, memory, privacy, offline text-only operation
+   - Verified conversation-test fallback configuration preserved
+
+7. **Permanent Privacy and Safety**
+   - Preserved all existing privacy protections
+   - Protected locations: ~/Desktop/me and she/, Photos Library, Messages, Keychains, Mail, credential directories
+   - Camera and screenshot access on-demand only
+   - All automated tests simulate physical actions (no real macOS actions during unattended testing)
+   - No global installations, paid services or system modifications
+   - Fail-closed subprocess isolation preserved
+
+### Testing
+Added 16 new regression tests covering all foundation capabilities. All 165 core tests pass (macOS control, privacy, isolation, workflows). All 32 NLU tests pass. Full regression suite: 3089 collected, 3047 passed, 42 skipped, 0 failures. Line coverage: 68.46%, Branch coverage: 56.63%. All ten required GitHub CI checks passed.
+
+### Verification
+- Ruff lint: PASS on modified files
+- Python compilation: PASS
+- Test suite: 165/165 PASS (core), 32/32 PASS (NLU)
+- No regressions in existing functionality
+
+### References
+- Issue: #241 (closed)
+- PR: #242 (merged)
+- Baseline commit: c70a613
+- Merge commit: b80a961
+
+**Next: Phase 6.2 — Application and Window Management (await authorization; do not begin).**
