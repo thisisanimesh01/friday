@@ -105,11 +105,13 @@ class SpeechEndpointDetector:
         speech_end_silence_ms: int = 800,
         min_speech_duration_ms: int = 300,
         max_recording_s: float = 15.0,
+        min_silence_floor_s: float = 0.85,
     ):
         self.vad = vad or VoiceActivityDetector()
         self.speech_end_silence_ms = speech_end_silence_ms
         self.min_speech_duration_ms = min_speech_duration_ms
         self.max_recording_s = max_recording_s
+        self.min_silence_floor_s = min_silence_floor_s
 
         self.speech_started: bool = False
         self._elapsed_s = 0.0
@@ -147,12 +149,12 @@ class SpeechEndpointDetector:
         self._elapsed_s += frame_s
         silence_limit_s = self.speech_end_silence_ms / 1000
         # Tolerate natural mid-utterance pauses: never collapse the trailing
-        # silence window below a comfortable floor (~0.85 s), so a brief pause
-        # to think is not mistaken for the end of the utterance. Only the hard
+        # silence window below the configured floor, so a brief pause to think
+        # is not mistaken for the end of the utterance. Only the hard
         # max_recording limit forces a "limit" endpoint.
-        if self._speech_s >= self.min_speech_duration_ms / 1000 and silence_limit_s > 0.85:
+        if self._speech_s >= self.min_speech_duration_ms / 1000 and silence_limit_s > self.min_silence_floor_s:
             silence_limit_s = max(
-                0.85, min(silence_limit_s, silence_limit_s * 0.7 + self._speech_s * 0.15)
+                self.min_silence_floor_s, min(silence_limit_s, silence_limit_s * 0.7 + self._speech_s * 0.15)
             )
         if self._elapsed_s >= self.max_recording_s or self._silence_s >= silence_limit_s:
             completed = self._speech_s >= self.min_speech_duration_ms / 1000
