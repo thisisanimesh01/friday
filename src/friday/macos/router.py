@@ -721,6 +721,45 @@ def _settings_level(value: str) -> int | None:
     return _LEVEL_WORDS.get(value)
 
 
+def _workspace_intent(text: str) -> tuple[str, dict] | None:
+    command = re.sub(r"(?i)^friday[, ]+\s*", "", text).strip().rstrip(".?!।")
+    if re.fullmatch(
+        r"(?:list (?:my )?workspace files|mujhe workspace ki files dikhao|मुझे वर्कस्पेस की फाइलें दिखाओ)",
+        command, re.IGNORECASE,
+    ):
+        return "list", {}
+    folder = re.fullmatch(
+        r"(?:create a folder called (.+) in my workspace|workspace mein ek (.+) folder bana do"
+        r"|वर्कस्पेस में (.+) फ़ोल्डर बनाओ)",
+        command, re.IGNORECASE,
+    )
+    if folder:
+        return "mkdir", {"path": next(name for name in folder.groups() if name is not None)}
+    read = re.fullmatch(r"(read|inspect) (?:workspace )?file (.+)", command, re.IGNORECASE)
+    if read:
+        return ("read" if read[1].lower() == "read" else "metadata"), {"path": read[2]}
+    search = re.fullmatch(r"search workspace text for (.+)", command, re.IGNORECASE)
+    if search:
+        return "search", {"query": search[1]}
+    find = re.fullmatch(r"find all ([a-z0-9]+) files in my workspace", command, re.IGNORECASE)
+    if find:
+        return "find", {"query": "." + find[1]}
+    transfer = re.fullmatch(r"(copy|move) (.+?) into the (.+?) folder", command, re.IGNORECASE)
+    if transfer:
+        operation, source, folder = transfer.groups()
+        return operation.lower(), {"path": source, "destination": folder + "/" + source.rsplit("/", 1)[-1]}
+    rename = re.fullmatch(r"(.+?) ka naam (.+?) kar do|rename (.+?) to (.+)", command, re.IGNORECASE)
+    if rename:
+        source, destination = (rename[1], rename[2]) if rename[1] else (rename[3], rename[4])
+        prefix, separator, _ = source.rpartition("/")
+        if "/" not in destination:
+            return "move", {"path": source, "destination": prefix + separator + destination}
+    apply = re.fullmatch(r"workspace apply ([0-9a-f]{24})", command, re.IGNORECASE)
+    if apply:
+        return "apply", {"token": apply[1]}
+    return None
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -749,6 +788,11 @@ def route_macos_intent(
 
     if blocks_dispatch(cleaned):
         return False, None
+
+    workspace = _workspace_intent(cleaned)
+    if workspace:
+        operation, arguments = workspace
+        return True, default_registry.execute(f"workspace_{operation}", dry_run=dry_run, confirmed=confirmed, **arguments)
 
     settings = _settings_intent(cleaned)
     if settings:
@@ -901,6 +945,9 @@ def format_action_result(action_result: ActionResult) -> str:
     if not action_result.success:
         if action_result.requires_confirmation:
             return f"⚠️ {action_result.confirmation_prompt} Re-run or confirm with 'yes'."
+        if action_result.action_name == "workspace_apply" and isinstance(action_result.data, dict):
+            completed = action_result.data.get("completed", [])
+            return f"{action_result.error} Verified copies completed: {len(completed)}."
         return f"Error executing macOS action '{action_result.action_name}': {action_result.error}"
 
     if action_result.dry_run:
@@ -908,6 +955,14 @@ def format_action_result(action_result: ActionResult) -> str:
 
     act = action_result.action_name
     data = action_result.data
+
+    if act.startswith("workspace_") and isinstance(data, dict):
+        if "content" in data:
+            return data["content"]
+        if "entries" in data:
+            listing = "\n".join(entry["path"] for entry in data["entries"]) or "No matching entries."
+            return listing + ("\nResults limited." if data["limited"] else "")
+        return str(data)
 
     if act == "get_battery" and isinstance(data, dict):
         pct = data.get("percentage")

@@ -18,6 +18,7 @@ import subprocess
 import time
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from threading import RLock
 from typing import Any, Callable, Dict
@@ -286,7 +287,7 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if name in _SETTINGS_RESULTS and isinstance(res, dict):
+            if (name in _SETTINGS_RESULTS or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
                     error = res.get("message", "Setting unavailable.")
@@ -379,6 +380,9 @@ def record_audit_log(
         # Sanitize parameters against sensitive info
         sanitized_params = {}
         for k, v in params.items():
+            if action_name.startswith("workspace_"):
+                sanitized_params[k] = "[REDACTED]"
+                continue
             if any(s in k.lower() for s in ("key", "pass", "token", "auth", "secret")):
                 sanitized_params[k] = "[REDACTED]"
             else:
@@ -486,6 +490,12 @@ _SETTINGS_RESULTS = frozenset({
 })
 
 
+def _workspace_action(operation: str, **kwargs: Any) -> dict:
+    from friday.sandbox.workspace_io import operate
+
+    return operate(operation, **kwargs)
+
+
 def create_default_registry() -> ActionRegistry:
     reg = ActionRegistry()
 
@@ -528,6 +538,40 @@ def create_default_registry() -> ActionRegistry:
         handler=automatic_appearance,
         platform_requirements=frozenset({"macos"}),
         simulation_supported=True,
+    ))
+
+    from friday.sandbox.workspace_io import apply_copies, plan_copies
+
+    for operation, args in (
+        ("list", {"path": str}),
+        ("find", {"path": str, "query": str}),
+        ("search", {"path": str, "query": str}),
+        ("metadata", {"path": str}),
+        ("read", {"path": str}),
+        ("mkdir", {"path": str}),
+        ("write", {"path": str, "content": str}),
+        ("copy", {"path": str, "destination": str}),
+        ("move", {"path": str, "destination": str}),
+    ):
+        reg.register(ActionDefinition(
+            name=f"workspace_{operation}",
+            description=f"Perform local workspace {operation}.",
+            risk=RiskTier.LOW if operation in {"mkdir", "write", "copy", "move"} else RiskTier.READ_ONLY,
+            handler=partial(_workspace_action, operation),
+            arg_schema=args,
+            required_args=frozenset(args) - ({"path"} if operation in {"list", "find", "search"} else set()),
+            simulation_supported=True,
+        ))
+
+    reg.register(ActionDefinition(
+        name="workspace_plan", description="Preview a batch of workspace copies.",
+        risk=RiskTier.READ_ONLY, handler=plan_copies, arg_schema={"content": str},
+        required_args=frozenset({"content"}),
+    ))
+    reg.register(ActionDefinition(
+        name="workspace_apply", description="Apply a reviewed workspace copy plan once.",
+        risk=RiskTier.HIGH, handler=apply_copies, arg_schema={"token": str},
+        required_args=frozenset({"token"}), forward_confirmation=True,
     ))
 
     # 1. Battery status
