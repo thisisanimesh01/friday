@@ -378,7 +378,7 @@ def _validate_argv(argv: list[str]) -> None:
 
 def _osascript_response(script: str) -> tuple[int, str, str]:
     s = script.lower()
-    if "output volume of (get volume settings)" in s and "output muted" in s:
+    if "output muted" in s and ("output volume of (get volume settings)" in s or "output volume of audiosettings" in s):
         return 0, f"{_SIMULATED.volume},{'true' if _SIMULATED.muted else 'false'}\n", ""
     if "output volume of (get volume settings)" in s:
         return 0, f"{_SIMULATED.volume}\n", ""
@@ -448,6 +448,13 @@ def _generic_response(argv: list[str]) -> tuple[int, str, str]:
         if "therm" in low:
             return 0, "Note: No thermal warning level has been recorded\n", ""
         return 0, "", ""
+    if exe == "brightness":
+        if argv[1:] == ["-l"]:
+            return 0, f"display 0: main, built-in\ndisplay 0: brightness {_SIMULATED.brightness / 100}\n", ""
+        if len(argv) == 4 and argv[1:3] == ["-d", "0"]:
+            _SIMULATED.brightness = round(float(argv[3]) * 100)
+            return 0, "", ""
+        return 1, "", "Unsupported simulated display"
     if exe == "networksetup":
         if "getairportpower" in low:
             return 0, "Wi-Fi Power: On\n", ""

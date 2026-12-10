@@ -79,7 +79,8 @@ def test_quit_application_graceful(mock_call):
 @patch("subprocess.check_output")
 def test_quit_application_force(mock_output, mock_kill):
     mock_output.return_value = "12345\n"
-    res = quit_application("Calculator", force=True)
+    assert "error" in quit_application("Calculator", force=True)
+    res = quit_application("Calculator", force=True, confirmed=True)
     assert res.get("status") == "force_quit"
     assert res.get("pids_terminated") == [12345]
     mock_kill.assert_called_once_with(12345, 9)

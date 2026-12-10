@@ -17,29 +17,6 @@ ROUTING_PATTERNS = [
         "get_battery",
         lambda m, text: {},
     ),
-    # Volume read
-    (
-        re.compile(r"(?i)\b(?:what\s+is\s+the\s+volume|current\s+volume|get\s+volume|volume\s+level)\b"),
-        "get_volume",
-        lambda m, text: {},
-    ),
-    # Volume set (e.g. "set volume to 50", "volume 75")
-    (
-        re.compile(r"(?i)\b(?:set\s+volume\s+(?:to\s+)?|volume\s+)(\d{1,3})\b"),
-        "set_volume",
-        lambda m, text: {"level": int(m.group(1))},
-    ),
-    # Volume set — Hindi/Hinglish (e.g. "volume pachas kar do", "volume fifty percent kar do")
-    (
-        re.compile(r"(?i)\b(?:volume|awaaz)\s+(?:pachas|fifty|pachaas|teen|three|chaar|four|pach|five)\s*(?:percent|pratishat)?\s*(?:kar\s+do|set\s+karo|banao)\b"),
-        "set_volume",
-        lambda m, text: {"level": 50},
-    ),
-    (
-        re.compile(r"(?i)\b(?:volume|awaaz)\s+(\d{1,3})\s*(?:percent|pratishat)?\s*(?:kar\s+do|set\s+karo|banao)\b"),
-        "set_volume",
-        lambda m, text: {"level": int(m.group(1))},
-    ),
     # Running applications
     (
         re.compile(r"(?i)\b(?:list\s+apps|running\s+apps|open\s+applications|what\s+apps\s+are\s+running)\b"),
@@ -325,44 +302,6 @@ ROUTING_PATTERNS = [
         lambda m, text: {"shortcut_name": m.group(1).strip()},
     ),
     # ── Milestone 6.4 System Settings, Hardware & Monitoring Patterns ──────────
-    # Mute / Unmute
-    (
-        re.compile(r"(?i)\b(?:mute|awaaz\s+band\s+karo|shant\s+ho\s+jao)\b"),
-        "set_mute",
-        lambda m, text: {"mute": True},
-    ),
-    (
-        re.compile(r"(?i)\b(?:unmute|awaaz\s+chalu\s+karo)\b"),
-        "set_mute",
-        lambda m, text: {"mute": False},
-    ),
-    # Brightness get / set (e.g., "brightness 80", "set brightness to 60", "brightness kitni hai")
-    (
-        re.compile(r"(?i)\b(?:set\s+brightness\s+(?:to\s+)?|brightness\s+)(\d{1,3})\b"),
-        "set_brightness",
-        lambda m, text: {"level": int(m.group(1))},
-    ),
-    (
-        re.compile(r"(?i)\b(?:get\s+brightness|current\s+brightness|brightness\s+check|brightness\s+kitni\s+hai)\b"),
-        "get_brightness",
-        lambda m, text: {},
-    ),
-    # Appearance dark / light / toggle
-    (
-        re.compile(r"(?i)\b(?:switch\s+to\s+dark\s+mode|enable\s+dark\s+mode|dark\s+mode\s+on|dark\s+mode\s+karo)\b"),
-        "set_appearance",
-        lambda m, text: {"dark_mode": True},
-    ),
-    (
-        re.compile(r"(?i)\b(?:switch\s+to\s+light\s+mode|enable\s+light\s+mode|light\s+mode\s+on|light\s+mode\s+karo)\b"),
-        "set_appearance",
-        lambda m, text: {"dark_mode": False},
-    ),
-    (
-        re.compile(r"(?i)\b(?:toggle\s+appearance|toggle\s+dark\s+mode|theme\s+badlo)\b"),
-        "toggle_appearance",
-        lambda m, text: {},
-    ),
     # Audio Devices
     (
         re.compile(r"(?i)\b(?:list\s+audio\s+devices|audio\s+devices|speakers\s+and\s+mics)\b"),
@@ -718,6 +657,70 @@ ROUTING_PATTERNS = [
 ]
 
 
+_LEVEL_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "teen": 3,
+    "four": 4, "chaar": 4, "five": 5, "paanch": 5, "pach": 5,
+    "ten": 10, "das": 10, "twenty": 20, "bees": 20,
+    "thirty": 30, "tees": 30, "forty": 40, "chalis": 40,
+    "fifty": 50, "pachas": 50, "pachaas": 50, "पचास": 50,
+    "sixty": 60, "sattar": 70, "seventy": 70, "eighty": 80,
+    "ninety": 90, "hundred": 100, "one hundred": 100, "sau": 100,
+}
+
+
+def _settings_intent(text: str) -> tuple[str, dict] | None:
+    text = re.sub(r"^friday[, ]+\s*", "", text.casefold()).strip().rstrip(".?!।").strip()
+    text = re.sub(r"^(?:please|kindly)\s+", "", text)
+    reads = {
+        "get_volume": r"(?:(?:what is the(?: current)?|current|get) volume|volume level|mute status|is (?:the mac|it) muted)",
+        "get_appearance": r"(?:is (?:macos in |it )?dark mode|what is (?:the )?appearance|current appearance|system appearance)",
+        "get_brightness": r"(?:(?:get|current) brightness|brightness (?:check|kitni hai)|मुझे स्क्रीन की ब्राइटनेस बताओ)",
+        "get_battery": r"battery kitni hai",
+        "get_hardware_metrics": r"(?:ram usage batao|system uptime|macos version)",
+        "restore_volume": r"restore (?:previous )?volume",
+        "restore_mute": r"restore (?:previous )?mute(?: state)?",
+        "restore_appearance": r"restore (?:previous )?appearance",
+        "automatic_appearance": r"(?:set appearance to auto(?:matic)?|automatic appearance)",
+        "toggle_appearance": r"(?:toggle (?:appearance|dark mode)|theme badlo)",
+    }
+    for action, pattern in reads.items():
+        if re.fullmatch(pattern, text):
+            return action, {}
+    mute = re.fullmatch(r"(?:(mac )?(unmute|mute)(?: (?:the )?mac| kar do)?|awaaz (band|chalu) karo|shant ho jao)", text)
+    if mute:
+        return "set_mute", {"mute": mute[2] != "unmute" and mute[3] != "chalu"}
+    appearance = re.fullmatch(r"(?:(?:switch to|enable) (dark|light) mode|(dark|light) mode (?:on(?: karo)?|karo))", text)
+    if appearance:
+        return "set_appearance", {"dark_mode": (appearance[1] or appearance[2]) == "dark"}
+    relative = re.fullmatch(r"(increase|decrease|raise|lower) (?:the )?(volume|brightness)(?: by (.+?)(?: percent(?:age points)?|%| points)?)?", text)
+    hinglish = re.fullmatch(r"(volume|brightness) (?:(.+?) )?(badha|kam) (?:kar )?do", text)
+    if relative or hinglish:
+        if relative:
+            direction, setting, amount = relative.groups()
+        else:
+            setting, amount, direction = hinglish.groups()
+        level = _settings_level(amount) if amount not in {None, "thodi", "thoda"} else 10
+        if level is None:
+            return f"adjust_{setting}", {"delta": 0}
+        return f"adjust_{setting}", {"delta": level * (-1 if direction in {"decrease", "lower", "kam"} else 1)}
+    absolute = re.fullmatch(
+        r"(?:set (?:the )?)?(volume|awaaz|brightness) (?:to )?(.+?)(?: percent| pratishat|%)?(?: kar do| set karo| banao)?",
+        text,
+    )
+    if absolute:
+        setting, amount = absolute.groups()
+        level = _settings_level(amount)
+        if level is not None:
+            return f"set_{'volume' if setting == 'awaaz' else setting}", {"level": level}
+    return None
+
+
+def _settings_level(value: str) -> int | None:
+    if re.fullmatch(r"\d{1,3}", value):
+        return int(value)
+    return _LEVEL_WORDS.get(value)
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -746,6 +749,11 @@ def route_macos_intent(
 
     if blocks_dispatch(cleaned):
         return False, None
+
+    settings = _settings_intent(cleaned)
+    if settings:
+        action, arguments = settings
+        return True, default_registry.execute(action, dry_run=dry_run, confirmed=confirmed, **arguments)
 
     # Milestone 8.5: Plugin framework intents (high precedence before generic app launch/quit)
     m_list_plugin = re.search(r"(?i)\b(?:list\s+plugins|show\s+(?:all\s+)?plugins|plugins\s+list|plugins\s+dikhao|kaun\s+se\s+plugins\s+hain)\b", cleaned)
@@ -908,9 +916,11 @@ def format_action_result(action_result: ActionResult) -> str:
 
     if act == "get_volume" and isinstance(data, dict):
         vol = data.get("volume")
-        return f"Current output volume is {vol}%."
+        if "muted" not in data:
+            return f"Current output volume is {vol}%."
+        return f"Current output volume is {vol}% (muted: {data.get('muted')})."
 
-    if act == "set_volume" and isinstance(data, dict):
+    if act in ("set_volume", "adjust_volume", "restore_volume") and isinstance(data, dict):
         vol = data.get("volume")
         return f"Volume set to {vol}%."
 
@@ -1051,7 +1061,7 @@ def format_action_result(action_result: ActionResult) -> str:
         return "macOS Shortcuts:\n" + "\n".join(lines)
 
     # ── Milestone 6.4 Formatters ─────────────────────────────────────────────
-    if act in ("set_mute", "toggle_mute") and isinstance(data, dict):
+    if act in ("set_mute", "toggle_mute", "restore_mute") and isinstance(data, dict):
         if "error" in data:
             return f"Audio mute error: {data['error']}"
         state = "Muted" if data.get("muted") else "Unmuted"
@@ -1069,14 +1079,14 @@ def format_action_result(action_result: ActionResult) -> str:
             return data.get("message", "Switching device unsupported.")
         return f"Switched audio {data.get('type')} to '{data.get('device')}'."
 
-    if act in ("get_brightness", "set_brightness") and isinstance(data, dict):
+    if act in ("get_brightness", "set_brightness", "adjust_brightness") and isinstance(data, dict):
         if "error" in data:
             return f"Brightness error: {data['error']}"
         if data.get("status") == "unsupported":
             return f"Brightness notice: {data.get('message')}"
         return f"Display brightness is set to {data.get('brightness')}%."
 
-    if act in ("set_appearance", "toggle_appearance") and isinstance(data, dict):
+    if act in ("set_appearance", "toggle_appearance", "restore_appearance") and isinstance(data, dict):
         if "error" in data:
             return f"Appearance error: {data['error']}"
         return f"macOS system appearance set to {data.get('appearance')} Mode."
@@ -1090,6 +1100,10 @@ def format_action_result(action_result: ActionResult) -> str:
 
     if act == "get_hardware_metrics" and isinstance(data, dict):
         lines = []
+        if data.get("macos_version"):
+            lines.append(f"macOS {data['macos_version']}")
+        if data.get("uptime_seconds") is not None:
+            lines.append(f"Uptime: {data['uptime_seconds']} seconds")
         if data.get("processor"):
             lines.append(f"Processor: {data['processor']}.")
         elif data.get("architecture"):

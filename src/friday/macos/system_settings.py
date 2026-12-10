@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import time
+from threading import RLock
 from typing import Any
 
 from friday.logger import get_logger
@@ -49,52 +50,114 @@ logger = get_logger("SystemSettings")
 # ── 1. Audio Controls ────────────────────────────────────────────────────────
 
 
-def get_audio_volume() -> dict[str, Any]:
-    """Retrieve current output volume and mute status via AppleScript."""
-    script = "output volume of (get volume settings) & \",\" & output muted of (get volume settings)"
+_settings_lock = RLock()
+_previous_settings: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+
+
+def _remember(setting, before, result):
+    if result.get("changed"):
+        _previous_settings[setting] = (before, result)
+    return result
+
+
+def _restore(setting, read, write, fields):
+    with _settings_lock:
+        if setting not in _previous_settings:
+            return {"error": "No previous verified state is available in this session."}
+        before, applied = _previous_settings[setting]
+        current = read()
+        if any(current.get(field) != applied[field] for field in fields):
+            return {"error": "Current state changed since FRIDAY last set it. Restore it explicitly by value."}
+        result = write(before)
+        if result.get("status") == "success":
+            _previous_settings.pop(setting, None)
+        return result
+
+
+def _settings_command(command: list[str]) -> str:
+    result = subprocess.run(command, capture_output=True, text=True, timeout=3.0)
+    if result.returncode:
+        raise OSError("macOS rejected the settings request or permission is unavailable.")
+    return result.stdout.strip()
+
+
+def _write_setting(command, read, before, expected):
+    if "error" in before or before.get("status") == "unsupported":
+        return before
+    if all(before.get(key) == value for key, value in expected.items()):
+        return {**before, "status": "success", "changed": False}
     try:
-        res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if res.returncode == 0 and "," in res.stdout:
-            parts = res.stdout.strip().split(",")
-            vol = int(parts[0].strip())
-            muted = parts[1].strip().lower() == "true"
-            return {"volume": vol, "muted": muted}
-    except Exception as e:
-        logger.debug(f"Volume query failed: {e}")
-    return {"volume": 50, "muted": False}
+        _settings_command(command)
+    except subprocess.TimeoutExpired:
+        return {"error": "Settings request timed out. Read the current state before retrying."}
+    except OSError:
+        return {"error": "macOS rejected the settings request or permission is unavailable."}
+    observed = read()
+    if any(observed.get(key) != value for key, value in expected.items()):
+        return {"error": "Could not verify the requested state. No rollback was attempted."}
+    return {**observed, "status": "success", "changed": True}
+
+
+def get_audio_volume() -> dict[str, Any]:
+    """Read output volume and mute state from the same settings snapshot."""
+    script = (
+        'set audioSettings to get volume settings\n'
+        'return (output volume of audioSettings as text) & "," & (output muted of audioSettings as text)'
+    )
+    try:
+        volume, mute = _settings_command(["osascript", "-e", script]).lower().split(",")
+        level = int(volume)
+        if 0 <= level <= 100 and mute.strip() in {"true", "false"}:
+            return {"volume": level, "muted": mute.strip() == "true"}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return {"error": "Current output volume and mute state are unavailable."}
+
+
+def _valid_level(level: int) -> bool:
+    return type(level) is int and 0 <= level <= 100
+
+
+def _set_audio_volume(level: int, before: dict[str, Any]) -> dict[str, Any]:
+    result = _write_setting(
+        ["osascript", "-e", f"set volume output volume {level}"],
+        get_audio_volume, before, {"volume": level, "muted": before.get("muted")},
+    )
+    return _remember("volume", before, result)
 
 
 def set_audio_volume(level: int) -> dict[str, Any]:
-    """Set system output volume (0-100)."""
-    lvl = max(0, min(100, int(level)))
-    script = f"set volume output volume {lvl}"
-    try:
-        res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if res.returncode == 0:
-            return {"status": "success", "volume": lvl}
-        return {"error": f"Failed to set volume: {res.stderr.strip()}"}
-    except Exception as e:
-        return {"error": str(e)}
+    if not _valid_level(level):
+        return {"error": "Volume must be a whole number between 0 and 100."}
+    with _settings_lock:
+        return _set_audio_volume(level, get_audio_volume())
 
 
 def set_audio_mute(mute: bool = True) -> dict[str, Any]:
-    """Mute or unmute system audio output."""
-    arg = "true" if mute else "false"
-    script = f"set volume output muted {arg}"
-    try:
-        res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if res.returncode == 0:
-            return {"status": "success", "muted": mute}
-        return {"error": f"Failed to set mute: {res.stderr.strip()}"}
-    except Exception as e:
-        return {"error": str(e)}
+    if type(mute) is not bool:
+        return {"error": "Mute must be true or false."}
+    with _settings_lock:
+        before = get_audio_volume()
+        result = _write_setting(
+            ["osascript", "-e", f"set volume output muted {str(mute).lower()}"],
+            get_audio_volume, before, {"muted": mute, "volume": before.get("volume")},
+        )
+        return _remember("mute", before, result)
+
+
+def restore_volume() -> dict[str, Any]:
+    return _restore("volume", get_audio_volume, lambda before: set_audio_volume(before["volume"]), ("volume",))
+
+
+def restore_mute() -> dict[str, Any]:
+    return _restore("mute", get_audio_volume, lambda before: set_audio_mute(before["muted"]), ("muted",))
 
 
 def toggle_audio_mute() -> dict[str, Any]:
-    """Toggle current audio mute state."""
-    curr = get_audio_volume()
-    new_state = not curr.get("muted", False)
-    return set_audio_mute(new_state)
+    current = get_audio_volume()
+    if "error" in current:
+        return current
+    return set_audio_mute(not current["muted"])
 
 
 def get_audio_devices() -> dict[str, Any]:
@@ -196,82 +259,105 @@ def set_audio_device(device_name: str, device_type: str = "output") -> dict[str,
 
 
 def get_appearance() -> dict[str, Any]:
-    """Query current macOS dark mode state."""
     script = 'tell application "System Events" to tell appearance preferences to get dark mode'
     try:
-        res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if res.returncode == 0:
-            is_dark = res.stdout.strip().lower() == "true"
-            return {"appearance": "Dark" if is_dark else "Light", "dark_mode": is_dark}
-    except Exception as e:
-        logger.debug(f"Appearance query error: {e}")
-    return {"appearance": "Dark", "dark_mode": True}
+        value = _settings_command(["osascript", "-e", script]).lower()
+        if value in {"true", "false"}:
+            return {"appearance": "Dark" if value == "true" else "Light", "dark_mode": value == "true"}
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return {"error": "Appearance is unavailable. System Events automation permission may be required."}
 
 
 def set_appearance(dark_mode: bool) -> dict[str, Any]:
-    """Set macOS Dark Mode or Light Mode."""
-    arg = "true" if dark_mode else "false"
-    script = f'tell application "System Events" to tell appearance preferences to set dark mode to {arg}'
-    try:
-        res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if res.returncode == 0:
-            mode_str = "Dark" if dark_mode else "Light"
-            return {"status": "success", "appearance": mode_str, "dark_mode": dark_mode}
-        return {"error": f"Failed to set appearance: {res.stderr.strip()}"}
-    except Exception as e:
-        return {"error": str(e)}
+    if type(dark_mode) is not bool:
+        return {"error": "Choose Dark or Light explicitly."}
+    script = (
+        'tell application "System Events" to tell appearance preferences '
+        f'to set dark mode to {str(dark_mode).lower()}'
+    )
+    with _settings_lock:
+        before = get_appearance()
+        result = _write_setting(["osascript", "-e", script], get_appearance, before, {"dark_mode": dark_mode})
+        return _remember("appearance", before, result)
+
+
+def restore_appearance() -> dict[str, Any]:
+    return _restore(
+        "appearance", get_appearance, lambda before: set_appearance(before["dark_mode"]), ("dark_mode",),
+    )
 
 
 def toggle_appearance() -> dict[str, Any]:
-    """Toggle between Dark Mode and Light Mode."""
-    curr = get_appearance()
-    new_state = not curr.get("dark_mode", False)
-    return set_appearance(new_state)
+    current = get_appearance()
+    if "error" in current:
+        return current
+    return set_appearance(not current["dark_mode"])
+
+
+def _brightness_unavailable() -> dict[str, Any]:
+    return {
+        "status": "unsupported",
+        "message": "Brightness requires an existing brightness utility and a single supported built-in display.",
+    }
+
+
+def _read_brightness(command: str) -> dict[str, Any]:
+    try:
+        output = _settings_command([command, "-l"])
+        displays = re.findall(r"(?mi)^display\s+(\d+):(.*)$", output)
+        levels = re.findall(r"(?mi)^\s*display\s+\d+:\s+brightness\s+(\d+(?:\.\d+)?)\s*$", output)
+        if (
+            len(levels) == 1 and len(displays) == 2
+            and all(index == "0" for index, _ in displays)
+            and any(re.search(r"\bbuilt-in\b", description, re.I) for _, description in displays)
+            and 0 <= float(levels[0]) <= 1
+        ):
+            return {"brightness": round(float(levels[0]) * 100), "target": "built-in"}
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return _brightness_unavailable()
 
 
 def get_display_brightness() -> dict[str, Any]:
-    """Get display brightness level."""
-    cmd = shutil.which("brightness")
-    if cmd:
-        try:
-            res = subprocess.run([cmd, "-l"], capture_output=True, text=True, timeout=3.0)
-            if res.returncode == 0:
-                m = re.search(r"brightness\s+([0-9.]+)", res.stdout)
-                if m:
-                    pct = round(float(m.group(1)) * 100)
-                    return {"brightness": pct}
-        except Exception:
-            pass
-    return {
-        "status": "unsupported",
-        "message": "macOS does not expose direct brightness querying without 'brightness' utility.",
-        "brightness": 75,
-    }
+    command = shutil.which("brightness")
+    return _read_brightness(command) if command else _brightness_unavailable()
 
 
-def set_display_brightness(level: int) -> dict[str, Any]:
-    """Set display brightness level (0-100)."""
-    lvl = max(0, min(100, int(level)))
-    cmd = shutil.which("brightness")
-    if cmd:
-        frac = lvl / 100.0
-        try:
-            res = subprocess.run([cmd, str(frac)], capture_output=True, text=True, timeout=3.0)
-            if res.returncode == 0:
-                return {"status": "success", "brightness": lvl}
-            return {"error": f"Failed to set brightness: {res.stderr.strip()}"}
-        except Exception as e:
-            return {"error": str(e)}
+def set_display_brightness(level: int, target: str = "built-in") -> dict[str, Any]:
+    if not _valid_level(level):
+        return {"error": "Brightness must be a whole number between 0 and 100."}
+    command = shutil.which("brightness")
+    if target != "built-in" or not command:
+        return _brightness_unavailable()
+    return _write_setting(
+        [command, "-d", "0", str(level / 100)],
+        lambda: _read_brightness(command), _read_brightness(command), {"brightness": level},
+    )
 
-    # Graceful limitation notification
-    return {
-        "status": "unsupported",
-        "message": (
-            "Display brightness control requires the 'brightness' utility on macOS Apple Silicon. "
-            f"Requested level {lvl}% could not be applied automatically."
-        ),
-        "requested_level": lvl,
-    }
+
+def adjust_volume(delta: int) -> dict[str, Any]:
+    if type(delta) is not int or not 1 <= abs(delta) <= 100:
+        return {"error": "Adjustment must be between 1 and 100 percentage points."}
+    with _settings_lock:
+        before = get_audio_volume()
+        if "error" in before:
+            return before
+        return _set_audio_volume(max(0, min(100, before["volume"] + delta)), before)
+
+
+def adjust_brightness(delta: int) -> dict[str, Any]:
+    if type(delta) is not int or not 1 <= abs(delta) <= 100:
+        return {"error": "Adjustment must be between 1 and 100 percentage points."}
+    with _settings_lock:
+        before = get_display_brightness()
+        if "brightness" not in before:
+            return before
+        return set_display_brightness(max(0, min(100, before["brightness"] + delta)))
+
+
+def automatic_appearance() -> dict[str, Any]:
+    return {"status": "unsupported", "message": "Use macOS System Settings to choose automatic appearance."}
 
 
 def get_focus_mode() -> dict[str, Any]:
@@ -379,6 +465,8 @@ def get_hardware_metrics() -> dict[str, Any]:
         import psutil
 
         data["cpu_percent"] = psutil.cpu_percent(interval=0.1)
+        data["uptime_seconds"] = max(0, int(time.time() - psutil.boot_time()))
+        data["macos_version"] = platform.mac_ver()[0] or None
 
         vm = psutil.virtual_memory()
         total_gb = round(vm.total / (1024**3), 2)

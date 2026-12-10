@@ -83,13 +83,12 @@ def test_get_and_set_appearance():
     assert "appearance" in toggle_res or "error" in toggle_res
 
 
-def test_get_and_set_display_brightness():
+def test_get_and_set_display_brightness(monkeypatch):
     """Verify brightness query and graceful capability limitation."""
-    b_res = get_display_brightness()
-    assert "brightness" in b_res
-
-    s_res = set_display_brightness(80)
-    assert "brightness" in s_res or s_res.get("status") == "unsupported"
+    monkeypatch.setattr("friday.macos.system_settings.shutil.which", lambda name: None)
+    assert get_display_brightness()["status"] == "unsupported"
+    assert set_display_brightness(80)["status"] == "unsupported"
+    assert "brightness" not in get_display_brightness()
 
 
 def test_get_and_toggle_focus_mode():
