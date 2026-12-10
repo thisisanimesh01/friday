@@ -120,7 +120,10 @@ class ActionRegistry:
             for act in self._actions.values()
         ]
 
-    def _check_duplicate_execution(self, name: str, kwargs: dict[str, Any]) -> str | None:
+    def _check_duplicate_execution(self, name: str, kwargs: dict[str, Any], risk: RiskTier) -> str | None:
+        # Skip duplicate prevention for read-only actions (they are idempotent)
+        if risk == RiskTier.READ_ONLY:
+            return None
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         now = time.time()
         with self._execution_lock:
@@ -251,7 +254,7 @@ class ActionRegistry:
 
         # 4. Duplicate execution prevention
         execution_id = str(uuid.uuid4())[:8]
-        duplicate_id = self._check_duplicate_execution(name, kwargs)
+        duplicate_id = self._check_duplicate_execution(name, kwargs, act.risk)
         if duplicate_id:
             return ActionResult(
                 success=False,
