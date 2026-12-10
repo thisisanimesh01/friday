@@ -2,7 +2,7 @@
 
 ## Phase 6.4 — Secure File and Workspace Management
 
-Issue #248 tracks the release candidate. The existing PrivacyGuard supplies the
+Issue #248 and PR #249 track this milestone. The existing PrivacyGuard supplies the
 permanent denials and default workspace. Workspace file actions use no-follow
 directory descriptors, regular-file checks, inode verification, bounded local
 search, and exclusive publication. Project maintenance and developer-authorized
@@ -19,8 +19,18 @@ unavailable in this milestone. Same-user concurrent renames cannot be made an
 inode-conditional filesystem operation and detectable changes are reported.
 
 Run `bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_workspace_phase64.py`
-from the repository root to verify synthetic workspace operations. Supervised
-acceptance is pending. Phase 6.5 remains unstarted.
+from the repository root to verify synthetic workspace operations.
+
+**Personal acceptance approved, 9/9.** The user confirmed safe automated
+simulation, folder creation, file creation and reading, copying, renaming,
+movement, content and filename search, overwrite prevention, and rejection of a
+synthetic restricted-path read. The overwrite attempt left the destination
+unchanged. The restricted-path result applies to the synthetic request tested.
+All supervised assertions passed. The user-reported targeted run collected and
+passed 27 tests in 2.73 seconds, with zero failures, skips, deselections or errors.
+
+Milestone 6.4 counts as released after merge and successful post-merge main CI.
+Phase 6.5 remains unstarted.
 
 
 ## Milestone 6.3 settings release candidate
@@ -34,7 +44,7 @@ configuration. Support depends on the display, macOS version, and available util
 
 Phase 6.1 (control foundation) and 6.2 (application and window management) are
 released. Phase 6.3 counts as released after merge and successful post-merge
-main CI. Phase 6.4 is awaiting supervised acceptance.
+main CI. Phase 6.4 passed supervised acceptance.
 
 The existing action registry routes English, Hindi, and Hinglish settings requests.
 Volume and mute are separate, and supported writes require readback. Relative
