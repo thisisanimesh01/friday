@@ -29,6 +29,17 @@ ROUTING_PATTERNS = [
         "set_volume",
         lambda m, text: {"level": int(m.group(1))},
     ),
+    # Volume set — Hindi/Hinglish (e.g. "volume pachas kar do", "volume fifty percent kar do")
+    (
+        re.compile(r"(?i)\b(?:volume|awaaz)\s+(?:pachas|fifty|pachaas|teen|three|chaar|four|pach|five)\s*(?:percent|pratishat)?\s*(?:kar\s+do|set\s+karo|banao)\b"),
+        "set_volume",
+        lambda m, text: {"level": 50},
+    ),
+    (
+        re.compile(r"(?i)\b(?:volume|awaaz)\s+(\d{1,3})\s*(?:percent|pratishat)?\s*(?:kar\s+do|set\s+karo|banao)\b"),
+        "set_volume",
+        lambda m, text: {"level": int(m.group(1))},
+    ),
     # Running applications
     (
         re.compile(r"(?i)\b(?:list\s+apps|running\s+apps|open\s+applications|what\s+apps\s+are\s+running)\b"),

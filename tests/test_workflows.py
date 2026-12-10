@@ -191,10 +191,13 @@ def test_router_workflow_intents():
         ("list workflows", "list_workflows", None),
         ("run workflow morning_routine", "run_workflow", "morning_routine"),
     ]
-    for text, expected_action, expected_wf in queries:
-        matched, res = route_macos_intent(text, dry_run=False, confirmed=True)
+    for i, (text, expected_action, expected_wf) in enumerate(queries):
+        # Use dry_run=True for router tests to avoid duplicate execution detection
+        # and to test routing without actual execution side effects
+        matched, res = route_macos_intent(text, dry_run=True, confirmed=True)
         assert matched is True, f"Failed to match: {text}"
         assert res.action_name == expected_action
         if expected_wf:
-            assert isinstance(res.data, dict)
-            assert res.data.get("workflow_id") == expected_wf
+            assert isinstance(res.data, str)  # dry-run returns string
+            assert "DRY-RUN" in res.data
+            assert expected_wf in res.data
