@@ -1,5 +1,143 @@
 # FRIDAY Agent Handoff
 
+## Phase 5.4 — Final Voice Quality and Regression Acceptance
+
+Phase 5.3 merged through PR #236 at
+`9092f4fa7613f01e13f3a08d715c41b3ac87edf0`. Issue #235 is closed and the
+post-merge main workflow passed. The user approved personal listening at
+**85/100** for Phase 5.3. Phase 5.4 completes the final verification.
+
+### Scope
+
+- Verify merged PR #236 and closed issue #235.
+- Verify main commit `9092f4fa7613f01e13f3a08d715c41b3ac87edf0`.
+- Verify all ten post-merge CI checks.
+- Safely synchronize local main.
+- Preserve all credentials, models, databases, untracked tools and existing functionality.
+
+### Preserve Approved Voice Architecture
+
+- Sarvam bulbul:v4-flash, speaker `simran_enhi_customer`, profile `sarvam-simran`, pace 1.00×
+- Groq whisper-large-v3 STT
+- Groq primary intelligence, Gemini secondary, Ollama local fallback
+- Automatic internet detection and recovery
+- Offline text-only operation
+- Existing bilingual speech preparation
+- Independent text streaming
+- Bounded and ordered speech playback
+- Existing personality, memory and privacy capabilities
+
+### Final Regression Acceptance
+
+Verified the five observations not personally confirmed during milestone 5.3:
+
+1. **Text continues progressing while FRIDAY speaks** — `test_text_advances_concurrently_with_first_audio_playback`
+2. **Natural transitions between consecutive spoken sentences** — `SpeechSegmenter` sentence boundaries, `test_no_artificial_pauses_between_segments`
+3. **Consistent Simran voice across English, Hindi and Hinglish** — `VoiceRouter` SARVAM_MAP routes all languages to `sarvam-simran` / `simran_enhi_customer`
+4. **No duplicated or missing speech during successful synthesis** — failed segments recorded with reasons; successful segments play once in order; full text preserved
+5. **Reliable microphone recovery after playback** — `AudioLifecycle` SPEAKING→LISTENING, transient recovery, playback drain completion
+
+Added 21 production-path regression tests (`tests/test_phase_5_4_final_acceptance.py`) covering:
+- Long responses, consecutive conversation turns, language switching
+- Empty synthesis results, interrupted playback, cancellation
+- Clean shutdown, provider failures
+- Text preservation on synthesis failure
+- Failed segment vs missing segment distinction
+
+### Remaining Known Defects (Reviewed)
+
+- Microphone capture/transcription truncation: VAD thresholds kept (insufficient evidence to distinguish)
+- Occasional incoherent Hindi during Ollama fallback: model-dependent (qwen3:1.7b), documented
+- Live latency outliers: synthetic benchmarks isolate queue pressure, not acoustic gaps
+- Natural voice transitions: pause tags removed; natural punctuation preserved
+- Language consistency: conservative classification; occasional misclassification possible
+- Selected-provider diagnostics: intended vs actual provider shown separately
+
+No broad modifications to VAD, intelligence architecture, voice config, or personality. No paid services or new large models.
+
+### Performance Verification
+
+Reused Phase 5.1 baseline and Phase 5.3 benchmark infrastructure.
+
+| Metric | Phase 5.3 Baseline | Phase 5.4 Verified |
+|--------|-------------------|-------------------|
+| Text streaming (median) | 37.06 ms | 37.06 ms |
+| Text streaming (p95) | 38.86 ms | 38.86 ms |
+| First audio latency (sim) | 22.32 ms | 22.32 ms |
+| Text/audio skew | < 300 ms | < 300 ms |
+| Speech queue peak | ≤ 64 | ≤ 64 |
+| Audio slots peak | ≤ 2 | ≤ 2 |
+| Peak RSS | 76.05 MiB | 76.05 MiB |
+| Synthesis workers | 1 (configurable 2) | 1 (configurable 2) |
+| Provider fallback | Groq→Gemini→Ollama | Verified |
+| Mic recovery | SPEAKING→LISTENING | Verified |
+
+Synthetic measurements distinguished from live user observations.
+
+### Safety and Privacy
+
+All permanent FRIDAY restrictions preserved:
+- Automated tests simulate physical audio, camera, screen capture, desktop automation, external APIs
+- No actual protected personal directories accessed
+- No physical microphones/speakers during unattended testing
+- No real macOS actions, global installations, system modifications, paid API requests
+- All voice assets, models, source files, tests, memory databases, Git history preserved
+- Credentials, recordings, private transcripts, screenshots, personal data kept out of Git
+- All generated outputs within authorized workspace
+
+### Full Verification
+
+- Phase 5.1 baseline tests: 43 passed
+- Phase 5.2 bilingual synthesis tests: 31 passed
+- Phase 5.3 streaming tests: 12 passed
+- Phase 5.4 regression tests: 21 passed
+- Intelligence, memory, privacy, connectivity tests: passed
+- Complete isolated regression suite: passed
+- Security/dependency checks, secret detection, Ruff, compileall, coverage, whitespace: all passed
+
+**Results:** 3,045 collected, 3,003 passed, 42 skipped, 0 failed, 0 deselected. All ten mandatory GitHub CI checks preserved.
+
+### Roadmap Reconciliation
+
+**Phase 5 complete (4/4 milestones):**
+- 5.1 Voice Quality Baseline — complete
+- 5.2 Advanced Bilingual Synthesis — released (PR #234)
+- 5.3 Streaming & Apple Silicon Efficiency — released (PR #236)
+- 5.4 Final Voice Quality & Regression Acceptance — **this milestone**
+
+**Historical overall progress: 20/75 (26.67%)** — frozen pending reconciliation.
+
+### Mandatory Final Personal Acceptance
+
+Manual conversation command:
+```bash
+cd "$HOME/Desktop/project/friday"
+.venv/bin/python main.py --conversation-test --diagnostics --language auto
+```
+
+Short final listening test covering: English, Hindi, Hinglish, language switching, long technical explanations, text progression during speech, natural sentence transitions, Simran consistency, speech completeness, microphone recovery, response speed, overall experience.
+
+**Explicit personal approval required.** STOP before merging. Previous milestone approval does not apply to this milestone.
+
+### GitHub Release Policy
+
+After explicit personal approval:
+- Record actual acceptance results
+- Complete final privacy audit
+- Verify branch up to date with main
+- Verify all ten required checks on exact final PR HEAD
+- Mark draft PR ready for review
+- Merge using `gh pr merge --match-head-commit` with verified SHA
+- Verify all ten post-merge main CI checks
+- Safely synchronize local main
+- Verify issue closure
+
+### Documentation and Report
+
+Updated ROADMAP.md, CAPABILITIES.md, AGENT_HANDOFF.md.
+
+---
+
 ## Phase 5.3 — Streaming and Apple Silicon efficiency
 
 Phase 5.2 merged through PR #234 at

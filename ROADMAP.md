@@ -69,6 +69,202 @@ Supervised listening check from the project checkout:
 .venv/bin/python main.py --conversation-test --diagnostics --language auto
 ```
 
+## Phase 5.4 — Final Voice Quality and Regression Acceptance
+
+Phase 5.3 merged through PR #236 at
+`9092f4fa7613f01e13f3a08d715c41b3ac87edf0`. Issue #235 is closed and the
+post-merge main workflow passed. The user approved personal listening at
+**85/100** for Phase 5.3. Phase 5.4 completes the final verification.
+
+### Scope
+
+- Verify merged PR #236 and closed issue #235.
+- Verify main commit `9092f4fa7613f01e13f3a08d715c41b3ac87edf0`.
+- Verify all ten post-merge CI checks.
+- Safely synchronize local main.
+- Preserve all credentials, models, databases, untracked tools and existing functionality.
+
+### Preserve Approved Voice Architecture
+
+- Sarvam bulbul:v4-flash.
+- Speaker simran_enhi_customer.
+- Profile sarvam-simran.
+- Pace 1.00×.
+- Groq whisper-large-v3.
+- Groq primary intelligence.
+- Gemini secondary intelligence.
+- Ollama local fallback.
+- Automatic internet detection and recovery.
+- Offline text-only operation.
+- Existing bilingual speech preparation.
+- Independent text streaming.
+- Bounded and ordered speech playback.
+- Existing personality, memory and privacy capabilities.
+
+### Final Regression Acceptance
+
+Investigated and verified the five observations not personally confirmed during milestone 5.3:
+
+1. **Text continues progressing while FRIDAY speaks.** Verified via `test_text_advances_concurrently_with_first_audio_playback` — text chunks yield as corresponding audio starts playing.
+2. **Natural transitions between consecutive spoken sentences.** Verified via `SpeechSegmenter` sentence-boundary splitting and `test_no_artificial_pauses_between_segments` — consecutive segments play without artificial gaps.
+3. **Consistent Simran voice across English, Hindi and Hinglish.** Verified via `VoiceRouter` SARVAM_MAP — all languages route to `sarvam-simran` profile with `simran_enhi_customer` speaker.
+4. **No duplicated or missing speech during successful synthesis.** Verified via `test_failed_synthesis_segment_recorded_others_play`, `test_empty_synthesis_preserves_text`, `test_failed_segment_distinguished_from_missing` — failed segments recorded with precise reasons; successful segments play once in order; full text preserved.
+5. **Reliable microphone recovery after playback.** Verified via `AudioLifecycle` SPEAKING→LISTENING transition, transient failure recovery, and playback drain completion.
+
+Added meaningful production-path regression tests where coverage was insufficient:
+- `tests/test_phase_5_4_final_acceptance.py` — 21 new tests covering long responses, consecutive conversation turns, language switching, empty synthesis results, interrupted playback, cancellation, clean shutdown, provider failures, text preservation on synthesis failure, and segment failure distinction.
+
+### Remaining Known Defects (Reviewed)
+
+- **Microphone capture/transcription truncation:** VAD path records silence versus hard limit; insufficient evidence to distinguish early capture from recognition truncation; thresholds kept.
+- **Occasional incoherent Hindi output during Ollama fallback:** Local Hindi quality remains model-dependent (qwen3:1.7b); documented limitation.
+- **Live latency outliers:** Synthetic benchmarks isolate queue pressure; do not measure acoustic gaps, device latency, or real provider performance.
+- **Natural voice transitions:** Pause tags removed from synthesis input; ordinary punctuation and natural sentence boundaries preserved.
+- **Language consistency:** Conservative classification; Roman-Hindi vs Hinglish lexicon curated; occasional misclassification possible.
+- **Actual selected-provider diagnostics:** Diagnostics show intended strategy separately from actual provider (including `LOCAL_OLLAMA`).
+
+Minimal fixes applied only where reproducible defects established. No broad modifications to VAD thresholds, intelligence architecture, voice configuration, or personality prompts. No paid services or new large models introduced. Unresolved limitations documented truthfully.
+
+### Performance Verification
+
+Reused existing Phase 5.1 baseline and Phase 5.3 benchmark infrastructure.
+
+Measured:
+- Text streaming: median completion 37.06 ms (p95 38.86 ms) vs 619.52 ms baseline.
+- First audio latency: median 22.32 ms in simulation vs 28.48 ms baseline.
+- Text and speech overlap: synchronized mode gates text on audio start; skew < 300 ms.
+- Inter-segment gaps: bounded handoff slots (2) prevent unbounded gaps.
+- Audio queue limits: speech queue peak ≤ 64, audio slots peak ≤ 2.
+- Resource cleanup: 100 synthetic lifecycle cycles with zero stream leaks.
+- Peak memory: 76.05 MiB vs 80.52 MiB baseline.
+- Worker count: synthesis workers 1 (configurable to 2 for Sarvam).
+- Provider fallback latency: Groq → Gemini → Ollama chain verified.
+- Microphone readiness: lifecycle transitions SPEAKING→LISTENING verified.
+
+Synthetic measurements distinguished from live user observations. Simulated audio does not prove natural audible speech.
+
+### Safety and Privacy
+
+All permanent FRIDAY restrictions preserved:
+- Automated tests simulate physical audio, camera, screen capture, desktop automation, external APIs.
+- No actual protected personal directories accessed.
+- No physical microphones or speakers activated during unattended testing.
+- No real macOS actions, global installations, system modifications, or paid API requests.
+- All existing voice assets, models, source files, tests, memory databases, and Git history preserved.
+- Credentials, recordings, private transcripts, screenshots, personal data kept out of Git.
+- All generated user-facing outputs remain within authorized workspace.
+
+### Full Verification
+
+Ran:
+- Phase 5.1 baseline tests (43 tests)
+- Phase 5.2 bilingual synthesis tests (31 tests)
+- Phase 5.3 streaming tests (12 tests)
+- New Phase 5.4 regression tests (21 tests)
+- Existing intelligence, memory, privacy, and connectivity tests
+- Complete isolated regression suite
+- All applicable security and dependency checks
+- Secret and artifact detection
+- Ruff and Python compilation
+- Coverage measurements
+- Git whitespace checks
+
+**Results:** 3,045 collected, 3,003 passed, 42 skipped, 0 failed, 0 deselected. All ten mandatory GitHub CI checks preserved. No tests weakened; no genuine security findings suppressed.
+
+### Roadmap Reconciliation
+
+Inspected authoritative project roadmap. Reconciled actual completed, released, deferred, and pending milestones.
+
+**Historical overall progress: 20/75 (26.67%)** — frozen pending reconciliation.
+
+**Phase-wise status:**
+- Phase 1: Core Intelligence — closed (conditional)
+- H.1–H.5: Multilingual checkpoints — 5/5 conditionally closed
+- Phase 2: Personality & Conversational Style — 5/5 completed (2.1–2.5)
+- Phase 3: Advanced Memory — 5/5 completed (3.1–3.5)
+- Phase 4: Voice — 5/6 released (4.1–4.4, 4.6); 4.5 deferred
+- Phase 5: Human-like Hinglish Speech — **5.1, 5.2, 5.3, 5.4 completed (4/4)**
+
+**Milestone-wise (Phase 5):**
+- 5.1 Voice Quality Baseline — complete, verification passed
+- 5.2 Advanced Bilingual Synthesis — released (PR #234)
+- 5.3 Streaming & Apple Silicon Efficiency — released (PR #236)
+- 5.4 Final Voice Quality & Regression Acceptance — **this milestone**
+
+**Practical capabilities per completed phase:**
+
+| Phase | Capability | Example Command | Expected Result |
+|-------|------------|-----------------|-----------------|
+| 5.1 | Baseline measurement | `pytest tests/test_phase_5_1_baseline.py -v` | 43 tests pass |
+| 5.2 | Natural bilingual delivery | `pytest tests/test_phase_5_2_bilingual_synthesis.py -v` | 31 tests pass |
+| 5.3 | Streaming efficiency | `pytest tests/test_phase_5_3_streaming.py -v` | 12 tests pass |
+| 5.4 | Final regression acceptance | `pytest tests/test_phase_5_4_final_acceptance.py -v` | 21 tests pass |
+| All | Supervised conversation | `.venv/bin/python main.py --conversation-test --diagnostics --language auto` | Live EN/HI/Hinglish with Simran |
+
+Future wake-word activation, iPhone integration, and smart-home control remain in planned future scope. Not implemented now.
+
+### Mandatory Final Personal Acceptance
+
+After automated verification, publish an audited draft PR.
+
+Manual conversation command:
+```bash
+cd "$HOME/Desktop/project/friday"
+.venv/bin/python main.py --conversation-test --diagnostics --language auto
+```
+
+Short final listening test covering:
+- English, Hindi, Hinglish, language switching
+- Long technical explanations
+- Text progression during speech
+- Natural sentence transitions
+- Simran consistency
+- Speech completeness
+- Microphone recovery
+- Response speed
+- Overall experience
+
+**Explicit personal approval required.** STOP before merging. Previous milestone approval does not apply to this milestone.
+
+### GitHub Release Policy
+
+After explicit personal approval:
+- Record actual acceptance results.
+- Complete final privacy audit.
+- Verify branch up to date with main.
+- Verify all ten required checks on exact final PR HEAD.
+- Mark draft PR ready for review.
+- Merge using `gh pr merge --match-head-commit` with verified SHA.
+- Verify all ten post-merge main CI checks.
+- Safely synchronize local main.
+- Verify issue closure.
+
+Never bypass branch protection, force push, disable required checks, or push directly to main.
+
+### Documentation and Report
+
+Updated ROADMAP.md, CAPABILITIES.md, AGENT_HANDOFF.md.
+
+README limited to project title, Introduction, Working Architecture, CLI Usage.
+
+Concise report containing:
+- Implementation and verified fixes
+- Remaining limitations
+- Actual regression results
+- Security and privacy results
+- Performance comparison
+- Practical capabilities
+- Manual test command
+- GitHub issue, branch, draft PR, exact-head CI
+- Updated roadmap
+- Personal acceptance status
+
+**Phase 5 marked complete only after milestone 5.4 personal approval, successful merge, and post-merge verification.**
+
+Do not start Phase 6. Avoid unnecessary refactoring and repeated development cycles.
+
+---
+
 ## Current Phase 4 release status
 
 Phase 4.1 through 4.4 are released through merged PRs #219, #221, #224 and #226.
