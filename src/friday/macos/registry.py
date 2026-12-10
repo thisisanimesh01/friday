@@ -16,9 +16,11 @@ import os
 import re
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from threading import Lock
+from typing import Any, Callable, Dict
 
 from friday.logger import get_logger
 
@@ -45,6 +47,9 @@ class ActionResult:
     requires_confirmation: bool = False
     confirmation_prompt: str | None = None
     confirmation_args: dict[str, Any] = field(default_factory=dict)
+    simulated: bool = False
+    execution_id: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -54,23 +59,44 @@ class ActionDefinition:
     risk: RiskTier
     handler: Callable[..., Any]
     arg_schema: dict[str, type] = field(default_factory=dict)
+    required_args: frozenset[str] = field(default_factory=frozenset)
+    arg_constraints: dict[str, Callable[[Any], tuple[bool, str | None]]] = field(default_factory=dict)
     timeout_s: float = 5.0
     requires_confirmation: bool = False
     requires_network: bool = False
     forward_confirmation: bool = False
+    platform_requirements: frozenset[str] = field(default_factory=frozenset)
+    simulation_supported: bool = True
+    required_permissions: frozenset[str] = field(default_factory=frozenset)
+    result_schema: dict[str, type] | None = None
 
     def validate_args(self, kwargs: dict[str, Any]) -> tuple[bool, str | None]:
+        for arg_name in self.required_args:
+            if arg_name not in kwargs:
+                return False, f"Required argument '{arg_name}' is missing."
         for arg_name, expected_type in self.arg_schema.items():
             if arg_name in kwargs:
                 val = kwargs[arg_name]
                 if not isinstance(val, expected_type):
                     return False, f"Argument '{arg_name}' must be of type {expected_type.__name__}, got {type(val).__name__}."
+        for arg_name, constraint_fn in self.arg_constraints.items():
+            if arg_name in kwargs:
+                valid, err = constraint_fn(kwargs[arg_name])
+                if not valid:
+                    return False, f"Argument '{arg_name}' constraint failed: {err}"
+        unexpected = set(kwargs.keys()) - set(self.arg_schema.keys())
+        if unexpected:
+            return False, f"Unexpected arguments: {', '.join(sorted(unexpected))}. Allowed: {', '.join(sorted(self.arg_schema.keys()))}."
         return True, None
 
 
 class ActionRegistry:
     def __init__(self):
         self._actions: dict[str, ActionDefinition] = {}
+        self._active_executions: dict[str, dict[str, Any]] = {}
+        self._recent_executions: list[dict[str, Any]] = []  # Track recently completed executions
+        self._execution_lock = Lock()
+        self._max_recent_executions = 100  # Limit history size
 
     def register(self, action: ActionDefinition):
         self._actions[action.name] = action
@@ -87,15 +113,70 @@ class ActionRegistry:
                 "risk": act.risk.value,
                 "timeout_s": act.timeout_s,
                 "requires_confirmation": act.requires_confirmation,
+                "platform_requirements": list(act.platform_requirements),
+                "simulation_supported": act.simulation_supported,
+                "required_permissions": list(act.required_permissions),
             }
             for act in self._actions.values()
         ]
+
+    def _check_duplicate_execution(self, name: str, kwargs: dict[str, Any]) -> str | None:
+        execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
+        now = time.time()
+        with self._execution_lock:
+            # Check active executions
+            if execution_key in self._active_executions:
+                existing = self._active_executions[execution_key]
+                if now - existing["start_time"] < 30:
+                    return existing["execution_id"]
+            # Check recently completed executions (within 5 seconds)
+            for recent in self._recent_executions:
+                if recent["key"] == execution_key and now - recent["end_time"] < 5:
+                    return recent["execution_id"]
+            return None
+
+    def _register_execution(self, name: str, kwargs: dict[str, Any], execution_id: str) -> None:
+        execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
+        with self._execution_lock:
+            self._active_executions[execution_key] = {
+                "execution_id": execution_id,
+                "start_time": time.time(),
+                "name": name,
+                "key": execution_key,
+            }
+
+    def _unregister_execution(self, name: str, kwargs: dict[str, Any]) -> None:
+        execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
+        now = time.time()
+        with self._execution_lock:
+            active = self._active_executions.pop(execution_key, None)
+            if active:
+                # Add to recent executions history
+                self._recent_executions.append({
+                    "key": execution_key,
+                    "execution_id": active["execution_id"],
+                    "start_time": active["start_time"],
+                    "end_time": now,
+                    "name": name,
+                })
+                # Trim history
+                if len(self._recent_executions) > self._max_recent_executions:
+                    self._recent_executions = self._recent_executions[-self._max_recent_executions:]
+
+    def cancel_execution(self, execution_id: str) -> bool:
+        with self._execution_lock:
+            for key, exec_info in list(self._active_executions.items()):
+                if exec_info["execution_id"] == execution_id:
+                    del self._active_executions[key]
+                    return True
+            return False
 
     def execute(
         self,
         name: str,
         dry_run: bool = False,
         confirmed: bool = False,
+        cancellation_token: str | None = None,
         **kwargs: Any,
     ) -> ActionResult:
         act = self.get(name)
@@ -152,47 +233,82 @@ class ActionRegistry:
 
         # 3. Dry-run simulation
         if dry_run:
+            if not act.simulation_supported:
+                return ActionResult(
+                    success=False,
+                    error=f"Action '{name}' does not support simulation mode.",
+                    action_name=name,
+                    risk=act.risk.value,
+                )
             return ActionResult(
                 success=True,
                 data=f"[DRY-RUN] Simulated execution of '{name}' with args {kwargs}",
                 action_name=name,
                 risk=act.risk.value,
                 dry_run=True,
+                simulated=True,
             )
 
-        # 4. Timed execution with timeout guard
+        # 4. Duplicate execution prevention
+        execution_id = str(uuid.uuid4())[:8]
+        duplicate_id = self._check_duplicate_execution(name, kwargs)
+        if duplicate_id:
+            return ActionResult(
+                success=False,
+                error=f"Duplicate execution detected for action '{name}' with same arguments. Existing execution: {duplicate_id}.",
+                action_name=name,
+                risk=act.risk.value,
+                metadata={"duplicate_of": duplicate_id},
+            )
+        self._register_execution(name, kwargs, execution_id)
+
+        # 5. Timed execution with timeout guard
         t0 = time.time()
         try:
             handler_args = {**kwargs, "confirmed": confirmed} if act.forward_confirmation else kwargs
             res = act.handler(**handler_args)
             duration = time.time() - t0
+
+            # 6. Result validation against schema if provided
+            if act.result_schema and isinstance(res, dict):
+                for key, expected_type in act.result_schema.items():
+                    if key in res and not isinstance(res[key], expected_type):
+                        logger.warning(f"Action '{name}' result key '{key}' type mismatch: expected {expected_type.__name__}, got {type(res[key]).__name__}")
+
             record_audit_log(name, act.risk.value, kwargs, success=True, duration_s=duration)
+            self._unregister_execution(name, kwargs)
             return ActionResult(
                 success=True,
                 data=res,
                 action_name=name,
                 risk=act.risk.value,
                 duration_s=duration,
+                execution_id=execution_id,
+                metadata={"confirmed": confirmed},
             )
         except subprocess.TimeoutExpired:
             duration = time.time() - t0
             record_audit_log(name, act.risk.value, kwargs, success=False, error="TimeoutExpired", duration_s=duration)
+            self._unregister_execution(name, kwargs)
             return ActionResult(
                 success=False,
                 error=f"Execution of action '{name}' timed out after {act.timeout_s}s.",
                 action_name=name,
                 risk=act.risk.value,
                 duration_s=duration,
+                execution_id=execution_id,
             )
         except Exception as e:
             duration = time.time() - t0
             record_audit_log(name, act.risk.value, kwargs, success=False, error=str(e), duration_s=duration)
+            self._unregister_execution(name, kwargs)
             return ActionResult(
                 success=False,
                 error=f"Action execution error: {e}",
                 action_name=name,
                 risk=act.risk.value,
                 duration_s=duration,
+                execution_id=execution_id,
             )
 
 
@@ -351,6 +467,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get macOS battery level and charging status.",
             risk=RiskTier.READ_ONLY,
             handler=get_system_battery,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"percentage": (int, type(None)), "is_charging": bool},
         )
     )
 
@@ -361,6 +483,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get current macOS output volume level.",
             risk=RiskTier.READ_ONLY,
             handler=get_system_volume,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"volume": int},
         )
     )
 
@@ -371,7 +499,13 @@ def create_default_registry() -> ActionRegistry:
             description="Set macOS output volume level (0 - 100).",
             risk=RiskTier.LOW,
             handler=set_system_volume,
+            required_args=frozenset({"level"}),
             arg_schema={"level": int},
+            arg_constraints={"level": lambda v: (0 <= v <= 100, "Volume must be between 0 and 100")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"audio_output"}),
+            result_schema={"volume": int, "status": str},
         )
     )
 
@@ -382,6 +516,12 @@ def create_default_registry() -> ActionRegistry:
             description="List visible running applications on macOS.",
             risk=RiskTier.READ_ONLY,
             handler=get_running_applications,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"__list__": str},
         )
     )
 
@@ -392,6 +532,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get macOS system appearance (Dark or Light Mode).",
             risk=RiskTier.READ_ONLY,
             handler=get_macos_appearance,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"dark_mode": bool, "appearance": str},
         )
     )
 
@@ -402,6 +548,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get macOS root disk total, used, and free space.",
             risk=RiskTier.READ_ONLY,
             handler=get_system_storage,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"total_gb": float, "used_gb": float, "free_gb": float, "used_percent": float},
         )
     )
 
@@ -426,7 +578,12 @@ def create_default_registry() -> ActionRegistry:
             description="Launch an installed macOS application.",
             risk=RiskTier.MEDIUM,
             handler=launch_application,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"app_launch"}),
+            result_schema={"application": str, "status": str},
         )
     )
 
@@ -437,8 +594,12 @@ def create_default_registry() -> ActionRegistry:
             description="Quit a running macOS application (force-quit requires confirmation).",
             risk=RiskTier.HIGH,
             handler=quit_application,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str, "force": bool},
-            requires_confirmation=False,  # Checked dynamically for force=True
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"app_terminate"}),
+            result_schema={"application": str, "status": str},
         )
     )
 
@@ -449,7 +610,12 @@ def create_default_registry() -> ActionRegistry:
             description="Switch to and activate a target macOS application.",
             risk=RiskTier.LOW,
             handler=switch_application,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"app_focus"}),
+            result_schema={"application": str, "status": str},
         )
     )
 
@@ -460,7 +626,12 @@ def create_default_registry() -> ActionRegistry:
             description="Hide an application or the active frontmost application.",
             risk=RiskTier.LOW,
             handler=hide_application,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"app_focus"}),
+            result_schema={"application": str, "status": str},
         )
     )
 
@@ -471,6 +642,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get the frontmost active application name on macOS.",
             risk=RiskTier.READ_ONLY,
             handler=get_active_application,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"active_application": str},
         )
     )
 
@@ -481,7 +658,12 @@ def create_default_registry() -> ActionRegistry:
             description="Minimize the front window of an application or the active window.",
             risk=RiskTier.LOW,
             handler=minimize_window,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"target": str, "status": str},
         )
     )
 
@@ -492,7 +674,12 @@ def create_default_registry() -> ActionRegistry:
             description="Restore/unminimize the window of an application.",
             risk=RiskTier.LOW,
             handler=restore_window,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"target": str, "status": str},
         )
     )
 
@@ -503,7 +690,12 @@ def create_default_registry() -> ActionRegistry:
             description="Toggle full-screen mode on the frontmost window.",
             risk=RiskTier.LOW,
             handler=toggle_fullscreen_window,
+            required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"target": str, "status": str},
         )
     )
 
@@ -514,7 +706,13 @@ def create_default_registry() -> ActionRegistry:
             description="Position and snap window (left_half, right_half, center, maximize).",
             risk=RiskTier.LOW,
             handler=position_window,
+            required_args=frozenset({"position"}),
             arg_schema={"position": str, "app_name": str},
+            arg_constraints={"position": lambda v: (v in {"left_half", "right_half", "center", "maximize"}, "Invalid position value")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            result_schema={"position": str, "status": str},
         )
     )
 
@@ -525,7 +723,12 @@ def create_default_registry() -> ActionRegistry:
             description="Capture single on-demand camera photo to friday workspace/camera/.",
             risk=RiskTier.MEDIUM,
             handler=capture_camera_photo,
+            required_args=frozenset({"filename"}),
             arg_schema={"filename": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"camera"}),
+            result_schema={"file_path": str, "status": str},
         )
     )
 
@@ -536,7 +739,12 @@ def create_default_registry() -> ActionRegistry:
             description="Capture single screenshot to friday workspace/screenshots/.",
             risk=RiskTier.MEDIUM,
             handler=capture_screenshot,
+            required_args=frozenset({"mode", "filename"}),
             arg_schema={"mode": str, "filename": str, "target_window": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"screen_capture"}),
+            result_schema={"file_path": str, "mode": str, "file_size_bytes": int, "status": str},
         )
     )
 
@@ -576,6 +784,7 @@ def create_default_registry() -> ActionRegistry:
             description="Execute single-use screen capture (fullscreen, window, or region) with permission and privacy hardening.",
             risk=RiskTier.MEDIUM,
             handler=_capture_screen_handler,
+            required_args=frozenset({"mode"}),
             arg_schema={
                 "mode": str,
                 "display_index": int,
@@ -584,6 +793,11 @@ def create_default_registry() -> ActionRegistry:
                 "auth_token": str,
                 "simulated": bool,
             },
+            arg_constraints={"mode": lambda v: (v in {"fullscreen", "window", "region"}, "Invalid capture mode")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"screen_capture"}),
+            result_schema={"file_path": str, "mode": str, "file_size_bytes": int, "status": str, "simulated": bool},
         )
     )
 
@@ -593,6 +807,12 @@ def create_default_registry() -> ActionRegistry:
             description="Check macOS Screen Recording TCC permission status.",
             risk=RiskTier.READ_ONLY,
             handler=check_screen_recording_permission,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"granted": bool, "message": str, "guidance": str},
         )
     )
 
@@ -602,6 +822,12 @@ def create_default_registry() -> ActionRegistry:
             description="Discover connected displays, resolutions, and primary/secondary status.",
             risk=RiskTier.READ_ONLY,
             handler=discover_displays,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"__list__": dict},
         )
     )
 
@@ -611,6 +837,12 @@ def create_default_registry() -> ActionRegistry:
             description="Query active frontmost window bounding box and dimensions.",
             risk=RiskTier.READ_ONLY,
             handler=get_frontmost_window_bounds,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"app_name": str, "window_title": str, "width": int, "height": int, "x": int, "y": int},
         )
     )
 
@@ -620,6 +852,12 @@ def create_default_registry() -> ActionRegistry:
             description="Revoke active capture authorization token and cancel pending capture.",
             risk=RiskTier.LOW,
             handler=lambda **kwargs: {"status": "cancelled", "message": "Capture authorization revoked."},
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"status": str, "message": str},
         )
     )
 
@@ -673,7 +911,12 @@ def create_default_registry() -> ActionRegistry:
             description="Execute a predefined allowlisted AppleScript template with strict argument validation.",
             risk=RiskTier.LOW,
             handler=_run_applescript_template,
+            required_args=frozenset({"template_name"}),
             arg_schema={"template_name": str, "params": dict},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"automation"}),
+            result_schema={"template": str, "output": str, "status": str, "script_preview": str},
         )
     )
 
@@ -684,6 +927,12 @@ def create_default_registry() -> ActionRegistry:
             description="List all available allowlisted AppleScript automation templates.",
             risk=RiskTier.READ_ONLY,
             handler=_list_applescript_templates,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"__list__": dict},
         )
     )
 
@@ -694,7 +943,12 @@ def create_default_registry() -> ActionRegistry:
             description="Execute a verified, approved macOS shortcut with argument validation.",
             risk=RiskTier.LOW,
             handler=_run_shortcut,
+            required_args=frozenset({"shortcut_name"}),
             arg_schema={"shortcut_name": str, "input_path": str, "output_filename": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"shortcuts"}),
+            result_schema={"shortcut": str, "duration_s": float, "status": str, "resource_boundary": str, "actions_summary": str},
         )
     )
 
@@ -705,6 +959,12 @@ def create_default_registry() -> ActionRegistry:
             description="List installed macOS shortcuts and their security approval status.",
             risk=RiskTier.READ_ONLY,
             handler=_list_shortcuts,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"__list__": dict},
         )
     )
 
@@ -771,7 +1031,12 @@ def create_default_registry() -> ActionRegistry:
             description="Mute, unmute, or toggle macOS system audio output.",
             risk=RiskTier.LOW,
             handler=set_audio_mute,
+            required_args=frozenset({"mute"}),
             arg_schema={"mute": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"audio_output"}),
+            result_schema={"muted": bool, "status": str},
         )
     )
 
@@ -782,6 +1047,12 @@ def create_default_registry() -> ActionRegistry:
             description="Toggle current macOS audio mute state.",
             risk=RiskTier.LOW,
             handler=toggle_audio_mute,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"audio_output"}),
+            result_schema={"muted": bool, "status": str},
         )
     )
 
@@ -792,6 +1063,12 @@ def create_default_registry() -> ActionRegistry:
             description="List available macOS audio input and output devices.",
             risk=RiskTier.READ_ONLY,
             handler=get_audio_devices,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"devices": list, "count": int},
         )
     )
 
@@ -802,7 +1079,13 @@ def create_default_registry() -> ActionRegistry:
             description="Select active audio input or output device.",
             risk=RiskTier.LOW,
             handler=set_audio_device,
+            required_args=frozenset({"device_name", "device_type"}),
             arg_schema={"device_name": str, "device_type": str},
+            arg_constraints={"device_type": lambda v: (v in {"input", "output"}, "device_type must be 'input' or 'output'")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"audio_output"}),
+            result_schema={"device": str, "type": str, "status": str},
         )
     )
 
@@ -813,6 +1096,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get macOS display brightness level.",
             risk=RiskTier.READ_ONLY,
             handler=get_display_brightness,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"brightness": int, "status": str},
         )
     )
     reg.register(
@@ -821,7 +1110,13 @@ def create_default_registry() -> ActionRegistry:
             description="Set macOS display brightness level (0-100).",
             risk=RiskTier.LOW,
             handler=set_display_brightness,
+            required_args=frozenset({"level"}),
             arg_schema={"level": int},
+            arg_constraints={"level": lambda v: (0 <= v <= 100, "Brightness must be between 0 and 100")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"display"}),
+            result_schema={"brightness": int, "status": str},
         )
     )
 
@@ -832,7 +1127,12 @@ def create_default_registry() -> ActionRegistry:
             description="Set macOS Dark Mode or Light Mode.",
             risk=RiskTier.LOW,
             handler=set_appearance,
+            required_args=frozenset({"dark_mode"}),
             arg_schema={"dark_mode": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"display"}),
+            result_schema={"appearance": str, "status": str},
         )
     )
     reg.register(
@@ -841,6 +1141,12 @@ def create_default_registry() -> ActionRegistry:
             description="Toggle macOS Dark / Light appearance.",
             risk=RiskTier.LOW,
             handler=toggle_appearance,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"display"}),
+            result_schema={"appearance": str, "status": str},
         )
     )
 
@@ -851,6 +1157,12 @@ def create_default_registry() -> ActionRegistry:
             description="Query macOS Focus / Do Not Disturb state.",
             risk=RiskTier.READ_ONLY,
             handler=get_focus_mode,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"focus_mode": str, "message": str},
         )
     )
     reg.register(
@@ -859,6 +1171,12 @@ def create_default_registry() -> ActionRegistry:
             description="Toggle macOS Focus Mode / Do Not Disturb.",
             risk=RiskTier.LOW,
             handler=toggle_focus_mode,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"notifications"}),
+            result_schema={"focus_mode": str, "message": str},
         )
     )
 
@@ -869,6 +1187,12 @@ def create_default_registry() -> ActionRegistry:
             description="Query macOS thermal state and throttling warnings.",
             risk=RiskTier.READ_ONLY,
             handler=get_thermal_status,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"thermal_state": str, "throttling": bool, "details": str},
         )
     )
     reg.register(
@@ -877,6 +1201,12 @@ def create_default_registry() -> ActionRegistry:
             description="Query CPU, RAM, and Disk storage utilization.",
             risk=RiskTier.READ_ONLY,
             handler=get_hardware_metrics,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"cpu_percent": (float, type(None)), "ram_available_gb": (float, type(None)), "ram_total_gb": (float, type(None)), "disk_free_gb": (float, type(None)), "disk_percent": (float, type(None)), "processor": str, "architecture": str, "resource": str},
         )
     )
     reg.register(
@@ -885,6 +1215,12 @@ def create_default_registry() -> ActionRegistry:
             description="Query macOS Wi-Fi power and connection status.",
             risk=RiskTier.READ_ONLY,
             handler=get_wifi_status,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"power": str, "ssid": str, "connected": bool},
         )
     )
     reg.register(
@@ -893,6 +1229,12 @@ def create_default_registry() -> ActionRegistry:
             description="Query macOS Bluetooth power and adapter status.",
             risk=RiskTier.READ_ONLY,
             handler=get_bluetooth_status,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"power": str, "connected_devices": int},
         )
     )
 
@@ -904,8 +1246,13 @@ def create_default_registry() -> ActionRegistry:
             description="Turn macOS Wi-Fi on or off (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_wifi_power_handler,
+            required_args=frozenset({"enabled"}),
             arg_schema={"enabled": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"network_config"}),
             requires_confirmation=True,
+            result_schema={"wifi_power": str, "status": str, "simulated": bool},
         )
     )
     reg.register(
@@ -915,8 +1262,13 @@ def create_default_registry() -> ActionRegistry:
             description="Turn macOS Bluetooth on or off (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_bluetooth_power_handler,
+            required_args=frozenset({"enabled"}),
             arg_schema={"enabled": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"network_config"}),
             requires_confirmation=True,
+            result_schema={"bluetooth_power": str, "status": str, "simulated": bool},
         )
     )
     reg.register(
@@ -926,7 +1278,13 @@ def create_default_registry() -> ActionRegistry:
             description="Lock macOS display screen (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_lock_screen_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"system_power"}),
             requires_confirmation=True,
+            result_schema={"message": str, "status": str, "simulated": bool},
         )
     )
     reg.register(
@@ -936,7 +1294,13 @@ def create_default_registry() -> ActionRegistry:
             description="Put macOS to sleep (Requires confirmation).",
             risk=RiskTier.HIGH,
             handler=_system_sleep_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"system_power"}),
             requires_confirmation=True,
+            result_schema={"message": str, "status": str, "simulated": bool},
         )
     )
     reg.register(
@@ -946,7 +1310,13 @@ def create_default_registry() -> ActionRegistry:
             description="Restart macOS safely protecting unsaved work (Requires fresh confirmation).",
             risk=RiskTier.CRITICAL,
             handler=_system_restart_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"system_power"}),
             requires_confirmation=True,
+            result_schema={"message": str, "status": str, "simulated": bool},
         )
     )
     reg.register(
@@ -956,7 +1326,13 @@ def create_default_registry() -> ActionRegistry:
             description="Shut down macOS safely protecting unsaved work (Requires fresh confirmation).",
             risk=RiskTier.CRITICAL,
             handler=_system_shutdown_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"system_power"}),
             requires_confirmation=True,
+            result_schema={"message": str, "status": str, "simulated": bool},
         )
     )
 
@@ -967,7 +1343,12 @@ def create_default_registry() -> ActionRegistry:
             description="Generate comprehensive system health report saved in friday workspace/reports/.",
             risk=RiskTier.LOW,
             handler=generate_system_health_report,
+            required_args=frozenset({"output_filename"}),
             arg_schema={"output_filename": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"filesystem_write"}),
+            result_schema={"file_path": str, "status": str},
         )
     )
 
@@ -1028,7 +1409,12 @@ def create_default_registry() -> ActionRegistry:
             description="Execute a multi-step desktop workflow by name.",
             risk=RiskTier.MEDIUM,
             handler=_run_workflow_handler,
+            required_args=frozenset({"workflow_name"}),
             arg_schema={"workflow_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workflow_execution"}),
+            result_schema={"status": str, "workflow_id": str, "total_steps": int, "executed_steps": int, "successful_steps": int, "failed_steps": int, "duration_s": float, "rolled_back": bool, "error": str, "message": str},
         )
     )
     reg.register(
@@ -1037,6 +1423,12 @@ def create_default_registry() -> ActionRegistry:
             description="List available built-in and custom desktop workflows.",
             risk=RiskTier.READ_ONLY,
             handler=_list_workflows_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"built_in": list, "custom": list, "total_count": int},
         )
     )
     reg.register(
@@ -1045,6 +1437,12 @@ def create_default_registry() -> ActionRegistry:
             description="Immediately stop / cancel any currently active desktop workflow.",
             risk=RiskTier.LOW,
             handler=_stop_workflow_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workflow_execution"}),
+            result_schema={"message": str},
         )
     )
     reg.register(
@@ -1053,7 +1451,12 @@ def create_default_registry() -> ActionRegistry:
             description="Create a custom workflow definition from JSON.",
             risk=RiskTier.MEDIUM,
             handler=_create_workflow_handler,
+            required_args=frozenset({"definition_json"}),
             arg_schema={"definition_json": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workflow_management"}),
+            result_schema={"id": str, "status": str, "error": str},
         )
     )
     reg.register(
@@ -1062,8 +1465,13 @@ def create_default_registry() -> ActionRegistry:
             description="Delete a custom workflow from the workspace.",
             risk=RiskTier.HIGH,
             handler=_delete_workflow_handler,
+            required_args=frozenset({"workflow_id"}),
             arg_schema={"workflow_id": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workflow_management"}),
             requires_confirmation=True,
+            result_schema={"id": str, "status": str, "error": str},
         )
     )
 
@@ -1102,7 +1510,12 @@ def create_default_registry() -> ActionRegistry:
             description="Extract text and structured bounding boxes from an authorized workspace image.",
             risk=RiskTier.READ_ONLY,
             handler=_extract_text_handler,
-            arg_schema={"image_path": str},
+            required_args=frozenset({"image_path"}),
+            arg_schema={"image_path": str, "languages": list, "preferred_engine": str, "export_format": str, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"ocr"}),
+            result_schema={"text": str, "engine": str, "latency_seconds": float, "export_path": str, "has_prompt_injection": bool, "injection_warnings": list},
         )
     )
     reg.register(
@@ -1111,7 +1524,12 @@ def create_default_registry() -> ActionRegistry:
             description="Alias for extract_text with optional language and export configuration.",
             risk=RiskTier.READ_ONLY,
             handler=_extract_text_handler,
-            arg_schema={"image_path": str},
+            required_args=frozenset({"image_path"}),
+            arg_schema={"image_path": str, "languages": list, "preferred_engine": str, "export_format": str, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"ocr"}),
+            result_schema={"text": str, "engine": str, "latency_seconds": float, "export_path": str, "has_prompt_injection": bool, "injection_warnings": list},
         )
     )
     reg.register(
@@ -1120,6 +1538,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect runtime supported OCR languages and Apple Vision API revisions.",
             risk=RiskTier.READ_ONLY,
             handler=_inspect_ocr_languages_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"primary_engine": str, "apple_vision": dict, "tesseract": dict},
         )
     )
     reg.register(
@@ -1128,6 +1552,12 @@ def create_default_registry() -> ActionRegistry:
             description="Check readiness and capabilities of local offline OCR engine.",
             risk=RiskTier.READ_ONLY,
             handler=_get_ocr_engine_status_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"status": str, "primary_engine": str, "hindi_supported": bool, "english_supported": bool, "offline_only": bool},
         )
     )
 
@@ -1174,6 +1604,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get structured desktop context including frontmost app, active window, screens and layout.",
             risk=RiskTier.READ_ONLY,
             handler=_get_desktop_context_handler,
+            required_args=frozenset(),
+            arg_schema={"filter_privacy": bool, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"status": str, "frontmost_app_name": str, "frontmost_bundle_id": str, "active_window_title": str, "active_window_bounds": dict, "active_window_display": int, "is_fullscreen": bool, "screens": list, "applications": list},
         )
     )
     reg.register(
@@ -1182,6 +1618,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get active application and front window metadata without screen capture.",
             risk=RiskTier.READ_ONLY,
             handler=_get_active_window_context_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"status": str, "frontmost_app_name": str, "frontmost_bundle_id": str, "active_window_title": str, "active_window_bounds": dict, "active_window_display": int, "is_fullscreen": bool},
         )
     )
     reg.register(
@@ -1190,6 +1632,12 @@ def create_default_registry() -> ActionRegistry:
             description="Get display configuration and screen coordinates.",
             risk=RiskTier.READ_ONLY,
             handler=_get_display_layout_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"status": str, "screen_count": int, "screens": list},
         )
     )
 
@@ -1231,7 +1679,12 @@ def create_default_registry() -> ActionRegistry:
             description="Extract text, pages, and tables from an authorized PDF or document file.",
             risk=RiskTier.READ_ONLY,
             handler=_inspect_document_handler,
-            arg_schema={"file_path": str},
+            required_args=frozenset({"file_path"}),
+            arg_schema={"file_path": str, "dry_run": bool, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "file_path": str, "pages": list, "tables": list, "text": str, "metadata": dict},
         )
     )
     reg.register(
@@ -1240,7 +1693,12 @@ def create_default_registry() -> ActionRegistry:
             description="Generate a grounded summary of an authorized document using local Ollama model.",
             risk=RiskTier.READ_ONLY,
             handler=_summarize_document_handler,
-            arg_schema={"file_path": str},
+            required_args=frozenset({"file_path"}),
+            arg_schema={"file_path": str, "dry_run": bool, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "file_path": str, "summary": str},
         )
     )
     reg.register(
@@ -1249,7 +1707,12 @@ def create_default_registry() -> ActionRegistry:
             description="Answer questions grounded in document text with citations.",
             risk=RiskTier.READ_ONLY,
             handler=_ask_document_handler,
-            arg_schema={"file_path": str, "question": str},
+            required_args=frozenset({"file_path", "question"}),
+            arg_schema={"file_path": str, "question": str, "dry_run": bool, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "file_path": str, "question": str, "answer": str},
         )
     )
 
@@ -1282,7 +1745,12 @@ def create_default_registry() -> ActionRegistry:
             description="Deterministically mask sensitive credentials, API keys, paths, and identifiers in text.",
             risk=RiskTier.READ_ONLY,
             handler=_redact_text_handler,
-            arg_schema={"text": str},
+            required_args=frozenset({"text"}),
+            arg_schema={"text": str, "mask_style": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"redacted_text": str, "matches": list, "mask_style": str},
         )
     )
     reg.register(
@@ -1291,7 +1759,12 @@ def create_default_registry() -> ActionRegistry:
             description="Mask bounding boxes in an authorized workspace image, saving a redacted copy.",
             risk=RiskTier.LOW,
             handler=_redact_image_handler,
-            arg_schema={"image_path": str, "bounding_boxes_json": str},
+            required_args=frozenset({"image_path", "bounding_boxes_json"}),
+            arg_schema={"image_path": str, "bounding_boxes_json": str, "output_filename": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"filesystem_write", "image_processing"}),
+            result_schema={"status": str, "redacted_image_path": str},
         )
     )
 
@@ -1398,7 +1871,12 @@ def create_default_registry() -> ActionRegistry:
             description="Check internet connectivity when explicitly authorized in online mode.",
             risk=RiskTier.READ_ONLY,
             handler=_check_connectivity_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"connected": bool, "mode": str, "reason": str},
         )
     )
     reg.register(
@@ -1407,7 +1885,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect domain allowlists, capabilities, and credential scopes.",
             risk=RiskTier.READ_ONLY,
             handler=_inspect_network_permissions_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"mode": str, "external_network_allowed": bool, "allowed_domains": list, "allowed_capabilities": list, "approved_credential_services": list, "ssrf_protection": bool, "proxy_bypass_blocked": bool},
         )
     )
     reg.register(
@@ -1416,7 +1899,12 @@ def create_default_registry() -> ActionRegistry:
             description="Dry-run preview of a network request without sending external traffic.",
             risk=RiskTier.READ_ONLY,
             handler=_preview_network_request_handler,
-            arg_schema={"url": str},
+            required_args=frozenset({"url"}),
+            arg_schema={"url": str, "capability": str, "method": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"allowed": bool, "reason": str, "url": str, "capability": str, "method": str},
         )
     )
     reg.register(
@@ -1425,7 +1913,12 @@ def create_default_registry() -> ActionRegistry:
             description="Cancel an active or pending network request by ID.",
             risk=RiskTier.LOW,
             handler=_cancel_network_request_handler,
+            required_args=frozenset({"request_id"}),
             arg_schema={"request_id": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"network_config"}),
+            result_schema={"status": str, "request_id": str},
         )
     )
     reg.register(
@@ -1434,7 +1927,12 @@ def create_default_registry() -> ActionRegistry:
             description="Return privacy-filtered network diagnostics and recent audit logs.",
             risk=RiskTier.READ_ONLY,
             handler=_get_network_diagnostics_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"mode": str, "external_network_allowed": bool, "audit_log_count": int, "recent_audit_logs": list},
         )
     )
 
@@ -1479,7 +1977,12 @@ def create_default_registry() -> ActionRegistry:
             description="Perform a public web search via DuckDuckGo or Brave through NetworkGateway.",
             risk=RiskTier.READ_ONLY,
             handler=_web_search_handler,
-            arg_schema={"query": str},
+            required_args=frozenset({"query"}),
+            arg_schema={"query": str, "limit": int, "provider": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_search"}),
+            result_schema={"query": str, "results": list, "provider": str},
         )
     )
     reg.register(
@@ -1489,7 +1992,12 @@ def create_default_registry() -> ActionRegistry:
             description="Retrieve and parse a public HTTPS webpage, extracting text, headings, and tables.",
             risk=RiskTier.READ_ONLY,
             handler=_read_url_handler,
+            required_args=frozenset({"url"}),
             arg_schema={"url": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"url": str, "title": str, "content": str, "headings": list, "tables": list},
         )
     )
     reg.register(
@@ -1499,7 +2007,12 @@ def create_default_registry() -> ActionRegistry:
             description="Retrieve and summarize a public webpage locally using Ollama qwen2.5:3b.",
             risk=RiskTier.READ_ONLY,
             handler=_summarize_url_handler,
+            required_args=frozenset({"url"}),
             arg_schema={"url": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"url": str, "summary": str, "title": str},
         )
     )
     reg.register(
@@ -1509,7 +2022,12 @@ def create_default_registry() -> ActionRegistry:
             description="Answer questions grounded in public webpage content using Ollama qwen2.5:3b.",
             risk=RiskTier.READ_ONLY,
             handler=_ask_url_handler,
+            required_args=frozenset({"url", "question"}),
             arg_schema={"url": str, "question": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"url": str, "question": str, "answer": str, "title": str},
         )
     )
     reg.register(
@@ -1519,7 +2037,12 @@ def create_default_registry() -> ActionRegistry:
             description="Export parsed webpage contents to txt, md, or json in ~/Desktop/friday workspace/exports/.",
             risk=RiskTier.LOW,
             handler=_export_website_handler,
-            arg_schema={"url": str},
+            required_args=frozenset({"url"}),
+            arg_schema={"url": str, "format_type": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse", "filesystem_write"}),
+            result_schema={"status": str, "export_path": str},
         )
     )
 
@@ -1573,7 +2096,12 @@ def create_default_registry() -> ActionRegistry:
             description="Decompose, search, retrieve multi-source evidence and synthesize research report.",
             risk=RiskTier.READ_ONLY,
             handler=_research_topic_handler,
-            arg_schema={"topic": str},
+            required_args=frozenset({"topic"}),
+            arg_schema={"topic": str, "depth": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_search", "web_browse"}),
+            result_schema={"topic": str, "summary": str, "evidence": list, "contradictions": list, "depth": str},
         )
     )
     reg.register(
@@ -1583,7 +2111,12 @@ def create_default_registry() -> ActionRegistry:
             description="Retrieve real-time weather and forecast via Open-Meteo API.",
             risk=RiskTier.READ_ONLY,
             handler=_get_weather_handler,
-            arg_schema={"city": str},
+            required_args=frozenset({"city"}),
+            arg_schema={"city": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"city": str, "temperature": float, "conditions": str, "forecast": list},
         )
     )
     reg.register(
@@ -1593,7 +2126,12 @@ def create_default_registry() -> ActionRegistry:
             description="Retrieve public real-time news headlines on a topic.",
             risk=RiskTier.READ_ONLY,
             handler=_get_news_handler,
-            arg_schema={"topic": str},
+            required_args=frozenset({"topic"}),
+            arg_schema={"topic": str, "limit": int, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"topic": str, "articles": list},
         )
     )
     reg.register(
@@ -1603,7 +2141,12 @@ def create_default_registry() -> ActionRegistry:
             description="Find academic research papers via Crossref or arXiv.",
             risk=RiskTier.READ_ONLY,
             handler=_find_papers_handler,
-            arg_schema={"query": str},
+            required_args=frozenset({"query"}),
+            arg_schema={"query": str, "limit": int, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"query": str, "papers": list},
         )
     )
     reg.register(
@@ -1613,7 +2156,12 @@ def create_default_registry() -> ActionRegistry:
             description="Retrieve current fiat currency exchange rates via Frankfurter API.",
             risk=RiskTier.READ_ONLY,
             handler=_get_exchange_rate_handler,
-            arg_schema={"base": str, "target": str},
+            required_args=frozenset({"base", "target"}),
+            arg_schema={"base": str, "target": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"base": str, "target": str, "rate": float, "timestamp": str},
         )
     )
     reg.register(
@@ -1623,7 +2171,12 @@ def create_default_registry() -> ActionRegistry:
             description="Fact-check a claim against multi-source web evidence and report contradictions.",
             risk=RiskTier.READ_ONLY,
             handler=_fact_check_handler,
-            arg_schema={"claim": str},
+            required_args=frozenset({"claim"}),
+            arg_schema={"claim": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_search", "web_browse"}),
+            result_schema={"claim": str, "verdict": str, "evidence": list, "contradictions": list},
         )
     )
 
@@ -1686,7 +2239,12 @@ def create_default_registry() -> ActionRegistry:
             description="Launch isolated temporary browser session.",
             risk=RiskTier.LOW,
             handler=_browser_launch_handler,
-            arg_schema={},
+            required_args=frozenset(),
+            arg_schema={"dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"browser_launch"}),
+            result_schema={"status": str, "session_id": str},
         )
     )
     reg.register(
@@ -1695,7 +2253,12 @@ def create_default_registry() -> ActionRegistry:
             description="Close browser session and wipe ephemeral profile.",
             risk=RiskTier.LOW,
             handler=_browser_close_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"browser_launch"}),
+            result_schema={"status": str},
         )
     )
     reg.register(
@@ -1705,7 +2268,12 @@ def create_default_registry() -> ActionRegistry:
             description="Navigate active tab to an authorized public HTTPS URL.",
             risk=RiskTier.READ_ONLY,
             handler=_browser_navigate_handler,
-            arg_schema={"url": str},
+            required_args=frozenset({"url"}),
+            arg_schema={"url": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"status": str, "url": str, "title": str},
         )
     )
     reg.register(
@@ -1714,7 +2282,12 @@ def create_default_registry() -> ActionRegistry:
             description="Read clean sanitized text from active browser tab.",
             risk=RiskTier.READ_ONLY,
             handler=_browser_read_page_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"url": str, "title": str, "content": str},
         )
     )
     reg.register(
@@ -1723,7 +2296,12 @@ def create_default_registry() -> ActionRegistry:
             description="Click on an accessible element (button, link) in active tab.",
             risk=RiskTier.LOW,
             handler=_browser_click_handler,
-            arg_schema={"target": str},
+            required_args=frozenset({"target"}),
+            arg_schema={"target": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"status": str, "target": str},
         )
     )
     reg.register(
@@ -1732,7 +2310,12 @@ def create_default_registry() -> ActionRegistry:
             description="Type non-sensitive text into an accessible form input field.",
             risk=RiskTier.LOW,
             handler=_browser_type_handler,
-            arg_schema={"field": str, "text": str},
+            required_args=frozenset({"field", "text"}),
+            arg_schema={"field": str, "text": str, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"status": str, "field": str},
         )
     )
     reg.register(
@@ -1741,7 +2324,13 @@ def create_default_registry() -> ActionRegistry:
             description="Scroll active browser tab up or down.",
             risk=RiskTier.READ_ONLY,
             handler=_browser_scroll_handler,
-            arg_schema={"direction": str},
+            required_args=frozenset({"direction"}),
+            arg_schema={"direction": str, "amount": int},
+            arg_constraints={"direction": lambda v: (v in {"up", "down"}, "Direction must be 'up' or 'down'")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"status": str, "direction": str, "amount_px": int},
         )
     )
     reg.register(
@@ -1750,7 +2339,13 @@ def create_default_registry() -> ActionRegistry:
             description="Manage browser tabs (list, new, switch, close).",
             risk=RiskTier.READ_ONLY,
             handler=_browser_tabs_handler,
-            arg_schema={"action": str},
+            required_args=frozenset({"action"}),
+            arg_schema={"action": str, "tab_id": int},
+            arg_constraints={"action": lambda v: (v in {"list", "new", "close", "switch"}, "Invalid tab action")},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse"}),
+            result_schema={"tabs": list, "active_tab": int},
         )
     )
     reg.register(
@@ -1760,7 +2355,12 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.MEDIUM,
             requires_confirmation=True,
             handler=_browser_download_handler,
-            arg_schema={"url": str},
+            required_args=frozenset({"url"}),
+            arg_schema={"url": str, "confirmed": bool, "dry_run": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"web_browse", "filesystem_write"}),
+            result_schema={"status": str, "file_path": str, "confirmed": bool},
         )
     )
 
@@ -1823,7 +2423,12 @@ def create_default_registry() -> ActionRegistry:
             description="List all available Friday plugins and their enabled status.",
             risk=RiskTier.READ_ONLY,
             handler=_list_plugins_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"plugins": list, "count": int},
         )
     )
     reg.register(
@@ -1832,7 +2437,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect detailed manifest, permissions, and metadata of a plugin.",
             risk=RiskTier.READ_ONLY,
             handler=_plugin_info_handler,
+            required_args=frozenset({"plugin_id"}),
             arg_schema={"plugin_id": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"id": str, "name": str, "version": str, "description": str, "permissions": list, "is_enabled": bool},
         )
     )
     reg.register(
@@ -1841,7 +2451,12 @@ def create_default_registry() -> ActionRegistry:
             description="Enable a registered Friday plugin.",
             risk=RiskTier.LOW,
             handler=_enable_plugin_handler,
+            required_args=frozenset({"plugin_id"}),
             arg_schema={"plugin_id": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"plugin_management"}),
+            result_schema={"plugin_id": str, "enabled": bool, "message": str},
         )
     )
     reg.register(
@@ -1850,7 +2465,12 @@ def create_default_registry() -> ActionRegistry:
             description="Disable a registered Friday plugin and release its resources.",
             risk=RiskTier.LOW,
             handler=_disable_plugin_handler,
+            required_args=frozenset({"plugin_id"}),
             arg_schema={"plugin_id": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"plugin_management"}),
+            result_schema={"plugin_id": str, "enabled": bool, "message": str},
         )
     )
     reg.register(
@@ -1859,7 +2479,12 @@ def create_default_registry() -> ActionRegistry:
             description="Run diagnostics and health check for a plugin.",
             risk=RiskTier.READ_ONLY,
             handler=_plugin_health_handler,
+            required_args=frozenset({"plugin_id"}),
             arg_schema={"plugin_id": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"plugin_id": str, "state": str, "message": str, "latency_ms": float, "details": dict},
         )
     )
     reg.register(
@@ -1868,7 +2493,12 @@ def create_default_registry() -> ActionRegistry:
             description="Execute a specific capability action on an enabled plugin.",
             risk=RiskTier.MEDIUM,
             handler=_run_plugin_handler,
+            required_args=frozenset({"plugin_id", "action"}),
             arg_schema={"plugin_id": str, "action": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"plugin_execution"}),
+            result_schema={"plugin_id": str, "action": str, "success": bool, "data": dict, "execution_time_ms": float},
         )
     )
 
@@ -1924,7 +2554,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect unified router classification, capability choice, and execution plan for a query.",
             risk=RiskTier.READ_ONLY,
             handler=_inspect_route_handler,
+            required_args=frozenset({"query"}),
             arg_schema={"query": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"query": str, "intent": str, "primary_capability": str, "target_handler": str, "requires_network": bool, "mode": str, "authorized": bool, "authorization_reason": str, "steps": list, "fallback_available": bool},
         )
     )
     reg.register(
@@ -1933,7 +2568,12 @@ def create_default_registry() -> ActionRegistry:
             description="Preview capability execution plan, authorization status, and fallbacks.",
             risk=RiskTier.READ_ONLY,
             handler=_preview_capability_handler,
+            required_args=frozenset({"query"}),
             arg_schema={"query": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"query": str, "intent": str, "primary_capability": str, "target_handler": str, "requires_network": bool, "mode": str, "authorized": bool, "authorization_reason": str, "steps": list, "fallback_available": bool},
         )
     )
     reg.register(
@@ -1942,7 +2582,12 @@ def create_default_registry() -> ActionRegistry:
             description="Report on-demand network connectivity and circuit breaker availability status.",
             risk=RiskTier.READ_ONLY,
             handler=_provider_availability_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"providers": dict, "circuit_breakers": dict},
         )
     )
     reg.register(
@@ -1951,7 +2596,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect active non-sensitive public cache entries, sources, and freshness.",
             risk=RiskTier.READ_ONLY,
             handler=_inspect_cache_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"entry_count": int, "entries": dict},
         )
     )
     reg.register(
@@ -1960,7 +2610,12 @@ def create_default_registry() -> ActionRegistry:
             description="Clear all non-sensitive public cache entries.",
             risk=RiskTier.LOW,
             handler=_clear_cache_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"cache_management"}),
+            result_schema={"cleared_count": int, "status": str},
         )
     )
 
@@ -2021,7 +2676,12 @@ def create_default_registry() -> ActionRegistry:
             description="Explicitly authorize scoped read-only access to a developer project directory.",
             risk=RiskTier.LOW,
             handler=_authorize_workspace_handler,
+            required_args=frozenset({"path"}),
             arg_schema={"path": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_authorization"}),
+            result_schema={"success": bool, "message": str, "project_root": str, "read_only": bool},
         )
     )
     reg.register(
@@ -2030,7 +2690,12 @@ def create_default_registry() -> ActionRegistry:
             description="Analyze an authorized developer workspace (languages, frameworks, dependencies, entrypoints).",
             risk=RiskTier.READ_ONLY,
             handler=_analyze_workspace_handler,
-            arg_schema={"path": str},
+            required_args=frozenset({"path"}),
+            arg_schema={"path": str, "save_report": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "message": str, "project_name": str, "total_files": int, "frameworks": list, "report_path": str},
         )
     )
     reg.register(
@@ -2039,7 +2704,12 @@ def create_default_registry() -> ActionRegistry:
             description="Answer a natural-language developer question about an authorized workspace.",
             risk=RiskTier.READ_ONLY,
             handler=_query_workspace_handler,
+            required_args=frozenset({"path", "question"}),
             arg_schema={"path": str, "question": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "message": str},
         )
     )
     reg.register(
@@ -2048,7 +2718,12 @@ def create_default_registry() -> ActionRegistry:
             description="List currently authorized read-only developer workspaces.",
             risk=RiskTier.READ_ONLY,
             handler=_list_workspaces_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"success": bool, "message": str, "workspaces": list},
         )
     )
 
@@ -2082,7 +2757,12 @@ def create_default_registry() -> ActionRegistry:
             description="Run static & AST code analysis on an authorized developer workspace.",
             risk=RiskTier.READ_ONLY,
             handler=_analyze_code_handler,
+            required_args=frozenset({"path"}),
             arg_schema={"path": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "message": str, "analyzed_files": int, "symbols": int, "diagnostics": int},
         )
     )
     reg.register(
@@ -2091,7 +2771,12 @@ def create_default_registry() -> ActionRegistry:
             description="Search symbols and diagnostics in an authorized developer workspace.",
             risk=RiskTier.READ_ONLY,
             handler=_search_code_handler,
+            required_args=frozenset({"path", "query"}),
             arg_schema={"path": str, "query": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "message": str, "hits": list},
         )
     )
 
@@ -2114,7 +2799,12 @@ def create_default_registry() -> ActionRegistry:
             description="Analyze a terminal, CI, or compiler error log in read-only mode.",
             risk=RiskTier.READ_ONLY,
             handler=_debug_error_handler,
-            arg_schema={"error_log": str},
+            required_args=frozenset({"error_log"}),
+            arg_schema={"error_log": str, "path": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "message": str, "category": str, "exception_type": str, "causes": int},
         )
     )
 
@@ -2136,7 +2826,12 @@ def create_default_registry() -> ActionRegistry:
             description="Generate a previewable unified-diff edit proposal without modifying files.",
             risk=RiskTier.READ_ONLY,
             handler=_propose_code_edit_handler,
-            arg_schema={"target_path": str, "proposed_content": str},
+            required_args=frozenset({"target_path", "proposed_content"}),
+            arg_schema={"target_path": str, "proposed_content": str, "language": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "proposal_id": str, "syntax_valid": bool, "syntax_error": str, "message": str},
         )
     )
 
@@ -2163,7 +2858,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect Git status, branch, conflicts, and suggested commit message (read-only).",
             risk=RiskTier.READ_ONLY,
             handler=_git_status_workspace_handler,
+            required_args=frozenset({"path"}),
             arg_schema={"path": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "branch": str, "is_clean": bool, "staged": list, "unstaged": list, "untracked": list, "conflicts": list, "suggested_commit": str, "message": str},
         )
     )
 
@@ -2183,7 +2883,12 @@ def create_default_registry() -> ActionRegistry:
             description="Plan a safe development workflow (read-only suggestion for external projects).",
             risk=RiskTier.READ_ONLY,
             handler=_plan_dev_workflow_handler,
-            arg_schema={"workflow_name": str},
+            required_args=frozenset({"workflow_name"}),
+            arg_schema={"workflow_name": str, "path": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"workspace_read"}),
+            result_schema={"success": bool, "mode": str, "steps": list, "message": str},
         )
     )
 
@@ -2207,7 +2912,12 @@ def create_default_registry() -> ActionRegistry:
             description="Inspect Proactive Intelligence status and stored task count (read-only).",
             risk=RiskTier.READ_ONLY,
             handler=_proactive_status_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"success": bool, "enabled": bool, "paused": bool, "emergency_stopped": bool, "total_tasks": int, "message": str},
         )
     )
 
@@ -2235,7 +2945,12 @@ def create_default_registry() -> ActionRegistry:
             description="Parse natural-language EN/HI/Hinglish reminder schedule (read-only preview).",
             risk=RiskTier.READ_ONLY,
             handler=_parse_reminder_handler,
-            arg_schema={"text": str},
+            required_args=frozenset({"text"}),
+            arg_schema={"text": str, "timezone_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"success": bool, "ambiguous": bool, "run_at_iso": str, "timezone": str, "recurrence": str, "clarification_prompt": str, "message": str},
         )
     )
 
@@ -2256,7 +2971,12 @@ def create_default_registry() -> ActionRegistry:
             description="Check Contextual Awareness & Suggestions status (disabled by default, advisory-only).",
             risk=RiskTier.READ_ONLY,
             handler=_context_suggestions_status_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"success": bool, "enabled": bool, "advisory_only": bool, "message": str},
         )
     )
 
@@ -2276,7 +2996,12 @@ def create_default_registry() -> ActionRegistry:
             description="List built-in personalized routine templates (read-only).",
             risk=RiskTier.READ_ONLY,
             handler=_list_routines_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"success": bool, "templates": list, "message": str},
         )
     )
 
@@ -2293,7 +3018,12 @@ def create_default_registry() -> ActionRegistry:
             description="Check Background Scheduler Service status (disabled by default, user-level).",
             risk=RiskTier.READ_ONLY,
             handler=_background_service_status_handler,
+            required_args=frozenset(),
             arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"success": bool, "enabled": bool, "message": str},
         )
     )
 
