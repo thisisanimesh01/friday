@@ -175,9 +175,17 @@ class CognitiveCore:
             effects.clear_pending = pending is not None
             return respond("FRIDAY can't access protected information.")
 
+        from friday.macos.router import (
+            DESKTOP_READ_SPEECH,
+            desktop_read_action,
+            format_resource_result,
+            strip_friday_address,
+        )
+
+        read_action = desktop_read_action(user_input)
         if conversation_test:
             interpretation = self._nlu.interpret(user_input)
-            if interpretation.category in {
+            if read_action or interpretation.category in {
                 IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION,
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
             }:
@@ -342,6 +350,27 @@ class CognitiveCore:
         }
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
+
+        if read_action:
+            result = _app.default_registry.execute(read_action, dry_run=dry_run)
+            answer = _app.format_action_result(result)
+            if read_action == "get_hardware_metrics" and result.success and not result.simulated:
+                if isinstance(result.data, dict) and result.data.get("ram_available_gb") is not None:
+                    answer = format_resource_result(result.data, "memory_usage")
+                else:
+                    answer = "The Mac’s memory usage is unavailable."
+            effects.local_only = True
+            effects.clear_last_input = True
+            if not result.simulated:
+                label = DESKTOP_READ_SPEECH[read_action]
+                unavailable = not result.success or "unavailable" in answer.casefold()
+                effects.public_speech = (
+                    f"I couldn’t read the {label}." if unavailable else f"I’ve displayed the current {label}."
+                )
+            return respond(answer)
+
+        if strip_friday_address(user_input).casefold().rstrip("!?.।") in {"hello", "hi", "hey", "नमस्ते"}:
+            return respond("Hello. How can I help?")
 
         # ── Contextual correction with verified memory readback ──────────────
         # A correction ("actually, change it to blue") must update the existing
@@ -607,6 +636,17 @@ class CognitiveCore:
             effects.local_only = (
                 mac_result.action_name.startswith("workspace_") or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS
             )
+            if mac_result.action_name.startswith("workspace_"):
+                effects.clear_last_input = True
+                if mac_result.success and not mac_result.simulated and isinstance(mac_result.data, dict):
+                    effects.public_speech = {
+                        "workspace_mkdir": "I created the requested workspace folder.",
+                        "workspace_write": "I created the requested workspace file.",
+                        "workspace_copy": "I copied the requested workspace file.",
+                        "workspace_move": "I moved the requested workspace file.",
+                    }.get(mac_result.action_name, "I’ve displayed the workspace result.")
+                elif not mac_result.success and not mac_result.requires_confirmation:
+                    effects.public_speech = "I couldn’t verify that workspace operation."
             if mac_result.requires_confirmation:
                 effects.set_pending = {
                     "type": "macos_action",

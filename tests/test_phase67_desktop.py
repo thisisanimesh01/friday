@@ -122,3 +122,60 @@ def test_online_workflow_speech_is_redacted_and_offline_is_text_only(monkeypatch
         assert all("synthetic fixture" not in item for item in spoken)
     else:
         assert spoken == []
+
+
+@pytest.mark.parametrize(("utterance", "action", "data", "expected"), [
+    ("Friday, get volume.", "get_volume", {"volume": 38, "muted": False}, "38%"),
+    ("Friday, what is my current volume?", "get_volume", {"volume": 38}, "38%"),
+    ("Friday, volume kitna hai?", "get_volume", {"volume": 38}, "38%"),
+    ("Friday मुझे screen का brightness बताओ", "get_brightness", {"brightness": 52}, "52%"),
+    ("Friday, screen brightness kitni hai?", "get_brightness", {"brightness": 52}, "52%"),
+    ("फ्राइडे बैटरी कितनी है?", "get_battery", {"percentage": 73}, "73%"),
+    ("Friday, battery kitni hai?", "get_battery", {"percentage": 73}, "73%"),
+    ("Friday, how much RAM am I using?", "get_hardware_metrics",
+     {"ram_total_gb": 16.0, "ram_available_gb": 7.0}, "9.0 GB used"),
+])
+def test_desktop_reads_take_priority_in_all_three_routes(monkeypatch, utterance, action, data, expected):
+    from unittest.mock import Mock
+
+    handler = Mock(return_value=data)
+    monkeypatch.setattr(default_registry.get(action), "handler", handler)
+    for mode, source in (("offline", "text"), ("online", "text"), ("online", "voice")):
+        outcome = get_core().process_turn(utterance, SessionContext(mode=mode, input_source=source))
+        assert expected in outcome.response
+        assert outcome.model_request is None and outcome.effects.local_only
+        assert expected not in outcome.effects.public_speech
+    assert handler.call_count == 3
+
+
+@pytest.mark.parametrize("text", [
+    "Explain how to get volume.", '"get volume"', "What if I get volume?",
+    "Don't get volume.", "Did you get volume?", "Translate get volume into Hindi.",
+])
+def test_read_priority_does_not_reinterpret_conversational_requests(text):
+    from friday.macos.router import desktop_read_action
+
+    assert desktop_read_action(text) is None
+
+
+def test_unavailable_and_private_workspace_receipts(monkeypatch, tmp_path):
+    from friday.security import privacy_guard
+
+    monkeypatch.setattr(default_registry.get("get_brightness"), "handler", lambda: {
+        "status": "unsupported", "message": "Brightness control is unavailable on this display.",
+    })
+    result = get_core().process_turn("Friday मुझे screen का brightness बताओ", SessionContext())
+    assert "unavailable" in result.response
+    assert result.effects.public_speech == "I couldn’t read the display brightness."
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", tmp_path.resolve())
+    result = get_core().process_turn("Create a folder called SyntheticReceipt in my workspace.", SessionContext())
+    assert (tmp_path / "SyntheticReceipt").is_dir()
+    assert result.response == "I created the folder SyntheticReceipt in your workspace."
+    assert result.effects.local_only
+    assert "SyntheticReceipt" not in result.effects.public_speech
+
+
+def test_clean_greeting_after_unclear_speech_remains_conversational():
+    outcome = get_core().process_turn("Friday, Hello!", SessionContext(input_source="voice"))
+    assert outcome.response == "Hello. How can I help?"
+    assert outcome.effects.set_pending is None and outcome.model_request is None

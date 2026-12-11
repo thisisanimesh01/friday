@@ -7,6 +7,7 @@ prior to or without running arbitrary LLM shell commands.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from friday.macos.registry import ActionResult, default_registry
 
@@ -619,6 +620,49 @@ _LEVEL_WORDS = {
 }
 
 
+def strip_friday_address(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).strip()
+    return re.sub(r"(?i)^(?:friday|फ्राइडे|फ्राइडी|फ़्राइडे)(?:[,،:]\s*|\s+)", "", text).strip()
+
+
+_DESKTOP_READS = {
+    "get_volume": (
+        r"(?:get|check|show(?: me)?|what is) (?:my |the )?(?:current )?(?:output )?volume(?: level)?",
+        r"(?:volume|वॉल्यूम|आवाज़) (?:kitna hai|kitni hai|कितना है|कितनी है)",
+    ),
+    "get_brightness": (
+        r"(?:get|check|show(?: me)?|what is) (?:my |the )?(?:current )?(?:(?:screen|display) )?brightness",
+        r"(?:(?:screen|स्क्रीन|display) )?(?:brightness|ब्राइटनेस) (?:kitni hai|कितनी है)",
+        r"(?:मुझे )?(?:screen|स्क्रीन|display) (?:का|की) (?:brightness|ब्राइटनेस) बताओ",
+    ),
+    "get_battery": (
+        r"(?:(?:check|show(?: me)?|get|what is) (?:the |my )?(?:current )?)?battery(?: (?:level|status|percentage|life))?",
+        r"(?:battery|बैटरी) (?:kitni hai|कितनी है|percentage batao|प्रतिशत बताओ)",
+    ),
+    "get_hardware_metrics": (
+        r"how much (?:ram|memory) (?:am i using|is in use|is being used)",
+        r"(?:ram|memory) usage(?: batao)?",
+        r"(?:रैम|ram) (?:का इस्तेमाल बताओ|कितनी इस्तेमाल हो रही है)",
+    ),
+}
+
+DESKTOP_READ_SPEECH = {
+    "get_volume": "output volume",
+    "get_brightness": "display brightness",
+    "get_battery": "battery level",
+    "get_hardware_metrics": "memory usage",
+}
+
+
+def desktop_read_action(text: str) -> str | None:
+    """An exact, standalone grammar for reads, including mixed-script requests."""
+    cleaned = " ".join(strip_friday_address(text).casefold().rstrip(".?!।").split())
+    for action, patterns in _DESKTOP_READS.items():
+        if any(re.fullmatch(pattern, cleaned) for pattern in patterns):
+            return action
+    return None
+
+
 def _settings_intent(text: str) -> tuple[str, dict] | None:
     text = re.sub(r"^friday[, ]+\s*", "", text.casefold()).strip().rstrip(".?!।").strip()
     text = re.sub(r"^(?:please|kindly)\s+", "", text)
@@ -871,6 +915,10 @@ def route_macos_intent(
     # media, reminders, memory, camera/screenshot) must not dispatch, including
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
+
+    read_action = desktop_read_action(cleaned)
+    if read_action:
+        return True, default_registry.execute(read_action, dry_run=dry_run)
 
     matched_workflow, workflow_result = route_workflow_intent(cleaned, dry_run=dry_run)
     if matched_workflow:
@@ -1125,6 +1173,11 @@ def format_action_result(action_result: ActionResult) -> str:
         return format_workflow_result(action_result)
 
     if not action_result.success:
+        if action_result.action_name in DESKTOP_READ_SPEECH:
+            return action_result.error or "That system reading is unavailable."
+        if (action_result.action_name.startswith("workspace_") and action_result.action_name != "workspace_apply"
+                and not action_result.requires_confirmation):
+            return action_result.error or "I couldn’t verify that workspace operation."
         if action_result.requires_confirmation:
             return f"⚠️ {action_result.confirmation_prompt} Re-run or confirm with 'yes'."
         if action_result.action_name == "workspace_apply" and isinstance(action_result.data, dict):
@@ -1144,15 +1197,32 @@ def format_action_result(action_result: ActionResult) -> str:
         if "entries" in data:
             listing = "\n".join(entry["path"] for entry in data["entries"]) or "No matching entries."
             return listing + ("\nResults limited." if data["limited"] else "")
-        return str(data)
+        if act == "workspace_mkdir":
+            return f"I created the folder {data['target']} in your workspace."
+        if act == "workspace_write":
+            return f"I created {data['target']} in your workspace."
+        if act in {"workspace_copy", "workspace_move"}:
+            verb = "copied" if act == "workspace_copy" else "moved"
+            return f"I {verb} {data['target']} to {data['destination']}."
+        if act == "workspace_metadata":
+            return f"{data['target']} is {data['size_bytes']} bytes."
+        if act == "workspace_plan":
+            return "Copy plan: " + "; ".join(f"{source} to {target}" for source, target in data["preview"]) + "."
+        if act == "workspace_apply":
+            return f"I verified {len(data.get('completed', []))} completed copies."
+        return "The workspace operation completed."
 
     if act == "get_battery" and isinstance(data, dict):
         pct = data.get("percentage")
+        if type(pct) is not int or not 0 <= pct <= 100:
+            return "The Mac’s battery level is unavailable."
         chg = "Charging" if data.get("is_charging") else "Discharging"
         return f"Battery status: {pct}% ({chg})."
 
     if act == "get_volume" and isinstance(data, dict):
         vol = data.get("volume")
+        if type(vol) is not int or not 0 <= vol <= 100:
+            return "The Mac’s output volume is unavailable."
         if "muted" not in data:
             return f"Current output volume is {vol}%."
         return f"Current output volume is {vol}% (muted: {data.get('muted')})."
@@ -1310,6 +1380,9 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"Brightness error: {data['error']}"
         if data.get("status") == "unsupported":
             return f"Brightness notice: {data.get('message')}"
+        if act == "get_brightness":
+            level = data.get("brightness")
+            return f"Display brightness is {level}%." if type(level) is int and 0 <= level <= 100 else "Display brightness is unavailable."
         return f"Display brightness is set to {data.get('brightness')}%."
 
     if act in ("set_appearance", "toggle_appearance", "restore_appearance") and isinstance(data, dict):

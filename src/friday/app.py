@@ -1160,6 +1160,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     input_source = "voice"
                     if pending_action is not None:
                         return (getattr(res, "raw_text", None) or transcribed).strip()
+                    from friday.macos.router import desktop_read_action
+
+                    if desktop_read_action(transcribed):
+                        return transcribed
                     interpreted = repair_spoken_conversation(transcribed)
                     if interpreted != transcribed:
                         print(f"[Interpreted: {sanitize_terminal_text(interpreted)}]", flush=True)

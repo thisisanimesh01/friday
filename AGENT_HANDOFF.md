@@ -34,13 +34,17 @@ From the project checkout:
 
 - Isolated text simulation: `bash .github/ci/offline-test.sh .venv/bin/python main.py --mode offline --no-memory --dry-run`
 - Supervised desktop text: `.venv/bin/python main.py --mode offline --no-memory`
-- Supervised desktop voice: `STT_PROVIDER=groq TTS_PROVIDER=sarvam TTS_VOICE=sarvam-simran .venv/bin/python main.py --mode auto --language auto --voice-input --speak --no-memory`
+- Supervised desktop voice: `FRIDAY_LANGUAGE_MODE=multilingual STT_PROVIDER=groq TTS_PROVIDER=sarvam TTS_VOICE=sarvam-simran .venv/bin/python main.py --mode auto --language auto --voice-input --speak --no-memory`
 
 Live voice uses the existing approved Groq and Sarvam configuration and
 requires the usual microphone permission and working provider credentials.
 Live actions require explicit user requests. The isolated workflow and voice
-regressions use synthetic devices and providers. Supervised acceptance is
-pending and Phase 7 remains unstarted.
+regressions use synthetic devices and providers. Stage A simulation passed. Stage B desktop text passed, including a verified
+Safari and battery workflow. Stage C needs a focused retest. The live report
+showed that routine reads could fall through to conversational reasoning.
+Standalone read-only requests now reach the registry before that reasoning,
+including mixed-script requests. Workspace receipts keep private names and
+contents out of spoken summaries. Phase 7 remains unstarted.
 
 
 ## Phase 6.6 — Intelligent Multi-Step Workflows
