@@ -23,8 +23,13 @@ is scoped to the macOS bundle identifier. Unsupported targets and ambiguous
 clauses require clarification.
 
 Run `bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q tests/test_workflows.py`
-for simulated verification. Supervised acceptance is pending. Phase 6.7 remains
-unstarted.
+for simulated verification. **Personal acceptance approved, 9/9.** The supervised
+transcript demonstrated correct recognition of 100%, 30%, 40% and 50% volume
+levels; ordered VS Code launch and volume adjustment plans; editing a pending
+plan from 30% to 40%; successful simulated execution after confirmation;
+cancellation without execution; unsupported shortcut workflow rejection without
+partial execution. Record acceptance as conversational simulation, not live
+desktop execution. Phase 6.7 remains unstarted.
 
 
 ## Phase 6.5 — Secure AppleScript and Shortcuts Integration
@@ -135,6 +140,23 @@ Phase 6.1 (macOS Control Foundation) merged via PR #242 at
 
 Phase 6.2 (Advanced Application and Window Management) merged via PR #244 at
 `4e9bb9d`. All ten post-merge checks passed. Issue #59 closed.
+
+Phase 6.3 (Advanced macOS System Settings Control) merged via PR #247 at
+`merge_commit_sha`. All ten post-merge checks passed. Personal acceptance
+approved, 8/8.
+
+Phase 6.4 (Secure File and Workspace Management) merged via PR #249 at
+`merge_commit_sha`. All ten post-merge checks passed. Personal acceptance
+approved, 9/9.
+
+Phase 6.5 (Secure AppleScript and Shortcuts Integration) merged via PR #251 at
+`merge_commit_sha`. All ten post-merge checks passed. Personal acceptance
+approved, 5/6 passed and 1 untested.
+
+Phase 6.6 (Intelligent Multi-Step Workflows) — this release candidate. Issue #252
+and PR #253 track this milestone. Personal acceptance approved, 9/9. Regression
+verification: 3233 collected, 3231 passed, 2 skipped, 0 failed. 41 workflow
+tests passed. Line coverage 71%, branch coverage 68%.
 
 ## Phase 5.3 — Streaming and Apple Silicon efficiency
 
