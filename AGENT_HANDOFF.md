@@ -42,7 +42,11 @@ reason codes at review and at each recheck. The helper checks foreground
 identity around the Quartz snapshot and echoes a fresh request nonce to
 reject stale responses. Rebuild the helper for this candidate. A refusal
 requires a fresh user request before any capture can be authorized.
-Focused voice retest and personal approval are pending.
+Screenshot routing now classifies bounded multilingual intent before
+conversation or transcript repair. It recognizes supported address and
+spelling variants, asks for one capture when the count is ambiguous, and
+explains unsupported targets locally. A recognized request still only opens
+a review. Live multilingual voice acceptance and personal approval are pending.
 
 
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
