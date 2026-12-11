@@ -678,6 +678,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     from friday.language_config import is_multilingual_enabled
 
     pending_action = None
+    input_source = "text"
     conversation_history: list[tuple[str, str]] = []
     cloud_context_history: list[tuple[str, str]] = []
     cloud_voice_input = os.getenv("STT_PROVIDER", "").strip().lower() == "groq"
@@ -845,13 +846,25 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except Exception:
             pass
 
-    def display_response(text: str, speak: bool = False, *, local_only: bool = False):
+    def display_response(text: str, speak: bool = False, *, local_only: bool = False,
+                         public_speech: str | None = None):
         clean_text = sanitize_terminal_text(str(text))
         try:
             prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
             if local_only:
                 print(f"\n{prefix} {clean_text}\n", flush=True)
                 collector.mark_first_text()
+                if (public_speech and voice_active and not dry_run and cloud_voice_output
+                        and not conversation_test and speech_available()):
+                    lifecycle.transition(AudioState.SPEAKING)
+                    try:
+                        coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
+                        for _ in coordinator.stream_and_speak(iter((public_speech,))):
+                            pass
+                    except Exception as exc:
+                        _logger.error("Workflow speech failed (%s)", type(exc).__name__)
+                    finally:
+                        lifecycle.transition(AudioState.LISTENING)
                 return
             should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
             if should_speak:
@@ -966,7 +979,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict
+        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source
+        input_source = "text"
         collector.mark_turn_start()
         stt_result_dict = None
         if not mic_active or mic_detector is None or stt_engine is None:
@@ -1138,6 +1152,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
                     lifecycle.transition(AudioState.THINKING)
                     lifecycle.reset_recovery()
+                    from friday.audio.stt import is_safe_to_execute
+
+                    if not is_safe_to_execute(res):
+                        print("[Please repeat the full request or type it.]", flush=True)
+                        continue
+                    input_source = "voice"
+                    if pending_action is not None:
+                        return (getattr(res, "raw_text", None) or transcribed).strip()
                     interpreted = repair_spoken_conversation(transcribed)
                     if interpreted != transcribed:
                         print(f"[Interpreted: {sanitize_terminal_text(interpreted)}]", flush=True)
@@ -1212,6 +1234,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         session = SessionContext(
             conversation_history=conversation_history,
             pending_action=pending_action,
+            input_source=input_source,
             last_input=last_input,
             mode=runtime_mode.get_mode(),
             mic_active=mic_active,
@@ -1250,7 +1273,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         if outcome.kind != TurnKind.MODEL:
             if outcome.response is not None:
-                display_response(outcome.response, speak=fx.speak, local_only=fx.local_only)
+                display_response(outcome.response, speak=fx.speak, local_only=fx.local_only,
+                                 public_speech=fx.public_speech)
             continue
 
         # 8. Conversational Streaming AI via Local Ollama / Brain

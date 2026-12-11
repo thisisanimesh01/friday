@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow"])
+@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow", "workflow"])
 def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation, local_voice_providers):
     root = Path(__file__).resolve().parents[1]
     env = {
@@ -48,6 +48,13 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
             raise
         output = (observed + remainder).decode()
         assert child.returncode == 0, output
+        if activation == "workflow":
+            assert output.count("admin (voice): Friday, open Safari and set volume to thirty percent.") == 1, output
+            assert "Simulation only." in output and "Shall I proceed?" in output
+            assert output.index("CAPTURE 1 CLOSED") < output.index("TRANSCRIBED") < output.index("Shall I proceed?")
+            assert output.index("Shall I proceed?") < output.index("CAPTURE 2 OPEN")
+            assert "PLAYED Simulation" not in output  # No workflow preview was played in this dry run.
+            return
         assert output.count("admin (voice): Explain a rainbow.") == 1, output
         if activation == "overflow":
             assert "Audio input was interrupted" in output
@@ -140,7 +147,11 @@ def _run_synthetic_launcher(main_path):
         assert (200).to_bytes(2, "little", signed=True) * 320 in audio[:12800]
         assert audio[-640:] == bytes(640)
         print("TRANSCRIBED", flush=True)
-        return stt.TranscriptionResult("Explain a rainbow.", "en", 1.1)
+        text = (
+            "Friday, open Safari and set volume to thirty percent."
+            if os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] == "workflow" else "Explain a rainbow."
+        )
+        return stt.TranscriptionResult(text, "en", 1.1)
 
     sounddevice.InputStream = SyntheticInput
     sys.modules["sounddevice"] = sounddevice
@@ -172,7 +183,9 @@ def _run_synthetic_launcher(main_path):
 
     wake_word.WakeWordEngine = SyntheticWakeDetector
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
-    sys.argv = [main_path, "m" if activation == "overflow" else activation, "--mode", "offline", "--no-memory"]
+    sys.argv = [main_path, "m" if activation in {"overflow", "workflow"} else activation, "--mode", "offline", "--no-memory"]
+    if activation == "workflow":
+        sys.argv.append("--dry-run")
     runpy.run_path(main_path, run_name="__main__")
 
 

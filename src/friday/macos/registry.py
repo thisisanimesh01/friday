@@ -1603,20 +1603,20 @@ def create_default_registry() -> ActionRegistry:
     def _run_workflow_handler(workflow_name: str, dry_run: bool = False) -> dict:
         return default_workflow_engine.execute_workflow(workflow_name, dry_run=dry_run)
 
-    def _preview_workflow(objective: str, steps: list, dry_run: bool = False) -> dict:
-        return default_workflow_engine.propose(objective, steps, dry_run=dry_run)
+    def _preview_workflow(objective: str, steps: list, dry_run: bool = False, replace_token: str | None = None) -> dict:
+        return default_workflow_engine.propose(objective, steps, dry_run=dry_run, replace_token=replace_token)
 
     def _followup_workflow(token: str, instruction: str, dry_run: bool = False) -> dict:
         return default_workflow_engine.followup(token, instruction)
 
     for name, handler, schema, risk in (
-        ("workflow_preview", _preview_workflow, {"objective": str, "steps": list}, RiskTier.READ_ONLY),
+        ("workflow_preview", _preview_workflow, {"objective": str, "steps": list, "replace_token": str}, RiskTier.READ_ONLY),
         ("workflow_followup", _followup_workflow, {"token": str, "instruction": str}, RiskTier.READ_ONLY),
         ("workflow_execute", default_workflow_engine.execute_reviewed, {"token": str}, RiskTier.HIGH),
     ):
         reg.register(ActionDefinition(
             name=name, description="Review or execute a bounded workflow.",
-            risk=risk, handler=handler, arg_schema=schema, required_args=frozenset(schema),
+            risk=risk, handler=handler, arg_schema=schema, required_args=frozenset(schema) - {"replace_token"},
             requires_confirmation=name == "workflow_execute", forward_confirmation=name == "workflow_execute",
         ))
 

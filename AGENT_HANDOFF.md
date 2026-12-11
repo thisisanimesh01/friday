@@ -1,5 +1,48 @@
 # FRIDAY Agent Handoff
 
+## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
+
+Issue #254 tracks this release candidate. Workflow previews are deterministic,
+name targets in execution order, and distinguish simulation from live changes.
+Replacement and editing invalidate the prior review. The approval window remains
+45 seconds and approvals are single-use. Typed confirmation accepts explicit
+English, Hindi and Hinglish phrases. Spoken workflow confirmation also requires
+the current visible numeric code. FRIDAY does not speak this code. Completed,
+confident recognition enters the existing router; capture remains closed during
+playback. Non-workflow pending approvals require typing yes.
+
+A workflow preview is shown locally. For supported online speech, FRIDAY
+speaks a deterministic summary with private workspace names removed. The
+preview and outcome remain outside conversation history and memory. Offline
+workflow responses are text only. Conversation-test keeps desktop actions
+disabled.
+
+### Phase 6.6 baseline reconciliation
+
+PR #253 changed only documentation between the candidate and approved head.
+Both commits collected 3,233 tests, passed 3,191 and skipped 42 under the same
+isolated interpreter and coverage settings. Forty skips came from optional
+Libra voice dependencies or model assets and two from live Ollama checks.
+The exact candidate GitHub coverage was 69.92% line and 58.58% branch. The
+exact merged main coverage was 69.92% line and 58.57% branch. The earlier
+2-skip and 68%-branch figures were not reproduced. No test or CI invocation
+changed between the compared commits.
+
+### Launch modes
+
+From the project checkout:
+
+- Isolated text simulation: `bash .github/ci/offline-test.sh .venv/bin/python main.py --mode offline --no-memory --dry-run`
+- Supervised desktop text: `.venv/bin/python main.py --mode offline --no-memory`
+- Supervised desktop voice: `STT_PROVIDER=groq TTS_PROVIDER=sarvam TTS_VOICE=sarvam-simran .venv/bin/python main.py --mode auto --language auto --voice-input --speak --no-memory`
+
+Live voice uses the existing approved Groq and Sarvam configuration and
+requires the usual microphone permission and working provider credentials.
+Live actions require explicit user requests. The isolated workflow and voice
+regressions use synthetic devices and providers. Supervised acceptance is
+pending and Phase 7 remains unstarted.
+
+
 ## Phase 6.6 — Intelligent Multi-Step Workflows
 
 Issue #252 tracks this release candidate. The existing workflow engine reviews
@@ -155,8 +198,7 @@ approved, 5/6 passed and 1 untested.
 
 Phase 6.6 (Intelligent Multi-Step Workflows) — this release candidate. Issue #252
 and PR #253 track this milestone. Personal acceptance approved, 9/9. Regression
-verification: 3233 collected, 3231 passed, 2 skipped, 0 failed. 41 workflow
-tests passed. Line coverage 71%, branch coverage 68%.
+verification on merged main: 3,233 collected, 3,191 passed, 42 skipped and zero failures. Line coverage was 69.92% and branch coverage was 58.57%.
 
 ## Phase 5.4 — Final Voice Quality and Regression Acceptance
 

@@ -229,29 +229,78 @@ class CognitiveCore:
         if not _app.is_sensitive(user_input):
             effects.last_input = user_input
 
-        def review_workflow(result):
+        def review_workflow(result, *, language=None):
+            from friday.macos.router import format_workflow_result, workflow_language
+
             effects.local_only = True
             effects.clear_last_input = True
+            language = language or workflow_language(user_input)
+            text = format_workflow_result(result, language=language)
+            effects.public_speech = format_workflow_result(result, language=language, public=True)
             if isinstance(result.data, dict) and result.data.get("status") == "PENDING":
+                token = result.data["workflow_id"]
+                code = f"{int(token[-8:], 16) % 100000000:08d}"
                 effects.clear_pending = False
-                effects.set_pending = {"type": "workflow_review", "token": result.data["workflow_id"]}
-            return respond(_app.format_action_result(result))
+                effects.set_pending = {
+                    "type": "workflow_review", "token": token, "language": language, "code": code,
+                    "expires": time.monotonic() + result.data["expires_in_seconds"],
+                }
+                if mic_active or session.mic_active:
+                    hint = {
+                        "en": f"To confirm aloud, say 'yes, proceed' followed by {code}. You can also type yes.",
+                        "hi": f"बोलकर पुष्टि के लिए 'हाँ, कर दो' के बाद {code} कहें।",
+                        "hg": f"Voice se confirm karne ke liye 'haan, kar do' ke baad {code} boliye.",
+                    }[language]
+                    text += " " + hint
+            return respond(text)
 
         # Confirmation / pending-action resolution.
         if pending:
-            # A pending action is consumed on this turn regardless of outcome.
             effects.clear_pending = True
             if pending["type"] == "workflow_review":
+                from friday.macos.router import route_workflow_intent
+
                 token = pending["token"]
-                if _app.confirm_action(user_input):
+                language = pending.get("language", "en")
+                normalized = re.sub(r"\s*,\s*", " ", lower_input.rstrip(".!?।").strip())
+                approval = r"(?:yes|yes proceed|go ahead|haan kar do|हाँ कर दो|हां कर दो|आगे बढ़ो)"
+                code = pending.get("code")
+                voice = session.input_source == "voice"
+                approved = (
+                    bool(code and re.fullmatch(approval + " " + re.escape(code), normalized))
+                    if voice else bool(re.fullmatch(approval, normalized))
+                )
+                if approved:
                     result = _app.default_registry.execute(
                         "workflow_execute", token=token, confirmed=True, dry_run=dry_run,
                     )
-                else:
-                    result = _app.default_registry.execute(
-                        "workflow_followup", token=token, instruction=user_input, dry_run=dry_run,
+                    return review_workflow(result, language=language)
+                if voice and re.match(approval, normalized):
+                    if time.monotonic() >= pending.get("expires", 0):
+                        effects.local_only = True
+                        effects.clear_last_input = True
+                        return respond("That review has expired. Please review a fresh plan.")
+                    effects.clear_pending = False
+                    effects.local_only = True
+                    effects.clear_last_input = True
+                    return respond("Say the confirmation with the code shown for this plan, or type yes.")
+                matched, replacement = route_workflow_intent(user_input, dry_run=dry_run, replace_token=token)
+                if matched and replacement is not None:
+                    if replacement.success:
+                        return review_workflow(replacement)
+                    _app.default_registry.execute(
+                        "workflow_followup", token=token, instruction="cancel", dry_run=dry_run,
                     )
-                return review_workflow(result)
+                    return review_workflow(replacement)
+                result = _app.default_registry.execute(
+                    "workflow_followup", token=token, instruction=user_input, dry_run=dry_run,
+                )
+                return review_workflow(result, language=language)
+            if session.input_source == "voice" and _app.confirm_action(user_input):
+                effects.clear_pending = False
+                effects.local_only = True
+                effects.clear_last_input = True
+                return respond("Type yes to confirm that action.")
             if pending["type"] == "legacy_network":
                 if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
                     response = _app.execute_command(pending["command"], deterministic_only=True, confirmed=True, dry_run=dry_run)

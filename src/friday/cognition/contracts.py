@@ -55,6 +55,7 @@ class SessionContext:
     mode: str = "hybrid"
     mic_active: bool = False
     voice_active: bool = False
+    input_source: str = "text"
 
 
 @dataclass
@@ -111,6 +112,7 @@ class TurnEffects:
     clear_last_input: bool = False
     speak: bool = False
     local_only: bool = False
+    public_speech: str | None = None
 
 
 @dataclass

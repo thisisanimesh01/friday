@@ -412,8 +412,11 @@ class WorkflowEngine:
             self._registry = default_registry
         return self._registry
 
-    def propose(self, objective: str, steps: list, *, dry_run: bool = False) -> dict:
+    def propose(self, objective: str, steps: list, *, dry_run: bool = False, replace_token: str | None = None) -> dict:
         """Treat textual or structured proposals as untrusted until reviewed."""
+        if replace_token is not None:
+            with self._review_lock:
+                self._plans.pop(replace_token, None)
         if type(objective) is not str or not 1 <= len(objective) <= 400 or not objective.isprintable():
             return {"error": "Supply a concise workflow objective."}
         if references_protected_location(objective):
@@ -524,7 +527,8 @@ class WorkflowEngine:
                 preview["expires_in_seconds"] = max(0, int(plan[3] - time.monotonic()))
                 return preview
             del self._plans[token]
-        if text in {"cancel", "cancel this workflow", "cancel workflow", "no"}:
+        if text in {"cancel", "cancel this workflow", "cancel workflow", "no", "no, cancel it", "no cancel it",
+                    "rehne do", "रहने दो", "रद्द करो"}:
             return {"status": "CANCELLED", "message": "Workflow review cancelled. No actions ran."}
         from friday.macos.router import _settings_level
 
@@ -544,7 +548,7 @@ class WorkflowEngine:
                 for step in steps:
                     step["depends_on"] = [dep for dep in step["depends_on"] if dep != removed]
                 return self.propose(objective, steps, dry_run=dry_run)
-        return {"error": "The review was cancelled. Request a fresh plan or specify the exact change."}
+        return {"error": "I’ve cancelled the previous plan. No actions were performed. Please request a fresh plan."}
 
     def execute_workflow(self, workflow: WorkflowDefinition | str, dry_run=False, confirmed=False) -> dict:
         """Legacy named entrypoint now prepares a fresh review, even when confirmed."""
@@ -578,7 +582,9 @@ class WorkflowEngine:
             _ACTIVE_WORKFLOW_NAME = token
             _CANCELLATION_REQUESTED = False
         try:
-            return self._execute_steps(token, steps, plan[2], dry_run)
+            result = self._execute_steps(token, steps, plan[2], dry_run)
+            result["steps"] = steps
+            return result
         finally:
             with _ACTIVE_WORKFLOW_LOCK:
                 _ACTIVE_WORKFLOW_NAME = None
