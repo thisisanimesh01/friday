@@ -915,12 +915,70 @@ def normalize_screenshot_code(text: str) -> str:
     return code if len(code) == 8 else ""
 
 
-def is_explicit_screenshot_request(text: str) -> bool:
-    text = " ".join(strip_friday_address(text).casefold().rstrip(".?!।").split())
-    return bool(re.fullmatch(
-        r"take (?:a )?screenshot|capture (?:the )?(?:active|current) window|"
-        r"active window capture karo|screenshot (?:(?:le )?lo|(?:ले )?लो)|स्क्रीन का स्क्रीनशॉट लो|स्क्रीनशॉट लो", text,
-    ))
+# Alias normalization is scoped to screenshot classification and cannot activate
+# listening or change the meaning of another desktop command.
+_SCREENSHOT_ADDRESS = re.compile(r"^(?:फ्रेडे|फ्राइडे|राडे|फ्राईडे)(?:[,،:]\s*|\s+)")
+_SCREENSHOT_NOUN = re.compile(
+    r"(?<!\S)(?:screen[ -]?shot(?P<plural>s)?|स्क्र[ीि]न\s*श[ॉा]ट(?P<hindi_plural>्स|स)?)(?!\S)"
+)
+_SCREENSHOT_POLITE = re.compile(r"^(?:(?:please|kindly) |(?:can|could|would) you ){1,2}| (?:please|कृपया)$")
+_SCREENSHOT_ENGLISH = re.compile(
+    r"(?:take|capture|get|snap) (?:(?P<count>a|one|an|[0-9]+|two|three|some|several) )?"
+    r"(?P<noun>screenshots?)(?: of (?P<target>[^;!?]+))?"
+)
+_SCREENSHOT_HINDI = re.compile(
+    r"(?:(?P<target>[^;!?]+) (?:का|की|ka|ki) )?(?P<noun>screenshots?) (?:लो|lo|(?:ले|le) (?:लो|lo|दो|do))"
+)
+_SCREENSHOT_WINDOW = re.compile(
+    r"capture (?:(?:the|this) )?(?P<target>(?:[\w-]+ )?window|(?:entire |full )?screen|desktop|region)"
+    r"|(?P<hinglish>active window|current window) capture karo"
+)
+_SUPPORTED_SCREENSHOT_TARGETS = {
+    "active window", "current window", "calculator", "calculator window",
+}
+_SCREENSHOT_MESSAGES = {
+    "clarify": "Do you want one screenshot of the active Calculator window? Ask for one screenshot.",
+    "unsupported": "I can only review one screenshot of the active Calculator window. Full-screen, region, and other app captures are unavailable.",
+}
+
+
+def classify_screenshot_intent(text: str) -> str | None:
+    """Classify a standalone request without granting capture authorization."""
+    from friday.authorization_guard import blocks_dispatch
+
+    if not text or len(text) > 240 or blocks_dispatch(text):
+        return None
+    phrase = _SCREENSHOT_ADDRESS.sub("", strip_friday_address(text).casefold())
+    phrase = " ".join(re.sub(r"[,،]", " ", phrase.rstrip(".?!।")).split())
+    phrase = _SCREENSHOT_POLITE.sub("", phrase)
+    phrase = _SCREENSHOT_NOUN.sub(
+        lambda match: "screenshots" if match["plural"] or match["hindi_plural"] else "screenshot",
+        phrase,
+    )
+    match = _SCREENSHOT_ENGLISH.fullmatch(phrase) or _SCREENSHOT_HINDI.fullmatch(phrase)
+    if match:
+        parts = match.groupdict()
+        target = re.sub(r"^(?:the|this) ", "", parts.get("target") or "")
+        if target and target not in _SUPPORTED_SCREENSHOT_TARGETS:
+            # Preserve the established generic Hindi request without treating
+            # a named or broad target as the Calculator window.
+            if "count" in parts or target not in {"स्क्रीन", "screen"}:
+                return "unsupported"
+        if parts["noun"] == "screenshots" or parts.get("count") not in {None, "a", "an", "one", "1"}:
+            return "clarify"
+        return "review"
+    if window := _SCREENSHOT_WINDOW.fullmatch(phrase):
+        target = window["target"] or window["hinglish"]
+        return "review" if target in {"window", "active window", "current window", "calculator window"} else "unsupported"
+    if re.fullmatch(r"(?:(?:i need |i want )?(?:a )?|take |capture |get |snap )screenshots?(?: le| ले)?", phrase):
+        return "clarify"
+    return None
+
+
+def review_screenshot_intent(intent: str, *, dry_run: bool) -> ActionResult:
+    if intent == "review":
+        return default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
+    return ActionResult(success=False, action_name="capture_screen", error=_SCREENSHOT_MESSAGES[intent])
 
 
 def route_macos_intent(
@@ -949,8 +1007,8 @@ def route_macos_intent(
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
 
-    if is_explicit_screenshot_request(cleaned):
-        return True, default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
+    if screenshot_intent := classify_screenshot_intent(cleaned):
+        return True, review_screenshot_intent(screenshot_intent, dry_run=dry_run)
 
     read_action = desktop_read_action(cleaned)
     if read_action:

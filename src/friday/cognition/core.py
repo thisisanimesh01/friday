@@ -177,19 +177,21 @@ class CognitiveCore:
 
         from friday.macos.router import (
             DESKTOP_READ_SPEECH,
+            classify_screenshot_intent,
             desktop_read_action,
             format_resource_result,
-            is_explicit_screenshot_request,
             is_screenshot_confirmation_attempt,
             normalize_screenshot_code,
+            review_screenshot_intent,
             screenshot_approval_suffix,
             strip_friday_address,
         )
 
+        screenshot_intent = classify_screenshot_intent(user_input)
         read_action = desktop_read_action(user_input)
         if conversation_test:
             interpretation = self._nlu.interpret(user_input)
-            if read_action or is_explicit_screenshot_request(user_input) or interpretation.category in {
+            if read_action or screenshot_intent or interpretation.category in {
                 IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION,
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
             }:
@@ -395,8 +397,8 @@ class CognitiveCore:
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
 
-        if is_explicit_screenshot_request(user_input):
-            result = _app.default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
+        if screenshot_intent:
+            result = review_screenshot_intent(screenshot_intent, dry_run=dry_run)
             effects.local_only = True
             effects.clear_last_input = True
             answer = _app.format_action_result(result)

@@ -119,10 +119,24 @@ def test_exact_multilingual_capture_requests_are_simulated(request_text, capture
 @pytest.mark.parametrize("text", [
     "Explain how to take a screenshot.", "Do not take a screenshot.",
     '"take a screenshot"', "What if I take a screenshot?", "Did you take a screenshot?",
-    "Friday, screenshot ले", "Friday, screenshot मत लो", "कैसे screenshot ले लो",
+    "Friday, screenshot मत लो", "कैसे screenshot ले लो",
 ])
 def test_informational_and_negated_requests_never_capture(capture_fixture, text):
     assert route_macos_intent(text, dry_run=True) == (False, None)
+
+
+def test_incomplete_or_explicitly_broad_intents_do_not_review(capture_fixture):
+    _, permission, snapshot, commands = capture_fixture
+    for text, expected in (
+        ("Friday, screenshot ले", "Do you want one screenshot"),
+        ("take a screenshot of the screen", "Full-screen, region, and other app captures are unavailable"),
+    ):
+        matched, result = route_macos_intent(text)
+        assert matched and not result.success and not result.requires_confirmation
+        assert expected in result.error
+    permission.assert_not_called()
+    snapshot.assert_not_called()
+    assert commands == []
 
 
 @pytest.mark.parametrize("phrase", ["Friday, take a screenshot.", "Friday, screenshot ले लो", "फ्राइडे स्क्रीनशॉट लो।"])

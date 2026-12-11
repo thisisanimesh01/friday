@@ -1126,8 +1126,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     }
 
                 from friday.macos.router import (
+                    classify_screenshot_intent,
                     desktop_read_action,
-                    is_explicit_screenshot_request,
                     is_screenshot_confirmation_attempt,
                 )
 
@@ -1175,13 +1175,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         return raw_transcript
                     if desktop_read_action(transcribed):
                         return transcribed
-                    if is_explicit_screenshot_request(raw_transcript):
+                    if classify_screenshot_intent(raw_transcript):
                         return raw_transcript
-                    if is_explicit_screenshot_request(transcribed):
+                    if classify_screenshot_intent(transcribed):
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue
                     interpreted = repair_spoken_conversation(transcribed)
-                    if is_explicit_screenshot_request(interpreted):
+                    if classify_screenshot_intent(interpreted):
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue
                     if interpreted != transcribed:
