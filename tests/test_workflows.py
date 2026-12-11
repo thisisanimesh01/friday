@@ -235,10 +235,10 @@ def test_conversation_reviews_locally_and_confirms_once():
     pending = preview.effects.set_pending
     assert pending["type"] == "workflow_review"
     executed = core.process_turn("yes", SessionContext(pending_action=pending), dry_run=True)
-    assert executed.effects.local_only and "completed" in executed.response
-    assert "simulated" in executed.response
+    assert executed.effects.local_only and "simulation is complete" in executed.response.lower()
+    assert "simulated" in executed.response.lower()
     replay = core.process_turn("yes", SessionContext(pending_action=pending), dry_run=True)
-    assert "already used" in replay.response
+    assert "already been used" in replay.response
 
 
 def test_registered_launch_checks_the_exact_bundle_without_fuzzy_matching():

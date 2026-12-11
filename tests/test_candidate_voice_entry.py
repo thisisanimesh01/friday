@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow"])
+@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"])
 def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation, local_voice_providers):
     root = Path(__file__).resolve().parents[1]
     env = {
@@ -20,6 +20,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         "FRIDAY_MODE": "offline",
         "FRIDAY_MEMORY_ENABLED": "false",
         "FRIDAY_SYNTHETIC_ACTIVATION": activation,
+        **({"FRIDAY_LANGUAGE_MODE": "multilingual"} if activation in {"desktop-read", "workflow-approval"} else {}),
     }
     with subprocess.Popen(
         [sys.executable, __file__, str(root / "main.py")],
@@ -29,7 +30,8 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         assert child.stdout and child.stdin
         observed = bytearray()
         deadline = time.monotonic() + 8
-        while b"CAPTURE 2 OPEN" not in observed and time.monotonic() < deadline:
+        target_capture = b"CAPTURE 3 OPEN" if activation in {"unclear-greeting", "workflow-approval"} else b"CAPTURE 2 OPEN"
+        while target_capture not in observed and time.monotonic() < deadline:
             if select.select([child.stdout], [], [], 0.1)[0]:
                 chunk = os.read(child.stdout.fileno(), 4096)
                 if not chunk:
@@ -48,6 +50,30 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
             raise
         output = (observed + remainder).decode()
         assert child.returncode == 0, output
+        if activation == "workflow-approval":
+            assert output.count("REGISTERED APP ACTION") == 1
+            assert output.count("REGISTERED VOLUME ACTION") == 1
+            assert "Verified: open Safari." in output
+            assert "Verified: set the output volume to 30%." in output
+            assert output.index("CAPTURE 2 CLOSED") < output.index("REGISTERED APP ACTION")
+            assert output.index("REGISTERED APP ACTION") < output.index("REGISTERED VOLUME ACTION")
+            return
+        if activation == "desktop-read":
+            assert "Current output volume is 50%" in output
+            assert output.index("CAPTURE 1 CLOSED") < output.index("TRANSCRIBED") < output.index("Current output volume")
+            return
+        if activation == "unclear-greeting":
+            assert "could you repeat it" in output
+            assert "Hello. How can I help?" in output
+            assert "Current output volume" not in output
+            return
+        if activation == "workflow":
+            assert output.count("admin (voice): Friday, open Safari and set volume to thirty percent.") == 1, output
+            assert "Simulation only." in output and "Shall I proceed?" in output
+            assert output.index("CAPTURE 1 CLOSED") < output.index("TRANSCRIBED") < output.index("Shall I proceed?")
+            assert output.index("Shall I proceed?") < output.index("CAPTURE 2 OPEN")
+            assert "PLAYED Simulation" not in output  # No workflow preview was played in this dry run.
+            return
         assert output.count("admin (voice): Explain a rainbow.") == 1, output
         if activation == "overflow":
             assert "Audio input was interrupted" in output
@@ -88,6 +114,7 @@ def _run_synthetic_launcher(main_path):
     sounddevice = ModuleType("sounddevice")
     captures = 0
     captured = False
+    review_code = None
 
     class SyntheticInput:
         def __init__(self, *, callback, blocksize, **_):
@@ -102,7 +129,8 @@ def _run_synthetic_launcher(main_path):
             print(f"\nCAPTURE {captures} OPEN", flush=True)
 
             def produce():
-                samples = [200] * 10 + [3500] * 20 + [0] * 45
+                multilingual = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] in {"desktop-read", "workflow-approval"}
+                samples = [200] * 10 + [3500] * 20 + [0] * (120 if multilingual else 45)
                 overflow_at = -1
                 if os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] == "overflow":
                     overflow_at = 10
@@ -114,7 +142,8 @@ def _run_synthetic_launcher(main_path):
                     status = SimpleNamespace(input_overflow=index == overflow_at)
                     self.callback(SimpleNamespace(tobytes=lambda: frame), 320, None, status)
 
-            self.worker = threading.Thread(target=produce if captures == 1 else lambda: None)
+            repeat = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] in {"unclear-greeting", "workflow-approval"} and captures == 2
+            self.worker = threading.Thread(target=produce if captures == 1 or repeat else lambda: None)
             self.worker.start()
             return self
 
@@ -140,7 +169,24 @@ def _run_synthetic_launcher(main_path):
         assert (200).to_bytes(2, "little", signed=True) * 320 in audio[:12800]
         assert audio[-640:] == bytes(640)
         print("TRANSCRIBED", flush=True)
-        return stt.TranscriptionResult("Explain a rainbow.", "en", 1.1)
+        text = (
+            "Friday, open Safari and set volume to thirty percent."
+            if os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] == "workflow" else "Explain a rainbow."
+        )
+        activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
+        if activation == "desktop-read":
+            text = "Friday, get volume."
+        if activation == "workflow-approval":
+            if captures == 1:
+                text = "Friday, open Safari and set volume to thirty percent."
+            else:
+                assert review_code
+                text = "Yes, proceed " + review_code
+        if activation == "unclear-greeting":
+            if captures == 1:
+                return stt.TranscriptionResult("yes proceed", "en", 1.1, confidence=0.2, error="low_confidence")
+            text = "Hello"
+        return stt.TranscriptionResult(text, "en", 1.1)
 
     sounddevice.InputStream = SyntheticInput
     sys.modules["sounddevice"] = sounddevice
@@ -172,7 +218,45 @@ def _run_synthetic_launcher(main_path):
 
     wake_word.WakeWordEngine = SyntheticWakeDetector
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
-    sys.argv = [main_path, "m" if activation == "overflow" else activation, "--mode", "offline", "--no-memory"]
+    sys.argv = [main_path, "m" if activation in {"overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"} else activation, "--mode", "offline", "--no-memory"]
+    if activation in {"desktop-read", "workflow-approval"}:
+        from friday import app, runtime_mode
+        from friday.macos.registry import default_registry
+
+        default_registry.get("get_volume").handler = lambda: {"volume": 50, "muted": False}
+        os.environ["STT_PROVIDER"] = "groq"
+        stt.make_stt_engine = lambda *_, **__: SimpleNamespace(
+            is_available=lambda: True, transcribe_pcm16=lambda pcm, **kwargs: transcribe(None, pcm, **kwargs),
+        )
+        runtime_mode.start_connectivity_monitor = lambda: None
+        runtime_mode.get_connectivity_status = lambda: "available"
+        sys.argv[sys.argv.index("offline")] = "online"
+        if activation == "workflow-approval":
+            core = app.get_core()
+            process_turn = core.process_turn
+
+            def record_review(*args, **kwargs):
+                nonlocal review_code
+                result = process_turn(*args, **kwargs)
+                if result.effects.set_pending:
+                    review_code = result.effects.set_pending["code"]
+                return result
+
+            def launch(app_name, bundle_id):
+                assert not captured and app_name == "Safari"
+                print("REGISTERED APP ACTION", flush=True)
+                return {"verified": True, "bundle_id": bundle_id}
+
+            def set_volume(level):
+                assert not captured and level == 30
+                print("REGISTERED VOLUME ACTION", flush=True)
+                return {"status": "success", "volume": level}
+
+            core.process_turn = record_review
+            default_registry.get("launch_app").handler = launch
+            default_registry.get("set_volume").handler = set_volume
+    if activation == "workflow":
+        sys.argv.append("--dry-run")
     runpy.run_path(main_path, run_name="__main__")
 
 

@@ -7,6 +7,7 @@ prior to or without running arbitrary LLM shell commands.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from friday.macos.registry import ActionResult, default_registry
 
@@ -619,6 +620,49 @@ _LEVEL_WORDS = {
 }
 
 
+def strip_friday_address(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).strip()
+    return re.sub(r"(?i)^(?:friday|फ्राइडे|फ्राइडी|फ़्राइडे)(?:[,،:]\s*|\s+)", "", text).strip()
+
+
+_DESKTOP_READS = {
+    "get_volume": (
+        r"(?:get|check|show(?: me)?|what is) (?:my |the )?(?:current )?(?:output )?volume(?: level)?",
+        r"(?:volume|वॉल्यूम|आवाज़) (?:kitna hai|kitni hai|कितना है|कितनी है)",
+    ),
+    "get_brightness": (
+        r"(?:get|check|show(?: me)?|what is) (?:my |the )?(?:current )?(?:(?:screen|display) )?brightness",
+        r"(?:(?:screen|स्क्रीन|display) )?(?:brightness|ब्राइटनेस) (?:kitni hai|कितनी है)",
+        r"(?:मुझे )?(?:screen|स्क्रीन|display) (?:का|की) (?:brightness|ब्राइटनेस) बताओ",
+    ),
+    "get_battery": (
+        r"(?:(?:check|show(?: me)?|get|what is) (?:the |my )?(?:current )?)?battery(?: (?:level|status|percentage|life))?",
+        r"(?:battery|बैटरी) (?:kitni hai|कितनी है|percentage batao|प्रतिशत बताओ)",
+    ),
+    "get_hardware_metrics": (
+        r"how much (?:ram|memory) (?:am i using|is in use|is being used)",
+        r"(?:ram|memory) usage(?: batao)?",
+        r"(?:रैम|ram) (?:का इस्तेमाल बताओ|कितनी इस्तेमाल हो रही है)",
+    ),
+}
+
+DESKTOP_READ_SPEECH = {
+    "get_volume": "output volume",
+    "get_brightness": "display brightness",
+    "get_battery": "battery level",
+    "get_hardware_metrics": "memory usage",
+}
+
+
+def desktop_read_action(text: str) -> str | None:
+    """An exact, standalone grammar for reads, including mixed-script requests."""
+    cleaned = " ".join(strip_friday_address(text).casefold().rstrip(".?!।").split())
+    for action, patterns in _DESKTOP_READS.items():
+        if any(re.fullmatch(pattern, cleaned) for pattern in patterns):
+            return action
+    return None
+
+
 def _settings_intent(text: str) -> tuple[str, dict] | None:
     text = re.sub(r"^friday[, ]+\s*", "", text.casefold()).strip().rstrip(".?!।").strip()
     text = re.sub(r"^(?:please|kindly)\s+", "", text)
@@ -766,7 +810,7 @@ _AUTOMATION_PATTERNS = (
 )
 
 
-def route_workflow_intent(text: str, *, dry_run: bool = False) -> tuple[bool, ActionResult | None]:
+def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: str | None = None) -> tuple[bool, ActionResult | None]:
     """Recognize explicit supported clauses without dispatching incomplete plans."""
     from friday.authorization_guard import blocks_dispatch
 
@@ -827,9 +871,14 @@ def route_workflow_intent(text: str, *, dry_run: bool = False) -> tuple[bool, Ac
                 if simple_folder:
                     action, args = "workspace_mkdir", {"path": simple_folder[1] or simple_folder[2]}
         if action is None:
+            message = (
+                "Shortcut execution is unavailable. No workflow actions ran."
+                if re.search(r"(?i)\bshortcut\b|शॉर्टकट", clause)
+                else "Specify each action and its exact target. No workflow actions ran."
+            )
             return True, ActionResult(
                 success=False, action_name="workflow_preview",
-                error="Specify each action and its exact target. No workflow actions ran.",
+                error=message,
             )
         steps.append({
             "id": f"s{len(steps) + 1}", "action": action, "args": args,
@@ -837,6 +886,7 @@ def route_workflow_intent(text: str, *, dry_run: bool = False) -> tuple[bool, Ac
         })
     return True, default_registry.execute(
         "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+        **({"replace_token": replace_token} if replace_token is not None else {}),
     )
 
 
@@ -865,6 +915,10 @@ def route_macos_intent(
     # media, reminders, memory, camera/screenshot) must not dispatch, including
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
+
+    read_action = desktop_read_action(cleaned)
+    if read_action:
+        return True, default_registry.execute(read_action, dry_run=dry_run)
 
     matched_workflow, workflow_result = route_workflow_intent(cleaned, dry_run=dry_run)
     if matched_workflow:
@@ -1031,30 +1085,99 @@ def route_macos_intent(
     return False, None
 
 
+WORKFLOW_RESULT_ACTIONS = frozenset({"workflow_preview", "workflow_followup", "workflow_execute", "run_workflow"})
+
+
+def workflow_language(text: str) -> str:
+    if re.search(r"[\u0900-\u097f]", text):
+        return "hi"
+    return "hg" if re.search(r"(?i)\b(?:aur|pehle|phir|kholo|kar do|bana do)\b", text) else "en"
+
+
+def format_workflow_result(action_result: ActionResult, *, language: str = "en", public: bool = False) -> str:
+    """Explain reviewed steps without rendering executable data structures."""
+    from friday.macos.apps_windows import WORKFLOW_APP_BUNDLES
+
+    data = action_result.data if isinstance(action_result.data, dict) else {}
+    labels = {
+        "en": ("open {}", "set the output volume to {}", "create {} in your workspace",
+               "read the output volume", "check the battery level"),
+        "hi": ("{} खोलना", "आउटपुट वॉल्यूम {} पर सेट करना", "वर्कस्पेस में {} बनाना",
+               "आउटपुट वॉल्यूम देखना", "बैटरी का स्तर देखना"),
+        "hg": ("{} kholna", "output volume {} par set karna", "workspace mein {} banana",
+               "output volume dekhna", "battery level check karna"),
+    }[language]
+
+    def describe(step):
+        args = step["args"]
+        action = step["action"]
+        if action == "launch_app":
+            return labels[0].format(WORKFLOW_APP_BUNDLES.get(args.get("bundle_id"), "the selected app"))
+        if action == "set_volume":
+            level = args.get("level")
+            reference = {"en": "the earlier reading", "hi": "पहले मिली रीडिंग", "hg": "pehle wali reading"}[language]
+            percent = {"en": "%", "hi": " प्रतिशत", "hg": " percent"}[language]
+            return labels[1].format(f"{level}{percent}" if type(level) is int else reference)
+        if action == "workspace_mkdir":
+            generic = {"en": "a new folder", "hi": "एक नया फ़ोल्डर", "hg": "ek naya folder"}[language]
+            return labels[2].format(generic if public else str(args.get("path", generic)))
+        return labels[3] if action == "get_volume" else labels[4]
+
+    if data.get("status") == "PENDING":
+        joiner = {"en": ", then ", "hi": ", फिर ", "hg": ", phir "}[language]
+        steps = joiner.join(describe(step) for step in data["steps"])
+        if language == "hi":
+            return ("सिमुलेशन: " if data["simulated"] else "") + f"योजना है {steps}। क्या मैं आगे बढ़ूँ?"
+        if language == "hg":
+            return ("Simulation mein " if data["simulated"] else "") + f"Plan hai {steps}. Kya main aage badhun?"
+        return ("Simulation only. " if data["simulated"] else "") + f"I’ll {steps}. Shall I proceed?"
+    if "step_results" in data:
+        results = data["step_results"]
+        descriptions = {step["id"]: describe(step) for step in data.get("steps", [])}
+        status_labels = {
+            "en": {"verified": "Verified", "simulated": "Simulated", "failed": "Failed",
+                   "unverified": "Couldn’t verify", "skipped": "Skipped", "cancelled": "Cancelled"},
+            "hi": {"verified": "सत्यापित", "simulated": "सिमुलेशन", "failed": "असफल",
+                   "unverified": "सत्यापित नहीं हुआ", "skipped": "छोड़ा", "cancelled": "रद्द"},
+            "hg": {"verified": "Verify hua", "simulated": "Simulated", "failed": "Asafal",
+                   "unverified": "Verify nahi hua", "skipped": "Chhod diya", "cancelled": "Cancel hua"},
+        }[language]
+        lines = []
+        for name, result in results.items():
+            line = f"{status_labels.get(result['status'], result['status'])}: {descriptions.get(name, 'workflow step')}"
+            if not public and type(result.get("value")) is int:
+                line += f" ({result['value']}%)"
+            lines.append(line + ".")
+        intro = {
+            "en": "The simulation is complete. " if data.get("simulated") else "",
+            "hi": "सिमुलेशन पूरा हुआ। " if data.get("simulated") else "",
+            "hg": "Simulation poora hua. " if data.get("simulated") else "",
+        }[language] if data["status"] == "COMPLETED" else ""
+        return intro + " ".join(lines)
+    if data.get("status") == "CANCELLED":
+        return {"en": "I’ve cancelled the plan. No actions were performed.",
+                "hi": "मैंने योजना रद्द कर दी। कोई कार्रवाई नहीं हुई।",
+                "hg": "Plan cancel kar diya. Koi action nahi hua."}[language]
+    error = action_result.error or "I couldn’t verify this plan."
+    if public:
+        return {"en": "I couldn’t run the workflow.", "hi": "मैं योजना चला नहीं सकी।",
+                "hg": "Main workflow nahi chala saki."}[language]
+    if "expired" in error:
+        return "That review has expired or already been used. Please review a fresh plan."
+    return error
+
+
 def format_action_result(action_result: ActionResult) -> str:
     """Format an ActionResult for conversational display."""
-    if action_result.action_name in {"workflow_preview", "workflow_followup", "workflow_execute", "run_workflow"}:
-        data = action_result.data
-        if isinstance(data, dict) and data.get("status") == "PENDING":
-            lines = ["Simulated workflow preview" if data["simulated"] else "Workflow preview"]
-            for step in data["steps"]:
-                permission = ", ".join(step["permissions"]) or "none"
-                lines.append(
-                    f"{step['id']}. {step['action']} {step['args']} | {step['risk']} | "
-                    f"permissions: {permission} | {step['expected']}"
-                )
-            lines.extend([data["failure_policy"], f"Confirm with yes within {data['expires_in_seconds']} seconds."])
-            return "\n".join(lines)
-        if isinstance(data, dict) and "step_results" in data:
-            entries = [
-                f"{name}: {step['status']}" + (f" ({step['value']}%)" if "value" in step else "")
-                for name, step in data["step_results"].items()
-            ]
-            return f"Workflow {data['status'].lower()}: " + ", ".join(entries) + "."
-        if isinstance(data, dict) and data.get("message"):
-            return data["message"]
+    if action_result.action_name in WORKFLOW_RESULT_ACTIONS:
+        return format_workflow_result(action_result)
 
     if not action_result.success:
+        if action_result.action_name in DESKTOP_READ_SPEECH:
+            return action_result.error or "That system reading is unavailable."
+        if (action_result.action_name.startswith("workspace_") and action_result.action_name != "workspace_apply"
+                and not action_result.requires_confirmation):
+            return action_result.error or "I couldn’t verify that workspace operation."
         if action_result.requires_confirmation:
             return f"⚠️ {action_result.confirmation_prompt} Re-run or confirm with 'yes'."
         if action_result.action_name == "workspace_apply" and isinstance(action_result.data, dict):
@@ -1074,15 +1197,32 @@ def format_action_result(action_result: ActionResult) -> str:
         if "entries" in data:
             listing = "\n".join(entry["path"] for entry in data["entries"]) or "No matching entries."
             return listing + ("\nResults limited." if data["limited"] else "")
-        return str(data)
+        if act == "workspace_mkdir":
+            return f"I created the folder {data['target']} in your workspace."
+        if act == "workspace_write":
+            return f"I created {data['target']} in your workspace."
+        if act in {"workspace_copy", "workspace_move"}:
+            verb = "copied" if act == "workspace_copy" else "moved"
+            return f"I {verb} {data['target']} to {data['destination']}."
+        if act == "workspace_metadata":
+            return f"{data['target']} is {data['size_bytes']} bytes."
+        if act == "workspace_plan":
+            return "Copy plan: " + "; ".join(f"{source} to {target}" for source, target in data["preview"]) + "."
+        if act == "workspace_apply":
+            return f"I verified {len(data.get('completed', []))} completed copies."
+        return "The workspace operation completed."
 
     if act == "get_battery" and isinstance(data, dict):
         pct = data.get("percentage")
+        if type(pct) is not int or not 0 <= pct <= 100:
+            return "The Mac’s battery level is unavailable."
         chg = "Charging" if data.get("is_charging") else "Discharging"
         return f"Battery status: {pct}% ({chg})."
 
     if act == "get_volume" and isinstance(data, dict):
         vol = data.get("volume")
+        if type(vol) is not int or not 0 <= vol <= 100:
+            return "The Mac’s output volume is unavailable."
         if "muted" not in data:
             return f"Current output volume is {vol}%."
         return f"Current output volume is {vol}% (muted: {data.get('muted')})."
@@ -1240,6 +1380,9 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"Brightness error: {data['error']}"
         if data.get("status") == "unsupported":
             return f"Brightness notice: {data.get('message')}"
+        if act == "get_brightness":
+            level = data.get("brightness")
+            return f"Display brightness is {level}%." if type(level) is int and 0 <= level <= 100 else "Display brightness is unavailable."
         return f"Display brightness is set to {data.get('brightness')}%."
 
     if act in ("set_appearance", "toggle_appearance", "restore_appearance") and isinstance(data, dict):

@@ -1,5 +1,80 @@
 # FRIDAY Agent Handoff
 
+## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
+
+Issue #254 and PR #255 track this milestone. Workflow previews are deterministic,
+name targets in execution order, and distinguish simulation from live changes.
+Replacement and editing invalidate the prior review. The approval window remains
+45 seconds and approvals are single-use. Typed confirmation accepts explicit
+English, Hindi and Hinglish phrases. Spoken workflow confirmation also requires
+the current visible numeric code. FRIDAY does not speak this code. Completed,
+confident recognition enters the existing router; capture remains closed during
+playback. Non-workflow pending approvals require typing yes.
+
+A workflow preview is shown locally. For supported online speech, FRIDAY
+speaks a deterministic summary with private workspace names removed. The
+preview and outcome remain outside conversation history and memory. Offline
+workflow responses are text only. Conversation-test keeps desktop actions
+disabled.
+
+### Phase 6.6 baseline reconciliation
+
+PR #253 changed only documentation between the candidate and approved head.
+Both commits collected 3,233 tests, passed 3,191 and skipped 42 under the same
+isolated interpreter and coverage settings. Forty skips came from optional
+Libra voice dependencies or model assets and two from live Ollama checks.
+The exact candidate GitHub coverage was 69.92% line and 58.58% branch. The
+exact merged main coverage was 69.92% line and 58.57% branch. The earlier
+2-skip and 68%-branch figures were not reproduced. No test or CI invocation
+changed between the compared commits.
+
+### Launch modes
+
+From the project checkout:
+
+- Isolated text simulation: `bash .github/ci/offline-test.sh .venv/bin/python main.py --mode offline --no-memory --dry-run`
+- Supervised desktop text: `.venv/bin/python main.py --mode offline --no-memory`
+- Supervised desktop voice: `FRIDAY_LANGUAGE_MODE=multilingual STT_PROVIDER=groq TTS_PROVIDER=sarvam TTS_VOICE=sarvam-simran .venv/bin/python main.py --mode auto --language auto --voice-input --speak --no-memory`
+
+Live voice uses the existing approved Groq and Sarvam configuration and
+requires the usual microphone permission and working provider credentials.
+Live actions require explicit user requests. The isolated workflow and voice
+regressions use synthetic devices and providers.
+
+### Final personal acceptance
+
+- **Stage A, simulation: passed.** Preview, replacement, confirmation,
+  cancellation, and unsupported-shortcut rejection were exercised without
+  unintended system changes.
+- **Stage B, live desktop text: passed.** The user verified system information,
+  application launch, volume change and restoration, workspace folder creation,
+  and a Safari and battery workflow.
+- **Stage C, live desktop voice: approved, 9/9 on focused retest.** The user
+  reported passing an English volume query, a mixed-language brightness query,
+  a Hindi battery query, a natural workspace receipt, spoken workflow preview,
+  visible-code confirmation, verified execution, spoken cancellation without
+  execution, and greeting and microphone recovery. No new transcript was
+  supplied.
+
+The initial live voice session did not pass these checks. It returned generic
+advice for volume, rejected a mixed-script brightness read, and answered a Mac
+battery query as a question about software. The corrected routing prioritizes
+standalone registered reads. Candidate `4f50fb9` passed 107 focused tests and
+all ten CI checks. Its isolated GitHub regression collected 3,267 tests, with
+3,225 passed, 42 skipped, and zero failures, deselections, or errors. Coverage
+was 70.15% line and 58.98% branch on that candidate.
+
+Milestones 6.1–6.6 are released. Phase 6 reaches **7/7 complete within its
+approved scope** when PR #255 has merged and all ten checks on main pass.
+Brightness support is configuration-dependent. Workflows retain the five-step
+limit, 45-second single-use review, per-step verification, and visible code
+for spoken approval. Cancellation takes effect between steps, without retries
+or rollback. Opaque Shortcuts, arbitrary AppleScript, unrestricted shell
+execution, reusable routines, permanent deletion, and Trash purging are
+unavailable. Workspace text and device support retain their existing limits.
+Phase 7 implementation is outside this release.
+
+
 ## Phase 6.6 — Intelligent Multi-Step Workflows
 
 Issue #252 tracks this release candidate. The existing workflow engine reviews
@@ -155,8 +230,7 @@ approved, 5/6 passed and 1 untested.
 
 Phase 6.6 (Intelligent Multi-Step Workflows) — this release candidate. Issue #252
 and PR #253 track this milestone. Personal acceptance approved, 9/9. Regression
-verification: 3233 collected, 3231 passed, 2 skipped, 0 failed. 41 workflow
-tests passed. Line coverage 71%, branch coverage 68%.
+verification on merged main: 3,233 collected, 3,191 passed, 42 skipped and zero failures. Line coverage was 69.92% and branch coverage was 58.57%.
 
 ## Phase 5.4 — Final Voice Quality and Regression Acceptance
 
