@@ -2,7 +2,7 @@
 
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
 
-Issue #254 tracks this release candidate. Workflow previews are deterministic,
+Issue #254 and PR #255 track this milestone. Workflow previews are deterministic,
 name targets in execution order, and distinguish simulation from live changes.
 Replacement and editing invalidate the prior review. The approval window remains
 45 seconds and approvals are single-use. Typed confirmation accepts explicit
@@ -39,12 +39,40 @@ From the project checkout:
 Live voice uses the existing approved Groq and Sarvam configuration and
 requires the usual microphone permission and working provider credentials.
 Live actions require explicit user requests. The isolated workflow and voice
-regressions use synthetic devices and providers. Stage A simulation passed. Stage B desktop text passed, including a verified
-Safari and battery workflow. Stage C needs a focused retest. The live report
-showed that routine reads could fall through to conversational reasoning.
-Standalone read-only requests now reach the registry before that reasoning,
-including mixed-script requests. Workspace receipts keep private names and
-contents out of spoken summaries. Phase 7 remains unstarted.
+regressions use synthetic devices and providers.
+
+### Final personal acceptance
+
+- **Stage A, simulation: passed.** Preview, replacement, confirmation,
+  cancellation, and unsupported-shortcut rejection were exercised without
+  unintended system changes.
+- **Stage B, live desktop text: passed.** The user verified system information,
+  application launch, volume change and restoration, workspace folder creation,
+  and a Safari and battery workflow.
+- **Stage C, live desktop voice: approved, 9/9 on focused retest.** The user
+  reported passing an English volume query, a mixed-language brightness query,
+  a Hindi battery query, a natural workspace receipt, spoken workflow preview,
+  visible-code confirmation, verified execution, spoken cancellation without
+  execution, and greeting and microphone recovery. No new transcript was
+  supplied.
+
+The initial live voice session did not pass these checks. It returned generic
+advice for volume, rejected a mixed-script brightness read, and answered a Mac
+battery query as a question about software. The corrected routing prioritizes
+standalone registered reads. Candidate `4f50fb9` passed 107 focused tests and
+all ten CI checks. Its isolated GitHub regression collected 3,267 tests, with
+3,225 passed, 42 skipped, and zero failures, deselections, or errors. Coverage
+was 70.15% line and 58.98% branch on that candidate.
+
+Milestones 6.1–6.6 are released. Phase 6 reaches **7/7 complete within its
+approved scope** when PR #255 has merged and all ten checks on main pass.
+Brightness support is configuration-dependent. Workflows retain the five-step
+limit, 45-second single-use review, per-step verification, and visible code
+for spoken approval. Cancellation takes effect between steps, without retries
+or rollback. Opaque Shortcuts, arbitrary AppleScript, unrestricted shell
+execution, reusable routines, permanent deletion, and Trash purging are
+unavailable. Workspace text and device support retain their existing limits.
+Phase 7 implementation is outside this release.
 
 
 ## Phase 6.6 — Intelligent Multi-Step Workflows
