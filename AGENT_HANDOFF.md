@@ -34,6 +34,14 @@ screenshot in the workspace, and recognition of the English voice request.
 The shorter spoken confirmation was rejected by the previous exact grammar.
 The correction accepts an explicit yes plus the current code, keeps the code
 on screen, and reports invalid, expired, and missing authorization separately.
+The subsequent live voice report found intermittent eligibility refusals.
+CLI and voice share the capture review and the same passive helper. The voice
+loop closes microphone input before review and starts playback after review.
+The specific live refusal remains unknown. The correction displays safe
+reason codes at review and at each recheck. The helper checks foreground
+identity around the Quartz snapshot and echoes a fresh request nonce to
+reject stale responses. Rebuild the helper for this candidate. A refusal
+requires a fresh user request before any capture can be authorized.
 Focused voice retest and personal approval are pending.
 
 
