@@ -27,6 +27,7 @@ import datetime
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -223,8 +224,12 @@ def get_desktop_context(
     if bin_path.exists() and os.access(bin_path, os.X_OK):
         raw_data = {}
         try:
+            command = [str(bin_path)]
+            nonce = secrets.token_hex(16) if native_only else None
+            if nonce is not None:
+                command.extend(("--capture-inspection", nonce))
             proc = subprocess.run(
-                [str(bin_path), "--capture-inspection"] if native_only else [str(bin_path)],
+                command,
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -232,10 +237,12 @@ def get_desktop_context(
             if proc.returncode == 0:
                 parsed = json.loads(proc.stdout)
                 if isinstance(parsed, dict):
-                    if native_only and parsed.get("status") == "success" and parsed.get("capture_inspection_version") != 1:
-                        raw_data = {"status": "helper_outdated"}
-                    else:
-                        raw_data = parsed
+                    raw_data = parsed
+                    if native_only and parsed.get("status") == "success":
+                        if parsed.get("capture_inspection_version") != 2:
+                            raw_data = {"status": "helper_outdated"}
+                        elif parsed.get("capture_inspection_nonce") != nonce:
+                            raw_data = {"status": "stale_metadata"}
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             if not native_only:
                 logger.warning(f"Native desktop context helper execution failed: {exc}")

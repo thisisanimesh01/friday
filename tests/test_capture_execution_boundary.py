@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -20,7 +21,7 @@ def capture_fixture(monkeypatch, tmp_path):
     (root / "screenshots").mkdir()
     monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", root)
     permission = Mock(return_value={"granted": True})
-    snapshot = Mock(return_value=IDENTITY)
+    snapshot = Mock(return_value=("eligible", IDENTITY))
     commands = []
 
     def native(command, **kwargs):
@@ -29,7 +30,7 @@ def capture_fixture(monkeypatch, tmp_path):
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(media_capture, "check_screen_recording_permission", permission)
-    monkeypatch.setattr(media_capture, "_capture_window_identity", snapshot)
+    monkeypatch.setattr(media_capture, "_inspect_capture_window", snapshot)
     monkeypatch.setattr(media_capture.subprocess, "run", native)
     media_capture.revoke_capture_authorization()
     yield root / "screenshots", permission, snapshot, commands
@@ -60,9 +61,11 @@ def test_capture_requires_matching_unexpired_single_use_grant(capture_fixture):
 def test_changed_window_never_publishes_image(capture_fixture, stage):
     root, _, snapshot, commands = capture_fixture
     preview = media_capture.prepare_screen_capture()
-    snapshot.side_effect = [None] if stage == "before" else [IDENTITY, IDENTITY, None]
+    changed = ("eligible", (*IDENTITY[:2], 102, *IDENTITY[3:]))
+    stable = ("eligible", IDENTITY)
+    snapshot.side_effect = [changed] if stage == "before" else [stable, stable, changed]
     result = media_capture.capture_screen(auth_token=preview["auth_token"])
-    assert "changed" in result["error"] and list(root.iterdir()) == []
+    assert result["status"] == "window_identity_changed" and list(root.iterdir()) == []
     assert len(commands) == (stage == "after")
     if commands:
         assert not Path(commands[0][-1]).parent.exists()
@@ -74,8 +77,8 @@ def test_permission_denied_uncertain_and_broad_modes_do_not_capture(capture_fixt
     assert media_capture.prepare_screen_capture()["status"] == "permission_denied"
     snapshot.assert_not_called()
     permission.return_value = {"granted": True}
-    snapshot.return_value = None
-    assert "couldn’t verify" in media_capture.prepare_screen_capture()["error"]
+    snapshot.return_value = ("privacy_blocked", None)
+    assert media_capture.prepare_screen_capture()["status"] == "privacy_blocked"
     for mode in ("fullscreen", "region"):
         grant = media_capture.issue_single_use_capture_authorization(mode, geometry=(0, 0, 1, 1))
         assert media_capture.capture_screen(mode, auth_token=grant.nonce, region=(0, 0, 1, 1))["status"] == "unsupported"
@@ -169,17 +172,23 @@ def test_window_identity_requires_system_app_native_identity_and_clear_metadata(
     inspect = Mock(return_value=metadata)
     monkeypatch.setattr(desktop_context, "get_desktop_context", inspect)
     monkeypatch.setattr(media_capture, "os", SimpleNamespace(getenv=lambda key: None))
-    assert media_capture._capture_window_identity() == IDENTITY
+    assert media_capture._inspect_capture_window() == ("eligible", IDENTITY)
     inspect.assert_called_once_with(native_only=True)
     metadata.contains_sensitive_content = True
-    assert media_capture._capture_window_identity() is None
+    assert media_capture._inspect_capture_window() == ("privacy_blocked", None)
     metadata.contains_sensitive_content = False
     metadata.frontmost_bundle_path = "/Applications/Unreviewed.app"
-    assert media_capture._inspect_capture_window() == ("calculator_not_frontmost", None)
+    assert media_capture._inspect_capture_window() == ("calculator_identity_unverified", None)
     metadata.frontmost_bundle_path = "/System/Applications/Calculator.app"
     metadata.visible_windows.insert(0, SimpleNamespace(owner_pid=99))
-    assert media_capture._inspect_capture_window() == ("ambiguous_or_obscured_window", None)
+    assert media_capture._inspect_capture_window() == ("calculator_window_not_topmost", None)
     metadata.visible_windows.pop(0)
+    metadata.visible_windows.append(SimpleNamespace(owner_pid=100))
+    assert media_capture._inspect_capture_window() == ("multiple_calculator_windows", None)
+    metadata.visible_windows.pop()
+    metadata.is_minimized = True
+    assert media_capture._inspect_capture_window() == ("calculator_window_missing", None)
+    metadata.is_minimized = False
     window.title = ""
     assert media_capture._inspect_capture_window() == ("window_title_unavailable", None)
     window.title = "Calculator"
@@ -224,14 +233,14 @@ def test_native_metadata_parser_does_not_log_malformed_private_output(monkeypatc
     run = Mock(return_value=SimpleNamespace(returncode=0, stdout='malformed private fixture'))
     monkeypatch.setattr(desktop_context.subprocess, "run", run)
     assert desktop_context.get_desktop_context(native_only=True).status == "failed"
-    assert run.call_args.args[0][-1] == "--capture-inspection"
+    assert run.call_args.args[0][-2] == "--capture-inspection"
     assert "malformed private fixture" not in caplog.text
     run.return_value.stdout = '{"status":"helper_permission_unavailable"}'
     assert desktop_context.get_desktop_context(native_only=True).status == "helper_permission_unavailable"
     run.return_value.stdout = '{"status":"success"}'
     assert desktop_context.get_desktop_context(native_only=True).status == "helper_outdated"
-    run.return_value.stdout = """{
-        "status": "success", "capture_inspection_version": 1,
+    payload = json.loads("""{
+        "status": "success", "capture_inspection_version": 2,
         "frontmost_bundle_id": "com.apple.calculator",
         "frontmost_bundle_path": "/System/Applications/Calculator.app",
         "frontmost_app_name": "Calculator", "frontmost_pid": 100,
@@ -239,9 +248,17 @@ def test_native_metadata_parser_does_not_log_malformed_private_output(monkeypatc
             {"owner_pid": 100, "window_id": 101, "title": "Calculator",
              "x": 1, "y": 2, "width": 200, "height": 300, "layer": 0, "is_on_screen": true}
         ]
-    }"""
+    }""")
     monkeypatch.setattr(media_capture, "os", SimpleNamespace(getenv=lambda _: None))
+    nonces = iter(("first", "second", "third"))
+    monkeypatch.setattr(desktop_context.secrets, "token_hex", lambda _: next(nonces))
+    payload["capture_inspection_nonce"] = "first"
+    run.return_value.stdout = json.dumps(payload)
     assert media_capture._inspect_capture_window() == ("eligible", IDENTITY)
+    assert media_capture._inspect_capture_window() == ("stale_metadata", None)
+    assert run.call_args.args[0][-1] == "second"
+    run.return_value.stdout = '{"status":"foreground_changed"}'
+    assert media_capture._inspect_capture_window() == ("foreground_changed", None)
 
 
 def test_spoken_cancellation_revokes_capture(capture_fixture):
@@ -303,5 +320,19 @@ def test_expired_voice_confirmation_revokes_capture_grant(capture_fixture):
     voice.pending_action["expires"] = 0
     result = core.process_turn(f"yes {voice.pending_action['code']}", voice)
     assert "expired" in result.response and result.effects.clear_pending
+    assert media_capture.get_active_capture_authorization() is None
+    assert commands == [] and list(output.iterdir()) == []
+
+
+def test_changed_foreground_on_confirmation_requires_a_fresh_request(capture_fixture):
+    output, _, snapshot, commands = capture_fixture
+    core = get_core()
+    voice = SessionContext(input_source="voice", mic_active=True)
+    voice.pending_action = core.process_turn("Friday, take a screenshot", voice).effects.set_pending
+    snapshot.return_value = ("foreground_changed", None)
+    refused = core.process_turn(f"yes {voice.pending_action['code']}", voice)
+    assert "[confirmation: foreground_changed]" in refused.response
+    assert refused.effects.clear_pending and refused.effects.local_only
+    assert not refused.effects.public_speech and refused.model_request is None
     assert media_capture.get_active_capture_authorization() is None
     assert commands == [] and list(output.iterdir()) == []

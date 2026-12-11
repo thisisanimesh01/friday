@@ -436,6 +436,38 @@ def _capture_filename(name: str | None) -> str | None:
     return None
 
 
+_CAPTURE_REFUSALS = {
+    "isolation_enabled": "Live capture is unavailable in this isolated session.",
+    "helper_missing": "Build the Calculator metadata helper before requesting another screenshot.",
+    "helper_outdated": "Rebuild the Calculator metadata helper, then request a fresh screenshot.",
+    "helper_permission_unavailable": "The Calculator metadata helper could not verify Screen Recording permission.",
+    "metadata_unavailable": "macOS did not provide usable Calculator window metadata.",
+    "stale_metadata": "The Calculator metadata response did not match the current check.",
+    "foreground_changed": "The foreground application changed during the window check.",
+    "privacy_blocked": "The privacy check refused this capture.",
+    "calculator_not_frontmost": "Calculator is not the foreground application.",
+    "calculator_identity_unverified": "The foreground Calculator process could not be verified.",
+    "calculator_window_missing": "No visible standard Calculator window was found.",
+    "multiple_calculator_windows": "More than one standard Calculator window is visible.",
+    "calculator_window_not_topmost": "The Calculator window is not the topmost standard window.",
+    "window_title_unavailable": "macOS did not provide a verifiable Calculator window title.",
+    "unsupported_window_title": "The Calculator window is not a supported standard window.",
+    "invalid_window_metadata": "The Calculator window identity or bounds could not be verified.",
+    "window_identity_changed": "The reviewed Calculator window changed.",
+}
+
+
+def _capture_refusal(reason: str, stage: str) -> dict[str, str]:
+    message = _CAPTURE_REFUSALS[reason]
+    guidance = (
+        "Bring the cleared Calculator window to the front and request a fresh screenshot."
+        if reason in {"foreground_changed", "calculator_not_frontmost", "calculator_window_not_topmost",
+                      "calculator_window_missing", "multiple_calculator_windows", "window_identity_changed"}
+        else "No screenshot was saved."
+    )
+    return {"status": reason, "error": f"[{stage}: {reason}] {message}", "guidance": guidance}
+
+
 def _inspect_capture_window() -> tuple[str, tuple | None]:
     """Return only a fixed decision code and the internal approved identity."""
     from friday.macos.desktop_context import get_desktop_context
@@ -444,22 +476,25 @@ def _inspect_capture_window() -> tuple[str, tuple | None]:
         return "isolation_enabled", None
     try:
         snapshot = get_desktop_context(native_only=True)
-        if snapshot.status in {"helper_missing", "helper_outdated", "helper_permission_unavailable"}:
+        if snapshot.status in {"helper_missing", "helper_outdated", "helper_permission_unavailable",
+                                "stale_metadata", "foreground_changed"}:
             return snapshot.status, None
         if snapshot.status != "success":
             return "metadata_unavailable", None
         if snapshot.contains_sensitive_content:
             return "privacy_blocked", None
-        if (
-            snapshot.frontmost_bundle_id != "com.apple.calculator"
-            or snapshot.frontmost_bundle_path != "/System/Applications/Calculator.app"
-            or snapshot.frontmost_pid <= 0
-        ):
+        if snapshot.frontmost_bundle_id != "com.apple.calculator":
             return "calculator_not_frontmost", None
+        if snapshot.frontmost_bundle_path != "/System/Applications/Calculator.app" or snapshot.frontmost_pid <= 0:
+            return "calculator_identity_unverified", None
         windows = snapshot.visible_windows
         candidates = [window for window in windows if window.owner_pid == snapshot.frontmost_pid]
-        if snapshot.is_minimized or len(candidates) != 1 or windows[0] is not candidates[0]:
-            return "ambiguous_or_obscured_window", None
+        if snapshot.is_minimized or not candidates:
+            return "calculator_window_missing", None
+        if len(candidates) != 1:
+            return "multiple_calculator_windows", None
+        if windows[0] is not candidates[0]:
+            return "calculator_window_not_topmost", None
         window = candidates[0]
         if window.is_protected_or_sensitive:
             return "privacy_blocked", None
@@ -482,16 +517,28 @@ def _inspect_capture_window() -> tuple[str, tuple | None]:
         return "metadata_unavailable", None
 
 
-def _capture_window_identity() -> tuple | None:
-    return _inspect_capture_window()[1]
+def _capture_permission_failure() -> dict | None:
+    permission = check_screen_recording_permission()
+    if permission["granted"]:
+        return None
+    status = "permission_" + permission["status"]
+    return {"status": status, "error": f"[{status}] {permission['error']}",
+            "guidance": permission.get("guidance")}
 
 
 def diagnose_screen_capture() -> str:
     """Inspect the capture gate without reading pixels or emitting window metadata."""
-    permission = check_screen_recording_permission()
-    if not permission["granted"]:
-        return "permission_" + permission["status"]
-    return _inspect_capture_window()[0]
+    failure = _capture_permission_failure()
+    return failure["status"] if failure else _inspect_capture_window()[0]
+
+
+def _recheck_capture_window(approved: tuple | None, stage: str) -> dict | None:
+    if approved is None:
+        return _capture_refusal("window_identity_changed", stage)
+    reason, current = _inspect_capture_window()
+    if current != approved:
+        return _capture_refusal(reason if current is None else "window_identity_changed", stage)
+    return None
 
 
 def prepare_screen_capture(
@@ -503,13 +550,11 @@ def prepare_screen_capture(
         return {"error": "Full-screen, region and named-window capture are unavailable. Use the active Calculator window."}
     if _capture_filename(output_filename) is None:
         return {"error": "Use a simple PNG filename inside the screenshots folder."}
-    permission = check_screen_recording_permission()
-    if not permission["granted"]:
-        return {"status": "permission_" + permission["status"],
-                "error": permission["error"], "guidance": permission.get("guidance")}
-    identity = _capture_window_identity()
+    if failure := _capture_permission_failure():
+        return failure
+    reason, identity = _inspect_capture_window()
     if identity is None:
-        return {"error": "I couldn’t verify a supported window or rule out sensitive content. Show the standard Calculator window."}
+        return _capture_refusal(reason, "review")
     grant = issue_single_use_capture_authorization(mode, window_identity=identity, output_filename=output_filename)
     return {"status": "confirmation_required", "auth_token": grant.nonce}
 
@@ -557,12 +602,10 @@ def capture_screen(
         identity = grant.window_identity
     if clean_mode != "window" or display_index != 1 or region is not None or target_window is not None:
         return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
-    permission = check_screen_recording_permission()
-    if not permission["granted"]:
-        return {"status": "permission_" + permission["status"],
-                "error": permission["error"], "guidance": permission.get("guidance")}
-    if identity is None or _capture_window_identity() != identity:
-        return {"error": "The approved window or privacy state changed. Request a new capture."}
+    if failure := _capture_permission_failure():
+        return failure
+    if failure := _recheck_capture_window(identity, "confirmation"):
+        return failure
 
     root = privacy_guard.WORKSPACE_ROOT
     try:
@@ -577,15 +620,15 @@ def capture_screen(
                 return {"error": "A screenshot with that name already exists."}
             with tempfile.TemporaryDirectory(prefix="friday-capture-") as scratch:
                 image_path = Path(scratch) / "capture.png"
-                if _capture_window_identity() != identity:
-                    return {"error": "The approved window changed before capture."}
+                if failure := _recheck_capture_window(identity, "before_capture"):
+                    return failure
                 command = ["/usr/sbin/screencapture", "-x", "-o", "-a", "-t", "png",
                            "-l", str(identity[2]), str(image_path)]
                 result = subprocess.run(command, capture_output=True, timeout=10, check=False)
                 if result.returncode != 0:
                     return {"error": "macOS could not capture the approved window."}
-                if _capture_window_identity() != identity:
-                    return {"error": "The approved window changed during capture. No screenshot was saved."}
+                if failure := _recheck_capture_window(identity, "after_capture"):
+                    return failure
                 if not image_path.is_file() or not 0 < image_path.stat().st_size <= 1024 * 1024:
                     return {"error": "The image was empty or exceeded the screenshot size limit."}
                 valid_png, _ = validate_and_strip_png(image_path)

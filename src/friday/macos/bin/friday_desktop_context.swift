@@ -28,6 +28,7 @@ struct ScreenInfo: Codable {
 
 struct DesktopContext: Codable {
     let capture_inspection_version: Int?
+    let capture_inspection_nonce: String?
     let status: String
     let frontmost_app_name: String
     let frontmost_bundle_id: String
@@ -43,7 +44,15 @@ struct DesktopContext: Codable {
     let timestamp_utc: String
 }
 
-let captureInspection = CommandLine.arguments.contains("--capture-inspection")
+let captureArgument = CommandLine.arguments.firstIndex(of: "--capture-inspection")
+let captureInspection = captureArgument != nil
+let captureNonce = captureArgument.flatMap { index in
+    CommandLine.arguments.dropFirst(index + 1).first
+}
+if captureInspection && captureNonce == nil {
+    print("{\"status\":\"failed\"}")
+    exit(0)
+}
 if captureInspection && !CGPreflightScreenCaptureAccess() {
     print("{\"status\":\"helper_permission_unavailable\"}")
     exit(0)
@@ -150,6 +159,18 @@ if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDeskto
     captureMetadataComplete = false
 }
 
+// Reject a foreground change across the Quartz query. The two APIs do not
+// provide a single atomic snapshot.
+if captureInspection {
+    let current = NSWorkspace.shared.frontmostApplication
+    if current?.processIdentifier != frontApp?.processIdentifier ||
+        current?.bundleIdentifier != frontApp?.bundleIdentifier ||
+        current?.bundleURL != frontApp?.bundleURL {
+        print("{\"status\":\"foreground_changed\"}")
+        exit(0)
+    }
+}
+
 // 4. Fallback Active Window Title using AppleScript if Quartz window title is empty
 if !captureInspection && activeWinTitle.isEmpty && !frontName.isEmpty {
     let scriptSrc = "tell application \"System Events\" to tell process \"\(frontName)\" to get name of front window"
@@ -166,7 +187,8 @@ let formatter = ISO8601DateFormatter()
 let timestamp = formatter.string(from: Date())
 
 let ctx = DesktopContext(
-    capture_inspection_version: captureInspection ? 1 : nil,
+    capture_inspection_version: captureInspection ? 2 : nil,
+    capture_inspection_nonce: captureNonce,
     status: captureMetadataComplete ? "success" : "failed",
     frontmost_app_name: frontName,
     frontmost_bundle_id: frontBundle,
