@@ -1125,10 +1125,22 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         "stt_processing_duration_ms": (time.perf_counter() - started) * 1000,
                     }
 
+                from friday.macos.router import (
+                    desktop_read_action,
+                    is_explicit_screenshot_request,
+                    is_screenshot_confirmation_attempt,
+                )
+
+                raw_transcript = (getattr(res, "raw_text", None) or res.text).strip()
+                capture_confirmation = (
+                    pending_action is not None and pending_action["type"] == "screen_capture"
+                ) or (
+                    pending_action is None and is_screenshot_confirmation_attempt(raw_transcript)
+                )
                 if mic_detector.endpoint_reason == "limit":
                     recovering = True
                     recovery_silence = 0
-                    if res.text.strip():
+                    if res.text.strip() and not capture_confirmation:
                         print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
                     continue
@@ -1149,7 +1161,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     # The STT engine handles auto-detection per utterance.
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
-                    print(f"{CYAN}admin (voice):{RESET} {sanitize_terminal_text(transcribed)}", flush=True)
+                    shown = "[screenshot confirmation]" if capture_confirmation else sanitize_terminal_text(transcribed)
+                    print(f"{CYAN}admin (voice):{RESET} {shown}", flush=True)
                     lifecycle.transition(AudioState.THINKING)
                     lifecycle.reset_recovery()
                     from friday.audio.stt import is_safe_to_execute
@@ -1158,13 +1171,19 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print("[Please repeat the full request or type it.]", flush=True)
                         continue
                     input_source = "voice"
-                    if pending_action is not None:
-                        return (getattr(res, "raw_text", None) or transcribed).strip()
-                    from friday.macos.router import desktop_read_action
-
+                    if pending_action is not None or capture_confirmation:
+                        return raw_transcript
                     if desktop_read_action(transcribed):
                         return transcribed
+                    if is_explicit_screenshot_request(raw_transcript):
+                        return raw_transcript
+                    if is_explicit_screenshot_request(transcribed):
+                        print("[Please repeat the full screenshot request or type it.]", flush=True)
+                        continue
                     interpreted = repair_spoken_conversation(transcribed)
+                    if is_explicit_screenshot_request(interpreted):
+                        print("[Please repeat the full screenshot request or type it.]", flush=True)
+                        continue
                     if interpreted != transcribed:
                         print(f"[Interpreted: {sanitize_terminal_text(interpreted)}]", flush=True)
                     return interpreted

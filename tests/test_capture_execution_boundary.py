@@ -255,3 +255,53 @@ def test_spoken_cancellation_revokes_capture(capture_fixture):
     voice.pending_action = None
     core.process_turn(f"yes proceed {code}", voice)
     assert commands == [] and list(output.iterdir()) == []
+
+
+@pytest.mark.parametrize("spoken", [
+    "Yes, {code}.", "yes proceed {code}", "haan kar do {code}",
+    "हाँ, कर दो {code}।", "yes {devanagari}", "yes {digit_words}",
+])
+def test_exact_spoken_confirmation_normalizes_digits(capture_fixture, spoken):
+    output, _, _, commands = capture_fixture
+    core = get_core()
+    voice = SessionContext(input_source="voice", mic_active=True)
+    voice.pending_action = core.process_turn("Friday, screenshot ले लो", voice).effects.set_pending
+    # Canonical code with leading zeroes to exercise spoken digit normalization.
+    voice.pending_action["code"] = code = "01234567"
+    phrase = spoken.format(
+        code=code, devanagari="०१२३४५६७", digit_words="zero one two three four five six seven",
+    )
+    result = core.process_turn(phrase, voice)
+    assert result.effects.clear_pending
+    assert result.effects.local_only and result.model_request is None
+    assert len(commands) == len(list(output.iterdir())) == 1
+    assert code not in result.effects.public_speech
+    voice.pending_action = None
+    replay = core.process_turn(phrase, voice)
+    assert "request a new screenshot" in replay.response and replay.model_request is None
+    assert len(commands) == 1
+
+
+@pytest.mark.parametrize("phrase", ["yes", "yes 01234568", "yes {code} maybe", "say yes {code}", "yes 0123"])
+def test_incomplete_incorrect_or_ambiguous_confirmation_cannot_capture(capture_fixture, phrase):
+    output, _, _, commands = capture_fixture
+    voice = SessionContext(input_source="voice", mic_active=True)
+    core = get_core()
+    voice.pending_action = core.process_turn("Friday, take a screenshot", voice).effects.set_pending
+    voice.pending_action["code"] = "01234567"
+    rejected = core.process_turn(phrase.format(code=voice.pending_action["code"]), voice)
+    assert rejected.effects.local_only and not rejected.effects.clear_pending
+    assert rejected.model_request is None and not rejected.effects.public_speech
+    assert commands == [] and list(output.iterdir()) == []
+
+
+def test_expired_voice_confirmation_revokes_capture_grant(capture_fixture):
+    output, _, _, commands = capture_fixture
+    voice = SessionContext(input_source="voice", mic_active=True)
+    core = get_core()
+    voice.pending_action = core.process_turn("Friday, take a screenshot", voice).effects.set_pending
+    voice.pending_action["expires"] = 0
+    result = core.process_turn(f"yes {voice.pending_action['code']}", voice)
+    assert "expired" in result.response and result.effects.clear_pending
+    assert media_capture.get_active_capture_authorization() is None
+    assert commands == [] and list(output.iterdir()) == []

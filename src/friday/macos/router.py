@@ -878,6 +878,43 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
     )
 
 
+_SCREENSHOT_APPROVAL = re.compile(
+    r"(?:yes(?:(?:\s*,\s*|\s+)proceed)?|(?:haan|हाँ|हां)\s*,?\s+(?:kar\s+do|कर\s+दो))"
+    r"(?:(?:\s*,\s*|\s+)(.+))?"
+)
+_SPOKEN_DIGITS = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def screenshot_approval_suffix(text: str) -> str | None:
+    """Match the exact approval phrase and return its optional code text."""
+    cleaned = unicodedata.normalize("NFC", text).casefold().strip().rstrip(".!?।").strip()
+    match = _SCREENSHOT_APPROVAL.fullmatch(cleaned)
+    return (match[1] or "") if match else None
+
+
+def is_screenshot_confirmation_attempt(text: str) -> bool:
+    suffix = screenshot_approval_suffix(text)
+    if not suffix:
+        return False
+    parts = suffix.translate(_DEVANAGARI_DIGITS).split()
+    return any(re.search(r"[0-9]", part) or part in _SPOKEN_DIGITS for part in parts)
+
+
+def normalize_screenshot_code(text: str) -> str:
+    """Accept digit groups or individual digit words, preserving leading zeroes."""
+    chunks = []
+    for part in text.translate(_DEVANAGARI_DIGITS).split():
+        if re.fullmatch(r"[0-9]{1,8}", part):
+            chunks.append(part)
+        elif part in _SPOKEN_DIGITS:
+            chunks.append(_SPOKEN_DIGITS[part])
+        else:
+            return ""
+    code = "".join(chunks)
+    return code if len(code) == 8 else ""
+
+
 def is_explicit_screenshot_request(text: str) -> bool:
     text = " ".join(strip_friday_address(text).casefold().rstrip(".?!।").split())
     return bool(re.fullmatch(

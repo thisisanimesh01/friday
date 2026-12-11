@@ -180,6 +180,9 @@ class CognitiveCore:
             desktop_read_action,
             format_resource_result,
             is_explicit_screenshot_request,
+            is_screenshot_confirmation_attempt,
+            normalize_screenshot_code,
+            screenshot_approval_suffix,
             strip_friday_address,
         )
 
@@ -200,6 +203,46 @@ class CognitiveCore:
                 if reasoning.is_answerable:
                     return respond(reasoning.answer)
             return request_model(self._model_request(user_input, history))
+
+        if pending and pending["type"] == "screen_capture":
+            from friday.macos.media_capture import revoke_capture_authorization
+
+            effects.local_only = True
+            effects.clear_last_input = True
+            effects.clear_pending = True
+            normalized = lower_input.rstrip(".!?।").strip()
+            if normalized in {"cancel", "no", "stop the capture", "cancel screenshot",
+                              "रद्द करो", "नहीं", "cancel karo"}:
+                revoke_capture_authorization()
+                return respond("I cancelled the screenshot request. No file was created.")
+            if time.monotonic() >= pending["expires"]:
+                revoke_capture_authorization()
+                return respond("The screenshot request expired. Please request a new screenshot.")
+
+            suffix = screenshot_approval_suffix(user_input)
+            voice = session.input_source == "voice"
+            if voice:
+                code = normalize_screenshot_code(suffix or "")
+                if not code or code != pending["code"]:
+                    effects.clear_pending = False
+                    if code:
+                        return respond("That code doesn't match. Say yes followed by the current code, or say cancel.")
+                    return respond("I need a clear yes followed by the entire code shown on screen, or you can say cancel.")
+            elif normalized not in {"yes", "yes proceed", "yes, proceed"}:
+                effects.clear_pending = False
+                return respond("Type yes to confirm the screenshot, or type cancel.")
+
+            result = _app.default_registry.execute(
+                "capture_screen", confirmed=True, dry_run=dry_run, **pending["args"],
+            )
+            if result.success and not dry_run:
+                effects.public_speech = "I saved one screenshot in your workspace."
+            return respond(_app.format_action_result(result))
+
+        if pending is None and is_screenshot_confirmation_attempt(user_input):
+            effects.local_only = True
+            effects.clear_last_input = True
+            return respond("There's no screenshot request waiting for confirmation. Please request a new screenshot.")
 
         # Deterministic voice-mode commands.
         if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
@@ -305,29 +348,6 @@ class CognitiveCore:
                     "workflow_followup", token=token, instruction=user_input, dry_run=dry_run,
                 )
                 return review_workflow(result, language=language)
-            if pending["type"] == "screen_capture":
-                from friday.macos.media_capture import revoke_capture_authorization
-
-                effects.local_only = True
-                effects.clear_last_input = True
-                normalized = re.sub(r"\s*,\s*", " ", lower_input.rstrip(".!?।").strip())
-                voice = session.input_source == "voice"
-                approved = (
-                    normalized in {f"yes proceed {pending['code']}", f"haan kar do {pending['code']}"}
-                    if voice else normalized in {"yes", "yes proceed"}
-                )
-                if not approved:
-                    revoke_capture_authorization()
-                    return respond("I cancelled the screenshot request.")
-                if time.monotonic() >= pending["expires"]:
-                    revoke_capture_authorization()
-                    return respond("The screenshot request expired. Please request a new screenshot.")
-                result = _app.default_registry.execute(
-                    "capture_screen", confirmed=True, dry_run=dry_run, **pending["args"],
-                )
-                if result.success and not dry_run:
-                    effects.public_speech = "I saved one screenshot in your workspace."
-                return respond(_app.format_action_result(result))
             if session.input_source == "voice" and _app.confirm_action(user_input):
                 effects.clear_pending = False
                 effects.local_only = True
@@ -388,7 +408,7 @@ class CognitiveCore:
                 }
                 if mic_active or session.mic_active:
                     effects.public_speech = "Confirm on screen to save one screenshot."
-                    answer += f" Say yes proceed followed by {code}, or type yes if the window can stay in focus."
+                    answer += f" Say yes followed by {code}, or type yes if the window can stay in focus."
             return respond(answer)
 
         if read_action:

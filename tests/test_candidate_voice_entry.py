@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
+SCREEN_ACTIVATIONS = {"screen-english", "screen-hindi", "screen-hinglish", "screen-cancel", "screen-unclear"}
 
-@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"])
+
+@pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval", *sorted(SCREEN_ACTIVATIONS)])
 def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activation, local_voice_providers):
     root = Path(__file__).resolve().parents[1]
     env = {
@@ -20,7 +22,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         "FRIDAY_MODE": "offline",
         "FRIDAY_MEMORY_ENABLED": "false",
         "FRIDAY_SYNTHETIC_ACTIVATION": activation,
-        **({"FRIDAY_LANGUAGE_MODE": "multilingual"} if activation in {"desktop-read", "workflow-approval"} else {}),
+        **({"FRIDAY_LANGUAGE_MODE": "multilingual"} if activation in {"desktop-read", "workflow-approval"} | SCREEN_ACTIVATIONS else {}),
     }
     with subprocess.Popen(
         [sys.executable, __file__, str(root / "main.py")],
@@ -30,7 +32,12 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         assert child.stdout and child.stdin
         observed = bytearray()
         deadline = time.monotonic() + 8
-        target_capture = b"CAPTURE 3 OPEN" if activation in {"unclear-greeting", "workflow-approval"} else b"CAPTURE 2 OPEN"
+        if activation == "screen-unclear":
+            target_capture = b"CAPTURE 4 OPEN"
+        elif activation in {"unclear-greeting", "workflow-approval"} | SCREEN_ACTIVATIONS:
+            target_capture = b"CAPTURE 3 OPEN"
+        else:
+            target_capture = b"CAPTURE 2 OPEN"
         while target_capture not in observed and time.monotonic() < deadline:
             if select.select([child.stdout], [], [], 0.1)[0]:
                 chunk = os.read(child.stdout.fileno(), 4096)
@@ -50,6 +57,27 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
             raise
         output = (observed + remainder).decode()
         assert child.returncode == 0, output
+        if activation in SCREEN_ACTIVATIONS:
+            import re
+
+            code = re.search(r"Say yes followed by ([0-9]{8})", output)[1]
+            assert output.count(code) == 1, output
+            assert "PLAYED Confirm on screen to save one screenshot." in output
+            assert output.index("CAPTURE 1 CLOSED") < output.index("PLAYED Confirm on screen")
+            assert output.index("PLAYED Confirm on screen") < output.index("CAPTURE 2 OPEN")
+            files = list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))
+            if activation == "screen-cancel":
+                assert "I cancelled the screenshot request. No file was created." in output
+                assert not files
+            else:
+                assert len(files) == 1
+                played = [line for line in output.splitlines() if line.startswith("PLAYED")]
+                assert all(".png" not in line and code not in line for line in played)
+                assert "PLAYED I saved one screenshot in your workspace." in output
+            if activation == "screen-unclear":
+                assert "could you repeat it" in output
+                assert output.index("CAPTURE 3 CLOSED") < output.index("PLAYED I saved one screenshot")
+            return
         if activation == "workflow-approval":
             assert output.count("REGISTERED APP ACTION") == 1
             assert output.count("REGISTERED VOLUME ACTION") == 1
@@ -129,7 +157,7 @@ def _run_synthetic_launcher(main_path):
             print(f"\nCAPTURE {captures} OPEN", flush=True)
 
             def produce():
-                multilingual = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] in {"desktop-read", "workflow-approval"}
+                multilingual = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] in {"desktop-read", "workflow-approval"} | SCREEN_ACTIVATIONS
                 samples = [200] * 10 + [3500] * 20 + [0] * (120 if multilingual else 45)
                 overflow_at = -1
                 if os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] == "overflow":
@@ -142,7 +170,11 @@ def _run_synthetic_launcher(main_path):
                     status = SimpleNamespace(input_overflow=index == overflow_at)
                     self.callback(SimpleNamespace(tobytes=lambda: frame), 320, None, status)
 
-            repeat = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] in {"unclear-greeting", "workflow-approval"} and captures == 2
+            activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
+            repeat = (
+                (activation in {"unclear-greeting", "workflow-approval"} | SCREEN_ACTIVATIONS and captures == 2)
+                or (activation == "screen-unclear" and captures == 3)
+            )
             self.worker = threading.Thread(target=produce if captures == 1 or repeat else lambda: None)
             self.worker.start()
             return self
@@ -155,6 +187,9 @@ def _run_synthetic_launcher(main_path):
             print(f"\nCAPTURE {captures} CLOSED", flush=True)
 
     class SyntheticSpeech:
+        def is_available(self):
+            return True
+
         def speak(self, text):
             assert not captured
             print(f"\nPLAYED {text}", flush=True)
@@ -174,6 +209,21 @@ def _run_synthetic_launcher(main_path):
             if os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] == "workflow" else "Explain a rainbow."
         )
         activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
+        if activation in SCREEN_ACTIVATIONS:
+            if captures == 1:
+                text = {
+                    "screen-hindi": "फ्राइडे स्क्रीनशॉट लो।", "screen-hinglish": "Friday, screenshot ले लो",
+                }.get(activation, "Friday, take a screenshot.")
+            elif activation == "screen-cancel":
+                text = "cancel"
+            elif activation == "screen-unclear" and captures == 2:
+                return stt.TranscriptionResult(f"yes {review_code}", "en", 1.1, confidence=0.2, error="low_confidence")
+            elif activation == "screen-hindi":
+                text = "हाँ कर दो " + review_code.translate(str.maketrans("0123456789", "०१२३४५६७८९"))
+            elif activation == "screen-hinglish":
+                text = "haan kar do " + review_code
+            else:
+                text = "yes " + review_code
         if activation == "desktop-read":
             text = "Friday, get volume."
         if activation == "workflow-approval":
@@ -218,8 +268,8 @@ def _run_synthetic_launcher(main_path):
 
     wake_word.WakeWordEngine = SyntheticWakeDetector
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
-    sys.argv = [main_path, "m" if activation in {"overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"} else activation, "--mode", "offline", "--no-memory"]
-    if activation in {"desktop-read", "workflow-approval"}:
+    sys.argv = [main_path, "m" if activation in {"overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"} | SCREEN_ACTIVATIONS else activation, "--mode", "offline", "--no-memory"]
+    if activation in {"desktop-read", "workflow-approval"} | SCREEN_ACTIVATIONS:
         from friday import app, runtime_mode
         from friday.macos.registry import default_registry
 
@@ -231,7 +281,7 @@ def _run_synthetic_launcher(main_path):
         runtime_mode.start_connectivity_monitor = lambda: None
         runtime_mode.get_connectivity_status = lambda: "available"
         sys.argv[sys.argv.index("offline")] = "online"
-        if activation == "workflow-approval":
+        if activation == "workflow-approval" or activation in SCREEN_ACTIVATIONS:
             core = app.get_core()
             process_turn = core.process_turn
 
@@ -255,6 +305,24 @@ def _run_synthetic_launcher(main_path):
             core.process_turn = record_review
             default_registry.get("launch_app").handler = launch
             default_registry.get("set_volume").handler = set_volume
+        if activation in SCREEN_ACTIVATIONS:
+            os.environ["TTS_PROVIDER"] = "sarvam"
+            from friday.macos import media_capture
+            from friday.security import privacy_guard
+
+            real_run = subprocess.run
+            (privacy_guard.WORKSPACE_ROOT / "screenshots").mkdir(parents=True)
+            media_capture.check_screen_recording_permission = lambda: {"granted": True}
+            media_capture._capture_window_identity = lambda: ("com.apple.calculator", 100, 101, "Calculator")
+
+            def simulated_capture(command, *args, **kwargs):
+                if command[0] != "/usr/sbin/screencapture":
+                    return real_run(command, *args, **kwargs)
+                assert not captured and command[-3:-1] == ["-l", "101"]
+                media_capture.create_synthetic_test_png(Path(command[-1]))
+                return SimpleNamespace(returncode=0)
+
+            media_capture.subprocess.run = simulated_capture
     if activation == "workflow":
         sys.argv.append("--dry-run")
     runpy.run_path(main_path, run_name="__main__")
