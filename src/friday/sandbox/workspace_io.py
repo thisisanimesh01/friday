@@ -315,9 +315,26 @@ def _entries(directory: int, root: Path, budget: list, *, recursive: bool, depth
                 continue
 
 
+def review_new_directory(path: str, *, simulated: bool) -> tuple | None:
+    """Bind a prospective folder to its existing authorized parent."""
+    root = privacy_guard.WORKSPACE_ROOT
+    parts = _parts(path, root)
+    if not parts or Path(path).is_absolute() or str(Path(*parts)) != path:
+        raise ValueError("Use an exact relative workspace folder path.")
+    if simulated:
+        return None
+    with _directory(root, parts[:-1]) as directory:
+        info = os.fstat(directory)
+        try:
+            os.stat(parts[-1], dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return str(root), info.st_dev, info.st_ino
+        raise FileExistsError("The workflow folder already exists.")
+
+
 def operate(
     operation: str, path: str = ".", destination: str = "", content: str = "", query: str = "", *,
-    _expected: tuple | None = None,
+    _expected: tuple | None = None, expected_parent: tuple | None = None,
 ) -> dict:
     """Execute one specifically requested operation. Results stay local."""
     root = privacy_guard.WORKSPACE_ROOT
@@ -355,7 +372,17 @@ def operate(
         with _directory(root, parts[:-1]) as directory:
             name = parts[-1]
             if operation == "mkdir":
+                parent = os.fstat(directory)
+                if expected_parent is not None and expected_parent != (str(root), parent.st_dev, parent.st_ino):
+                    raise PermissionError("The reviewed folder parent changed.")
                 os.mkdir(name, mode=0o700, dir_fd=directory)
+                if expected_parent is not None:
+                    try:
+                        observed = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                        if not stat.S_ISDIR(observed.st_mode):
+                            raise OSError
+                    except OSError as exc:
+                        raise UnverifiedMutationError("The created folder could not be verified.") from exc
                 result["recoverable"] = False
             elif operation == "write":
                 if Path(name).suffix.casefold() not in _TEXT_TYPES:

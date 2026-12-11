@@ -1,29 +1,4 @@
-"""Multi-Step Desktop Workflows Engine for Milestone 6.5.
-
-Provides:
-1. WorkflowStep, WorkflowDefinition, WorkflowExecutionResult, and WorkflowStatus dataclasses.
-2. WorkflowEngine:
-   - Sequential execution of allowlisted ActionRegistry operations.
-   - Dynamic parameter substitution & step dependency handling.
-   - Bounded retries (max 2) on transient step failures.
-   - Step timeouts & overall workflow timeouts.
-   - Real-time cancellation checks ("Friday, stop the workflow").
-   - Safe rollback mechanism for reversible operations upon failure.
-   - High/Critical risk confirmation enforcement.
-   - Single-use camera/screenshot gate (cannot inherit blind capture authorization from saved workflows).
-3. Custom Workflow Management (CRUD):
-   - Confined strictly to ~/Desktop/friday workspace/workflows/
-   - Schema validation, preview, edit, delete, list.
-4. Built-in Configurable Workflows:
-   - developer_mode
-   - study_mode
-   - system_health_check
-   - python_project_setup
-   - morning_routine
-   - night_mode
-   - focus_mode
-   - workspace_organization
-"""
+"""Bounded workflow review and execution through the existing action registry."""
 
 from __future__ import annotations
 
@@ -31,16 +6,14 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from pathlib import Path
+from secrets import token_hex
 from typing import Any
 
 from friday.logger import get_logger
-from friday.security.privacy_guard import (
-    get_workspace_path,
-    validate_workspace_path,
-)
+from friday.security.privacy_guard import references_protected_location
 
 logger = get_logger("WorkflowEngine")
 
@@ -52,6 +25,7 @@ class WorkflowStatus(str, Enum):
     FAILED = "FAILED"
     STOPPED = "STOPPED"
     ROLLED_BACK = "ROLLED_BACK"
+    UNVERIFIED = "UNVERIFIED"
 
 
 @dataclass
@@ -140,7 +114,7 @@ _ACTIVE_WORKFLOW_NAME: str | None = None
 
 
 def request_workflow_stop() -> dict[str, Any]:
-    """Signals any currently active workflow to stop immediately."""
+    """Request a stop after the current action returns."""
     global _CANCELLATION_REQUESTED, _ACTIVE_WORKFLOW_NAME
     with _ACTIVE_WORKFLOW_LOCK:
         if _ACTIVE_WORKFLOW_NAME:
@@ -393,160 +367,43 @@ def get_builtin_workflows() -> dict[str, WorkflowDefinition]:
     }
 
 
-# ── Custom Workflows Storage (Confined to ~/Desktop/friday workspace/workflows/) ─────────────
-
-
-def get_workflows_dir() -> Path:
-    """Returns and ensures the workflow definitions directory in friday workspace."""
-    p = get_workspace_path("workflows")
-    p.mkdir(parents=True, exist_ok=True)
-    return p
-
-
+# Persisted definitions previously bypassed the registry trust boundary.
 def list_custom_workflows() -> list[WorkflowDefinition]:
-    """Lists all custom workflows defined in the workspace workflows directory."""
-    wdir = get_workflows_dir()
-    workflows = []
-    for f in wdir.glob("*.json"):
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-            wf = WorkflowDefinition.from_dict(data)
-            workflows.append(wf)
-        except Exception as e:
-            logger.warning(f"Failed to parse custom workflow '{f.name}': {e}")
-    return workflows
+    return []
 
 
 def get_workflow_by_id(wf_id: str) -> WorkflowDefinition | None:
-    """Retrieves a workflow by ID from built-ins or custom files."""
-    builtins = get_builtin_workflows()
-    if wf_id in builtins:
-        return builtins[wf_id]
-
-    wdir = get_workflows_dir()
-    filepath = wdir / f"{wf_id}.json"
-    if filepath.exists():
-        try:
-            data = json.loads(filepath.read_text(encoding="utf-8"))
-            return WorkflowDefinition.from_dict(data)
-        except Exception as e:
-            logger.error(f"Error loading workflow '{wf_id}': {e}")
-            return None
-    return None
+    return get_builtin_workflows().get(wf_id)
 
 
 def save_custom_workflow(wf_def: WorkflowDefinition) -> dict[str, Any]:
-    """Validates and saves a custom workflow definition inside friday workspace."""
-    # Ensure ID is safe
-    safe_id = re.sub(r"[^a-zA-Z0-9_\-]", "_", wf_def.id).lower()
-    if not safe_id:
-        return {"error": "Invalid workflow id."}
-
-    if not wf_def.steps:
-        return {"error": "Workflow must contain at least one step."}
-
-    for s in wf_def.steps:
-        if not s.action:
-            return {"error": f"Workflow step '{s.id}' missing action."}
-
-        # Prevent capture inheritance
-        if s.action in ("capture_screen", "capture_camera", "capture_photo", "capture_screenshot"):
-            return {
-                "error": f"Action '{s.action}' cannot be scheduled in automated workflows; single-use user authorization required."
-            }
-
-    wf_def.id = safe_id
-    wf_def.author = "user"
-    wf_def.is_builtin = False
-
-    try:
-        wdir = get_workflows_dir()
-        target = wdir / f"{safe_id}.json"
-        target.write_text(json.dumps(wf_def.to_dict(), indent=2), encoding="utf-8")
-        return {"status": "success", "id": safe_id, "path": str(target)}
-    except Exception as e:
-        return {"error": f"Failed to save workflow definition: {e}"}
+    return {"error": "Saving reusable workflows is unavailable. Review a fresh in-session plan."}
 
 
 def delete_custom_workflow(wf_id: str) -> dict[str, Any]:
-    """Deletes a custom workflow file from ~/Desktop/friday workspace/workflows/."""
-    builtins = get_builtin_workflows()
-    if wf_id in builtins:
-        return {"error": f"Cannot delete built-in workflow '{wf_id}'."}
-
-    try:
-        wdir = get_workflows_dir()
-        target = wdir / f"{wf_id}.json"
-        if target.exists():
-            target.unlink()
-            return {"status": "success", "id": wf_id, "message": f"Custom workflow '{wf_id}' deleted."}
-        return {"error": f"Workflow '{wf_id}' not found."}
-    except Exception as e:
-        return {"error": f"Failed to delete workflow: {e}"}
+    return {"error": "Deleting saved workflows is unavailable."}
 
 
-# ── Special Workspace Project Setup & Organize Helpers ───────────────────────
-
-
-def setup_project_workspace(project_name: str = "friday_prototype") -> dict[str, Any]:
-    """Sets up a structured Python project inside ~/Desktop/friday workspace/projects/."""
-    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", project_name)
-    try:
-        proj_dir = validate_workspace_path(f"projects/{safe_name}")
-        proj_dir.mkdir(parents=True, exist_ok=True)
-        (proj_dir / "src").mkdir(exist_ok=True)
-        (proj_dir / "tests").mkdir(exist_ok=True)
-
-        readme = proj_dir / "README.md"
-        if not readme.exists():
-            readme.write_text(f"# {safe_name}\n\nInitialized via FRIDAY multi-step workflow.\n", encoding="utf-8")
-
-        main_py = proj_dir / "src" / "main.py"
-        if not main_py.exists():
-            main_py.write_text('def main():\n    print("Hello from FRIDAY project!")\n\nif __name__ == "__main__":\n    main()\n', encoding="utf-8")
-
-        return {"status": "success", "project": safe_name, "path": str(proj_dir)}
-    except Exception as e:
-        return {"error": f"Failed to setup project workspace: {e}"}
-
-
-def cleanup_project_workspace(project_name: str = "friday_prototype") -> dict[str, Any]:
-    """Rollback action: removes created project template files."""
-    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", project_name)
-    try:
-        proj_dir = validate_workspace_path(f"projects/{safe_name}")
-        if proj_dir.exists():
-            import shutil
-            shutil.rmtree(proj_dir)
-            return {"status": "success", "message": f"Cleaned up project '{safe_name}'."}
-        return {"status": "noop"}
-    except Exception as e:
-        return {"error": str(e)}
-
-
-def organize_workspace_structure() -> dict[str, Any]:
-    """Ensures standard subdirectories exist inside ~/Desktop/friday workspace/."""
-    folders = ["reports", "workflows", "projects", "exports", "logs"]
-    created = []
-    for f in folders:
-        try:
-            p = get_workspace_path(f)
-            if not p.exists():
-                p.mkdir(parents=True, exist_ok=True)
-                created.append(f)
-            else:
-                created.append(f)
-        except Exception:
-            pass
-    return {"status": "success", "folders": created}
-
-
-# ── Sequential Execution Engine ──────────────────────────────────────────────
+MAX_STEPS = 5
+MAX_REVIEW_SECONDS = 45
+MAX_WORKFLOW_SECONDS = 30
+STEP_SECONDS = {"launch_app": 8, "set_volume": 9, "get_volume": 3, "workspace_mkdir": 2, "get_battery": 3}
+ACTIONS = frozenset({"launch_app", "set_volume", "get_volume", "workspace_mkdir", "get_battery"})
+READS = frozenset({"get_volume", "get_battery"})
+EXPECTED = {
+    "launch_app": "The requested bundle reports running.",
+    "set_volume": "The requested output volume is read back.",
+    "get_volume": "Current output volume is a valid percentage.",
+    "workspace_mkdir": "A new directory exists at the requested workspace path.",
+    "get_battery": "Current battery percentage is a valid reading.",
+}
 
 
 class WorkflowEngine:
     def __init__(self, registry: Any = None):
         self._registry = registry
+        self._plans: dict[str, tuple] = {}
+        self._review_lock = threading.Lock()
 
     @property
     def registry(self):
@@ -555,255 +412,255 @@ class WorkflowEngine:
             self._registry = default_registry
         return self._registry
 
-    def execute_workflow(
-        self,
-        workflow: WorkflowDefinition | str,
-        dry_run: bool = False,
-        confirmed: bool = False,
-    ) -> WorkflowExecutionResult:
-        """Executes a workflow sequentially with strict policy checks, cancellation, and rollback."""
+    def propose(self, objective: str, steps: list, *, dry_run: bool = False) -> dict:
+        """Treat textual or structured proposals as untrusted until reviewed."""
+        if type(objective) is not str or not 1 <= len(objective) <= 400 or not objective.isprintable():
+            return {"error": "Supply a concise workflow objective."}
+        if references_protected_location(objective):
+            return {"error": "Protected locations are permanently denied."}
+        if type(steps) is not list or not 1 <= len(steps) <= MAX_STEPS:
+            return {"error": f"Provide one to {MAX_STEPS} ordered steps."}
+        try:
+            canonical = json.dumps(steps, ensure_ascii=False, allow_nan=False)
+            if len(canonical) > 4000:
+                raise ValueError("Workflow exceeds the argument size limit.")
+            metadata = self._validate(json.loads(canonical), dry_run=dry_run)
+        except (ValueError, TypeError, OSError, RecursionError) as exc:
+            return {"error": str(exc) if type(exc) is ValueError else "Workflow validation failed."}
+        token = token_hex(12)
+        with self._review_lock:
+            now = time.monotonic()
+            self._plans = {k: plan for k, plan in self._plans.items() if plan[3] > now}
+            if len(self._plans) >= 20:
+                return {"error": "Too many plans are awaiting review."}
+            self._plans[token] = (objective, canonical, metadata, now + MAX_REVIEW_SECONDS, dry_run)
+        return self._preview(token, objective, canonical, metadata, dry_run)
+
+    def _validate(self, steps: list, *, dry_run: bool) -> list[tuple]:
+        from friday.macos.apps_windows import WORKFLOW_APP_BUNDLES
+        from friday.sandbox.workspace_io import review_new_directory
+
+        reviewed = {}
+        resources = set()
+        metadata = []
+        for step in steps:
+            if type(step) is not dict or set(step) != {"id", "action", "args", "depends_on"}:
+                raise ValueError("Each step needs an ID, an action, arguments and dependencies.")
+            step_id, action, args, dependencies = (step[key] for key in ("id", "action", "args", "depends_on"))
+            if type(step_id) is not str or not re.fullmatch(r"[a-z][a-z0-9_]{0,23}", step_id) or step_id in reviewed:
+                raise ValueError("Workflow step IDs must be unique and valid.")
+            if type(action) is not str or action not in ACTIONS:
+                raise ValueError("An action is unavailable in reviewed workflows.")
+            if type(dependencies) is not list or any(type(dep) is not str or dep not in reviewed for dep in dependencies):
+                raise ValueError("Dependencies must refer to earlier steps.")
+            if len(set(dependencies)) != len(dependencies) or type(args) is not dict:
+                raise ValueError("Invalid dependencies or arguments.")
+            if any(references_protected_location(value) for value in args.values() if type(value) is str):
+                raise ValueError("Protected locations are permanently denied.")
+            definition = self.registry.get(action)
+            if (
+                definition is None or definition.requires_confirmation or definition.requires_network
+                or definition.risk.value not in {"READ_ONLY", "LOW", "MEDIUM"}
+            ):
+                raise ValueError("The action's current policy is incompatible with a workflow.")
+            schema_args = dict(args)
+            if action == "set_volume" and type(args.get("level")) is dict:
+                reference = args["level"]
+                if (
+                    set(reference) != {"step", "field"} or reference["field"] != "volume"
+                    or type(reference["step"]) is not str or reference["step"] not in dependencies
+                    or reviewed.get(reference["step"]) != "get_volume"
+                ):
+                    raise ValueError("Only a dependent get_volume result may provide a volume level.")
+                schema_args["level"] = 0
+            bound = None
+            if action == "launch_app":
+                if args.get("bundle_id") not in WORKFLOW_APP_BUNDLES or set(args) != {"bundle_id"}:
+                    raise ValueError("Specify an exact supported application.")
+                schema_args["app_name"] = WORKFLOW_APP_BUNDLES[args["bundle_id"]]
+                bound = (args["bundle_id"], schema_args["app_name"])
+                resource = ("app", args["bundle_id"])
+            elif action == "workspace_mkdir":
+                if set(args) != {"path"} or type(args["path"]) is not str:
+                    raise ValueError("Specify an exact new workspace folder.")
+                bound = review_new_directory(args["path"], simulated=dry_run)
+                resource = ("directory", unicodedata.normalize("NFKC", args["path"]).casefold())
+            elif action == "set_volume":
+                resource = ("volume",)
+            else:
+                resource = None
+            if resource is not None:
+                if resource in resources:
+                    raise ValueError("Multiple steps change the same target.")
+                resources.add(resource)
+            valid, _ = definition.validate_args(schema_args)
+            if not valid:
+                raise ValueError("A workflow step has invalid or missing arguments.")
+            reviewed[step_id] = action
+            metadata.append((definition.risk.value, tuple(sorted(definition.required_permissions)), bound))
+        return metadata
+
+    @staticmethod
+    def _preview(token, objective, canonical, metadata, dry_run):
+        steps = json.loads(canonical)
+        for step, (risk, permissions, _) in zip(steps, metadata):
+            step.update(risk=risk, permissions=permissions, expected=EXPECTED[step["action"]], budget_seconds=STEP_SECONDS[step["action"]])
+        return {
+            "status": "PENDING", "workflow_id": token, "objective": objective,
+            "steps": steps, "requires_confirmation": True, "simulated": dry_run,
+            "expires_in_seconds": MAX_REVIEW_SECONDS, "timeout_seconds": MAX_WORKFLOW_SECONDS,
+            "failure_policy": "Stop on the first failed or unverified step. No retries or rollback.",
+        }
+
+    def followup(self, token: str, instruction: str) -> dict:
+        text = instruction.strip().casefold().rstrip(".?!")
+        with self._review_lock:
+            plan = self._plans.get(token)
+            if not plan or plan[3] <= time.monotonic():
+                return {"error": "The workflow review has expired."}
+            objective, canonical, metadata, _, dry_run = plan
+            if text in {"show me the plan again", "show the plan", "show plan"}:
+                preview = self._preview(token, objective, canonical, metadata, dry_run)
+                preview["expires_in_seconds"] = max(0, int(plan[3] - time.monotonic()))
+                return preview
+            del self._plans[token]
+        if text in {"cancel", "cancel this workflow", "cancel workflow", "no"}:
+            return {"status": "CANCELLED", "message": "Workflow review cancelled. No actions ran."}
+        from friday.macos.router import _settings_level
+
+        steps = json.loads(canonical)
+        change = re.fullmatch(r"change the volume in that plan to (.+?)(?:%| percent)?", text)
+        if change:
+            level = _settings_level(change[1])
+            for step in steps:
+                if step["action"] == "set_volume" and level is not None:
+                    step["args"]["level"] = level
+                    return self.propose(objective, steps, dry_run=dry_run)
+        if text == "remove the folder creation step":
+            candidates = [step for step in steps if step["action"] == "workspace_mkdir"]
+            if len(candidates) == 1 and len(steps) > 1:
+                removed = candidates[0]["id"]
+                steps.remove(candidates[0])
+                for step in steps:
+                    step["depends_on"] = [dep for dep in step["depends_on"] if dep != removed]
+                return self.propose(objective, steps, dry_run=dry_run)
+        return {"error": "The review was cancelled. Request a fresh plan or specify the exact change."}
+
+    def execute_workflow(self, workflow: WorkflowDefinition | str, dry_run=False, confirmed=False) -> dict:
+        """Legacy named entrypoint now prepares a fresh review, even when confirmed."""
+        wf = get_workflow_by_id(workflow) if isinstance(workflow, str) else workflow
+        if not wf:
+            return {"error": "No supported named workflow was found."}
+        from friday.macos.apps_windows import WORKFLOW_APP_BUNDLES
+
+        steps = []
+        for step in wf.steps:
+            args = step.args
+            if step.action == "launch_app" and "app_name" in args:
+                args = {"bundle_id": next((key for key, name in WORKFLOW_APP_BUNDLES.items()
+                                           if name.casefold() == args["app_name"].casefold()), "")}
+            steps.append({"id": step.id, "action": step.action, "args": args, "depends_on": step.depends_on})
+        return self.propose(wf.name, steps, dry_run=dry_run)
+
+    def execute_reviewed(self, token: str, *, confirmed: bool = False, dry_run: bool = False) -> dict:
         global _CANCELLATION_REQUESTED, _ACTIVE_WORKFLOW_NAME
 
-        if isinstance(workflow, str):
-            wf = get_workflow_by_id(workflow)
-            if not wf:
-                return WorkflowExecutionResult(
-                    workflow_id=workflow,
-                    status=WorkflowStatus.FAILED,
-                    total_steps=0,
-                    executed_steps=0,
-                    successful_steps=0,
-                    failed_steps=0,
-                    duration_s=0.0,
-                    error=f"Workflow '{workflow}' not found.",
-                )
-        else:
-            wf = workflow
-
+        if not confirmed:
+            return {"error": "Explicit confirmation of the reviewed workflow is required."}
+        with self._review_lock:
+            plan = self._plans.pop(token, None)
+        if not plan or plan[3] <= time.monotonic() or plan[4] != dry_run:
+            return {"error": "Workflow review expired, changed mode, or was already used."}
+        steps = json.loads(plan[1])
         with _ACTIVE_WORKFLOW_LOCK:
-            _ACTIVE_WORKFLOW_NAME = wf.id
-
-        t0 = time.time()
-        step_results: dict[str, Any] = {}
-        successful_steps = 0
-        executed_steps = 0
-        executed_reversible_steps: list[WorkflowStep] = []
-
-        logger.info(f"Starting workflow '{wf.id}' ({len(wf.steps)} steps). Dry-run: {dry_run}")
-
+            if _ACTIVE_WORKFLOW_NAME is not None:
+                return {"error": "Another workflow is already running."}
+            _ACTIVE_WORKFLOW_NAME = token
+            _CANCELLATION_REQUESTED = False
         try:
-            for step in wf.steps:
-                # 1. Overall timeout check
-                if (time.time() - t0) > wf.timeout_s:
-                    msg = f"Workflow timed out after {wf.timeout_s}s limit."
-                    logger.warning(msg)
-                    self._rollback(executed_reversible_steps)
-                    return WorkflowExecutionResult(
-                        workflow_id=wf.id,
-                        status=WorkflowStatus.FAILED,
-                        total_steps=len(wf.steps),
-                        executed_steps=executed_steps,
-                        successful_steps=successful_steps,
-                        failed_steps=len(wf.steps) - successful_steps,
-                        duration_s=time.time() - t0,
-                        step_results=step_results,
-                        error=msg,
-                        rolled_back=bool(executed_reversible_steps),
-                    )
-
-                # 2. Real-time cancellation check
-                if is_stop_requested():
-                    msg = "Workflow execution cancelled by user."
-                    logger.info(msg)
-                    self._rollback(executed_reversible_steps)
-                    return WorkflowExecutionResult(
-                        workflow_id=wf.id,
-                        status=WorkflowStatus.STOPPED,
-                        total_steps=len(wf.steps),
-                        executed_steps=executed_steps,
-                        successful_steps=successful_steps,
-                        failed_steps=len(wf.steps) - successful_steps,
-                        duration_s=time.time() - t0,
-                        step_results=step_results,
-                        error=msg,
-                        rolled_back=bool(executed_reversible_steps),
-                    )
-
-                # 3. Step dependency check
-                for dep_id in step.depends_on:
-                    dep_res = step_results.get(dep_id)
-                    if not dep_res or not dep_res.get("success", False):
-                        msg = f"Step '{step.id}' skipped because dependency '{dep_id}' was not successful."
-                        logger.warning(msg)
-                        step_results[step.id] = {"success": False, "error": msg, "skipped": True}
-                        self._rollback(executed_reversible_steps)
-                        return WorkflowExecutionResult(
-                            workflow_id=wf.id,
-                            status=WorkflowStatus.FAILED,
-                            total_steps=len(wf.steps),
-                            executed_steps=executed_steps,
-                            successful_steps=successful_steps,
-                            failed_steps=len(wf.steps) - successful_steps,
-                            duration_s=time.time() - t0,
-                            step_results=step_results,
-                            error=msg,
-                            rolled_back=bool(executed_reversible_steps),
-                        )
-
-                # 4. Execute step with bounded retries
-                executed_steps += 1
-                step_success = False
-                last_step_res: Any = None
-                max_attempts = 1 + step.retry_count
-
-                for attempt in range(max_attempts):
-                    # Check stop before each retry attempt
-                    if is_stop_requested():
-                        break
-
-                    res = self._execute_step_action(step, dry_run=dry_run, confirmed=confirmed)
-                    last_step_res = res
-
-                    if res.get("success", False):
-                        step_success = True
-                        break
-                    else:
-                        logger.warning(
-                            f"Step '{step.id}' failed attempt {attempt+1}/{max_attempts}: {res.get('error')}"
-                        )
-                        if attempt < max_attempts - 1:
-                            time.sleep(0.2)
-
-                step_results[step.id] = last_step_res
-
-                if step_success:
-                    successful_steps += 1
-                    if step.reversible and step.rollback_action:
-                        executed_reversible_steps.append(step)
-                else:
-                    # Prerequisite or step failure: halt dependent execution and rollback
-                    err = last_step_res.get("error", "Execution failed")
-                    logger.error(f"Stopping workflow '{wf.id}': step '{step.id}' failed: {err}")
-                    self._rollback(executed_reversible_steps)
-                    return WorkflowExecutionResult(
-                        workflow_id=wf.id,
-                        status=WorkflowStatus.FAILED,
-                        total_steps=len(wf.steps),
-                        executed_steps=executed_steps,
-                        successful_steps=successful_steps,
-                        failed_steps=len(wf.steps) - successful_steps,
-                        duration_s=time.time() - t0,
-                        step_results=step_results,
-                        error=f"Step '{step.id}' failed: {err}",
-                        rolled_back=bool(executed_reversible_steps),
-                    )
-
-            # Workflow completed successfully
-            return WorkflowExecutionResult(
-                workflow_id=wf.id,
-                status=WorkflowStatus.COMPLETED,
-                total_steps=len(wf.steps),
-                executed_steps=executed_steps,
-                successful_steps=successful_steps,
-                failed_steps=0,
-                duration_s=round(time.time() - t0, 3),
-                step_results=step_results,
-                message=f"Workflow '{wf.name}' executed successfully ({successful_steps}/{len(wf.steps)} steps).",
-            )
+            return self._execute_steps(token, steps, plan[2], dry_run)
         finally:
             with _ACTIVE_WORKFLOW_LOCK:
                 _ACTIVE_WORKFLOW_NAME = None
+                _CANCELLATION_REQUESTED = False
 
-    def _execute_step_action(self, step: WorkflowStep, dry_run: bool, confirmed: bool) -> dict[str, Any]:
-        """Dispatches an individual action via ActionRegistry or special workspace helper."""
-        # Media capture guard: cannot execute blindly in workflow
-        if step.action in ("capture_screen", "capture_camera", "capture_photo", "capture_screenshot"):
-            return {
-                "success": False,
-                "error": f"Action '{step.action}' requires interactive single-use live authorization.",
-            }
-
-        if dry_run:
-            # Special check: failing action names for tests
-            if "fail" in step.action or "non_existent" in step.action:
-                return {
-                    "success": False,
-                    "error": f"Action '{step.action}' is not in ActionRegistry.",
-                }
-            return {
-                "success": True,
-                "data": f"[DRY-RUN] Simulated step '{step.id}': action '{step.action}' args={step.args}",
-                "simulated": True,
-            }
-
-        # Check special workspace project setup helpers
-        if step.action == "setup_project_workspace":
-            res = setup_project_workspace(**step.args)
-            return {
-                "success": res.get("status") == "success",
-                "data": res,
-                "error": res.get("error"),
-            }
-        if step.action == "cleanup_project_workspace":
-            res = cleanup_project_workspace(**step.args)
-            return {
-                "success": res.get("status") in ("success", "noop"),
-                "data": res,
-                "error": res.get("error"),
-            }
-        if step.action == "organize_workspace_structure":
-            res = organize_workspace_structure()
-            return {
-                "success": res.get("status") == "success",
-                "data": res,
-                "error": res.get("error"),
-            }
-
-        # Media capture guard: cannot execute blindly in workflow
-        if step.action in ("capture_screen", "capture_camera", "capture_photo", "capture_screenshot"):
-            return {
-                "success": False,
-                "error": f"Action '{step.action}' requires interactive single-use live authorization.",
-            }
-
-        act = self.registry.get(step.action)
-        if not act:
-            return {"success": False, "error": f"Action '{step.action}' is not in ActionRegistry."}
-
-        act_res = self.registry.execute(
-            step.action,
-            dry_run=dry_run,
-            confirmed=confirmed,
-            **step.args,
-        )
-
-        err_msg = act_res.error
-        if act_res.requires_confirmation and not err_msg:
-            err_msg = act_res.confirmation_prompt or f"Confirmation required for action '{step.action}'."
-
-        return {
-            "success": act_res.success,
-            "data": act_res.data,
-            "error": err_msg,
-            "requires_confirmation": act_res.requires_confirmation,
-        }
-
-    def _rollback(self, steps: list[WorkflowStep]):
-        """Rolls back reversible steps in reverse execution order."""
-        if not steps:
-            return
-        logger.info(f"Rolling back {len(steps)} reversible step(s)...")
-        for step in reversed(steps):
-            if not step.rollback_action:
-                continue
-            logger.info(f"Rolling back step '{step.id}' via action '{step.rollback_action}'")
+    def _execute_steps(self, token, steps, reviewed, dry_run):
+        results = {step["id"]: {"status": "pending"} for step in steps}
+        values = {}
+        deadline = time.monotonic() + MAX_WORKFLOW_SECONDS
+        for index, step in enumerate(steps):
+            step_id, action = step["id"], step["action"]
+            if is_stop_requested() or time.monotonic() + STEP_SECONDS[action] > deadline:
+                results[step_id]["status"] = "cancelled" if is_stop_requested() else "skipped"
+                break
             try:
-                if step.rollback_action == "cleanup_project_workspace":
-                    cleanup_project_workspace(**step.rollback_args)
-                else:
-                    self.registry.execute(step.rollback_action, **step.rollback_args)
-            except Exception as e:
-                logger.error(f"Rollback of step '{step.id}' failed: {e}")
+                current = self._validate(steps, dry_run=dry_run) if index == 0 else self._validate(
+                    self._remaining_validation_steps(steps, index), dry_run=dry_run,
+                )
+                compared = reviewed if index == 0 else [reviewed[index]]
+                if current != compared:
+                    raise ValueError("Workflow permission or target identity changed.")
+            except (OSError, ValueError, TypeError):
+                results[step_id] = {"status": "failed", "error": "Workflow permissions or target identity changed."}
+                break
+            args = dict(step["args"])
+            bound = reviewed[index][2]
+            if action == "launch_app":
+                args["app_name"] = bound[1]
+            if action == "workspace_mkdir" and not dry_run:
+                args["expected_parent"] = bound
+            if isinstance(args.get("level"), dict):
+                args["level"] = values[args["level"]["step"]]
+            results[step_id]["status"] = "running"
+            action_result = self.registry.execute(action, dry_run=dry_run, **args)
+            state, value = self._interpret_step(action, action_result, dry_run, args)
+            if time.monotonic() >= deadline and state in {"verified", "simulated"}:
+                state = "unverified"
+            entry = {"status": state}
+            if value is not None and state in {"verified", "simulated"}:
+                entry["value"] = value
+                values[step_id] = value
+            results[step_id] = entry
+            if state not in {"verified", "simulated"}:
+                break
+        for entry in results.values():
+            if entry["status"] == "pending":
+                entry["status"] = "skipped"
+        status = (
+            "COMPLETED" if all(result["status"] in {"verified", "simulated"} for result in results.values())
+            else "STOPPED" if is_stop_requested()
+            else "UNVERIFIED" if any(result["status"] == "unverified" for result in results.values())
+            else "FAILED"
+        )
+        return {"status": status, "workflow_id": token, "step_results": results, "simulated": dry_run,
+                **({"error": "Workflow stopped before all steps were verified."} if status != "COMPLETED" else {})}
+
+    @staticmethod
+    def _remaining_validation_steps(steps, index):
+        step = steps[index]
+        args = step["args"]
+        if isinstance(args.get("level"), dict):
+            args = {"level": 0}  # Reference shape was validated against the entire reviewed plan.
+        return [{**step, "args": args, "depends_on": []}]
+
+    @staticmethod
+    def _interpret_step(action, result, dry_run, args):
+        if not result.success:
+            data = result.data if isinstance(result.data, dict) else {}
+            return ("unverified" if data.get("status") == "unverified" else "failed"), None
+        if dry_run:
+            return "simulated", 0 if action in READS else None
+        data = result.data if isinstance(result.data, dict) else {}
+        if action in READS:
+            value = data.get("volume" if action == "get_volume" else "percentage")
+            return ("verified", value) if type(value) is int and 0 <= value <= 100 else ("unverified", None)
+        if action == "set_volume":
+            if data.get("status") == "success" and type(data.get("volume")) is int and data["volume"] == args["level"]:
+                return "verified", None
+            return "unverified", None
+        if action == "launch_app" and data.get("bundle_id") != args["bundle_id"]:
+            return "unverified", None
+        return ("verified", None) if data.get("verified") is True else ("unverified", None)
 
 
 default_workflow_engine = WorkflowEngine()

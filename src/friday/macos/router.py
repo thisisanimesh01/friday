@@ -766,6 +766,80 @@ _AUTOMATION_PATTERNS = (
 )
 
 
+def route_workflow_intent(text: str, *, dry_run: bool = False) -> tuple[bool, ActionResult | None]:
+    """Recognize explicit supported clauses without dispatching incomplete plans."""
+    from friday.authorization_guard import blocks_dispatch
+
+    objective = re.sub(r"(?i)^friday[, ]+\s*", "", text.strip()).rstrip(".?!।")
+    clauses = re.split(r"(?i)\s*,\s*(?:then\s+|phir\s+|and\s+|फिर\s+)?|\s+(?:and then|and|then|aur|phir|और|फिर)\s+", objective)
+    if len(clauses) < 2 or not any(
+        re.search(r"(?i)^(?:open|launch|set|create|set karo|volume|workspace|pehle|पहले|खोलो|वॉल्यूम)\b"
+                  r"|(?:kholo|bana do|kar do|खोलो|बनाओ|करो)$", clause.strip())
+        for clause in clauses
+    ):
+        return False, None
+
+    guarded = " and ".join(
+        "show battery" if re.fullmatch(
+            r"(?i)(?:battery percentage batao|बैटरी प्रतिशत बताओ)", clause.strip(),
+        ) else clause for clause in clauses
+    )
+    if blocks_dispatch(guarded):
+        return False, None
+
+    steps = []
+    for clause in clauses:
+        clause = re.sub(r"(?i)^(?:first|pehle|पहले)\s+", "", clause.strip())
+        app = re.fullmatch(r"(?i)(?:open|launch) (.+)|(.+) (?:kholo|खोलो)", clause)
+        action = None
+        args = {}
+        if app:
+            label = (app[1] or app[2]).casefold()
+            bundle = {
+                "safari": "com.apple.Safari",
+                "vs code": "com.microsoft.VSCode",
+                "visual studio code": "com.microsoft.VSCode",
+            }.get(label)
+            if bundle:
+                action, args = "launch_app", {"bundle_id": bundle}
+        elif re.fullmatch(
+            r"(?i)(?:show(?: me)? (?:my |the )?battery(?: status| percentage)?|battery percentage batao|बैटरी प्रतिशत बताओ)",
+            clause,
+        ):
+            action = "get_battery"
+        else:
+            settings = _settings_intent(clause)
+            folder = _workspace_intent(clause)
+            hindi_volume = re.fullmatch(r"वॉल्यूम (.+?) (?:प्रतिशत )?करो", clause)
+            if settings and settings[0] in {"set_volume", "get_volume", "get_battery"}:
+                action, args = settings
+            elif folder and folder[0] == "mkdir":
+                action, args = "workspace_mkdir", folder[1]
+            elif hindi_volume:
+                level = _settings_level(hindi_volume[1])
+                if level is not None:
+                    action, args = "set_volume", {"level": level}
+            else:
+                simple_folder = re.fullmatch(
+                    r"(?i)(?:create (?:a )?(.+?) folder in my workspace|workspace mein (.+?) folder bana do)",
+                    clause,
+                )
+                if simple_folder:
+                    action, args = "workspace_mkdir", {"path": simple_folder[1] or simple_folder[2]}
+        if action is None:
+            return True, ActionResult(
+                success=False, action_name="workflow_preview",
+                error="Specify each action and its exact target. No workflow actions ran.",
+            )
+        steps.append({
+            "id": f"s{len(steps) + 1}", "action": action, "args": args,
+            "depends_on": [steps[-1]["id"]] if steps else [],
+        })
+    return True, default_registry.execute(
+        "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+    )
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -792,6 +866,9 @@ def route_macos_intent(
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
 
+    matched_workflow, workflow_result = route_workflow_intent(cleaned, dry_run=dry_run)
+    if matched_workflow:
+        return True, workflow_result
     if blocks_dispatch(cleaned):
         return False, None
 
@@ -956,6 +1033,27 @@ def route_macos_intent(
 
 def format_action_result(action_result: ActionResult) -> str:
     """Format an ActionResult for conversational display."""
+    if action_result.action_name in {"workflow_preview", "workflow_followup", "workflow_execute", "run_workflow"}:
+        data = action_result.data
+        if isinstance(data, dict) and data.get("status") == "PENDING":
+            lines = ["Simulated workflow preview" if data["simulated"] else "Workflow preview"]
+            for step in data["steps"]:
+                permission = ", ".join(step["permissions"]) or "none"
+                lines.append(
+                    f"{step['id']}. {step['action']} {step['args']} | {step['risk']} | "
+                    f"permissions: {permission} | {step['expected']}"
+                )
+            lines.extend([data["failure_policy"], f"Confirm with yes within {data['expires_in_seconds']} seconds."])
+            return "\n".join(lines)
+        if isinstance(data, dict) and "step_results" in data:
+            entries = [
+                f"{name}: {step['status']}" + (f" ({step['value']}%)" if "value" in step else "")
+                for name, step in data["step_results"].items()
+            ]
+            return f"Workflow {data['status'].lower()}: " + ", ".join(entries) + "."
+        if isinstance(data, dict) and data.get("message"):
+            return data["message"]
+
     if not action_result.success:
         if action_result.requires_confirmation:
             return f"⚠️ {action_result.confirmation_prompt} Re-run or confirm with 'yes'."
@@ -1217,12 +1315,6 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"System health report generated: {data.get('file_path')} (Saved in friday workspace/reports/)."
 
     # ── Milestone 6.5 Workflow Formatters ────────────────────────────────────
-    if act == "run_workflow" and isinstance(data, dict):
-        if data.get("error"):
-            rb = " (Changes rolled back)" if data.get("rolled_back") else ""
-            return f"Workflow '{data.get('workflow_id')}' {data.get('status').lower()}: {data.get('error')}{rb}"
-        return f"Workflow '{data.get('workflow_id')}' completed successfully ({data.get('successful_steps')}/{data.get('total_steps')} steps in {data.get('duration_s')}s)."
-
     if act == "list_workflows" and isinstance(data, dict):
         lines = []
         lines.append(f"Available Workflows ({data.get('total_count', 0)} total):")

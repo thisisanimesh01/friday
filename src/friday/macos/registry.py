@@ -181,7 +181,7 @@ class ActionRegistry:
         with self._execution_lock:
             for key, exec_info in list(self._active_executions.items()):
                 if exec_info["execution_id"] == execution_id:
-                    if exec_info["name"] in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS:
+                    if exec_info["name"] in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS:
                         return False  # A synchronous OS write may already have taken effect.
                     del self._active_executions[key]
                     return True
@@ -248,6 +248,13 @@ class ActionRegistry:
             )
 
         # 3. Dry-run simulation
+        if dry_run and name in {"workflow_preview", "workflow_execute", "workflow_followup", "run_workflow"}:
+            preview = act.handler(**kwargs, dry_run=True, **({"confirmed": confirmed} if act.forward_confirmation else {}))
+            return ActionResult(
+                success="error" not in preview, data=preview, error=preview.get("error"),
+                action_name=name, risk=act.risk.value, dry_run=True, simulated=True,
+            )
+
         if dry_run:
             if not act.simulation_supported:
                 return ActionResult(
@@ -298,7 +305,8 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS or name.startswith("workspace_")) and isinstance(res, dict):
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app"}
+                    or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
                     error = error or res.get("message", "Action unavailable.")
@@ -391,7 +399,7 @@ def record_audit_log(
         # Sanitize parameters against sensitive info
         sanitized_params = {}
         for k, v in params.items():
-            if action_name.startswith("workspace_") or action_name in LOCAL_AUTOMATION_ACTIONS:
+            if action_name.startswith("workspace_") or action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS:
                 sanitized_params[k] = "[REDACTED]"
                 continue
             if any(s in k.lower() for s in ("key", "pass", "token", "auth", "secret")):
@@ -493,6 +501,12 @@ def get_system_storage() -> dict[str, Any]:
 
 
 # ── Global Registry Setup ─────────────────────────────────────────────────────
+LOCAL_WORKFLOW_ACTIONS = frozenset({
+    "workflow_preview", "workflow_execute", "workflow_followup", "run_workflow",
+    "stop_workflow", "list_workflows", "create_workflow", "delete_workflow",
+})
+
+
 LOCAL_AUTOMATION_ACTIONS = frozenset({
     "run_script_template", "list_script_templates", "list_shortcuts", "run_shortcut", "approve_shortcut",
 })
@@ -564,7 +578,7 @@ def create_default_registry() -> ActionRegistry:
         ("search", {"path": str, "query": str}),
         ("metadata", {"path": str}),
         ("read", {"path": str}),
-        ("mkdir", {"path": str}),
+        ("mkdir", {"path": str, "expected_parent": tuple}),
         ("write", {"path": str, "content": str}),
         ("copy", {"path": str, "destination": str}),
         ("move", {"path": str, "destination": str}),
@@ -575,7 +589,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW if operation in {"mkdir", "write", "copy", "move"} else RiskTier.READ_ONLY,
             handler=partial(_workspace_action, operation),
             arg_schema=args,
-            required_args=frozenset(args) - ({"path"} if operation in {"list", "find", "search"} else set()),
+            required_args=frozenset(args) - {"expected_parent"} - ({"path"} if operation in {"list", "find", "search"} else set()),
             simulation_supported=True,
         ))
 
@@ -714,7 +728,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.MEDIUM,
             handler=launch_application,
             required_args=frozenset({"app_name"}),
-            arg_schema={"app_name": str},
+            arg_schema={"app_name": str, "bundle_id": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"app_launch"}),
@@ -1579,29 +1593,32 @@ def create_default_registry() -> ActionRegistry:
 
     # 32. Milestone 6.5 Desktop Workflows
     from friday.macos.workflows import (
-        WorkflowDefinition,
         default_workflow_engine,
         delete_custom_workflow,
         get_builtin_workflows,
         list_custom_workflows,
         request_workflow_stop,
-        save_custom_workflow,
     )
 
-    def _run_workflow_handler(workflow_name: str, confirmed: bool = False, simulated: bool = False) -> dict[str, Any]:
-        res = default_workflow_engine.execute_workflow(workflow_name, dry_run=simulated, confirmed=confirmed)
-        return {
-            "status": res.status.value,
-            "workflow_id": res.workflow_id,
-            "total_steps": res.total_steps,
-            "executed_steps": res.executed_steps,
-            "successful_steps": res.successful_steps,
-            "failed_steps": res.failed_steps,
-            "duration_s": res.duration_s,
-            "rolled_back": res.rolled_back,
-            "error": res.error,
-            "message": res.message,
-        }
+    def _run_workflow_handler(workflow_name: str, dry_run: bool = False) -> dict:
+        return default_workflow_engine.execute_workflow(workflow_name, dry_run=dry_run)
+
+    def _preview_workflow(objective: str, steps: list, dry_run: bool = False) -> dict:
+        return default_workflow_engine.propose(objective, steps, dry_run=dry_run)
+
+    def _followup_workflow(token: str, instruction: str, dry_run: bool = False) -> dict:
+        return default_workflow_engine.followup(token, instruction)
+
+    for name, handler, schema, risk in (
+        ("workflow_preview", _preview_workflow, {"objective": str, "steps": list}, RiskTier.READ_ONLY),
+        ("workflow_followup", _followup_workflow, {"token": str, "instruction": str}, RiskTier.READ_ONLY),
+        ("workflow_execute", default_workflow_engine.execute_reviewed, {"token": str}, RiskTier.HIGH),
+    ):
+        reg.register(ActionDefinition(
+            name=name, description="Review or execute a bounded workflow.",
+            risk=risk, handler=handler, arg_schema=schema, required_args=frozenset(schema),
+            requires_confirmation=name == "workflow_execute", forward_confirmation=name == "workflow_execute",
+        ))
 
     def _list_workflows_handler() -> dict[str, Any]:
         builtins = get_builtin_workflows()
@@ -1618,12 +1635,7 @@ def create_default_registry() -> ActionRegistry:
         return request_workflow_stop()
 
     def _create_workflow_handler(definition_json: str) -> dict[str, Any]:
-        try:
-            data = json.loads(definition_json)
-            wf_def = WorkflowDefinition.from_dict(data)
-            return save_custom_workflow(wf_def)
-        except Exception as e:
-            return {"error": f"Failed to parse workflow JSON: {e}"}
+        return {"error": "Saving reusable workflows is unavailable."}
 
     def _delete_workflow_handler(workflow_id: str) -> dict[str, Any]:
         return delete_custom_workflow(workflow_id)
@@ -1631,7 +1643,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="run_workflow",
-            description="Execute a multi-step desktop workflow by name.",
+            description="Review a supported multi-step desktop workflow by name.",
             risk=RiskTier.MEDIUM,
             handler=_run_workflow_handler,
             required_args=frozenset({"workflow_name"}),
@@ -1659,7 +1671,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="stop_workflow",
-            description="Immediately stop / cancel any currently active desktop workflow.",
+            description="Stop an active workflow after the current action returns.",
             risk=RiskTier.LOW,
             handler=_stop_workflow_handler,
             required_args=frozenset(),

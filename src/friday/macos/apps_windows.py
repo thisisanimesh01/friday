@@ -226,10 +226,34 @@ def focus_window(window_title: str, app_name: str | None = None) -> dict[str, An
 
 # ── Application Management Handlers ───────────────────────────────────────────
 
-def launch_application(app_name: str) -> dict[str, Any]:
+WORKFLOW_APP_BUNDLES = {
+    "com.apple.Safari": "Safari",
+    "com.microsoft.VSCode": "Visual Studio Code",
+}
+
+
+def launch_application(app_name: str, bundle_id: str | None = None) -> dict[str, Any]:
     """Launch an application by name or bundle identifier via /usr/bin/open."""
     if not app_name:
         return {"error": "Application name required"}
+
+    if bundle_id is not None:
+        if WORKFLOW_APP_BUNDLES.get(bundle_id) != app_name:
+            return {"error": "Unsupported workflow application identity."}
+        try:
+            subprocess.check_call(["/usr/bin/open", "-b", bundle_id], timeout=5.0)
+        except subprocess.TimeoutExpired:
+            return {"status": "unverified", "error": "The application launcher timed out."}
+        except (OSError, subprocess.CalledProcessError):
+            return {"error": "macOS rejected the application launch."}
+        try:
+            script = f'application id "{bundle_id}" is running'
+            running = subprocess.check_output(["/usr/bin/osascript", "-e", script], text=True, timeout=3.0)
+        except (OSError, subprocess.SubprocessError):
+            return {"status": "unverified", "error": "The application launch could not be verified."}
+        if running.strip() != "true":
+            return {"status": "unverified", "error": "The requested bundle did not report running."}
+        return {"status": "launched", "application": app_name, "bundle_id": bundle_id, "verified": True}
 
     resolved = resolve_app_name(app_name) or app_name
     try:

@@ -2287,34 +2287,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(format_action_result(res))
         return 0
 
-    if args.workflow_preview:
-        from friday.macos.workflows import get_workflow_by_id
-
-        wf = get_workflow_by_id(args.workflow_preview)
-        if not wf:
-            print(f"Error: Workflow '{args.workflow_preview}' not found.")
-            return 1
-        print(f"Workflow: {wf.name} ({wf.id}) [Timeout: {wf.timeout_s}s, Author: {wf.author}]")
-        print(f"Description: {wf.description}")
-        print(f"Steps ({len(wf.steps)}):")
-        for i, s in enumerate(wf.steps, 1):
-            deps = f" [Depends on: {', '.join(s.depends_on)}]" if s.depends_on else ""
-            rb = " [Reversible]" if s.reversible else ""
-            retries = f" [Retries: {s.retry_count}]" if s.retry_count else ""
-            print(f"  {i}. {s.id}: action '{s.action}' args={s.args}{deps}{rb}{retries}")
-        return 0
-
-    if args.run_workflow:
+    if args.workflow_preview or args.run_workflow:
         from friday.macos.registry import default_registry
         from friday.macos.router import format_action_result
 
         res = default_registry.execute(
-            name="run_workflow",
-            workflow_name=args.run_workflow,
-            simulated=args.dry_run,
-            confirmed=args.yes,
+            name="run_workflow", workflow_name=args.workflow_preview or args.run_workflow,
+            dry_run=args.dry_run,
         )
         print(format_action_result(res))
+        if res.success:
+            print("Use a FRIDAY conversation to confirm and execute the reviewed plan.")
         return 0 if res.success else 1
 
     if args.create_workflow:
