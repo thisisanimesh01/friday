@@ -220,12 +220,11 @@ def test_focus_window_not_found(mock_output):
     assert "error" in res
 
 
-@patch("subprocess.check_call")
 def test_media_capture_workspace_isolation(tmp_path, monkeypatch):
     """Verify camera and screenshot output are strictly saved into workspace."""
-    # Use the actual workspace for testing
-    from friday.security.privacy_guard import get_workspace_path
-    workspace = get_workspace_path()
+    from friday.security import privacy_guard
+
+    workspace = privacy_guard.get_workspace_path()
     cam_dir = workspace / "camera"
     cam_dir.mkdir(parents=True, exist_ok=True)
     screenshots_dir = workspace / "screenshots"
@@ -241,7 +240,11 @@ def test_media_capture_workspace_isolation(tmp_path, monkeypatch):
     assert "file_path" not in res_cam
     # Camera capture does not write files when hardware unavailable
 
-    # Test screenshot target
+    # Test screenshot publication in a separate synthetic directory.
+    workspace = tmp_path.resolve() / "workspace"
+    screenshots_dir = workspace / "screenshots"
+    screenshots_dir.mkdir(parents=True)
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace)
     with patch("subprocess.check_call") as mock_sc:
         mock_sc.return_value = 0
         res_sc = capture_screenshot("fullscreen", "screen.png")
@@ -295,7 +298,7 @@ def test_router_natural_language_hinglish():
 
     matched, res = route_macos_intent("screenshot lo", dry_run=True)
     assert matched is True
-    assert res.action_name == "capture_screenshot"
+    assert res.action_name == "capture_screen"
 
 
 def test_router_new_window_patterns():

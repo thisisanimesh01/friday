@@ -1,5 +1,24 @@
 # FRIDAY Capabilities
 
+## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
+
+Issue #256 follows the merged legacy PR #71 and closed issue #70. Phase 6 is
+released at 7/7. Phase 7.1 is pending supervised acceptance. The candidate
+reuses the existing registry, capture adapter, desktop metadata helper and
+workspace storage. It checks Screen Recording permission without acquiring
+pixels, binds one approval to a specific active Calculator window, and
+rechecks identity and privacy before and after capture. Full-screen, region
+and arbitrary application captures are unavailable. The app does not launch
+Calculator or request OS permissions.
+
+The attended window capture needs the existing Swift helper built in its
+capture-inspection mode. The mode skips the helper's AppleScript fallback.
+Screenshot PNGs are published without overwriting and with metadata stripped.
+Results and filenames are kept out of history, memory and cloud speech.
+No external upload is part of this action. Visual reasoning, OCR changes,
+and further Phase 7 milestones remain outside this release.
+
+
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
 
 Issue #254 and PR #255 track this milestone. Workflow previews are deterministic,

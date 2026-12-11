@@ -224,18 +224,6 @@ ROUTING_PATTERNS = [
         "capture_photo",
         lambda m, text: {},
     ),
-    # Screenshot capture (e.g., "take a screenshot", "screenshot lo", "capture screen")
-    (
-        re.compile(r"(?i)\b(?:take\s+(?:a\s+)?screenshot|capture\s+screen|screenshot\s+lo|screen\s+capture)\b"),
-        "capture_screenshot",
-        lambda m, text: {"mode": "fullscreen"},
-    ),
-    # Milestone 7.1 Active Window Capture
-    (
-        re.compile(r"(?i)\b(?:capture\s+(?:the\s+)?active\s+window|active\s+window\s+(?:screenshot|capture)|active\s+window\s+capture\s+karo)\b"),
-        "capture_screen",
-        lambda m, text: {"mode": "window"},
-    ),
     # Milestone 7.1 Cancel capture
     (
         re.compile(r"(?i)\b(?:stop\s+(?:the\s+)?capture|cancel\s+capture|capture\s+roko)\b"),
@@ -890,6 +878,14 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
     )
 
 
+def is_explicit_screenshot_request(text: str) -> bool:
+    text = " ".join(strip_friday_address(text).casefold().rstrip(".?!।").split())
+    return bool(re.fullmatch(
+        r"take (?:a )?screenshot|capture (?:the )?(?:active|current) window|"
+        r"active window capture karo|screenshot (?:le )?lo|स्क्रीन का स्क्रीनशॉट लो|स्क्रीनशॉट लो", text,
+    ))
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -915,6 +911,9 @@ def route_macos_intent(
     # media, reminders, memory, camera/screenshot) must not dispatch, including
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
+
+    if is_explicit_screenshot_request(cleaned):
+        return True, default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
 
     read_action = desktop_read_action(cleaned)
     if read_action:
@@ -1172,6 +1171,12 @@ def format_action_result(action_result: ActionResult) -> str:
     if action_result.action_name in WORKFLOW_RESULT_ACTIONS:
         return format_workflow_result(action_result)
 
+    if action_result.action_name == "capture_screen" and not action_result.success:
+        if action_result.requires_confirmation:
+            return action_result.confirmation_prompt
+        details = action_result.data if isinstance(action_result.data, dict) else {}
+        return " ".join(part for part in (action_result.error, details.get("guidance")) if part)
+
     if not action_result.success:
         if action_result.action_name in DESKTOP_READ_SPEECH:
             return action_result.error or "That system reading is unavailable."
@@ -1323,12 +1328,12 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"{data.get('message', '[DRY-RUN] Preview completed.')}"
         if data.get("simulated"):
             return f"Synthetic screenshot fixture saved to {data.get('file_path')}. No screen was captured."
-        return f"Screenshot captured successfully ({data.get('mode')}, {data.get('file_size_bytes', 0)} bytes): {data.get('file_path')} (Saved in friday workspace/screenshots/)."
+        return f"I saved one screenshot to your workspace screenshots folder: {data.get('filename')}."
 
     if act == "check_screen_recording_permission" and isinstance(data, dict):
         if data.get("granted"):
             return f"Screen Recording Permission: Active ({data.get('message')})"
-        return f"Screen Recording Permission: Denied. {data.get('guidance')}"
+        return " ".join(part for part in (data.get("error"), data.get("guidance")) if part)
 
     if act == "discover_displays" and isinstance(data, list):
         lines = [f"• Display {d['index']}: {d['name']} ({d['resolution']}){' [Main]' if d.get('is_main') else ''}" for d in data]

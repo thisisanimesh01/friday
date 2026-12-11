@@ -90,8 +90,8 @@ def test_privacy_guard_blocks_protected_target():
 
 def test_router_milestone_7_1_intents():
     queries = [
-        ("Friday, take a screenshot", "capture_screenshot"),
-        ("screenshot lo", "capture_screenshot"),
+        ("Friday, take a screenshot", "capture_screen"),
+        ("screenshot lo", "capture_screen"),
         ("capture the active window", "capture_screen"),
         ("active window capture karo", "capture_screen"),
         ("stop the capture", "cancel_capture"),

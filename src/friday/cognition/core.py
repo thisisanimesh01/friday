@@ -179,13 +179,14 @@ class CognitiveCore:
             DESKTOP_READ_SPEECH,
             desktop_read_action,
             format_resource_result,
+            is_explicit_screenshot_request,
             strip_friday_address,
         )
 
         read_action = desktop_read_action(user_input)
         if conversation_test:
             interpretation = self._nlu.interpret(user_input)
-            if read_action or interpretation.category in {
+            if read_action or is_explicit_screenshot_request(user_input) or interpretation.category in {
                 IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION,
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
             }:
@@ -304,6 +305,29 @@ class CognitiveCore:
                     "workflow_followup", token=token, instruction=user_input, dry_run=dry_run,
                 )
                 return review_workflow(result, language=language)
+            if pending["type"] == "screen_capture":
+                from friday.macos.media_capture import revoke_capture_authorization
+
+                effects.local_only = True
+                effects.clear_last_input = True
+                normalized = re.sub(r"\s*,\s*", " ", lower_input.rstrip(".!?।").strip())
+                voice = session.input_source == "voice"
+                approved = (
+                    normalized in {f"yes proceed {pending['code']}", f"haan kar do {pending['code']}"}
+                    if voice else normalized in {"yes", "yes proceed"}
+                )
+                if not approved:
+                    revoke_capture_authorization()
+                    return respond("I cancelled the screenshot request.")
+                if time.monotonic() >= pending["expires"]:
+                    revoke_capture_authorization()
+                    return respond("The screenshot request expired. Please request a new screenshot.")
+                result = _app.default_registry.execute(
+                    "capture_screen", confirmed=True, dry_run=dry_run, **pending["args"],
+                )
+                if result.success and not dry_run:
+                    effects.public_speech = "I saved one screenshot in your workspace."
+                return respond(_app.format_action_result(result))
             if session.input_source == "voice" and _app.confirm_action(user_input):
                 effects.clear_pending = False
                 effects.local_only = True
@@ -350,6 +374,22 @@ class CognitiveCore:
         }
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
+
+        if is_explicit_screenshot_request(user_input):
+            result = _app.default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
+            effects.local_only = True
+            effects.clear_last_input = True
+            answer = _app.format_action_result(result)
+            if result.requires_confirmation:
+                args = result.confirmation_args
+                code = f"{int(args['auth_token'][-8:], 16) % 100000000:08d}"
+                effects.set_pending = {
+                    "type": "screen_capture", "args": args, "code": code, "expires": time.monotonic() + 30,
+                }
+                if mic_active or session.mic_active:
+                    effects.public_speech = "Confirm on screen to save one screenshot."
+                    answer += f" Say yes proceed followed by {code}, or type yes if the window can stay in focus."
+            return respond(answer)
 
         if read_action:
             result = _app.default_registry.execute(read_action, dry_run=dry_run)

@@ -31,6 +31,7 @@ struct DesktopContext: Codable {
     let frontmost_app_name: String
     let frontmost_bundle_id: String
     let frontmost_pid: Int
+    let frontmost_bundle_path: String
     let active_window_title: String
     let active_window_bounds: [String: Double]
     let active_window_display: Int
@@ -40,6 +41,8 @@ struct DesktopContext: Codable {
     let visible_windows: [WindowInfo]
     let timestamp_utc: String
 }
+
+let captureInspection = CommandLine.arguments.contains("--capture-inspection")
 
 // 1. Screens Discovery
 var screensList: [ScreenInfo] = []
@@ -134,7 +137,7 @@ if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDeskto
 }
 
 // 4. Fallback Active Window Title using AppleScript if Quartz window title is empty
-if activeWinTitle.isEmpty && !frontName.isEmpty {
+if !captureInspection && activeWinTitle.isEmpty && !frontName.isEmpty {
     let scriptSrc = "tell application \"System Events\" to tell process \"\(frontName)\" to get name of front window"
     if let appleScript = NSAppleScript(source: scriptSrc) {
         var errorDict: NSDictionary?
@@ -153,6 +156,7 @@ let ctx = DesktopContext(
     frontmost_app_name: frontName,
     frontmost_bundle_id: frontBundle,
     frontmost_pid: frontPid,
+    frontmost_bundle_path: frontApp?.bundleURL?.path ?? "",
     active_window_title: activeWinTitle,
     active_window_bounds: activeWinBounds,
     active_window_display: activeWinDisplay,
