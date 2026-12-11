@@ -28,7 +28,13 @@ A legacy simulation path could publish blue fixtures. A historical test
 used the workspace selected by HOME, so it could publish there if run
 outside the isolated runner. The origin of the reported files is unconfirmed.
 Rebuild the helper and use the metadata-only diagnostic before the live retest.
-Personal approval is pending.
+The supervised retest confirmed zero-write simulation, active permission,
+helper compilation, foreground rejection and eligibility, one valid CLI
+screenshot in the workspace, and recognition of the English voice request.
+The shorter spoken confirmation was rejected by the previous exact grammar.
+The correction accepts an explicit yes plus the current code, keeps the code
+on screen, and reports invalid, expired, and missing authorization separately.
+Focused voice retest and personal approval are pending.
 
 
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
