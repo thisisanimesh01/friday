@@ -224,32 +224,19 @@ def test_media_capture_workspace_isolation(tmp_path, monkeypatch):
     """Verify camera and screenshot output are strictly saved into workspace."""
     from friday.security import privacy_guard
 
-    workspace = privacy_guard.get_workspace_path()
-    cam_dir = workspace / "camera"
-    cam_dir.mkdir(parents=True, exist_ok=True)
-    screenshots_dir = workspace / "screenshots"
-    screenshots_dir.mkdir(parents=True, exist_ok=True)
-
-    # Test camera photo target - should return unavailable (no hardware)
-    dummy_file = cam_dir / "my_photo.jpg"
-    if dummy_file.exists():
-        dummy_file.unlink()
+    workspace = tmp_path.resolve() / "workspace"
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace)
+    screenshots_dir = privacy_guard.get_workspace_path("screenshots")
 
     res_cam = capture_camera_photo("my_photo.jpg")
     assert res_cam.get("status") == "unavailable"
     assert "file_path" not in res_cam
     # Camera capture does not write files when hardware unavailable
 
-    # Test screenshot publication in a separate synthetic directory.
-    workspace = tmp_path.resolve() / "workspace"
-    screenshots_dir = workspace / "screenshots"
-    screenshots_dir.mkdir(parents=True)
-    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace)
-    with patch("subprocess.check_call") as mock_sc:
-        mock_sc.return_value = 0
-        res_sc = capture_screenshot("fullscreen", "screen.png")
-        assert res_sc.get("status") == "captured"
-        assert str(screenshots_dir / "screen.png") == res_sc.get("file_path")
+    # The legacy simulated entry point must not publish in any workspace.
+    res_sc = capture_screenshot("fullscreen", "screen.png")
+    assert res_sc.get("status") == "dry_run"
+    assert list(screenshots_dir.iterdir()) == []
 
     # Test blocking protected target in screenshot
     res_sc_blocked = capture_screenshot("fullscreen", "me and she/secret.png")

@@ -216,13 +216,13 @@ class ActionRegistry:
         if name == "capture_screen":
             from friday.macos.media_capture import capture_screen, prepare_screen_capture
 
-            if dry_run:
+            if dry_run or kwargs.get("simulated"):
                 preview = capture_screen(dry_run=True, **kwargs)
                 return ActionResult(
                     success="error" not in preview, error=preview.get("error"), data=preview.get("message"),
                     action_name=name, dry_run=True, simulated=True,
                 )
-            if not confirmed and not kwargs.get("simulated"):
+            if not confirmed:
                 arguments = {key: value for key, value in kwargs.items() if key not in {"auth_token", "simulated"}}
                 review = prepare_screen_capture(**arguments)
                 if "auth_token" in review:

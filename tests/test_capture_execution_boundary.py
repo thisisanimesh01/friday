@@ -11,7 +11,7 @@ from friday.macos.registry import create_default_registry
 from friday.macos.router import route_macos_intent
 from friday.security import privacy_guard
 
-IDENTITY = ("com.apple.calculator", 100, 101, "Calculator")
+IDENTITY = ("com.apple.calculator", 100, 101, "Calculator", (1, 2, 200, 300))
 
 
 @pytest.fixture
@@ -86,19 +86,23 @@ def test_workspace_storage_no_follow_no_overwrite_and_safe_names(capture_fixture
     root, _, _, commands = capture_fixture
     old = root / "existing.png"
     old.write_bytes(b"preserve")
-    for name in ("../escaped.png", "%2e%2e.png", "existing.png"):
-        assert "error" in media_capture.capture_screen(simulated=True, output_filename=name)
+    for name in ("../escaped.png", "%2e%2e.png"):
+        assert "error" in media_capture.prepare_screen_capture(output_filename=name)
+    grant = media_capture.prepare_screen_capture(output_filename="existing.png")
+    assert "error" in media_capture.capture_screen(auth_token=grant["auth_token"], output_filename="existing.png")
     assert old.read_bytes() == b"preserve"
     root.rename(tmp_path / "original")
     root.symlink_to(tmp_path / "original", target_is_directory=True)
-    assert "error" in media_capture.capture_screen(simulated=True)
+    grant = media_capture.prepare_screen_capture()
+    assert "error" in media_capture.capture_screen(auth_token=grant["auth_token"])
     assert commands == []
     assert {path.name for path in (tmp_path / "original").iterdir()} == {"existing.png"}
 
 
 @pytest.mark.parametrize("request_text", [
     "Friday, take a screenshot.", "Friday, capture the current window.",
-    "Friday, screenshot le lo.", "Friday, स्क्रीन का स्क्रीनशॉट लो।",
+    "Friday, screenshot le lo.", "Friday, screenshot ले लो.",
+    "Friday, स्क्रीन का स्क्रीनशॉट लो।", "फ्राइडे स्क्रीनशॉट लो।",
 ])
 def test_exact_multilingual_capture_requests_are_simulated(request_text, capture_fixture):
     _, permission, snapshot, commands = capture_fixture
@@ -112,16 +116,19 @@ def test_exact_multilingual_capture_requests_are_simulated(request_text, capture
 @pytest.mark.parametrize("text", [
     "Explain how to take a screenshot.", "Do not take a screenshot.",
     '"take a screenshot"', "What if I take a screenshot?", "Did you take a screenshot?",
+    "Friday, screenshot ले", "Friday, screenshot मत लो", "कैसे screenshot ले लो",
 ])
 def test_informational_and_negated_requests_never_capture(capture_fixture, text):
     assert route_macos_intent(text, dry_run=True) == (False, None)
 
 
-def test_voice_code_is_local_and_binds_exactly_one_capture(capture_fixture):
+@pytest.mark.parametrize("phrase", ["Friday, take a screenshot.", "Friday, screenshot ले लो", "फ्राइडे स्क्रीनशॉट लो।"])
+def test_voice_code_is_local_and_binds_exactly_one_capture(capture_fixture, phrase):
     _, _, _, commands = capture_fixture
     core = get_core()
     voice = SessionContext(input_source="voice", mic_active=True)
-    preview = core.process_turn("Friday, screenshot le lo", voice)
+    preview = core.process_turn(phrase, voice)
+    assert preview.effects.local_only and preview.model_request is None
     pending = preview.effects.set_pending
     assert pending["code"] in preview.response and pending["code"] not in preview.effects.public_speech
     assert commands == []
@@ -151,10 +158,11 @@ def test_window_identity_requires_system_app_native_identity_and_clear_metadata(
 
     window = SimpleNamespace(
         owner_pid=100, window_id=101, title="Calculator", is_protected_or_sensitive=False,
-        layer=0, is_on_screen=True,
+        layer=0, is_on_screen=True, x=1, y=2, width=200, height=300,
     )
     metadata = SimpleNamespace(
         status="success", contains_sensitive_content=False, frontmost_bundle_id="com.apple.calculator",
+        frontmost_app_name="Calculator",
         frontmost_bundle_path="/System/Applications/Calculator.app", frontmost_pid=100,
         is_minimized=False, active_window_title="Calculator", visible_windows=[window],
     )
@@ -167,7 +175,16 @@ def test_window_identity_requires_system_app_native_identity_and_clear_metadata(
     assert media_capture._capture_window_identity() is None
     metadata.contains_sensitive_content = False
     metadata.frontmost_bundle_path = "/Applications/Unreviewed.app"
-    assert media_capture._capture_window_identity() is None
+    assert media_capture._inspect_capture_window() == ("calculator_not_frontmost", None)
+    metadata.frontmost_bundle_path = "/System/Applications/Calculator.app"
+    metadata.visible_windows.insert(0, SimpleNamespace(owner_pid=99))
+    assert media_capture._inspect_capture_window() == ("ambiguous_or_obscured_window", None)
+    metadata.visible_windows.pop(0)
+    window.title = ""
+    assert media_capture._inspect_capture_window() == ("window_title_unavailable", None)
+    window.title = "Calculator"
+    window.width = float("nan")
+    assert media_capture._inspect_capture_window() == ("invalid_window_metadata", None)
 
 
 def test_failed_capture_discards_private_scratch(capture_fixture, monkeypatch):
@@ -184,3 +201,57 @@ def test_failed_capture_discards_private_scratch(capture_fixture, monkeypatch):
     result = media_capture.capture_screen(auth_token=media_capture.prepare_screen_capture()["auth_token"])
     assert "invalid" in result["error"] and list(output.iterdir()) == []
     assert len(scratch) == 1 and not scratch[0].exists()
+
+
+def test_all_simulation_entry_points_leave_workspace_and_scratch_untouched(monkeypatch, tmp_path):
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", tmp_path)
+    output = tmp_path / "screenshots"
+    output.mkdir()
+    png = Mock(side_effect=AssertionError("Simulation tried to generate pixels"))
+    monkeypatch.setattr(media_capture, "create_synthetic_test_png", png)
+    assert media_capture.capture_screenshot()["status"] == "dry_run"
+    assert media_capture.capture_screen(dry_run=True)["status"] == "dry_run"
+    assert create_default_registry().execute("capture_screen", mode="window", simulated=True).success
+    png.assert_not_called()
+    assert list(output.iterdir()) == []
+
+
+def test_native_metadata_parser_does_not_log_malformed_private_output(monkeypatch, caplog):
+    from friday.macos import desktop_context
+
+    monkeypatch.setattr(desktop_context.Path, "exists", lambda _: True)
+    monkeypatch.setattr(desktop_context.os, "access", lambda *_: True)
+    run = Mock(return_value=SimpleNamespace(returncode=0, stdout='malformed private fixture'))
+    monkeypatch.setattr(desktop_context.subprocess, "run", run)
+    assert desktop_context.get_desktop_context(native_only=True).status == "failed"
+    assert run.call_args.args[0][-1] == "--capture-inspection"
+    assert "malformed private fixture" not in caplog.text
+    run.return_value.stdout = '{"status":"helper_permission_unavailable"}'
+    assert desktop_context.get_desktop_context(native_only=True).status == "helper_permission_unavailable"
+    run.return_value.stdout = '{"status":"success"}'
+    assert desktop_context.get_desktop_context(native_only=True).status == "helper_outdated"
+    run.return_value.stdout = """{
+        "status": "success", "capture_inspection_version": 1,
+        "frontmost_bundle_id": "com.apple.calculator",
+        "frontmost_bundle_path": "/System/Applications/Calculator.app",
+        "frontmost_app_name": "Calculator", "frontmost_pid": 100,
+        "active_window_title": "Calculator", "visible_windows": [
+            {"owner_pid": 100, "window_id": 101, "title": "Calculator",
+             "x": 1, "y": 2, "width": 200, "height": 300, "layer": 0, "is_on_screen": true}
+        ]
+    }"""
+    monkeypatch.setattr(media_capture, "os", SimpleNamespace(getenv=lambda _: None))
+    assert media_capture._inspect_capture_window() == ("eligible", IDENTITY)
+
+
+def test_spoken_cancellation_revokes_capture(capture_fixture):
+    output, _, _, commands = capture_fixture
+    voice = SessionContext(input_source="voice", mic_active=True)
+    core = get_core()
+    voice.pending_action = core.process_turn("Friday, screenshot ले लो", voice).effects.set_pending
+    code = voice.pending_action["code"]
+    result = core.process_turn("cancel", voice)
+    assert result.effects.clear_pending
+    voice.pending_action = None
+    core.process_turn(f"yes proceed {code}", voice)
+    assert commands == [] and list(output.iterdir()) == []

@@ -882,7 +882,7 @@ def is_explicit_screenshot_request(text: str) -> bool:
     text = " ".join(strip_friday_address(text).casefold().rstrip(".?!।").split())
     return bool(re.fullmatch(
         r"take (?:a )?screenshot|capture (?:the )?(?:active|current) window|"
-        r"active window capture karo|screenshot (?:le )?lo|स्क्रीन का स्क्रीनशॉट लो|स्क्रीनशॉट लो", text,
+        r"active window capture karo|screenshot (?:(?:le )?lo|(?:ले )?लो)|स्क्रीन का स्क्रीनशॉट लो|स्क्रीनशॉट लो", text,
     ))
 
 

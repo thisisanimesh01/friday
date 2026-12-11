@@ -18,6 +18,18 @@ Results and filenames are kept out of history, memory and cloud speech.
 No external upload is part of this action. Visual reasoning, OCR changes,
 and further Phase 7 milestones remain outside this release.
 
+Initial supervised simulation, passive permission and helper compilation
+passed. Live Calculator capture and English voice capture were refused at
+window review, and mixed-script Hinglish missed the capture route. The
+correction makes simulation zero-write, adds a metadata-only eligibility
+diagnostic, validates the native PNG pixel stream before publication, and
+routes explicit mixed-script requests through the existing confirmation.
+A legacy simulation path could publish blue fixtures. A historical test
+used the workspace selected by HOME, so it could publish there if run
+outside the isolated runner. The origin of the reported files is unconfirmed.
+Rebuild the helper and use the metadata-only diagnostic before the live retest.
+Personal approval is pending.
+
 
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
 

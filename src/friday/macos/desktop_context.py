@@ -218,9 +218,10 @@ def get_desktop_context(
         Path(__file__).resolve().parent / "bin" / "friday_capture_context"
         if native_only else get_desktop_context_helper_path()
     )
-    raw_data: dict[str, Any] = {}
+    raw_data: dict[str, Any] = {"status": "helper_missing"} if native_only else {}
 
     if bin_path.exists() and os.access(bin_path, os.X_OK):
+        raw_data = {}
         try:
             proc = subprocess.run(
                 [str(bin_path), "--capture-inspection"] if native_only else [str(bin_path)],
@@ -229,9 +230,15 @@ def get_desktop_context(
                 timeout=10,
             )
             if proc.returncode == 0:
-                raw_data = json.loads(proc.stdout.strip())
-        except Exception as e:
-            logger.warning(f"Native desktop context helper execution failed: {e}")
+                parsed = json.loads(proc.stdout)
+                if isinstance(parsed, dict):
+                    if native_only and parsed.get("status") == "success" and parsed.get("capture_inspection_version") != 1:
+                        raw_data = {"status": "helper_outdated"}
+                    else:
+                        raw_data = parsed
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            if not native_only:
+                logger.warning(f"Native desktop context helper execution failed: {exc}")
 
     # Fallback to AppleScript if helper is unavailable
     if not native_only and (not raw_data or raw_data.get("status") != "success"):
@@ -306,7 +313,7 @@ def get_desktop_context(
                 width=float(w.get("width", 0.0)),
                 height=float(w.get("height", 0.0)),
                 layer=w.get("layer", 0),
-                is_on_screen=w.get("is_on_screen", True),
+                is_on_screen=w.get("is_on_screen", not native_only),
                 display_index=w.get("display_index", 0),
                 is_protected_or_sensitive=w_sens,
             )

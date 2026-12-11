@@ -228,6 +228,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Check macOS Screen Recording TCC permission status.",
     )
     parser.add_argument(
+        "--diagnose-screen-capture",
+        action="store_true",
+        help="Show the Calculator eligibility decision without capturing pixels.",
+    )
+    parser.add_argument(
         "--discover-displays",
         action="store_true",
         help="Discover connected displays, resolutions, and primary/secondary status.",
@@ -252,7 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--simulated-capture",
         action="store_true",
-        help="Use synthetic test fixture for capture testing without calling native screencapture binary.",
+        help="Simulate a capture without acquiring pixels or writing a file.",
     )
     parser.add_argument(
         "--target-app",
@@ -1311,6 +1316,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         res = default_registry.execute(name="check_screen_recording_permission")
         print(format_action_result(res))
         return 0 if res.data.get("granted") else 1
+
+    if args.diagnose_screen_capture:
+        from friday.macos.media_capture import diagnose_screen_capture
+
+        status = "dry_run" if args.dry_run else diagnose_screen_capture()
+        print(f"Calculator capture eligibility: {status}")
+        return 0 if status in {"eligible", "dry_run"} else 1
 
     if args.discover_displays:
         from friday.macos.registry import default_registry
