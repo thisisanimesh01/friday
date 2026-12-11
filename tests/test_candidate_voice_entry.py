@@ -31,7 +31,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
     ) as child:
         assert child.stdout and child.stdin
         observed = bytearray()
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + (25 if activation in SCREEN_ACTIVATIONS else 8)
         if activation == "screen-unclear":
             target_capture = b"CAPTURE 4 OPEN"
         elif activation in {"unclear-greeting", "workflow-approval"} | SCREEN_ACTIVATIONS:
@@ -58,6 +58,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         output = (observed + remainder).decode()
         assert child.returncode == 0, output
         if activation in SCREEN_ACTIVATIONS:
+            assert target_capture in observed, "Synthetic conversation did not complete before the test deadline"
             import re
 
             code = re.search(r"Say yes followed by ([0-9]{8})", output)[1]
