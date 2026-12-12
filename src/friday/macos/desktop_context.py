@@ -1,25 +1,4 @@
-"""macOS Active Window Awareness & Desktop Context Engine (Milestone 7.3).
-
-Architecture & Privacy Guarantees:
-1. MODULAR DESKTOP CONTEXT ENGINE:
-   - Queries frontmost application, bundle identifier, active window title, geometry, layer, and state.
-   - Discovers primary & secondary displays (dimensions, visible frame coordinates).
-   - Structured JSON-compatible representation of onscreen windows and layout.
-   - Zero pixel capture for metadata-only requests (strictly separated from visual requests).
-2. HARDENED PRIVACYGUARD FILTERING:
-   - Window titles, document names, and process info are actively scanned against PrivacyGuard invariants.
-   - Permanently protected targets ('me and she') and sensitive personal repositories
-     (Photos Library, Messages, Keychain, Mail) are censored/redacted before display, logging, or LLM routing.
-   - Prevents metadata leakage of confidential paths, credentials, and tokens.
-3. CONTEXTUAL INTELLIGENCE & METADATA VS VISUAL DIFFERENTIATION:
-   - Handles natural language queries ("which app am I using?", "what window is active?", "screen par kya khula hai?").
-   - Explicit single-use authorization gating required for any visual/pixel operations.
-   - Never infers document contents solely from window titles.
-   - Visual queries require separate authorization before OCR or screenshot pipelines run.
-4. RESOURCE OPTIMIZATION (Apple Silicon M1):
-   - Fast metadata-only context retrieval (~10-40ms).
-   - Low RSS footprint (< 15MB incremental overhead), zero persistent background surveillance loops.
-"""
+"""Scoped, read-only desktop context and the separate 7.1 capture preflight."""
 
 from __future__ import annotations
 
@@ -28,19 +7,16 @@ import json
 import os
 import re
 import secrets
-import shutil
 import subprocess
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from friday.logger import get_logger
 from friday.security.privacy_guard import (
     PROTECTED_FOLDER_NAME,
+    references_protected_location,
 )
-
-logger = get_logger("MacOSDesktopContext")
 
 # SENSITIVE / PROTECTED TITLE KEYWORDS TO CENSOR
 SENSITIVE_TITLE_PATTERNS = [
@@ -97,9 +73,9 @@ class DesktopContextResult:
     frontmost_pid: int
     active_window_title: str
     active_window_bounds: dict[str, float]
-    active_window_display: int
-    is_fullscreen: bool
-    is_minimized: bool
+    active_window_display: int | None
+    is_fullscreen: bool | None
+    is_minimized: bool | None
     screens: list[ScreenMetadata]
     visible_windows: list[WindowMetadata]
     timestamp_utc: str
@@ -119,19 +95,15 @@ def filter_sensitive_title(title: str) -> tuple[str, bool]:
     """Censor protected folder names or sensitive credentials in window titles."""
     if not title:
         return "", False
-    censored = title
-    is_sensitive = False
-    for pattern in SENSITIVE_TITLE_PATTERNS:
-        if pattern.search(censored):
-            is_sensitive = True
-            censored = pattern.sub("[PROTECTED_OR_SENSITIVE]", censored)
-    return censored, is_sensitive
+    if references_protected_location(title) or any(pattern.search(title) for pattern in SENSITIVE_TITLE_PATTERNS):
+        return "[PROTECTED_OR_SENSITIVE]", True
+    return title, False
 
 
 def get_desktop_context_helper_path() -> Path:
     """Return path to compiled native Swift desktop context helper."""
     bin_dir = Path(__file__).resolve().parent / "bin"
-    bin_path = bin_dir / "friday_desktop_context"
+    bin_path = bin_dir / "friday_desktop_observer"
     swift_src = bin_dir / "friday_desktop_context.swift"
 
     if bin_path.exists() and os.access(bin_path, os.X_OK):
@@ -141,7 +113,7 @@ def get_desktop_context_helper_path() -> Path:
     if swift_src.exists():
         bin_dir.mkdir(parents=True, exist_ok=True)
         try:
-            swiftc_bin = shutil.which("swiftc") or "/usr/bin/swiftc"
+            swiftc_bin = "/usr/bin/swiftc"
             subprocess.run(
                 [swiftc_bin, "-O", str(swift_src), "-o", str(bin_path)],
                 check=True,
@@ -149,12 +121,193 @@ def get_desktop_context_helper_path() -> Path:
                 timeout=60,
             )
             bin_path.chmod(0o755)
-            logger.info(f"Compiled native desktop context helper at {bin_path}")
             return bin_path
-        except Exception as e:
-            logger.warning(f"Failed to compile native desktop context helper: {e}")
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     return bin_path
+
+
+_CONTEXT_SCOPES = frozenset({"app", "window", "displays", "associated", "context"})
+_CONTEXT_LABELS = {
+    "com.apple.calculator": "Calculator",
+    "com.apple.TextEdit": "TextEdit",
+    "com.apple.Terminal": "Terminal",
+}
+CONTEXT_ERRORS = {
+    "no_eligible_window": "I couldn’t find an eligible focused window.",
+    "protected_application": "The current app is restricted for desktop observation.",
+    "unsupported_metadata": "This desktop information is unavailable or outside the supported scope.",
+    "missing_permission": "macOS Accessibility permission is unavailable for focused-window metadata.",
+    "stale_context": "The desktop context changed during verification. Try a fresh request.",
+    "ambiguous_context": "I couldn’t verify a unique window or display association.",
+    "provider_failure": "I couldn’t verify desktop context from the local provider.",
+}
+_MAX_GEOMETRY = 131_072
+_CONTEXT_DEADLINE = 5
+
+
+def _checked_geometry(value: dict[str, Any]) -> dict[str, float]:
+    bounds = {key: value[key] for key in ("x", "y", "width", "height")}
+    if any(type(number) not in (int, float) or not -_MAX_GEOMETRY <= number <= _MAX_GEOMETRY
+           for number in bounds.values()) or min(bounds["width"], bounds["height"]) <= 0:
+        raise ValueError("Invalid desktop geometry.")
+    return bounds
+
+
+def _display_association(window: dict, displays: list[dict]) -> int | None:
+    def overlap(display: dict) -> float:
+        width = min(window["x"] + window["width"], display["x"] + display["width"]) - max(window["x"], display["x"])
+        height = min(window["y"] + window["height"], display["y"] + display["height"]) - max(window["y"], display["y"])
+        return max(0, width) * max(0, height)
+
+    areas = [(overlap(display), display["number"]) for display in displays]
+    largest = max(area for area, _ in areas)
+    matches = [number for area, number in areas if abs(area - largest) < 0.01]
+    return matches[0] if largest > 0 and len(matches) == 1 else None
+
+
+def _context_status(status: str) -> dict[str, Any]:
+    return {"status": status, "error": CONTEXT_ERRORS[status]}
+
+
+def _decode_observation(raw: Any, scope: str, nonce: str) -> dict[str, Any]:
+    protocol = {"version", "nonce", "scope", "status"}
+    if not isinstance(raw, dict) or type(raw.get("version")) is not int or raw["version"] != 1:
+        return _context_status("provider_failure")
+    if raw.get("nonce") != nonce or raw.get("scope") != scope:
+        return _context_status("stale_context")
+    status = raw.get("status")
+    if isinstance(status, str) and status in CONTEXT_ERRORS and raw.keys() == protocol:
+        return _context_status(status)
+    has_app = scope != "displays"
+    has_window = scope in {"window", "associated", "context"}
+    has_displays = scope in {"displays", "associated", "context"}
+    expected = protocol | ({"bundle", "pid"} if has_app else set())
+    expected |= {"window"} if has_window else set()
+    expected |= {"displays"} if has_displays else set()
+    if status != "success" or raw.keys() != expected:
+        return _context_status("provider_failure")
+
+    result: dict[str, Any] = {"status": "success", "scope": scope}
+    if has_app:
+        bundle, pid = raw["bundle"], raw["pid"]
+        if not isinstance(bundle, str) or bundle not in _CONTEXT_LABELS:
+            return _context_status("protected_application")
+        if type(pid) is not int or not 0 < pid < 2**31:
+            return _context_status("provider_failure")
+        if scope != "associated":
+            result["app"] = _CONTEXT_LABELS[bundle]
+    if has_window:
+        window = raw["window"]
+        allowed = {"owner_pid", "x", "y", "width", "height"}
+        if scope != "associated":
+            allowed |= {"fullscreen", "minimized"}
+        if not isinstance(window, dict) or window.keys() - allowed:
+            return _context_status("provider_failure")
+        if type(window.get("owner_pid")) is not int or window["owner_pid"] != pid:
+            return _context_status("ambiguous_context")
+        bounds = _checked_geometry(window)
+        if scope != "associated":
+            result["window"] = bounds
+            for field in ("fullscreen", "minimized"):
+                if field in window:
+                    if type(window[field]) is not bool:
+                        return _context_status("provider_failure")
+                    result["window"][field] = window[field]
+            if window.get("fullscreen") is True and window.get("minimized") is True:
+                return _context_status("ambiguous_context")
+
+    if has_displays:
+        found = raw["displays"]
+        if not isinstance(found, list) or not 1 <= len(found) < 32:
+            return _context_status("unsupported_metadata")
+        displays = []
+        identities = set()
+        for display in found:
+            if not isinstance(display, dict) or display.keys() != {
+                "id", "x", "y", "width", "height", "pixel_width", "pixel_height", "primary",
+            }:
+                return _context_status("provider_failure")
+            identity = display["id"]
+            if type(identity) is not int or not 0 < identity < 2**32 or identity in identities:
+                return _context_status("ambiguous_context")
+            if type(display["primary"]) is not bool or any(
+                type(display[key]) is not int or not 0 < display[key] <= _MAX_GEOMETRY
+                for key in ("pixel_width", "pixel_height")
+            ):
+                return _context_status("provider_failure")
+            identities.add(identity)
+            displays.append({
+                **_checked_geometry(display), "primary": display["primary"],
+                "pixel_width": display["pixel_width"], "pixel_height": display["pixel_height"],
+            })
+        if sum(display["primary"] for display in displays) != 1:
+            return _context_status("ambiguous_context")
+        displays.sort(key=lambda display: not display["primary"])
+        for number, display in enumerate(displays, 1):
+            display["number"] = number
+        if scope != "associated":
+            result["displays"] = displays
+        if has_window:
+            number = _display_association(bounds, displays)
+            if number is None:
+                return _context_status("ambiguous_context")
+            result["display"] = next(display for display in displays if display["number"] == number)
+    return result
+
+
+def observe_desktop_context(scope: str) -> dict[str, Any]:
+    """Read one scoped observation. Return only validated, permitted fields."""
+    if scope not in _CONTEXT_SCOPES:
+        return _context_status("unsupported_metadata")
+    try:
+        binary = get_desktop_context_helper_path()
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            return _context_status("provider_failure")
+        nonce = secrets.token_hex(16)
+        started = time.monotonic()
+        process = subprocess.run(
+            [str(binary), "--observe", scope, nonce], capture_output=True,
+            text=True, timeout=_CONTEXT_DEADLINE,
+        )
+        if time.monotonic() - started >= _CONTEXT_DEADLINE:
+            return _context_status("stale_context")
+        if process.returncode or len(process.stdout) > 16_384:
+            return _context_status("provider_failure")
+        return _decode_observation(json.loads(process.stdout), scope, nonce)
+    except subprocess.TimeoutExpired:
+        return _context_status("stale_context")
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return _context_status("provider_failure")
+
+
+def format_desktop_observation(data: dict[str, Any]) -> str:
+    if data["status"] != "success":
+        return data["error"]
+    lines = []
+    if app := data.get("app"):
+        lines.append(f"The foreground app is {app}.")
+    if window := data.get("window"):
+        lines.append(
+            f"The focused window is {window['width']:g} × {window['height']:g} points "
+            f"at ({window['x']:g}, {window['y']:g})."
+        )
+        for field, label in (("fullscreen", "Fullscreen"), ("minimized", "Minimized")):
+            value = window.get(field)
+            state = "unavailable" if value is None else "yes" if value else "no"
+            lines.append(f"{label} state is {state}.")
+    if displays := data.get("displays"):
+        lines.append(f"Active displays: {len(displays)}.")
+        for display in displays:
+            primary = " (primary)" if display["primary"] else ""
+            lines.append(f"Display {display['number']}{primary} is {display['pixel_width']} × {display['pixel_height']} pixels.")
+    if display := data.get("display"):
+        lines.append(
+            f"The focused window is on display {display['number']} "
+            f"({display['pixel_width']} × {display['pixel_height']} pixels)."
+        )
+    return "\n".join(lines)
 
 
 def get_desktop_context(
@@ -215,21 +368,43 @@ def get_desktop_context(
             contains_sensitive_content=False,
         )
 
-    bin_path = (
-        Path(__file__).resolve().parent / "bin" / "friday_capture_context"
-        if native_only else get_desktop_context_helper_path()
-    )
-    raw_data: dict[str, Any] = {"status": "helper_missing"} if native_only else {}
+    if not native_only:
+        snapshot = observe_desktop_context("context")
+        bounds = snapshot.get("window", {})
+        return DesktopContextResult(
+            status=snapshot["status"],
+            frontmost_app_name=snapshot.get("app", ""),
+            frontmost_bundle_id="",
+            frontmost_pid=0,
+            active_window_title="",
+            active_window_bounds={key: bounds[key] for key in ("x", "y", "width", "height") if key in bounds},
+            active_window_display=snapshot.get("display", {}).get("number"),
+            is_fullscreen=bounds.get("fullscreen"),
+            is_minimized=bounds.get("minimized"),
+            screens=[
+                ScreenMetadata(
+                    index=display["number"], is_primary=display["primary"],
+                    width=display["pixel_width"], height=display["pixel_height"],
+                    visible_x=display["x"], visible_y=display["y"],
+                    visible_width=display["width"], visible_height=display["height"],
+                )
+                for display in snapshot.get("displays", [])
+            ],
+            visible_windows=[],
+            timestamp_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            latency_seconds=time.perf_counter() - start_time,
+            contains_sensitive_content=snapshot["status"] == "protected_application",
+            error=snapshot.get("error"),
+        )
 
+    bin_path = Path(__file__).resolve().parent / "bin" / "friday_capture_context"
+    raw_data: dict[str, Any] = {"status": "helper_missing"}
     if bin_path.exists() and os.access(bin_path, os.X_OK):
         raw_data = {}
         try:
-            command = [str(bin_path)]
-            nonce = secrets.token_hex(16) if native_only else None
-            if nonce is not None:
-                command.extend(("--capture-inspection", nonce))
+            nonce = secrets.token_hex(16)
             proc = subprocess.run(
-                command,
+                [str(bin_path), "--capture-inspection", nonce],
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -238,47 +413,13 @@ def get_desktop_context(
                 parsed = json.loads(proc.stdout)
                 if isinstance(parsed, dict):
                     raw_data = parsed
-                    if native_only and parsed.get("status") == "success":
+                    if parsed.get("status") == "success":
                         if parsed.get("capture_inspection_version") != 2:
                             raw_data = {"status": "helper_outdated"}
                         elif parsed.get("capture_inspection_nonce") != nonce:
                             raw_data = {"status": "stale_metadata"}
-        except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            if not native_only:
-                logger.warning(f"Native desktop context helper execution failed: {exc}")
-
-    # Fallback to AppleScript if helper is unavailable
-    if not native_only and (not raw_data or raw_data.get("status") != "success"):
-        try:
-            as_code = """
-            tell application "System Events"
-                set frontApp to first application process whose frontmost is true
-                set appName to name of frontApp
-                set winTitle to ""
-                try
-                    set winTitle to name of front window of frontApp
-                end try
-                return appName & "|||" & winTitle
-            end tell
-            """
-            p = subprocess.run(["/usr/bin/osascript", "-e", as_code], capture_output=True, text=True, timeout=5)
-            if p.returncode == 0 and "|||" in p.stdout:
-                parts = p.stdout.strip().split("|||")
-                raw_data = {
-                    "status": "success",
-                    "frontmost_app_name": parts[0].strip(),
-                    "frontmost_bundle_id": "unknown",
-                    "frontmost_pid": 0,
-                    "active_window_title": parts[1].strip() if len(parts) > 1 else "",
-                    "active_window_bounds": {"x": 0.0, "y": 0.0, "width": 1440.0, "height": 900.0},
-                    "active_window_display": 0,
-                    "is_fullscreen": False,
-                    "is_minimized": False,
-                    "screens": [{"index": 0, "is_primary": True, "width": 1440.0, "height": 900.0, "visible_x": 0.0, "visible_y": 0.0, "visible_width": 1440.0, "visible_height": 900.0}],
-                    "visible_windows": [],
-                }
-        except Exception as e:
-            logger.error(f"AppleScript desktop context fallback failed: {e}")
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
 
     # Process and sanitize output
     screens: list[ScreenMetadata] = []
@@ -384,62 +525,3 @@ def classify_desktop_intent(query: str) -> tuple[str, bool]:
             return "metadata", False
 
     return "none", False
-
-
-def answer_contextual_query_with_ollama(
-    query: str,
-    context: DesktopContextResult,
-    ollama_model: str = "qwen2.5:3b",
-    timeout_seconds: float = 15.0,
-) -> str:
-    """Format authorized desktop metadata and generate contextual explanation via Ollama qwen2.5:3b."""
-    app_name = context.frontmost_app_name
-    win_title = context.active_window_title or "Untitled Window"
-    bounds = context.active_window_bounds
-    b_str = f"{int(bounds.get('width', 0))}x{int(bounds.get('height', 0))} at ({int(bounds.get('x', 0))}, {int(bounds.get('y', 0))})"
-    disp = f"Display {context.active_window_display} ({'Fullscreen' if context.is_fullscreen else 'Standard Window'})"
-    other_wins = [f"{w.owner_name} ('{w.title}')" for w in context.visible_windows[:4] if w.title]
-    other_str = ", ".join(other_wins) if other_wins else "None"
-
-    system_prompt = (
-        "You are FRIDAY, an autonomous macOS desktop assistant. "
-        "Answer the user's question concisely using the authorized desktop metadata provided below. "
-        "Never invent or assume document contents that are not in the metadata. "
-        "If visual details or errors are asked for that are not visible in the window title, explain that separate screen capture authorization is required."
-    )
-
-    metadata_block = (
-        f"[Authorized Desktop Context Metadata]\n"
-        f"Active Application: {app_name}\n"
-        f"Active Window Title: {win_title}\n"
-        f"Active Window Geometry: {b_str}\n"
-        f"Display State: {disp}\n"
-        f"Other Visible Windows: {other_str}\n"
-    )
-
-    full_prompt = f"{metadata_block}\nUser Question: {query}\nAnswer:"
-
-    # Call Ollama via local HTTP API
-    try:
-        from friday.runtime_mode import post_to_local_ollama
-
-        req_data = {
-            "model": ollama_model,
-            "prompt": full_prompt,
-            "system": system_prompt,
-            "stream": False,
-            "options": {"temperature": 0.2, "num_predict": 100},
-        }
-        with post_to_local_ollama(
-            "http://localhost:11434/api/generate", json=req_data, timeout=timeout_seconds,
-        ) as resp:
-            resp.raise_for_status()
-            data = resp.json()
-            return data.get("response", "").strip()
-    except Exception as e:
-        logger.debug(f"Ollama call failed or offline ({e}). Generating deterministic response.")
-        # Clean deterministic fallback
-        return (
-            f"You are currently using **{app_name}** with active window *'{win_title}'* "
-            f"({b_str}) on {disp}."
-        )

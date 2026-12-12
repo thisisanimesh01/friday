@@ -1,5 +1,165 @@
 import Foundation
 import AppKit
+import ApplicationServices
+
+// Desktop observation deliberately requests no AX title, document, URL or contents.
+func observeDesktop(_ scope: String, _ nonce: String) {
+    func emit(_ status: String, _ fields: [String: Any] = [:]) {
+        var result = fields
+        result["version"] = 1
+        result["nonce"] = nonce
+        result["scope"] = scope
+        result["status"] = status
+        if let data = try? JSONSerialization.data(withJSONObject: result),
+           let output = String(data: data, encoding: .utf8) {
+            print(output)
+        }
+    }
+
+    func readDisplays() -> [[String: Any]]? {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 32)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success,
+              count > 0, count < 32 else { return nil }
+        return ids.prefix(Int(count)).sorted().map { id in
+            let bounds = CGDisplayBounds(id)
+            let mode = CGDisplayCopyDisplayMode(id)
+            return [
+                "id": Int(id), "primary": id == CGMainDisplayID(),
+                "x": bounds.minX, "y": bounds.minY,
+                "width": bounds.width, "height": bounds.height,
+                "pixel_width": mode?.pixelWidth ?? CGDisplayPixelsWide(id),
+                "pixel_height": mode?.pixelHeight ?? CGDisplayPixelsHigh(id)
+            ]
+        }
+    }
+
+    if scope == "displays" {
+        guard let displays = readDisplays() else { return emit("unsupported_metadata") }
+        guard let current = readDisplays(),
+              NSArray(array: displays).isEqual(to: current) else { return emit("stale_context") }
+        return emit("success", ["displays": displays])
+    }
+
+    // Canonical system bundles with fixed disclosure labels in Python.
+    let allowed = [
+        "com.apple.calculator": "/System/Applications/Calculator.app",
+        "com.apple.TextEdit": "/System/Applications/TextEdit.app",
+        "com.apple.Terminal": "/System/Applications/Utilities/Terminal.app"
+    ]
+    guard let app = NSWorkspace.shared.frontmostApplication,
+          let bundle = app.bundleIdentifier, app.processIdentifier > 0,
+          let launched = app.launchDate else { return emit("unsupported_metadata") }
+    guard let expected = allowed[bundle], app.bundleURL?.path == expected else {
+        return emit("protected_application")
+    }
+
+    func sameForeground() -> Bool {
+        guard let current = NSWorkspace.shared.frontmostApplication else { return false }
+        return current.processIdentifier == app.processIdentifier &&
+            current.bundleIdentifier == bundle && current.bundleURL?.path == expected &&
+            current.launchDate == launched
+    }
+
+    let pid = app.processIdentifier
+    var fields: [String: Any] = ["bundle": bundle, "pid": Int(pid)]
+    if scope == "app" {
+        guard sameForeground() else { return emit("stale_context") }
+        return emit("success", fields)
+    }
+
+    guard AXIsProcessTrusted() else { return emit("missing_permission") }
+    let target = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(target, 0.7)
+
+    func attribute(_ element: AXUIElement, _ name: String) -> (AXError, CFTypeRef?) {
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return (status, value)
+    }
+
+    func windowElement(_ value: CFTypeRef?) -> AXUIElement? {
+        guard let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    func geometry(_ window: AXUIElement) -> CGRect? {
+        let (positionStatus, position) = attribute(window, kAXPositionAttribute)
+        let (sizeStatus, size) = attribute(window, kAXSizeAttribute)
+        guard positionStatus == .success, sizeStatus == .success,
+              let position = position, let size = size,
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
+            return nil
+        }
+        var origin = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+              origin.x.isFinite, origin.y.isFinite, dimensions.width.isFinite, dimensions.height.isFinite,
+              dimensions.width > 0, dimensions.height > 0 else { return nil }
+        return CGRect(origin: origin, size: dimensions)
+    }
+
+    func state(_ window: AXUIElement, _ name: String) -> Bool? {
+        let (status, value) = attribute(window, name)
+        guard status == .success, let value = value, CFGetTypeID(value) == CFBooleanGetTypeID() else {
+            return nil
+        }
+        return (value as? NSNumber)?.boolValue
+    }
+
+    let (focusStatus, focus) = attribute(target, kAXFocusedWindowAttribute)
+    guard sameForeground() else { return emit("stale_context") }
+    if focusStatus == .noValue { return emit("no_eligible_window") }
+    if focusStatus == .attributeUnsupported { return emit("unsupported_metadata") }
+    guard focusStatus == .success, let window = windowElement(focus) else {
+        return emit("provider_failure")
+    }
+    var owner: pid_t = 0
+    guard AXUIElementGetPid(window, &owner) == .success, owner == pid else {
+        return emit("ambiguous_context")
+    }
+    guard let bounds = geometry(window) else {
+        return emit(sameForeground() ? "unsupported_metadata" : "stale_context")
+    }
+    let fullscreen = scope == "associated" ? nil : state(window, "AXFullScreen")
+    let minimized = scope == "associated" ? nil : state(window, kAXMinimizedAttribute)
+    let displays = (scope == "associated" || scope == "context") ? readDisplays() : nil
+    if scope == "associated" || scope == "context" {
+        guard let first = displays else { return emit("unsupported_metadata") }
+        guard let current = readDisplays(), NSArray(array: first).isEqual(to: current) else {
+            return emit("stale_context")
+        }
+        fields["displays"] = first
+    }
+    let (updatedStatus, updatedFocus) = attribute(target, kAXFocusedWindowAttribute)
+    guard updatedStatus == .success, let currentWindow = windowElement(updatedFocus),
+          CFEqual(window, currentWindow), geometry(currentWindow) == bounds, sameForeground() else {
+        return emit("stale_context")
+    }
+    if scope != "associated" {
+        guard state(currentWindow, "AXFullScreen") == fullscreen,
+              state(currentWindow, kAXMinimizedAttribute) == minimized, sameForeground() else {
+            return emit("stale_context")
+        }
+    }
+    var snapshot: [String: Any] = [
+        "owner_pid": Int(owner), "x": bounds.minX, "y": bounds.minY,
+        "width": bounds.width, "height": bounds.height
+    ]
+    snapshot["fullscreen"] = fullscreen
+    snapshot["minimized"] = minimized
+    fields["window"] = snapshot
+    emit("success", fields)
+}
+
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--observe" {
+    let scope = CommandLine.arguments[2]
+    if ["app", "window", "displays", "associated", "context"].contains(scope) {
+        observeDesktop(scope, CommandLine.arguments[3])
+    }
+    exit(0)
+}
 
 struct WindowInfo: Codable {
     let window_id: Int
@@ -45,6 +205,7 @@ struct DesktopContext: Codable {
 }
 
 let captureArgument = CommandLine.arguments.firstIndex(of: "--capture-inspection")
+guard captureArgument != nil else { exit(0) }
 let captureInspection = captureArgument != nil
 let captureNonce = captureArgument.flatMap { index in
     CommandLine.arguments.dropFirst(index + 1).first
@@ -168,18 +329,6 @@ if captureInspection {
         current?.bundleURL != frontApp?.bundleURL {
         print("{\"status\":\"foreground_changed\"}")
         exit(0)
-    }
-}
-
-// 4. Fallback Active Window Title using AppleScript if Quartz window title is empty
-if !captureInspection && activeWinTitle.isEmpty && !frontName.isEmpty {
-    let scriptSrc = "tell application \"System Events\" to tell process \"\(frontName)\" to get name of front window"
-    if let appleScript = NSAppleScript(source: scriptSrc) {
-        var errorDict: NSDictionary?
-        let output = appleScript.executeAndReturnError(&errorDict)
-        if errorDict == nil, let stringVal = output.stringValue, !stringVal.isEmpty {
-            activeWinTitle = stringVal
-        }
     }
 }
 
