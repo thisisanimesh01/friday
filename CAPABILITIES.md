@@ -1,5 +1,20 @@
 # FRIDAY Capabilities
 
+## Phase 7.2 — Local OCR and Text Extraction
+
+The draft candidate for issue #258 reads authorized PNGs with Apple Vision or
+an already installed Tesseract backend. PNGs must be non-interlaced, 8-bit
+RGB/RGBA, at most 1 MiB and at most 8 million pixels. Enter a workspace-relative
+path or an absolute path within the workspace. Calculator OCR uses the latest
+capture verified by the same FRIDAY process. A read request never starts a
+capture or browses folders.
+
+Local results include text, in-bounds pixel boxes, configured languages,
+available confidence scores and an explicit processing status. An OCR turn
+keeps extracted text out of conversation history, providers and audit logs.
+The terminal displays the text. Speech can use a generic acknowledgment.
+[Commands and measured language support](docs/ocr.md).
+
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
 Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.

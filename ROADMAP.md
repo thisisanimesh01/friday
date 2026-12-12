@@ -1,5 +1,17 @@
 # FRIDAY Roadmap
 
+## Phase 7.2 — Local OCR and Text Extraction
+
+Issue #258 tracks the draft candidate and supervised personal acceptance.
+FRIDAY reads an explicitly named workspace PNG or the last verified Calculator
+capture in the current process. It uses Apple Vision where the requested
+languages are advertised and recognition works, with installed Tesseract as
+the local fallback. It validates reading order, text geometry and confidence,
+shows results locally, and asks for an exact selection when the reference is
+ambiguous. See [the OCR runbook](docs/ocr.md) for measured engine support and
+acceptance commands. The multilingual speech issues listed under Phase 7.1
+remain assigned to Phase 7.5 integration and acceptance.
+
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
 Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.
@@ -33,15 +45,6 @@ acceptance, subject to the authoritative roadmap.
 - Incorrect conversational fallback for unmatched action requests.
 - Irrelevant or fabricated conversational responses to unclear speech.
 - Further multilingual intent generalization.
-
-### Proposed Phase 7.2 — Local OCR and Text Extraction
-
-Review the legacy local OCR implementation against the current capture and
-privacy boundaries. Validate offline, on-demand text extraction from authorized
-inputs, including English and Devanagari accuracy, bounding boxes, and synthetic
-privacy regressions. Track the milestone in a dedicated issue, branch and pull
-request before implementation.
-
 
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
 

@@ -1,5 +1,21 @@
 # FRIDAY Agent Handoff
 
+## Phase 7.2 — Local OCR and Text Extraction
+
+Issue #258 and its draft PR are pending supervised acceptance. The legacy
+architecture came from issue #72 and PR #73. The candidate reuses both native
+adapters, PrivacyGuard, descriptor-relative workspace I/O, the 7.1 PNG
+validator, ActionRegistry and the local-only display path. Calculator capture
+provenance is scoped to the current process and bound to the published bytes.
+Named images use the same validated snapshot path, with no directory search.
+
+Verify personal acceptance using the [OCR runbook](docs/ocr.md). In the
+network-denied synthetic evaluation, installed Tesseract read English and
+digits and rejected Hindi and mixed Hindi-English as unsupported. Apple Vision
+advertised Hindi but timed out under the network-denied harness. Devanagari
+accuracy remains unverified on this host. Keep the PR in draft pending explicit
+approval. The deferred 7.1 speech work remains assigned to Phase 7.5.
+
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
 Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.
