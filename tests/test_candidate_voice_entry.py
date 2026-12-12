@@ -228,6 +228,30 @@ def test_speak_flag_uses_audio_output_without_opening_microphone(tmp_path, local
     assert "CAPTURE" not in result.stdout
 
 
+
+def test_desktop_followups_through_the_live_voice_entry(tmp_path, local_voice_providers):
+    root = Path(__file__).resolve().parents[1]
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PYTHONPATH": str(root / "src"),
+        "FRIDAY_MODE": "offline",
+        "FRIDAY_MEMORY_ENABLED": "false",
+        "FRIDAY_SYNTHETIC_ACTIVATION": "desktop-followup",
+    }
+    output = _voice_fixture(root, env, 5, timeout=25)
+    assert "The foreground app is Calculator." in output
+    assert "Fullscreen state is no." in output
+    assert "The focused window is 320 × 200 points." in output
+    assert "could you repeat it" in output
+    assert output.count("PLAYED I’ve displayed the desktop information.") == 3
+    assert "Rainbows" not in output
+    assert [line.strip() for line in output.splitlines() if line.startswith("OBSERVED")] == [
+        "OBSERVED app False", "OBSERVED window True", "OBSERVED window True",
+    ]
+
+
+
 def _run_synthetic_launcher(main_path):
     import runpy
     import threading
@@ -278,7 +302,10 @@ def _run_synthetic_launcher(main_path):
                 (activation in {"unclear-greeting", "workflow-approval"} | SCREEN_ACTIVATIONS and captures == 2)
                 or (activation in {"screen-unclear", "screen-focus"} and captures == 3)
             )
-            has_script_turn = activation == SCREEN_SCRIPT_ACTIVATION and captures <= len(script)
+            has_script_turn = (
+                activation == SCREEN_SCRIPT_ACTIVATION and captures <= len(script)
+                or activation == "desktop-followup" and captures <= 4
+            )
             self.worker = threading.Thread(target=produce if captures == 1 or repeat or has_script_turn else lambda: None)
             self.worker.start()
             return self
@@ -332,6 +359,10 @@ def _run_synthetic_launcher(main_path):
                 text = "haan kar do " + review_code
             else:
                 text = "yes " + review_code
+        if activation == "desktop-followup":
+            if captures == 3:
+                return stt.TranscriptionResult("What is its size?", "en", 1.1, confidence=0.2, error="low_confidence")
+            text = {1: "Which application am I using?", 2: "Is it fullscreen?", 4: "What is its size?"}[captures]
         if activation == "desktop-read":
             text = "Friday, get volume."
         if activation == "workflow-approval":
@@ -415,6 +446,33 @@ def _run_synthetic_launcher(main_path):
             core.process_turn = record_review
             default_registry.get("launch_app").handler = launch
             default_registry.get("set_volume").handler = set_volume
+    if activation == "desktop-followup":
+        from friday import runtime_mode
+        from friday.macos import desktop_context, media_capture
+
+        def observe(self, scope, *, follow):
+            assert not captured
+            print(f"OBSERVED {scope} {follow}", flush=True)
+            if scope == "app":
+                return {"status": "success", "app": "Calculator"}
+            return {"status": "success", "window": {"x": 0, "y": 0, "width": 320, "height": 200,
+                                                      "fullscreen": False}}
+
+        def unexpected(*args, **kwargs):
+            raise AssertionError("The desktop observation must not capture pixels or invoke a model")
+
+        desktop_context.DesktopSession.observe = observe
+        media_capture.capture_screen = unexpected
+        brain.ask_friday_stream = unexpected
+        runtime_mode.start_connectivity_monitor = lambda: None
+        runtime_mode.get_connectivity_status = lambda: "available"
+        os.environ["STT_PROVIDER"] = "groq"
+        os.environ["TTS_PROVIDER"] = "sarvam"
+        stt.make_stt_engine = lambda *_, **__: SimpleNamespace(
+            is_available=lambda: True, transcribe_pcm16=lambda pcm, **kwargs: transcribe(None, pcm, **kwargs),
+        )
+        sys.argv = [main_path, "--voice-input", "--speak", "--mode", "online", "--no-memory"]
+
     if activation in screen_activations | SCREEN_CLI_ACTIVATIONS:
         from unittest.mock import Mock
 
