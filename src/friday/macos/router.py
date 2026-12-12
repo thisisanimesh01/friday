@@ -1049,13 +1049,19 @@ _CONTEXT_QUERIES = (
     ("get_active_window_context", "ambiguous_reference", (
         r"(?:(?:what about|tell me about|describe) )?it",
         r"what is its state",
+        r"(?:and |so )?what about (?:that|this|it) then",
+        r"(?:and |so )(?:what about )?(?:it|that one)",
+        r"what about (?:that|this|that one)",
+        r"(?:aur )?(?:uska kya|iske baare mein kya|iska kya)",
+        r"(?:और )?(?:उसका क्या|इसका क्या|इसके बारे में क्या)",
         r"is it full ?screen or minimi[sz]ed",
     )),
     ("get_active_window_context", "app", (
         r"(?:which|what) (?:app|application) (?:am i (?:using|in)|is (?:this|(?:currently )?(?:active|in focus|open))|has focus)",
         r"(?:this|current|active|foreground|frontmost) (?:app|application)",
         r"(?:abhi )?(?:kaunsa|kaunsi|kaun si) (?:app|application) (?:abhi )?(?:open|active|khuli|chal rahi) hai",
-        r"kaunsa app (?:chal raha )?hai",
+        r"(?:abhi )?kaun ?sa (?:app|application) (?:(?:chal raha|chal rahi|khula) )?hai",
+        r"(?:अभी )?कौन[ -]?सा (?:ऐप|एप|app) (?:चल रहा|खुला) है",
         r"(?:abhi|अभी) (?:kaun ?s[ai]|कौन[ -]?स[ाी]) (?:app|ऐप|application) (?:active|open|चालू|खुली) (?:hai|है)",
         r"(?:tell me|show me|check) (?:the )?(?:foreground|focused|active|current) (?:app|application)",
         r"(?:मैं )?(?:अभी )?कौन[- ]?सी ऐप (?:मैं )?(?:इस्तेमाल कर रह[ाी] हूँ|खुली है|चल रही है)",
@@ -1079,6 +1085,8 @@ _CONTEXT_QUERIES = (
         r"(?:display|screen|monitor) layout",
         r"(?:show me |tell me )?(?:the )?current display (?:information|info|layout)",
         r"(?:display|screen) (?:ka )?resolution (?:batao|kya hai)",
+        r"(?:display|screen) layout (?:dikhao|batao)",
+        r"(?:मुझे )?(?:डिस्प्ले|स्क्रीन) (?:की जानकारी|का लेआउट) (?:दिखाओ|बताओ)",
         r"(?:स्क्रीन|डिस्प्ले) का (?:रिज़ॉल्यूशन|रेजोल्यूशन) (?:क्या है|बताओ)",
     )),
     ("get_desktop_context", "app", (r"screen par kya khula hai",)),
@@ -1093,6 +1101,12 @@ _CONTEXT_QUERIES = (
 )
 
 
+_COMPILED_CONTEXT_QUERIES = tuple(
+    (action, scope, tuple(re.compile(pattern) for pattern in patterns))
+    for action, scope, patterns in _CONTEXT_QUERIES
+)
+
+
 def classify_context_query(text: str) -> tuple[str, str] | None:
     """Match only standalone scoped requests, preserving safe lexical variants."""
     from friday.authorization_guard import blocks_dispatch
@@ -1102,8 +1116,8 @@ def classify_context_query(text: str) -> tuple[str, str] | None:
     phrase = _visual_phrase(unicodedata.normalize("NFKC", text))
     phrase = re.sub(r"^(?:please|kindly|कृपया) ", "", phrase)
     phrase = re.sub(r" (?:please|kindly)$", "", phrase)
-    for action, scope, patterns in _CONTEXT_QUERIES:
-        if any(re.fullmatch(pattern, phrase) for pattern in patterns):
+    for action, scope, patterns in _COMPILED_CONTEXT_QUERIES:
+        if any(pattern.fullmatch(phrase) for pattern in patterns):
             return action, scope
     # Narrow local fallback for unrecognized current-desktop questions.
     # Educational, hypothetical, quoted, and negated requests never observe.
@@ -1133,7 +1147,7 @@ def dispatch_context_query(
     options = {}
     if desktop_session is not None and scope in {"app", "window", "associated", "context"}:
         options = {"desktop_session": desktop_session, "follow": follow}
-    elif desktop_session is not None and not dry_run:
+    elif desktop_session is not None and scope != "displays" and not dry_run:
         desktop_session.close()
     result = default_registry.execute(action, scope=scope, dry_run=dry_run, **options)
     if detail != scope and result.success and isinstance(result.data, dict):

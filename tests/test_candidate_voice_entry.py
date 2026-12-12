@@ -16,11 +16,12 @@ SCREEN_ACTIVATIONS = {
     "screen-focus", "screen-privacy",
 }
 SCREEN_SCRIPT_ACTIVATION = "screen-script"
+KEYBOARD_CAPTURE_ACTIVATION = "keyboard-capture"
 SCREEN_CLI_ACTIVATIONS = {"screen-cli-review", "screen-cli-diagnostic"}
 
 
-def _voice_fixture(root, env, capture_number, *, timeout):
-    marker = f"CAPTURE {capture_number} OPEN".encode()
+def _voice_fixture(root, env, capture_number, *, timeout, marker=None):
+    marker = marker or f"CAPTURE {capture_number} OPEN".encode()
     with subprocess.Popen(
         [sys.executable, __file__, str(root / "main.py")],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -244,12 +245,35 @@ def test_desktop_followups_through_the_live_voice_entry(tmp_path, local_voice_pr
     assert "Fullscreen state is no." in output
     assert "The focused window is 320 × 200 points." in output
     assert "could you repeat it" in output
-    assert output.count("PLAYED I’ve displayed the desktop information.") == 3
+    played = [line for line in output.splitlines() if line.startswith("PLAYED")]
+    assert played[:3] == [
+        "PLAYED I’ve shown which app is active.",
+        "PLAYED I’ve put the fullscreen status in the terminal.",
+        "PLAYED The window dimensions are in the terminal.",
+    ]
     assert "Rainbows" not in output
     assert [line.strip() for line in output.splitlines() if line.startswith("OBSERVED")] == [
         "OBSERVED app False", "OBSERVED window True", "OBSERVED window True",
     ]
 
+
+
+def test_unavailable_local_recognizer_offers_exact_keyboard_confirmation(tmp_path, local_voice_providers):
+    root = Path(__file__).resolve().parents[1]
+    env = {
+        **os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(root / "src"),
+        "FRIDAY_MEMORY_ENABLED": "false", "FRIDAY_LANGUAGE_MODE": "multilingual",
+        "FRIDAY_SYNTHETIC_ACTIVATION": KEYBOARD_CAPTURE_ACTIVATION,
+    }
+    output = _voice_fixture(root, env, 2, timeout=15, marker=b"You can type a request")
+    code = re.search(r"Say yes followed by ([0-9]{8})", output)[1]
+    assert output.count("Type yes followed by the on-screen code, or cancel:") == 2
+    assert "entire code shown on screen" in output
+    assert output.index("CAPTURE 1 CLOSED") < output.index("CONFIRMATION MODEL UNAVAILABLE")
+    assert output.index("PLAYED I saved one screenshot") < output.index("You can type a request")
+    assert "CAPTURE 2 OPEN" not in output
+    assert output.count("TRANSCRIBED") == 1 and output.count(code) == 1
+    assert len(list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))) == 1
 
 
 def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
@@ -310,7 +334,7 @@ def _run_synthetic_launcher(main_path):
     system_settings.get_audio_volume = lambda: {"volume": 50, "muted": False}
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
     script = json.loads(os.environ.get("FRIDAY_SYNTHETIC_SCREEN_SCRIPT", "[]"))
-    screen_activations = SCREEN_ACTIVATIONS | {SCREEN_SCRIPT_ACTIVATION}
+    screen_activations = SCREEN_ACTIVATIONS | {SCREEN_SCRIPT_ACTIVATION, KEYBOARD_CAPTURE_ACTIVATION}
 
     sounddevice = ModuleType("sounddevice")
     captures = 0
@@ -396,6 +420,7 @@ def _run_synthetic_launcher(main_path):
                 entry = text
                 text = entry["text"]
                 if entry.get("replay_code"):
+                    assert isinstance(engine, stt.ConfirmationWhisperEngine)
                     text = f"yes {last_review_code}"
                 elif entry.get("bad_code"):
                     text = f"yes {(int(review_code) + 1) % 100000000:08d}"
@@ -404,6 +429,7 @@ def _run_synthetic_launcher(main_path):
             if text is None:
                 text = f"yes {review_code}" if review_code else "cancel"
         elif activation in screen_activations:
+            assert activation != KEYBOARD_CAPTURE_ACTIVATION or captures == 1
             if captures == 1 or (activation == "screen-focus" and captures == 2):
                 text = {
                     "screen-hindi": "फ्राइडे स्क्रीनशॉट लो।", "screen-hinglish": "Friday, screenshot ले लो",
@@ -506,6 +532,24 @@ def _run_synthetic_launcher(main_path):
             core.process_turn = record_review
             default_registry.get("launch_app").handler = launch
             default_registry.get("set_volume").handler = set_volume
+    if activation == KEYBOARD_CAPTURE_ACTIVATION:
+        import builtins
+
+        def unavailable(_):
+            assert not captured
+            print("CONFIRMATION MODEL UNAVAILABLE", flush=True)
+            return False
+
+        keyboard = iter(("yes", lambda: f"yes {review_code}"))
+
+        def type_code(prompt):
+            assert not captured and review_code
+            print(prompt, flush=True)
+            answer = next(keyboard)
+            return answer() if callable(answer) else answer
+
+        stt.ConfirmationWhisperEngine.is_available = unavailable
+        builtins.input = type_code
     if activation == "desktop-followup":
         from friday import runtime_mode
         from friday.macos import desktop_context, media_capture

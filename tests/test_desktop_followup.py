@@ -92,8 +92,12 @@ def test_live_typed_entry_uses_fresh_scoped_observations(observer, monkeypatch, 
     monkeypatch.setattr(app, "load_plugins", lambda: None)
     monkeypatch.setattr(app, "ask_friday_stream", Mock(side_effect=AssertionError("Model called")))
     persist = Mock()
+    layouts = Mock(return_value={"status": "success", "displays": [
+        {"number": 1, "primary": True, "pixel_width": 1000, "pixel_height": 800},
+    ]})
+    monkeypatch.setattr(desktop_context, "observe_desktop_context", layouts)
     conversation = iter([
-        "Which application am I using?", "Is it fullscreen?", "What are its dimensions?",
+        "Which application am I using?", "Show me current display information", "Is it fullscreen?", "What are its dimensions?",
         "How large is it?", "What about it?", "Which monitor hosts it?", "exit",
     ])
 
@@ -107,6 +111,8 @@ def test_live_typed_entry_uses_fresh_scoped_observations(observer, monkeypatch, 
     app._run_session(False, persist, None, 10, "auto", False)
     output = capsys.readouterr().out
     assert "foreground app is Calculator" in output
+    assert "Active displays: 1" in output
+    layouts.assert_called_once_with("displays")
     assert "Fullscreen state is no" in output
     assert "300 × 400 points" in output
     assert "80 × 400 points" in output
@@ -220,7 +226,8 @@ def test_voice_pipeline_keeps_details_out_of_history_and_tts(observer, monkeypat
         assert session.conversation_history == [] and session.last_input is None
         assert len(observer.calls) == 2
         assert [call.args[0] for call in tts.synthesize.call_args_list] == [
-            "I’ve displayed the desktop information.", "I’ve displayed the desktop information.",
+            "I’ve shown which app is active.",
+            "The window dimensions are in the terminal.",
         ]
         assert initial.model_calls == followup.model_calls == 0
     finally:

@@ -98,7 +98,9 @@ def is_incomplete_transcription(text: str) -> bool:
         or bool(re.fullmatch(
             r"(?:what|where|which|who|how|kya|kaun|kahan|क्या|कौन|कहाँ)(?: (?:is|was|are|the|है))?"
             r"|(?:open|show me|tell me|explain|take a|capture the|read the|खोलो|बताओ|दिखाओ)"
-            r"|(?:can|could|would) you|(?:please|kindly|कृपया)",
+            r"|(?:can|could|would) you|(?:please|kindly|कृपया)"
+            r"|(?:मुझे|ज़रा|जरा|क्या आप|क्या तुम|mujhe|zara|kya aap|kya tum)(?: (?:बताओ|batao))?"
+            r"|(?:how|where|who|which|what) (?:do|does|did|can|could) (?:i|we|you|it|they)",
             phrase,
         ))
         or (len(words) >= 4 and len(set(words)) == 1)
@@ -341,6 +343,27 @@ class WhisperEngine:
         finally:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
+
+
+class ConfirmationWhisperEngine(WhisperEngine):
+    """Local English decoding for confirmation, with measured confidence only."""
+
+    def __init__(self):
+        super().__init__(language="en")
+        # The CLI backend does not expose confidence to FRIDAY.
+        self.binary_path = None
+
+    def is_available(self) -> bool:
+        try:
+            self._get_faster_whisper_model()
+        except Exception as exc:
+            logger.debug("Local confirmation initialization failed: %s", type(exc).__name__)
+            return False
+        return True
+
+    def transcribe_pcm16(self, pcm_bytes: bytes, sample_rate: int = 16000,
+                         language_hint: str | None = None) -> TranscriptionResult:
+        return super().transcribe_pcm16(pcm_bytes, sample_rate=sample_rate, language_hint=language_hint or "en")
 
 
 class GroqSTTEngine:

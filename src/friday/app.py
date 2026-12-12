@@ -673,6 +673,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     desktop_session = DesktopSession()
     pending_action = None
+    capture_code_private_until = 0.0
     input_source = "text"
     conversation_history: list[tuple[str, str]] = []
     cloud_context_history: list[tuple[str, str]] = []
@@ -749,6 +750,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     mic_detector = None
     stt_engine = None
     local_capture_stt = None
+    local_capture_available = None
     tts_engine = None
     # H.5: show the honest "natural Hinglish speech unavailable" note at most
     # once per session (the full Hinglish text reply is always shown).
@@ -975,29 +977,52 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source, local_capture_stt
+        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source, local_capture_stt, local_capture_available
         input_source = "text"
         collector.mark_turn_start()
         stt_result_dict = None
+        # Preserve the code-required input source on every keyboard recovery path.
+        capture_review = pending_action if (pending_action or {}).get("type") == "screen_capture" else None
+        local_confirmation = capture_review is not None
+        if local_confirmation:
+            input_source = "local_capture_code"
+
+        def keyboard_confirmation() -> str:
+            lifecycle.transition(AudioState.LISTENING)
+            return input("Type yes followed by the on-screen code, or cancel: ").strip()
+
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
+            if local_confirmation:
+                return keyboard_confirmation()
             return input("admin: ").strip()
 
-        # A pending screenshot code must never enter the online recognizer.
-        local_confirmation = cloud_voice_input and (pending_action or {}).get("type") == "screen_capture"
-        turn_stt = stt_engine
-        if local_confirmation:
-            from friday.audio.stt import WhisperEngine
-
-            input_source = "local_capture_code"
-            if local_capture_stt is None:
-                local_capture_stt = WhisperEngine(language="auto")
-            if not local_capture_stt.is_available():
-                return input("Type yes followed by the on-screen code, or cancel: ").strip()
-            turn_stt = local_capture_stt
-        use_cloud_stt = cloud_voice_input and not local_confirmation
-
         import select
+
+        # A recently used code can be repeated while the original review would
+        # still be visible. Keep those turns local for the same bounded lifetime.
+        local_replay_guard = cloud_voice_input and time.monotonic() < capture_code_private_until
+        local_audio = local_confirmation or local_replay_guard
+        turn_stt = stt_engine
+        if local_audio and cloud_voice_input:
+            from friday.audio.stt import ConfirmationWhisperEngine
+
+            if local_capture_stt is None:
+                local_capture_stt = ConfirmationWhisperEngine()
+                local_capture_available = local_capture_stt.is_available()
+            if not local_capture_available:
+                if local_confirmation:
+                    return keyboard_confirmation()
+                print("[You can type a request while the screenshot code is still visible.]", flush=True)
+                remaining = max(0.0, capture_code_private_until - time.monotonic())
+                if select.select([sys.stdin], [], [], remaining)[0]:
+                    line = sys.stdin.readline()
+                    if line:
+                        return line.strip()
+                    raise EOFError
+                return get_input(_attempt)
+            turn_stt = local_capture_stt
+        use_cloud_stt = cloud_voice_input and not local_audio
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
         audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=50)
@@ -1034,6 +1059,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 if waiting_for_stt:
                     print("\n[Cloud transcription available. Listening.]", flush=True)
                     waiting_for_stt = False
+                if capture_review is not None and time.monotonic() >= capture_review["expires"]:
+                    return "[screenshot review expired]"
+                if local_replay_guard and not local_confirmation and time.monotonic() >= capture_code_private_until:
+                    return get_input(_attempt)
                 stage = "capture"
                 mic_detector.reset()
                 speech_buffer.clear()
@@ -1044,6 +1073,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 lifecycle.transition(AudioState.LISTENING)
                 with lifecycle.capture(mic, audio_callback):
                     while True:
+                        if capture_review is not None and time.monotonic() >= capture_review["expires"]:
+                            return "[screenshot review expired]"
+                        if local_replay_guard and not local_confirmation and time.monotonic() >= capture_code_private_until:
+                            break
                         if use_cloud_stt and not turn_stt.is_available():
                             break
                         if select.select([sys.stdin], [], [], 0)[0]:
@@ -1076,7 +1109,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             if recovery_silence >= 16000:  # Half a second of clean PCM.
                                 recovering = False
                             continue
-                        if wake_engine is not None and time.monotonic() >= wake_deadline and not speech_buffer:
+                        if (not local_confirmation and wake_engine is not None
+                                and time.monotonic() >= wake_deadline and not speech_buffer):
                             wake_buffer.extend(chunk)
                             if len(wake_buffer) >= 2560:
                                 event = wake_engine.process_frame(bytes(wake_buffer))
@@ -1096,6 +1130,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
+                if local_replay_guard and not local_confirmation and time.monotonic() >= capture_code_private_until:
+                    return get_input(_attempt)
                 if use_cloud_stt and not turn_stt.is_available():
                     continue
                 # Stream is closed here (before transcription and while speaking).
@@ -1104,8 +1140,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 stage = "transcribe"
                 started = time.perf_counter()
                 res = turn_stt.transcribe_pcm16(bytes(speech_buffer),
-                                                  language_hint=conversation_language)
+                                                  language_hint="en" if local_confirmation else conversation_language)
                 collector.mark_stage("STT completed")
+                if capture_review is not None and time.monotonic() >= capture_review["expires"]:
+                    return "[screenshot review expired]"
                 _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
                               time.perf_counter() - started, len(speech_buffer) / 32000,
                               mic_detector.endpoint_reason)
@@ -1170,12 +1208,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     from friday.authorization_guard import mentions_action
 
                     screenshot_request = classify_screenshot_intent(raw_transcript)
+                    raw_context = classify_context_query(raw_transcript)
+                    raw_ocr = classify_ocr_intent(raw_transcript)
                     needs_capture_score = capture_confirmation or screenshot_request == "review"
                     uncertain_action = res.confidence is not None and res.confidence < 0.7 and (
-                        needs_capture_score or classify_context_query(raw_transcript)
-                        or classify_ocr_intent(raw_transcript) is not None or mentions_action(raw_transcript)
+                        needs_capture_score or raw_context or raw_ocr is not None or mentions_action(raw_transcript)
                     )
                     if not is_safe_to_execute(res) or uncertain_action or (needs_capture_score and res.confidence is None):
+                        if local_confirmation and res.confidence is None:
+                            return keyboard_confirmation()
                         print("[Please repeat the full request or type it.]", flush=True)
                         continue
                     # Keep conversation_language as "auto" for multilingual sessions to allow
@@ -1183,7 +1224,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     # The STT engine handles auto-detection per utterance.
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
-                    ocr_request = classify_ocr_intent(raw_transcript) is not None
+                    ocr_request = raw_ocr is not None
                     shown = "[screenshot confirmation]" if capture_confirmation else sanitize_terminal_text(transcribed)
                     if ocr_request:
                         shown = "[local OCR request]"
@@ -1193,22 +1234,24 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     input_source = "voice"
                     if pending_action is not None or capture_confirmation or ocr_request:
                         return raw_transcript
-                    if classify_ocr_intent(transcribed) is not None:
+                    if transcribed != raw_transcript and classify_ocr_intent(transcribed) is not None:
                         print("[Please repeat the full OCR request or type it.]", flush=True)
                         continue
-                    if classify_context_query(raw_transcript):
+                    if raw_context:
                         return raw_transcript
-                    if classify_context_query(transcribed):
+                    if transcribed != raw_transcript and classify_context_query(transcribed):
                         print("[Please repeat the full desktop context request or type it.]", flush=True)
                         continue
                     if desktop_read_action(transcribed):
                         return transcribed
                     if screenshot_request:
                         return raw_transcript
-                    if classify_screenshot_intent(transcribed):
+                    if transcribed != raw_transcript and classify_screenshot_intent(transcribed):
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue
                     interpreted = repair_spoken_conversation(transcribed)
+                    if interpreted == transcribed:
+                        return interpreted
                     if classify_context_query(interpreted):
                         print("[Please repeat the full desktop context request or type it.]", flush=True)
                         continue
@@ -1218,14 +1261,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if classify_screenshot_intent(interpreted):
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue
-                    if interpreted != transcribed:
-                        print(f"[Interpreted: {sanitize_terminal_text(interpreted)}]", flush=True)
+                    print(f"[Interpreted: {sanitize_terminal_text(interpreted)}]", flush=True)
                     return interpreted
                 else:
                     # Provide specific guidance based on STT error category
                     error = res.error or "unknown"
-                    if local_confirmation and not res.text.strip() and error != "low_confidence":
-                        return input("Type yes followed by the on-screen code, or cancel: ").strip()
+                    if local_confirmation:
+                        return keyboard_confirmation()
                     if error in ("auth_failed", "rate_limited", "server_error", "bad_request"):
                         msg = f"[STT service error ({error}). Please try again or type your request.]"
                     elif error == "timeout":
@@ -1244,6 +1286,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             raise
         except Exception as exc:
             detail = describe_audio_error(exc)
+            if local_confirmation:
+                return keyboard_confirmation()
             action = classify_audio_failure(stage, _attempt, lifecycle.max_recovery_attempts)
             if action == "transcribe_fallback":
                 # Transcription is a distinct stage from device capture. A STT
@@ -1327,6 +1371,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             cloud_context_history.clear()
         if fx.set_pending is not None:
             pending_action = fx.set_pending
+            if pending_action["type"] == "screen_capture":
+                capture_code_private_until = pending_action["expires"]
         if fx.clear_pending:
             pending_action = None
         if fx.clear_last_input:

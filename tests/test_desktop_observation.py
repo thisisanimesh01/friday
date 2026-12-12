@@ -198,14 +198,14 @@ def test_visual_requests_and_simulation_never_read_metadata_or_pixels(helper, mo
     capture.assert_not_called()
 
 
-def test_core_response_is_local_ephemeral_and_speaks_generic_ack(helper):
+def test_core_response_is_local_ephemeral_and_speaks_intent_specific_ack(helper):
     calls, _ = helper
     outcome = CognitiveCore().process_turn(
         "Which display am I using?", SessionContext(input_source="voice"),
     )
     assert "display 2" in outcome.response
     assert outcome.effects.local_only and outcome.effects.clear_last_input
-    assert outcome.effects.public_speech == "I’ve displayed the desktop information."
+    assert outcome.effects.public_speech == "I’ve shown which display the window is on."
     assert outcome.model_request is None
     assert not outcome.record
     assert calls == ["associated"]

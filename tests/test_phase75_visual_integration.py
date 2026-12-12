@@ -106,6 +106,9 @@ def test_groq_only_reports_measured_metadata(segments, expected, error, monkeypa
     ("Tell me", 0.95, True, "en"),
     ("Where is", 0.99, True, "en"),
     ("कौन", 0.97, True, "hi"),
+    ("Could you", 0.97, True, "en"),
+    ("क्या आप", 0.97, True, "hi"),
+    ("Mujhe batao", 0.97, True, "hi"),
     ("aaj aaj aaj aaj", 0.99, True, "hi"),
     ("Show me this window", 0.99, False, "en"),
     ("Take one screenshot", None, True, "en"),
@@ -184,9 +187,10 @@ def test_pending_code_never_reaches_online_recognition():
     ("yes 11112222", False),
     ("yes 31415926", True),
 ])
-def test_keyboard_fallback_requires_the_visible_code(utterance, authorized, monkeypatch):
+@pytest.mark.parametrize("source", ["local_capture_code", "text"])
+def test_keyboard_confirmation_requires_the_visible_code(utterance, authorized, source, monkeypatch):
     session = SessionContext(
-        input_source="local_capture_code",
+        input_source=source,
         pending_action={"type": "screen_capture", "args": {}, "code": "31415926", "expires": float("inf")},
     )
     execute = Mock(return_value=ActionResult(success=True, action_name="capture_screen"))
@@ -194,3 +198,15 @@ def test_keyboard_fallback_requires_the_visible_code(utterance, authorized, monk
     result = CognitiveCore().process_turn(utterance, session)
     assert execute.called is authorized
     assert result.effects.local_only and result.effects.clear_pending is authorized
+
+
+@pytest.mark.parametrize("phrase", [
+    "So what about that one?", "Aur iska kya?", "और इसका क्या?",
+])
+def test_ambiguous_reference_clarifies_without_model_or_observation(phrase, monkeypatch):
+    execute = Mock(side_effect=AssertionError("Ambiguous references cannot observe the desktop"))
+    monkeypatch.setattr(default_registry, "execute", execute)
+    result = CognitiveCore().process_turn(phrase, SessionContext())
+    assert "Which desktop detail" in result.response
+    assert result.effects.local_only and result.model_request is None
+    execute.assert_not_called()

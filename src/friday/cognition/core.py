@@ -194,11 +194,11 @@ class CognitiveCore:
         )
 
         context_query = classify_context_query(user_input)
-        if not context_query and session.desktop_session is not None:
-            session.desktop_session.close()
         ocr_selection = classify_ocr_intent(user_input)
         screenshot_intent = classify_screenshot_intent(user_input)
         read_action = desktop_read_action(user_input)
+        if not (context_query or read_action) and session.desktop_session is not None:
+            session.desktop_session.close()
         if conversation_test:
             interpretation = self._nlu.interpret(user_input)
             if read_action or screenshot_intent or context_query or ocr_selection is not None or interpretation.category in {
@@ -232,17 +232,12 @@ class CognitiveCore:
                 return respond("The screenshot request expired. Please request a new screenshot.")
 
             suffix = screenshot_approval_suffix(user_input)
-            code_required = session.input_source in {"voice", "local_capture_code"}
-            if code_required:
-                code = normalize_screenshot_code(suffix or "")
-                if not code or code != pending["code"]:
-                    effects.clear_pending = False
-                    if code:
-                        return respond("That code doesn't match. Say yes followed by the current code, or say cancel.")
-                    return respond("I need a clear yes followed by the entire code shown on screen, or you can say cancel.")
-            elif normalized not in {"yes", "yes proceed", "yes, proceed"}:
+            code = normalize_screenshot_code(suffix or "")
+            if code != pending["code"]:
                 effects.clear_pending = False
-                return respond("Type yes to confirm the screenshot, or type cancel.")
+                if code:
+                    return respond("That code doesn't match. Say or type yes followed by the current code, or cancel.")
+                return respond("I need a clear yes followed by the entire code shown on screen, or you can say cancel.")
 
             result = _app.default_registry.execute(
                 "capture_screen", confirmed=True, dry_run=dry_run, **pending["args"],
@@ -414,7 +409,18 @@ class CognitiveCore:
             effects.local_only = True
             effects.clear_last_input = True
             if result.success and not result.simulated:
-                effects.public_speech = "I’ve displayed the desktop information."
+                # These fixed phrases describe the query only. Observation values
+                # (including yes/no state) stay on the terminal side of the boundary.
+                detail = context_query[1].removeprefix("follow_")
+                effects.public_speech = {
+                    "app": "I’ve shown which app is active.",
+                    "window": "The focused window details are in the terminal.",
+                    "fullscreen": "I’ve put the fullscreen status in the terminal.",
+                    "minimized": "I checked the window’s minimized state for you.",
+                    "size": "The window dimensions are in the terminal.",
+                    "associated": "I’ve shown which display the window is on.",
+                    "displays": "Your display layout is in the terminal.",
+                }.get(detail, "I’ve put the desktop details in the terminal.")
             return respond(_app.format_action_result(result))
 
         if ocr_selection is not None:
@@ -439,6 +445,8 @@ class CognitiveCore:
                 if mic_active or session.mic_active:
                     effects.public_speech = "Confirm on screen to save one screenshot."
                     answer += f" Say yes followed by {code}, or type yes followed by the code."
+                else:
+                    answer += f" Type yes followed by {code}, or type cancel."
             return respond(answer)
 
         if read_action:
