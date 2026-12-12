@@ -106,11 +106,12 @@ def test_swift_fixture_content_stays_in_stdin_and_temp_source_is_cleaned(
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(subprocess, "run", swift_stub)
+    options = {"directory": tmp_path} if module is ocr else {}
     if fails:
         with pytest.raises(subprocess.TimeoutExpired):
-            generator(text, "sample" + extension)
+            generator(text, "sample" + extension, **options)
     else:
-        assert generator(text, "sample" + extension).is_file()
+        assert generator(text, "sample" + extension, **options).is_file()
     assert len(observed) == 1 and not observed[0].exists()
 
 

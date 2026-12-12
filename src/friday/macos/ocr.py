@@ -120,7 +120,7 @@ def get_ocr_helper_binary_path() -> Path:
         return bin_path
 
     # Check if we can build it from swift source
-    if swift_src.exists() and not os.environ.get("FRIDAY_TEST_MODE"):
+    if swift_src.exists():
         bin_dir.mkdir(parents=True, exist_ok=True)
         try:
             swiftc_bin = "/usr/bin/swiftc"
