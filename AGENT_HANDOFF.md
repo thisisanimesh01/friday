@@ -1,5 +1,21 @@
 # FRIDAY Agent Handoff
 
+## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
+
+Issue #260 tracks the candidate pending personal acceptance. The legacy
+desktop helper remains a single Swift source. Its scoped observation mode
+uses NSWorkspace, the foreground app's Accessibility element and Core
+Graphics display metadata. The timestamp-free request envelope binds the
+result to a fresh nonce and scope. Native snapshots are rechecked, and the
+Python side validates ownership, types, geometry and disclosure. The 7.1
+capture preflight retains its separate invocation and binary.
+
+Verify privacy with synthetic fixtures and use Calculator or a blank TextEdit
+window for supervised read-only acceptance. Follow the
+[desktop context runbook](docs/desktop_context.md). Keep the PR in draft
+pending explicit approval. Keep the 7.1 multilingual conversation and 7.2
+Hindi OCR deferrals in Phase 7.5.
+
 ## Phase 7.2 — Local OCR and Text Extraction
 
 For issue #258 and PR #259, the user reported supervised acceptance of all

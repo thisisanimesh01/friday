@@ -1,5 +1,15 @@
 # FRIDAY Capabilities
 
+## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
+
+The candidate for issue #260 observes Calculator, TextEdit and Terminal
+through their canonical macOS system bundles. Results can include the app
+label, focused window bounds, confirmed fullscreen or minimized state,
+display count and resolution, and a unique window-to-display association.
+macOS Accessibility permission is needed for the focused-window fields.
+Unverified context produces a local status with an explanation.
+[Commands and limitations](docs/desktop_context.md).
+
 ## Phase 7.2 — Local OCR and Text Extraction
 
 For issue #258 and PR #259, the user reported supervised acceptance of all

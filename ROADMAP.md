@@ -1,5 +1,14 @@
 # FRIDAY Roadmap
 
+## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
+
+Issue #260 tracks the draft candidate and supervised acceptance. FRIDAY
+supports scoped foreground app, focused window and display questions through
+the existing macOS helper, ActionRegistry and shared intent routes. This
+milestone exposes only verified metadata and results stay in the local
+display. Further Hindi OCR and multilingual conversation work remains
+assigned to Phase 7.5. See the [desktop context runbook](docs/desktop_context.md).
+
 ## Phase 7.2 — Local OCR and Text Extraction
 
 For issue #258 and PR #259, the user reported supervised acceptance of all
@@ -28,13 +37,6 @@ shows results locally, and asks for an exact selection when the reference is
 ambiguous. See [the OCR runbook](docs/ocr.md) for measured engine support and
 acceptance commands. The multilingual speech issues listed under Phase 7.1
 remain assigned to Phase 7.5 integration and acceptance.
-
-### Proposed Phase 7.3 — Desktop Context and Active Window Awareness
-
-Audit the existing metadata-only desktop context engine. Verify on-demand
-frontmost app, window and display metadata, protected-content redaction,
-and fail-closed handling of stale or ambiguous results. Use simulated
-regressions and supervised acceptance under a dedicated issue and PR.
 
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
