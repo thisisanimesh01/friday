@@ -2,7 +2,24 @@
 
 ## Phase 7.2 — Local OCR and Text Extraction
 
-Issue #258 tracks the draft candidate and supervised personal acceptance.
+For issue #258 and PR #259, the user reported supervised acceptance of all
+nine checks. The decision is **APPROVED — 9/9**, with release completion
+gated on successful post-merge main CI. The user approved English extraction,
+Hindi extraction or an accurate unsupported-language response, numeric and
+multiline recognition, invalid-image rejection, offline OCR, typed OCR, local
+result privacy, and absence of unintended files or system changes. The report
+was supplied without an additional terminal transcript.
+
+The network-denied synthetic evaluation measured 0% English fixture character
+and word error, 100% numeric fixture digit accuracy, 5.88% small-text character
+error, 33.33% small-text word error, and 28/28 valid bounding boxes. Median
+latency was 118.6 ms, with a 103.5–232.8 ms range. These measurements apply to
+the evaluated synthetic corpus. The installed Tesseract lacked Hindi language
+packs. Apple Vision advertised Hindi and timed out in the restricted harness.
+Apple Vision Hindi recognition and Hindi OCR accuracy remain unverified.
+Defer further Hindi OCR verification to Phase 7.5 integration and acceptance,
+subject to the authoritative roadmap.
+
 FRIDAY reads an explicitly named workspace PNG or the last verified Calculator
 capture in the current process. It uses Apple Vision where the requested
 languages are advertised and recognition works, with installed Tesseract as
@@ -11,6 +28,13 @@ shows results locally, and asks for an exact selection when the reference is
 ambiguous. See [the OCR runbook](docs/ocr.md) for measured engine support and
 acceptance commands. The multilingual speech issues listed under Phase 7.1
 remain assigned to Phase 7.5 integration and acceptance.
+
+### Proposed Phase 7.3 — Desktop Context and Active Window Awareness
+
+Audit the existing metadata-only desktop context engine. Verify on-demand
+frontmost app, window and display metadata, protected-content redaction,
+and fail-closed handling of stale or ambiguous results. Use simulated
+regressions and supervised acceptance under a dedicated issue and PR.
 
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
