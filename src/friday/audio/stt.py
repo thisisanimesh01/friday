@@ -283,8 +283,14 @@ class WhisperEngine:
                 if self.language and self.language != "auto":
                     kwargs["language"] = self.language
                 result = model.transcribe(tmp_path, **kwargs)
+                confidence, silence = _recognition_quality([
+                    (segment.get("avg_logprob"), segment.get("no_speech_prob"))
+                    for segment in result.get("segments", []) if isinstance(segment, dict)
+                ])
                 return TranscriptionResult(
                     text=result.get("text", "").strip(),
+                    confidence=confidence,
+                    error="low_confidence" if silence else None,
                     language=result.get("language", self.language),
                     duration_s=round(duration, 2),
                 )

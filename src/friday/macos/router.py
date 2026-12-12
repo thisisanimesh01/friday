@@ -1099,7 +1099,7 @@ def classify_context_query(text: str) -> tuple[str, str] | None:
 
     if not text or len(text) > 240:
         return None
-    phrase = _visual_phrase(text)
+    phrase = _visual_phrase(unicodedata.normalize("NFKC", text))
     phrase = re.sub(r"^(?:please|kindly|कृपया) ", "", phrase)
     phrase = re.sub(r" (?:please|kindly)$", "", phrase)
     for action, scope, patterns in _CONTEXT_QUERIES:
