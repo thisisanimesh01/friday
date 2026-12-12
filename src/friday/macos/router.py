@@ -224,18 +224,6 @@ ROUTING_PATTERNS = [
         "capture_photo",
         lambda m, text: {},
     ),
-    # Screenshot capture (e.g., "take a screenshot", "screenshot lo", "capture screen")
-    (
-        re.compile(r"(?i)\b(?:take\s+(?:a\s+)?screenshot|capture\s+screen|screenshot\s+lo|screen\s+capture)\b"),
-        "capture_screenshot",
-        lambda m, text: {"mode": "fullscreen"},
-    ),
-    # Milestone 7.1 Active Window Capture
-    (
-        re.compile(r"(?i)\b(?:capture\s+(?:the\s+)?active\s+window|active\s+window\s+(?:screenshot|capture)|active\s+window\s+capture\s+karo)\b"),
-        "capture_screen",
-        lambda m, text: {"mode": "window"},
-    ),
     # Milestone 7.1 Cancel capture
     (
         re.compile(r"(?i)\b(?:stop\s+(?:the\s+)?capture|cancel\s+capture|capture\s+roko)\b"),
@@ -890,6 +878,109 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
     )
 
 
+_SCREENSHOT_APPROVAL = re.compile(
+    r"(?:yes(?:(?:\s*,\s*|\s+)proceed)?|(?:haan|हाँ|हां)\s*,?\s+(?:kar\s+do|कर\s+दो))"
+    r"(?:(?:\s*,\s*|\s+)(.+))?"
+)
+_SPOKEN_DIGITS = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def screenshot_approval_suffix(text: str) -> str | None:
+    """Match the exact approval phrase and return its optional code text."""
+    cleaned = unicodedata.normalize("NFC", text).casefold().strip().rstrip(".!?।").strip()
+    match = _SCREENSHOT_APPROVAL.fullmatch(cleaned)
+    return (match[1] or "") if match else None
+
+
+def is_screenshot_confirmation_attempt(text: str) -> bool:
+    suffix = screenshot_approval_suffix(text)
+    if not suffix:
+        return False
+    parts = suffix.translate(_DEVANAGARI_DIGITS).split()
+    return any(re.search(r"[0-9]", part) or part in _SPOKEN_DIGITS for part in parts)
+
+
+def normalize_screenshot_code(text: str) -> str:
+    """Accept digit groups or individual digit words, preserving leading zeroes."""
+    chunks = []
+    for part in text.translate(_DEVANAGARI_DIGITS).split():
+        if re.fullmatch(r"[0-9]{1,8}", part):
+            chunks.append(part)
+        elif part in _SPOKEN_DIGITS:
+            chunks.append(_SPOKEN_DIGITS[part])
+        else:
+            return ""
+    code = "".join(chunks)
+    return code if len(code) == 8 else ""
+
+
+# Alias normalization is scoped to screenshot classification and cannot activate
+# listening or change the meaning of another desktop command.
+_SCREENSHOT_ADDRESS = re.compile(r"^(?:फ्रेडे|फ्राइडे|राडे|फ्राईडे)(?:[,،:]\s*|\s+)")
+_SCREENSHOT_NOUN = re.compile(
+    r"(?<!\S)(?:screen[ -]?shot(?P<plural>s)?|स्क्र[ीि]न\s*श[ॉा]ट(?P<hindi_plural>्स|स)?)(?!\S)"
+)
+_SCREENSHOT_POLITE = re.compile(r"^(?:(?:please|kindly) |(?:can|could|would) you ){1,2}| (?:please|कृपया)$")
+_SCREENSHOT_ENGLISH = re.compile(
+    r"(?:take|capture|get|snap) (?:(?P<count>a|one|an|[0-9]+|two|three|some|several) )?"
+    r"(?P<noun>screenshots?)(?: of (?P<target>[^;!?]+))?"
+)
+_SCREENSHOT_HINDI = re.compile(
+    r"(?:(?P<target>[^;!?]+) (?:का|की|ka|ki) )?(?P<noun>screenshots?) (?:लो|lo|(?:ले|le) (?:लो|lo|दो|do))"
+)
+_SCREENSHOT_WINDOW = re.compile(
+    r"capture (?:(?:the|this) )?(?P<target>(?:[\w-]+ )?window|(?:entire |full )?screen|desktop|region)"
+    r"|(?P<hinglish>active window|current window) capture karo"
+)
+_SUPPORTED_SCREENSHOT_TARGETS = {
+    "active window", "current window", "calculator", "calculator window",
+}
+_SCREENSHOT_MESSAGES = {
+    "clarify": "Do you want one screenshot of the active Calculator window? Ask for one screenshot.",
+    "unsupported": "I can only review one screenshot of the active Calculator window. Full-screen, region, and other app captures are unavailable.",
+}
+
+
+def classify_screenshot_intent(text: str) -> str | None:
+    """Classify a standalone request without granting capture authorization."""
+    from friday.authorization_guard import blocks_dispatch
+
+    if not text or len(text) > 240 or blocks_dispatch(text):
+        return None
+    phrase = _SCREENSHOT_ADDRESS.sub("", strip_friday_address(text).casefold())
+    phrase = " ".join(re.sub(r"[,،]", " ", phrase.rstrip(".?!।")).split())
+    phrase = _SCREENSHOT_POLITE.sub("", phrase)
+    phrase = _SCREENSHOT_NOUN.sub(
+        lambda match: "screenshots" if match["plural"] or match["hindi_plural"] else "screenshot",
+        phrase,
+    )
+    match = _SCREENSHOT_ENGLISH.fullmatch(phrase) or _SCREENSHOT_HINDI.fullmatch(phrase)
+    if match:
+        parts = match.groupdict()
+        target = re.sub(r"^(?:the|this) ", "", parts.get("target") or "")
+        if target and target not in _SUPPORTED_SCREENSHOT_TARGETS:
+            # Preserve the established generic Hindi request without treating
+            # a named or broad target as the Calculator window.
+            if "count" in parts or target not in {"स्क्रीन", "screen"}:
+                return "unsupported"
+        if parts["noun"] == "screenshots" or parts.get("count") not in {None, "a", "an", "one", "1"}:
+            return "clarify"
+        return "review"
+    if window := _SCREENSHOT_WINDOW.fullmatch(phrase):
+        target = window["target"] or window["hinglish"]
+        return "review" if target in {"window", "active window", "current window", "calculator window"} else "unsupported"
+    if re.fullmatch(r"(?:(?:i need |i want )?(?:a )?|take |capture |get |snap )screenshots?(?: le| ले)?", phrase):
+        return "clarify"
+    return None
+
+
+def review_screenshot_intent(intent: str, *, dry_run: bool) -> ActionResult:
+    if intent == "review":
+        return default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
+    return ActionResult(success=False, action_name="capture_screen", error=_SCREENSHOT_MESSAGES[intent])
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -915,6 +1006,9 @@ def route_macos_intent(
     # media, reminders, memory, camera/screenshot) must not dispatch, including
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
+
+    if screenshot_intent := classify_screenshot_intent(cleaned):
+        return True, review_screenshot_intent(screenshot_intent, dry_run=dry_run)
 
     read_action = desktop_read_action(cleaned)
     if read_action:
@@ -1172,6 +1266,12 @@ def format_action_result(action_result: ActionResult) -> str:
     if action_result.action_name in WORKFLOW_RESULT_ACTIONS:
         return format_workflow_result(action_result)
 
+    if action_result.action_name == "capture_screen" and not action_result.success:
+        if action_result.requires_confirmation:
+            return action_result.confirmation_prompt
+        details = action_result.data if isinstance(action_result.data, dict) else {}
+        return " ".join(part for part in (action_result.error, details.get("guidance")) if part)
+
     if not action_result.success:
         if action_result.action_name in DESKTOP_READ_SPEECH:
             return action_result.error or "That system reading is unavailable."
@@ -1323,12 +1423,12 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"{data.get('message', '[DRY-RUN] Preview completed.')}"
         if data.get("simulated"):
             return f"Synthetic screenshot fixture saved to {data.get('file_path')}. No screen was captured."
-        return f"Screenshot captured successfully ({data.get('mode')}, {data.get('file_size_bytes', 0)} bytes): {data.get('file_path')} (Saved in friday workspace/screenshots/)."
+        return f"I saved one screenshot to your workspace screenshots folder: {data.get('filename')}."
 
     if act == "check_screen_recording_permission" and isinstance(data, dict):
         if data.get("granted"):
             return f"Screen Recording Permission: Active ({data.get('message')})"
-        return f"Screen Recording Permission: Denied. {data.get('guidance')}"
+        return " ".join(part for part in (data.get("error"), data.get("guidance")) if part)
 
     if act == "discover_displays" and isinstance(data, list):
         lines = [f"• Display {d['index']}: {d['name']} ({d['resolution']}){' [Main]' if d.get('is_main') else ''}" for d in data]

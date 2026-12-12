@@ -27,6 +27,7 @@ import datetime
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -105,6 +106,7 @@ class DesktopContextResult:
     latency_seconds: float
     contains_sensitive_content: bool
     error: str | None = None
+    frontmost_bundle_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -159,6 +161,7 @@ def get_desktop_context(
     filter_privacy: bool = True,
     dry_run: bool = False,
     is_private_session: bool = False,
+    *, native_only: bool = False,
 ) -> DesktopContextResult:
     """Retrieve structured active window, frontmost application, and desktop layout context.
 
@@ -212,24 +215,40 @@ def get_desktop_context(
             contains_sensitive_content=False,
         )
 
-    bin_path = get_desktop_context_helper_path()
-    raw_data: dict[str, Any] = {}
+    bin_path = (
+        Path(__file__).resolve().parent / "bin" / "friday_capture_context"
+        if native_only else get_desktop_context_helper_path()
+    )
+    raw_data: dict[str, Any] = {"status": "helper_missing"} if native_only else {}
 
     if bin_path.exists() and os.access(bin_path, os.X_OK):
+        raw_data = {}
         try:
+            command = [str(bin_path)]
+            nonce = secrets.token_hex(16) if native_only else None
+            if nonce is not None:
+                command.extend(("--capture-inspection", nonce))
             proc = subprocess.run(
-                [str(bin_path)],
+                command,
                 capture_output=True,
                 text=True,
                 timeout=10,
             )
             if proc.returncode == 0:
-                raw_data = json.loads(proc.stdout.strip())
-        except Exception as e:
-            logger.warning(f"Native desktop context helper execution failed: {e}")
+                parsed = json.loads(proc.stdout)
+                if isinstance(parsed, dict):
+                    raw_data = parsed
+                    if native_only and parsed.get("status") == "success":
+                        if parsed.get("capture_inspection_version") != 2:
+                            raw_data = {"status": "helper_outdated"}
+                        elif parsed.get("capture_inspection_nonce") != nonce:
+                            raw_data = {"status": "stale_metadata"}
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            if not native_only:
+                logger.warning(f"Native desktop context helper execution failed: {exc}")
 
     # Fallback to AppleScript if helper is unavailable
-    if not raw_data or raw_data.get("status") != "success":
+    if not native_only and (not raw_data or raw_data.get("status") != "success"):
         try:
             as_code = """
             tell application "System Events"
@@ -301,7 +320,7 @@ def get_desktop_context(
                 width=float(w.get("width", 0.0)),
                 height=float(w.get("height", 0.0)),
                 layer=w.get("layer", 0),
-                is_on_screen=w.get("is_on_screen", True),
+                is_on_screen=w.get("is_on_screen", not native_only),
                 display_index=w.get("display_index", 0),
                 is_protected_or_sensitive=w_sens,
             )
@@ -310,10 +329,11 @@ def get_desktop_context(
     dur = time.perf_counter() - start_time
 
     return DesktopContextResult(
-        status="success",
+        status=raw_data.get("status", "failed") if native_only else "success",
         frontmost_app_name=raw_data.get("frontmost_app_name", "Unknown"),
         frontmost_bundle_id=raw_data.get("frontmost_bundle_id", "Unknown"),
         frontmost_pid=raw_data.get("frontmost_pid", 0),
+        frontmost_bundle_path=raw_data.get("frontmost_bundle_path", "") if native_only else "",
         active_window_title=active_title,
         active_window_bounds=raw_data.get("active_window_bounds", {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.0}),
         active_window_display=raw_data.get("active_window_display", 0),

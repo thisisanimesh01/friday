@@ -1,36 +1,21 @@
-"""macOS Screen Capture Engine, Permission Framework & Media Capture (Milestones 6.2 & 7.1).
+"""Explicit one-time window capture and legacy camera isolation.
 
-Architecture & Privacy Guarantees:
-1. SCREEN RECORDING TCC PERMISSION DETECTION:
-   - Pre-flight deterministic permission check using non-interactive verification.
-   - Graceful fail-closed reporting with actionable System Settings guidance when denied.
-2. EXPLICIT SINGLE-USE AUTHORIZATION:
-   - Every screenshot requires fresh, explicit single-use user authorization.
-   - Bound strictly to (capture_mode, target, request_nonce).
-   - Expired immediately upon completion, failure, cancellation, or timeout.
-   - Cannot be inherited, reused, or batched across commands or saved workflows.
-3. SCREEN CAPTURE CAPABILITIES:
-   - Fullscreen: Explicit display selection, primary & secondary display discovery.
-   - Active Window: Target frontmost application window with geometry validation.
-   - Rectangular Region: Validated coordinate bounding box [x, y, width, height] with Retina scaling.
-4. PRIVACY GUARD INTEGRATION & WORKSPACE CONFINEMENT:
-   - Output confined strictly to ~/Desktop/friday workspace/screenshots/ (PNG format).
-   - Atomic file creation via temporary swap, preventing partial or corrupt files.
-   - Pre-capture scan of visible window titles for protected folder ('me and she') or sensitive repositories.
-   - PNG validation and metadata chunk stripping (removes tEXt, zTXt, iTXt, pHYs chunks).
-   - No background loops, recurring timers, or external API transmissions.
-5. PERFORMANCE & RESOURCE OPTIMIZATION (Apple Silicon M1):
-   - Pure Python zero-dependency PNG validation and metadata stripping.
-   - Low RSS footprint (<35MB incremental overhead), immediate resource release.
+Native screenshots use passive permission preflight, a reviewed Calculator
+window identity and exclusive publication in the workspace screenshots folder.
+Simulation never publishes a screenshot.
 """
 
 from __future__ import annotations
 
+import ctypes
 import datetime
+import math
+import os
 import re
 import secrets
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -43,6 +28,7 @@ from typing import Any
 from friday.logger import get_logger
 from friday.security.privacy_guard import (
     is_path_permanently_protected,
+    references_protected_location,
     validate_workspace_path,
 )
 
@@ -65,6 +51,8 @@ class SingleUseCaptureAuthorization:
     timeout_s: float = 30.0
     consumed: bool = False
     display_index: int = 1
+    window_identity: tuple | None = None
+    output_filename: str | None = None
 
     def is_valid(
         self,
@@ -103,6 +91,8 @@ def issue_single_use_capture_authorization(
     timeout_s: float = 30.0,
     *,
     display_index: int = 1,
+    window_identity: tuple | None = None,
+    output_filename: str | None = None,
 ) -> SingleUseCaptureAuthorization:
     """Issue a fresh, cryptographically bound single-use capture authorization token."""
     global _ACTIVE_CAPTURE_AUTH
@@ -114,6 +104,8 @@ def issue_single_use_capture_authorization(
         issued_at=time.time(),
         timeout_s=timeout_s,
         display_index=display_index,
+        window_identity=window_identity,
+        output_filename=output_filename,
     )
     with _CAPTURE_AUTH_LOCK:
         _ACTIVE_CAPTURE_AUTH = token
@@ -135,51 +127,20 @@ def get_active_capture_authorization() -> SingleUseCaptureAuthorization | None:
 # ── Screen Recording Permission Framework ───────────────────────────────────
 
 def check_screen_recording_permission() -> dict[str, Any]:
-    """Detect whether macOS Screen Recording TCC permission is granted.
-
-    Uses a fast non-interactive probe via screencapture to verify pixel acquisition capability.
-    """
+    """Check Screen Recording passively without requesting access or reading pixels."""
+    if sys.platform != "darwin" or os.getenv("FRIDAY_TEST_MODE") == "1":
+        return {"granted": False, "status": "unavailable", "error": "Screen Recording is unavailable in this session."}
     try:
-        # Fast non-interactive probe to check if display capture produces valid data
-        probe = subprocess.run(
-            ["screencapture", "-x", "-c"],
-            capture_output=True,
-            text=True,
-            timeout=3.0,
-        )
-        if probe.returncode == 0:
-            return {
-                "granted": True,
-                "status": "authorized",
-                "message": "macOS Screen Recording permission is active.",
-            }
-        stderr = (probe.stderr or "").lower()
-        if "could not create image from display" in stderr or probe.returncode != 0:
-            return {
-                "granted": False,
-                "status": "denied",
-                "error": "Screen Recording permission denied or unavailable in current session.",
-                "guidance": (
-                    "To enable: Open macOS System Settings > Privacy & Security > "
-                    "Screen & System Audio Recording, and enable permission for Terminal/Python."
-                ),
-            }
-    except subprocess.TimeoutExpired:
-        return {
-            "granted": False,
-            "status": "timeout",
-            "error": "Permission check timed out.",
-            "guidance": "Check macOS System Settings for pending permission dialogs.",
-        }
-    except Exception as e:
-        logger.debug(f"Permission check error: {e}")
-
-    return {
-        "granted": False,
-        "status": "unknown",
-        "error": "Unable to verify Screen Recording permission.",
-        "guidance": "Ensure Terminal has Screen Recording access in System Settings.",
-    }
+        framework = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        preflight = framework.CGPreflightScreenCaptureAccess
+        preflight.argtypes = []
+        preflight.restype = ctypes.c_bool
+        if preflight():
+            return {"granted": True, "status": "authorized", "message": "Screen Recording permission is available."}
+        return {"granted": False, "status": "denied", "error": "Screen Recording permission is not granted.",
+                "guidance": "Review Screen & System Audio Recording in macOS Privacy & Security settings."}
+    except (OSError, AttributeError):
+        return {"granted": False, "status": "unavailable", "error": "Screen Recording permission could not be checked."}
 
 
 # ── Display Discovery & Inspection ───────────────────────────────────────────
@@ -266,6 +227,8 @@ def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
     if not png_path.exists():
         return False, f"File '{png_path}' does not exist."
 
+    if png_path.stat().st_size > 1024 * 1024:
+        return False, "PNG file is too large."
     data = png_path.read_bytes()
     png_sig = b"\x89PNG\r\n\x1a\n"
     if not data.startswith(png_sig):
@@ -277,6 +240,9 @@ def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
     idx = 8
     has_ihdr = False
     has_iend = False
+    compressed = bytearray()
+    idat_closed = False
+    row_size = height = 0
 
     try:
         while idx < len(data):
@@ -289,26 +255,58 @@ def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
                 break
 
             chunk_bytes = data[idx:idx + chunk_total]
+            end = idx + chunk_total
+            checksum = int.from_bytes(data[end - 4:end], "big")
+            if zlib.crc32(data[idx + 4:end - 4]) != checksum:
+                return False, "PNG contains an invalid chunk checksum."
             if ctype == b"IHDR":
+                if has_ihdr or idx != len(png_sig) or length != 13:
+                    return False, "PNG header is invalid."
+                width, height, depth, color, compression, filtering, interlace = struct.unpack(
+                    ">IIBBBBB", data[idx + 8:end - 4],
+                )
+                if not (0 < width <= 8192 and 0 < height <= 8192 and width * height <= 8_000_000):
+                    return False, "PNG dimensions are unsupported."
+                if depth != 8 or color not in {2, 6} or any((compression, filtering, interlace)):
+                    return False, "PNG pixel encoding is unsupported."
+                row_size = 1 + width * (3 if color == 2 else 4)
                 has_ihdr = True
+            elif ctype == b"IDAT":
+                if idat_closed or not has_ihdr:
+                    return False, "PNG image chunks are out of order."
+                compressed.extend(data[idx + 8:end - 4])
             elif ctype == b"IEND":
+                if length != 0 or end != len(data):
+                    return False, "PNG ending is invalid."
                 has_iend = True
 
+            elif not ctype[0] & 32 and ctype != b"PLTE":
+                return False, "PNG contains an unknown critical chunk."
+            if ctype != b"IDAT" and compressed:
+                idat_closed = True
             if ctype in allowed_chunks:
                 clean.extend(chunk_bytes)
 
             idx += chunk_total
 
-        if not has_ihdr or not has_iend:
-            return False, "PNG missing mandatory IHDR or IEND chunk."
+        if not has_ihdr or not compressed or not has_iend:
+            return False, "PNG is missing required image chunks."
+        decoder = zlib.decompressobj()
+        expected_size = height * row_size
+        pixels = decoder.decompress(compressed, expected_size + 1)
+        if (
+            len(pixels) != expected_size or not decoder.eof or decoder.unused_data
+            or any(value > 4 for value in pixels[::row_size])
+        ):
+            return False, "PNG pixel data is invalid."
 
         # Atomically overwrite clean metadata-stripped PNG
         temp_clean = png_path.with_suffix(".tmp")
         temp_clean.write_bytes(bytes(clean))
         temp_clean.replace(png_path)
         return True, "PNG valid and metadata stripped."
-    except Exception as e:
-        return False, f"PNG validation/stripping error: {e}"
+    except (OSError, ValueError, struct.error, zlib.error):
+        return False, "PNG validation or metadata stripping failed."
 
 
 def create_synthetic_test_png(
@@ -430,6 +428,137 @@ def _generate_timestamp_filename(prefix: str, ext: str) -> str:
 
 # ── Comprehensive Screen Capture Handler (Milestone 7.1) ─────────────────────
 
+def _capture_filename(name: str | None) -> str | None:
+    if name is None:
+        return _generate_timestamp_filename("screenshot", "png")
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.png", name) and not references_protected_location(name):
+        return name
+    return None
+
+
+_CAPTURE_REFUSALS = {
+    "isolation_enabled": "Live capture is unavailable in this isolated session.",
+    "helper_missing": "Build the Calculator metadata helper before requesting another screenshot.",
+    "helper_outdated": "Rebuild the Calculator metadata helper, then request a fresh screenshot.",
+    "helper_permission_unavailable": "The Calculator metadata helper could not verify Screen Recording permission.",
+    "metadata_unavailable": "macOS did not provide usable Calculator window metadata.",
+    "stale_metadata": "The Calculator metadata response did not match the current check.",
+    "foreground_changed": "The foreground application changed during the window check.",
+    "privacy_blocked": "The privacy check refused this capture.",
+    "calculator_not_frontmost": "Calculator is not the foreground application.",
+    "calculator_identity_unverified": "The foreground Calculator process could not be verified.",
+    "calculator_window_missing": "No visible standard Calculator window was found.",
+    "multiple_calculator_windows": "More than one standard Calculator window is visible.",
+    "calculator_window_not_topmost": "The Calculator window is not the topmost standard window.",
+    "window_title_unavailable": "macOS did not provide a verifiable Calculator window title.",
+    "unsupported_window_title": "The Calculator window is not a supported standard window.",
+    "invalid_window_metadata": "The Calculator window identity or bounds could not be verified.",
+    "window_identity_changed": "The reviewed Calculator window changed.",
+}
+
+
+def _capture_refusal(reason: str, stage: str) -> dict[str, str]:
+    message = _CAPTURE_REFUSALS[reason]
+    guidance = (
+        "Bring the cleared Calculator window to the front and request a fresh screenshot."
+        if reason in {"foreground_changed", "calculator_not_frontmost", "calculator_window_not_topmost",
+                      "calculator_window_missing", "multiple_calculator_windows", "window_identity_changed"}
+        else "No screenshot was saved."
+    )
+    return {"status": reason, "error": f"[{stage}: {reason}] {message}", "guidance": guidance}
+
+
+def _inspect_capture_window() -> tuple[str, tuple | None]:
+    """Return only a fixed decision code and the internal approved identity."""
+    from friday.macos.desktop_context import get_desktop_context
+
+    if os.getenv("FRIDAY_TEST_MODE") == "1":
+        return "isolation_enabled", None
+    try:
+        snapshot = get_desktop_context(native_only=True)
+        if snapshot.status in {"helper_missing", "helper_outdated", "helper_permission_unavailable",
+                                "stale_metadata", "foreground_changed"}:
+            return snapshot.status, None
+        if snapshot.status != "success":
+            return "metadata_unavailable", None
+        if snapshot.contains_sensitive_content:
+            return "privacy_blocked", None
+        if snapshot.frontmost_bundle_id != "com.apple.calculator":
+            return "calculator_not_frontmost", None
+        if snapshot.frontmost_bundle_path != "/System/Applications/Calculator.app" or snapshot.frontmost_pid <= 0:
+            return "calculator_identity_unverified", None
+        windows = snapshot.visible_windows
+        candidates = [window for window in windows if window.owner_pid == snapshot.frontmost_pid]
+        if snapshot.is_minimized or not candidates:
+            return "calculator_window_missing", None
+        if len(candidates) != 1:
+            return "multiple_calculator_windows", None
+        if windows[0] is not candidates[0]:
+            return "calculator_window_not_topmost", None
+        window = candidates[0]
+        if window.is_protected_or_sensitive:
+            return "privacy_blocked", None
+        if not window.title or not snapshot.active_window_title:
+            return "window_title_unavailable", None
+        if (
+            window.title not in {"Calculator", snapshot.frontmost_app_name}
+            or window.title != snapshot.active_window_title
+        ):
+            return "unsupported_window_title", None
+        bounds = (window.x, window.y, window.width, window.height)
+        if (
+            window.window_id <= 0 or window.layer != 0 or not window.is_on_screen
+            or not all(math.isfinite(value) for value in bounds)
+            or not 10 < window.width <= 4096 or not 10 < window.height <= 4096
+        ):
+            return "invalid_window_metadata", None
+        return "eligible", (snapshot.frontmost_bundle_id, window.owner_pid, window.window_id, window.title, bounds)
+    except (ValueError, TypeError, OSError, AttributeError):
+        return "metadata_unavailable", None
+
+
+def _capture_permission_failure() -> dict | None:
+    permission = check_screen_recording_permission()
+    if permission["granted"]:
+        return None
+    status = "permission_" + permission["status"]
+    return {"status": status, "error": f"[{status}] {permission['error']}",
+            "guidance": permission.get("guidance")}
+
+
+def diagnose_screen_capture() -> str:
+    """Inspect the capture gate without reading pixels or emitting window metadata."""
+    failure = _capture_permission_failure()
+    return failure["status"] if failure else _inspect_capture_window()[0]
+
+
+def _recheck_capture_window(approved: tuple | None, stage: str) -> dict | None:
+    if approved is None:
+        return _capture_refusal("window_identity_changed", stage)
+    reason, current = _inspect_capture_window()
+    if current != approved:
+        return _capture_refusal(reason if current is None else "window_identity_changed", stage)
+    return None
+
+
+def prepare_screen_capture(
+    mode: str = "window", display_index: int = 1, region=None, target_window=None, output_filename=None,
+) -> dict:
+    """Bind a preview to the observed privacy-reviewed window before confirmation."""
+    revoke_capture_authorization()
+    if mode != "window" or region is not None or display_index != 1 or target_window is not None:
+        return {"error": "Full-screen, region and named-window capture are unavailable. Use the active Calculator window."}
+    if _capture_filename(output_filename) is None:
+        return {"error": "Use a simple PNG filename inside the screenshots folder."}
+    if failure := _capture_permission_failure():
+        return failure
+    reason, identity = _inspect_capture_window()
+    if identity is None:
+        return _capture_refusal(reason, "review")
+    grant = issue_single_use_capture_authorization(mode, window_identity=identity, output_filename=output_filename)
+    return {"status": "confirmation_required", "auth_token": grant.nonce}
+
+
 def capture_screen(
     mode: str = "window",
     display_index: int = 1,
@@ -440,159 +569,87 @@ def capture_screen(
     auth_token: str | None = None,
     simulated: bool = False,
 ) -> dict[str, Any]:
-    """Execute a single-use screen capture under strict permission and privacy invariants.
+    """Acquire at most one window and publish verified PNG bytes exclusively."""
+    from friday.sandbox.workspace_io import _directory, _publish
+    from friday.security import privacy_guard
 
-    Parameters:
-        mode: 'fullscreen', 'window', or 'region'
-        display_index: Display monitor index (1 for main display)
-        region: Bounding box (x, y, width, height) in points
-        target_window: Optional target window / application name
-        output_filename: Optional target filename (strictly in workspace/screenshots/)
-        dry_run: If True, previews command without acquiring pixels or creating files
-        auth_token: Single-use authorization token nonce required for live capture
-        simulated: If True, uses synthetic fixture rather than live screencapture
-    """
-    t0 = time.time()
     clean_mode = mode.lower().strip()
-
-    # 1. Capture mode validation
-    if clean_mode not in ("fullscreen", "window", "region"):
-        return {"error": f"Invalid capture mode '{mode}'. Choose 'fullscreen', 'window', or 'region'."}
-
-    # 2. Region coordinate validation
+    if clean_mode not in {"fullscreen", "window", "region"}:
+        return {"error": "Invalid capture mode."}
+    if target_window and references_protected_location(target_window):
+        return {"error": "Capture blocked for a protected privacy location.", "privacy_guard": "FAIL_CLOSED"}
     if clean_mode == "region":
         if not region or len(region) != 4:
-            return {"error": "Region capture requires valid coordinates (x, y, width, height)."}
-        rx, ry, rw, rh = region
-        if rw <= 0 or rh <= 0 or rx < 0 or ry < 0:
-            return {"error": f"Invalid region dimensions: width={rw}, height={rh}, x={rx}, y={ry}."}
+            return {"error": "Region capture requires valid coordinates (x,y,width,height)."}
+        if any(type(value) is not int for value in region) or min(region[:2]) < 0 or min(region[2:]) <= 0:
+            return {"error": "Invalid region dimensions."}
+    filename = _capture_filename(output_filename)
+    if filename is None:
+        return {"error": "Use a simple PNG filename inside the screenshots folder."}
+    if dry_run or simulated:
+        return {"status": "dry_run", "message": "Capture simulation only. No pixels acquired and no file written."}
 
-    if target_window:
-        if is_path_permanently_protected(target_window) or "me and she" in target_window.lower():
-            return {
-                "error": f"Capture blocked: Target window '{target_window}' points to protected privacy location.",
-                "privacy_guard": "FAIL_CLOSED",
-            }
+    global _ACTIVE_CAPTURE_AUTH
+    with _CAPTURE_AUTH_LOCK:
+        grant = _ACTIVE_CAPTURE_AUTH
+        if grant is None or not auth_token or not secrets.compare_digest(grant.nonce, auth_token):
+            return {"status": "authorization_required", "error": "A matching single-use capture grant is required."}
+        valid, message = grant.is_valid(clean_mode, target_window, region, display_index)
+        if not valid or grant.output_filename != output_filename:
+            return {"status": "authorization_required", "error": message if not valid else "Capture filename changed."}
+        grant.consume()
+        _ACTIVE_CAPTURE_AUTH = None
+        identity = grant.window_identity
+    if clean_mode != "window" or display_index != 1 or region is not None or target_window is not None:
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if failure := _capture_permission_failure():
+        return failure
+    if failure := _recheck_capture_window(identity, "confirmation"):
+        return failure
 
-    # 4. Target workspace path resolution
-    fname = output_filename or _generate_timestamp_filename("screenshot", "png")
+    root = privacy_guard.WORKSPACE_ROOT
     try:
-        target_path = validate_workspace_path(f"screenshots/{fname}")
-    except Exception as e:
-        return {"error": f"Capture blocked by workspace confinement: {e}"}
-
-    if is_path_permanently_protected(target_path):
-        return {"error": "Capture blocked: Resolved path is inside protected privacy location."}
-
-    # 5. Dry-Run Preview (Never acquires pixels or touches disk)
-    if dry_run:
-        return {
-            "status": "dry_run",
-            "media_type": "screenshot",
-            "mode": clean_mode,
-            "display": display_index,
-            "region": region,
-            "target_window": target_window,
-            "output_path": str(target_path),
-            "message": f"[DRY-RUN] Previewed {clean_mode} capture. Zero pixels acquired; no file written.",
-        }
-
-    if not simulated:
-        global _ACTIVE_CAPTURE_AUTH
-        with _CAPTURE_AUTH_LOCK:
-            grant = _ACTIVE_CAPTURE_AUTH
-            if grant is None or not auth_token or not secrets.compare_digest(grant.nonce, auth_token):
-                return {"status": "authorization_required", "error": "A matching single-use capture grant is required."}
-            valid, message = grant.is_valid(clean_mode, target_window, region, display_index)
-            if not valid:
-                return {"status": "authorization_required", "error": message}
-            grant.consume()
-            _ACTIVE_CAPTURE_AUTH = None
-
-        if is_protected_content_visible_on_screen():
-            return {
-                "error": "Capture blocked by visible protected content.",
-                "privacy_guard": "FAIL_CLOSED",
-            }
-        perm = check_screen_recording_permission()
-        if not perm.get("granted"):
-            return {
-                "error": "macOS Screen Recording permission denied or not granted.",
-                "status": "permission_denied",
-                "guidance": perm.get("guidance"),
-            }
-
-    # 8. Execution: Simulated vs Hardware Native
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".capture-", dir=target_path.parent) as capture_dir:
-        temp_target = Path(capture_dir) / "capture.png"
-        if simulated:
-            # Create verified synthetic PNG fixture without calling screencapture
-            w = region[2] if region else 400
-            h = region[3] if region else 300
-            create_synthetic_test_png(temp_target, width=w, height=h)
-        else:
-            # Construct allowlisted screencapture command
-            cmd = ["/usr/sbin/screencapture", "-x"]  # -x = mute shutter sound
-
-            if clean_mode == "fullscreen":
-                # Display flag -D <display_index>
-                cmd.extend(["-D", str(display_index), str(temp_target)])
-            elif clean_mode == "window":
-                # Window capture: if frontmost app window available, or interactive -w
-                cmd.extend(["-w", str(temp_target)])
-            elif clean_mode == "region" and region:
-                rx, ry, rw, rh = region
-                # Region rectangle flag -R <x,y,w,h>
-                cmd.extend(["-R", f"{rx},{ry},{rw},{rh}", str(temp_target)])
-
+        with _directory(root, (SCREENSHOTS_SUBDIR,)) as output:
+            # Refuse collisions before acquiring pixels; exclusive publication
+            # below also covers a competing writer after this check.
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=10.0)
-                if res.returncode != 0:
-                    if temp_target.exists():
-                        temp_target.unlink()
-                    err_msg = res.stderr.strip() or f"screencapture exited with code {res.returncode}"
-                    return {"error": f"Screen capture failed: {err_msg}"}
-            except subprocess.TimeoutExpired:
-                if temp_target.exists():
-                    temp_target.unlink()
-                return {"error": "Screen capture timed out after 10.0s."}
-            except Exception as e:
-                if temp_target.exists():
-                    temp_target.unlink()
-                return {"error": f"Screen capture execution error: {e}"}
-
-        # 9. Output Validation, Metadata Stripping & Atomic Finalization
-        if not temp_target.exists() or temp_target.stat().st_size == 0:
-            if temp_target.exists():
-                temp_target.unlink()
-            return {"error": "Capture produced empty or missing image file."}
-
-        valid_png, val_msg = validate_and_strip_png(temp_target)
-        if not valid_png:
-            if temp_target.exists():
-                temp_target.unlink()
-            return {"error": f"Captured output failed PNG validation: {val_msg}"}
-
-        # Atomic swap into permanent workspace destination
-        temp_target.replace(target_path)
-    file_size = target_path.stat().st_size
-    duration = round(time.time() - t0, 3)
-
-    logger.info(f"Captured {clean_mode} screenshot ({file_size} bytes) in {duration}s -> {target_path.name}")
-
+                os.stat(filename, dir_fd=output, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                return {"error": "A screenshot with that name already exists."}
+            with tempfile.TemporaryDirectory(prefix="friday-capture-") as scratch:
+                image_path = Path(scratch) / "capture.png"
+                if failure := _recheck_capture_window(identity, "before_capture"):
+                    return failure
+                command = ["/usr/sbin/screencapture", "-x", "-o", "-a", "-t", "png",
+                           "-l", str(identity[2]), str(image_path)]
+                result = subprocess.run(command, capture_output=True, timeout=10, check=False)
+                if result.returncode != 0:
+                    return {"error": "macOS could not capture the approved window."}
+                if failure := _recheck_capture_window(identity, "after_capture"):
+                    return failure
+                if not image_path.is_file() or not 0 < image_path.stat().st_size <= 1024 * 1024:
+                    return {"error": "The image was empty or exceeded the screenshot size limit."}
+                valid_png, _ = validate_and_strip_png(image_path)
+                if not valid_png:
+                    return {"error": "The captured image was invalid."}
+                data = image_path.read_bytes()
+                with _directory(root, (SCREENSHOTS_SUBDIR,)) as current:
+                    a, b = os.fstat(output), os.fstat(current)
+                    if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
+                        return {"error": "The screenshots folder changed during capture."}
+                    _publish(current, filename, data)
+    except FileExistsError:
+        return {"error": "A screenshot with that name already exists."}
+    except subprocess.TimeoutExpired:
+        return {"error": "The capture timed out. No screenshot was saved."}
+    except (OSError, ValueError):
+        return {"error": "I couldn’t save the screenshot in the authorized workspace screenshots folder."}
     return {
-        "status": "success",
-        "media_type": "screenshot",
-        "mode": clean_mode,
-        "file_path": str(target_path),
-        "filename": target_path.name,
-        "file_size_bytes": file_size,
-        "duration_s": duration,
-        "display": display_index,
-        "region": region,
-        "metadata_stripped": True,
-        "simulated": simulated,
+        "status": "success", "media_type": "screenshot", "mode": clean_mode,
+        "file_path": str(root / SCREENSHOTS_SUBDIR / filename), "filename": filename,
+        "file_size_bytes": len(data), "metadata_stripped": True, "simulated": False,
     }
 
 
@@ -603,10 +660,7 @@ def capture_screenshot(
     target_window: str | None = None,
 ) -> dict[str, Any]:
     """Compatibility wrapper for Milestone 6.2 call signatures."""
-    res = capture_screen(mode=mode, output_filename=filename, target_window=target_window, simulated=True)
-    if res.get("status") == "success":
-        res["status"] = "captured"
-    return res
+    return capture_screen(mode=mode, output_filename=filename, target_window=target_window, simulated=True)
 
 
 def capture_camera_photo(filename: str | None = None) -> dict[str, Any]:

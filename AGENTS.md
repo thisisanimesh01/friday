@@ -104,3 +104,13 @@ Key rules (permanent, no exceptions):
 - Tests: `pytest`
 - Compile: `python -m compileall -q .`
 - Acceptance: `pytest tests/test_repair_cli_acceptance.py tests/test_candidate_voice_entry.py`
+
+## Milestone publication
+
+Publish each completed milestone through its own linked issue, dedicated branch,
+and PR. Make atomic commits for substantive implementation, tests, security,
+integration, and documentation when those changes stand on their own. Publish
+each milestone as it completes. The target of 40 or more genuine GitHub
+contributions on an active development day applies only where substantive work
+supports it. Quality, privacy, and verification take priority. Avoid empty
+commits, unnecessary fragmentation, duplicate issues, and placeholder PRs.

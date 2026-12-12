@@ -2,6 +2,11 @@
 
 
 
+import struct
+import zlib
+
+import pytest
+
 from friday.macos.media_capture import (
     capture_screen,
     check_screen_recording_permission,
@@ -90,8 +95,8 @@ def test_privacy_guard_blocks_protected_target():
 
 def test_router_milestone_7_1_intents():
     queries = [
-        ("Friday, take a screenshot", "capture_screenshot"),
-        ("screenshot lo", "capture_screenshot"),
+        ("Friday, take a screenshot", "capture_screen"),
+        ("screenshot lo", "capture_screen"),
         ("capture the active window", "capture_screen"),
         ("active window capture karo", "capture_screen"),
         ("stop the capture", "cancel_capture"),
@@ -102,3 +107,19 @@ def test_router_milestone_7_1_intents():
         matched, res = route_macos_intent(text, dry_run=True, confirmed=True)
         assert matched is True, f"Failed to match query: '{text}'"
         assert res.action_name == expected_action
+
+
+@pytest.mark.parametrize("width,pixels", [(50, b"not compressed"), (50, zlib.compress(bytes(4))), (9000, b"x")])
+def test_png_rejects_invalid_pixel_stream_or_dimensions(tmp_path, width, pixels):
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+
+    path = tmp_path / "invalid.png"
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, 50, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", pixels)
+        + chunk(b"IEND", b"")
+    )
+    assert not validate_and_strip_png(path)[0]
+    assert list(tmp_path.iterdir()) == [path]

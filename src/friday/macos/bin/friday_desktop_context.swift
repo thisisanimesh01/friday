@@ -27,10 +27,13 @@ struct ScreenInfo: Codable {
 }
 
 struct DesktopContext: Codable {
+    let capture_inspection_version: Int?
+    let capture_inspection_nonce: String?
     let status: String
     let frontmost_app_name: String
     let frontmost_bundle_id: String
     let frontmost_pid: Int
+    let frontmost_bundle_path: String
     let active_window_title: String
     let active_window_bounds: [String: Double]
     let active_window_display: Int
@@ -39,6 +42,20 @@ struct DesktopContext: Codable {
     let screens: [ScreenInfo]
     let visible_windows: [WindowInfo]
     let timestamp_utc: String
+}
+
+let captureArgument = CommandLine.arguments.firstIndex(of: "--capture-inspection")
+let captureInspection = captureArgument != nil
+let captureNonce = captureArgument.flatMap { index in
+    CommandLine.arguments.dropFirst(index + 1).first
+}
+if captureInspection && captureNonce == nil {
+    print("{\"status\":\"failed\"}")
+    exit(0)
+}
+if captureInspection && !CGPreflightScreenCaptureAccess() {
+    print("{\"status\":\"helper_permission_unavailable\"}")
+    exit(0)
 }
 
 // 1. Screens Discovery
@@ -56,9 +73,8 @@ for (idx, sc) in NSScreen.screens.enumerated() {
     ))
 }
 
-func getDisplayIndex(x: Double, y: Double, w: Double, h: Double) -> Int {
+func getDisplayIndex(x: Double, w: Double) -> Int {
     let midX = x + (w / 2.0)
-    let midY = y + (h / 2.0)
     for (idx, sc) in NSScreen.screens.enumerated() {
         let f = sc.frame
         if midX >= Double(f.origin.x) && midX <= Double(f.origin.x + f.width) {
@@ -80,6 +96,8 @@ var activeWinBounds: [String: Double] = ["x": 0, "y": 0, "width": 0, "height": 0
 var activeWinDisplay = 0
 var isFullscreen = false
 var isMinimized = false
+var selectedCaptureWindow = false
+var captureMetadataComplete = true
 
 // 3. Quartz Window List Inspection
 if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
@@ -89,7 +107,11 @@ if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDeskto
         let pid = raw[kCGWindowOwnerPID as String] as? Int ?? 0
         let title = raw[kCGWindowName as String] as? String ?? ""
         let layer = raw[kCGWindowLayer as String] as? Int ?? 0
-        let isShared = raw[kCGWindowIsOnscreen as String] as? Bool ?? true
+        let onScreen = raw[kCGWindowIsOnscreen as String] as? Bool
+        if captureInspection && pid == frontPid &&
+            (raw[kCGWindowLayer as String] == nil || raw[kCGWindowBounds as String] == nil) {
+            captureMetadataComplete = false
+        }
 
         var x = 0.0, y = 0.0, w = 0.0, h = 0.0
         if let bDict = raw[kCGWindowBounds as String] as? [String: Any] {
@@ -101,7 +123,8 @@ if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDeskto
 
         // Layer 0 corresponds to normal application windows
         if layer == 0 && w > 10 && h > 10 {
-            let dispIdx = getDisplayIndex(x: x, y: y, w: w, h: h)
+            // Capture uses a Quartz window ID, independent of the AppKit display heuristic.
+            let dispIdx = captureInspection ? 0 : getDisplayIndex(x: x, w: w)
             let winObj = WindowInfo(
                 window_id: winId,
                 owner_name: owner,
@@ -112,18 +135,19 @@ if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDeskto
                 width: w,
                 height: h,
                 layer: layer,
-                is_on_screen: isShared,
+                is_on_screen: onScreen ?? !captureInspection,
                 display_index: dispIdx
             )
             winList.append(winObj)
 
-            if owner == frontName && activeWinTitle.isEmpty {
+            if captureInspection ? (pid == frontPid && !selectedCaptureWindow) : (owner == frontName && activeWinTitle.isEmpty) {
+                selectedCaptureWindow = captureInspection
                 activeWinTitle = title
                 activeWinBounds = ["x": x, "y": y, "width": w, "height": h]
                 activeWinDisplay = dispIdx
 
                 // Detect fullscreen if window dimensions match primary or target screen
-                if let targetScreen = NSScreen.screens.first(where: {
+                if !captureInspection && NSScreen.screens.contains(where: {
                     abs(Double($0.frame.width) - w) < 2.0 && abs(Double($0.frame.height) - h) < 2.0
                 }) {
                     isFullscreen = true
@@ -131,10 +155,24 @@ if let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDeskto
             }
         }
     }
+} else if captureInspection {
+    captureMetadataComplete = false
+}
+
+// Reject a foreground change across the Quartz query. The two APIs do not
+// provide a single atomic snapshot.
+if captureInspection {
+    let current = NSWorkspace.shared.frontmostApplication
+    if current?.processIdentifier != frontApp?.processIdentifier ||
+        current?.bundleIdentifier != frontApp?.bundleIdentifier ||
+        current?.bundleURL != frontApp?.bundleURL {
+        print("{\"status\":\"foreground_changed\"}")
+        exit(0)
+    }
 }
 
 // 4. Fallback Active Window Title using AppleScript if Quartz window title is empty
-if activeWinTitle.isEmpty && !frontName.isEmpty {
+if !captureInspection && activeWinTitle.isEmpty && !frontName.isEmpty {
     let scriptSrc = "tell application \"System Events\" to tell process \"\(frontName)\" to get name of front window"
     if let appleScript = NSAppleScript(source: scriptSrc) {
         var errorDict: NSDictionary?
@@ -149,10 +187,13 @@ let formatter = ISO8601DateFormatter()
 let timestamp = formatter.string(from: Date())
 
 let ctx = DesktopContext(
-    status: "success",
+    capture_inspection_version: captureInspection ? 2 : nil,
+    capture_inspection_nonce: captureNonce,
+    status: captureMetadataComplete ? "success" : "failed",
     frontmost_app_name: frontName,
     frontmost_bundle_id: frontBundle,
     frontmost_pid: frontPid,
+    frontmost_bundle_path: frontApp?.bundleURL?.path ?? "",
     active_window_title: activeWinTitle,
     active_window_bounds: activeWinBounds,
     active_window_display: activeWinDisplay,

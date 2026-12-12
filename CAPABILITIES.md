@@ -1,5 +1,40 @@
 # FRIDAY Capabilities
 
+## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
+
+Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.
+The supervised acceptance decision for Phase 7.1 is **APPROVED WITH KNOWN
+LIMITATIONS**. Release completion requires successful post-merge main CI.
+
+Supervised acceptance verified zero-write simulation, passive Screen Recording
+permission, Calculator eligibility, live CLI capture, and live English voice
+capture. The final terminal result confirmed that an English screenshot request
+completed after spoken authorization and saved a valid PNG inside the authorized
+workspace. The user reported that cancellation and multiple-capture protection
+worked, the confirmation code was excluded from speech, and no unexpected
+screenshot artifacts appeared during final acceptance.
+
+Live capture remains Calculator-only. Each screenshot requires a fresh,
+single-use authorization bound to the reviewed window and its visible
+confirmation code. The capture path rechecks window identity and privacy before
+and after capture, validates the PNG, strips metadata, and writes exclusively to
+secure local workspace storage. Screen Recording permission is checked passively.
+Simulation performs no writes. The approved voice and microphone configuration,
+released Phase 6 capabilities, and permanent protected-directory restrictions
+remain in force. Automated verification uses simulated adapters and isolated
+state.
+
+The release accepts English live voice capture. Hindi and Hinglish recognition
+remain incomplete. Defer the following work to Phase 7.5 integration and
+acceptance, subject to the authoritative roadmap.
+
+- Hindi screenshot spelling and word-separation variations.
+- Speech recognition transcription inaccuracies.
+- Incorrect conversational fallback for unmatched action requests.
+- Irrelevant or fabricated conversational responses to unclear speech.
+- Further multilingual intent generalization.
+
+
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
 
 Issue #254 and PR #255 track this milestone. Workflow previews are deterministic,

@@ -181,7 +181,7 @@ class ActionRegistry:
         with self._execution_lock:
             for key, exec_info in list(self._active_executions.items()):
                 if exec_info["execution_id"] == execution_id:
-                    if exec_info["name"] in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS:
+                    if exec_info["name"] in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | LOCAL_CAPTURE_ACTIONS:
                         return False  # A synchronous OS write may already have taken effect.
                     del self._active_executions[key]
                     return True
@@ -212,6 +212,26 @@ class ActionRegistry:
                 action_name=name,
                 risk=act.risk.value,
             )
+
+        if name == "capture_screen":
+            from friday.macos.media_capture import capture_screen, prepare_screen_capture
+
+            if dry_run or kwargs.get("simulated"):
+                preview = capture_screen(dry_run=True, **kwargs)
+                return ActionResult(
+                    success="error" not in preview, error=preview.get("error"), data=preview.get("message"),
+                    action_name=name, dry_run=True, simulated=True,
+                )
+            if not confirmed:
+                arguments = {key: value for key, value in kwargs.items() if key not in {"auth_token", "simulated"}}
+                review = prepare_screen_capture(**arguments)
+                if "auth_token" in review:
+                    message = "Save one screenshot of the current Calculator window? Confirm within 30 seconds."
+                    return ActionResult(
+                        success=False, requires_confirmation=True, confirmation_prompt=message,
+                        confirmation_args={**arguments, "auth_token": review["auth_token"]}, action_name=name,
+                    )
+                return ActionResult(success=False, action_name=name, data=review, error=review["error"])
 
         hybrid_network_approval = False
         if act.requires_network and not dry_run:
@@ -305,7 +325,7 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app"}
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"}
                     or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
@@ -399,7 +419,7 @@ def record_audit_log(
         # Sanitize parameters against sensitive info
         sanitized_params = {}
         for k, v in params.items():
-            if action_name.startswith("workspace_") or action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS:
+            if action_name.startswith("workspace_") or action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | LOCAL_CAPTURE_ACTIONS:
                 sanitized_params[k] = "[REDACTED]"
                 continue
             if any(s in k.lower() for s in ("key", "pass", "token", "auth", "secret")):
@@ -505,6 +525,9 @@ LOCAL_WORKFLOW_ACTIONS = frozenset({
     "workflow_preview", "workflow_execute", "workflow_followup", "run_workflow",
     "stop_workflow", "list_workflows", "create_workflow", "delete_workflow",
 })
+
+
+LOCAL_CAPTURE_ACTIONS = frozenset({"capture_screen", "check_screen_recording_permission", "cancel_capture"})
 
 
 LOCAL_AUTOMATION_ACTIONS = frozenset({
@@ -718,7 +741,7 @@ def create_default_registry() -> ActionRegistry:
         unhide_application,
         zoom_window,
     )
-    from friday.macos.media_capture import capture_camera_photo, capture_screenshot
+    from friday.macos.media_capture import capture_camera_photo
 
     # 7. Launch application
     reg.register(
@@ -962,22 +985,6 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
-    # 17. Capture screenshot (explicit on-demand, saved strictly to friday workspace/screenshots/)
-    reg.register(
-        ActionDefinition(
-            name="capture_screenshot",
-            description="Capture single screenshot to friday workspace/screenshots/.",
-            risk=RiskTier.MEDIUM,
-            handler=capture_screenshot,
-            required_args=frozenset({"mode", "filename"}),
-            arg_schema={"mode": str, "filename": str, "target_window": str},
-            platform_requirements=frozenset({"macos"}),
-            simulation_supported=True,
-            required_permissions=frozenset({"screen_capture"}),
-            result_schema={"file_path": str, "mode": str, "file_size_bytes": int, "status": str},
-        )
-    )
-
     # 17b. Milestone 7.1 Enhanced Screen Capture Actions
     from friday.macos.media_capture import (
         capture_screen,
@@ -1011,13 +1018,14 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="capture_screen",
-            description="Execute single-use screen capture (fullscreen, window, or region) with permission and privacy hardening.",
+            description="Capture one explicitly reviewed active Calculator window.",
             risk=RiskTier.MEDIUM,
             handler=_capture_screen_handler,
             required_args=frozenset({"mode"}),
             arg_schema={
                 "mode": str,
                 "display_index": int,
+                "region": tuple,
                 "target_window": str,
                 "output_filename": str,
                 "auth_token": str,
