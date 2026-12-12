@@ -150,6 +150,8 @@ class ActionRegistry:
             return None
 
     def _register_execution(self, name: str, kwargs: dict[str, Any], execution_id: str) -> None:
+        if name in LOCAL_CONTEXT_ACTIONS:
+            return
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         with self._execution_lock:
             self._active_executions[execution_key] = {
@@ -160,6 +162,8 @@ class ActionRegistry:
             }
 
     def _unregister_execution(self, name: str, kwargs: dict[str, Any]) -> None:
+        if name in LOCAL_CONTEXT_ACTIONS:
+            return
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         now = time.time()
         with self._execution_lock:
@@ -1839,27 +1843,33 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
-    # 36. Milestone 7.3: explicitly scoped, metadata-only reads.
+    # 36. Scoped desktop metadata and optional interactive session identity.
+    from friday.macos import desktop_context
+
     def _get_desktop_context_handler(
         scope: str = "context", filter_privacy: bool = True, is_private_session: bool = False,
+        desktop_session: desktop_context.DesktopSession | None = None, follow: bool = False,
     ) -> dict[str, Any]:
-        from friday.macos.desktop_context import observe_desktop_context
+        if desktop_session is not None:
+            return desktop_session.observe(scope, follow=follow)
+        if follow:
+            return desktop_context._context_status("missing_reference")
+        return desktop_context.observe_desktop_context(scope)
 
-        return observe_desktop_context(scope)
+    def _get_active_window_context_handler(scope: str = "window", **kwargs) -> dict[str, Any]:
+        return _get_desktop_context_handler(scope=scope, **kwargs)
 
-    def _get_active_window_context_handler(scope: str = "window") -> dict[str, Any]:
-        return _get_desktop_context_handler(scope=scope)
+    def _get_display_layout_handler(scope: str = "displays", **kwargs) -> dict[str, Any]:
+        return _get_desktop_context_handler(scope=scope, **kwargs)
 
-    def _get_display_layout_handler(scope: str = "displays") -> dict[str, Any]:
-        return _get_desktop_context_handler(scope=scope)
-
+    session_schema = {"desktop_session": desktop_context.DesktopSession, "follow": bool}
     for context_name, description, context_handler, schema in (
         ("get_desktop_context", "Read scoped desktop context.", _get_desktop_context_handler,
-         {"scope": str, "filter_privacy": bool, "is_private_session": bool}),
+         {"scope": str, "filter_privacy": bool, "is_private_session": bool, **session_schema}),
         ("get_active_window_context", "Read foreground app or focused window metadata.",
-         _get_active_window_context_handler, {"scope": str}),
+         _get_active_window_context_handler, {"scope": str, **session_schema}),
         ("get_display_layout", "Read display resolutions or active-window display association.",
-         _get_display_layout_handler, {"scope": str}),
+         _get_display_layout_handler, {"scope": str, **session_schema}),
     ):
         reg.register(
             ActionDefinition(

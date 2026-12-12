@@ -239,6 +239,10 @@ def test_production_cli_uses_scoped_provider_and_synthetic_preview(helper, capsy
 def test_typed_session_displays_context_without_persisting_or_using_a_model(helper, monkeypatch, capsys):
     from friday import app, model_residency, runtime_mode
 
+    monkeypatch.setattr(
+        desktop_context.DesktopSession, "observe",
+        lambda self, scope, *, follow: desktop_context.observe_desktop_context(scope),
+    )
     persist = Mock()
     provider = Mock(side_effect=AssertionError("Unexpected model provider"))
     monkeypatch.setattr(runtime_mode, "post_to_local_ollama", provider)

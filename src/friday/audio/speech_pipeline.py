@@ -133,6 +133,10 @@ class MultilingualSpeechPipeline:
         response_language=None,
     ) -> SpeechTurnResult:
         """Run one speech turn. Never opens the mic or plays audio."""
+        from friday.macos.desktop_context import DesktopSession
+        from friday.macos.router import classify_context_query
+
+        own_session = session is None
         session = session or SessionContext(conversation_history=[])
 
         # 1. STT (recognition language resolved separately from response language).
@@ -162,7 +166,8 @@ class MultilingualSpeechPipeline:
         # §7). The original transcript is never used to authorize anything here.
         from friday.authorization_guard import mentions_action
 
-        if tr.confidence < self.uncertain_threshold and mentions_action(transcript):
+        desktop_query = classify_context_query(transcript)
+        if tr.confidence < self.uncertain_threshold and (desktop_query or mentions_action(transcript)):
             return SpeechTurnResult(
                 ok=False, reason="uncertain", transcript=transcript,
                 stt_language=tr.language, stt_confidence=tr.confidence,
@@ -173,7 +178,13 @@ class MultilingualSpeechPipeline:
 
         # 2. CognitiveCore (authorization happens here, on the transcript).
         t0 = time.perf_counter()
-        outcome = self.core.process_turn(transcript, session)
+        if session.desktop_session is None and desktop_query:
+            session.desktop_session = DesktopSession()
+        try:
+            outcome = self.core.process_turn(transcript, session)
+        finally:
+            if own_session and session.desktop_session is not None:
+                session.desktop_session.close()
         _apply_effects(session, outcome.effects)
         model_calls = 0
         ttft = None
@@ -198,7 +209,9 @@ class MultilingualSpeechPipeline:
         else:
             response_text = outcome.response or ""
         llm_ms = (time.perf_counter() - t0) * 1000.0
-        _record(session, transcript, response_text)
+        if not outcome.effects.local_only:
+            _record(session, transcript, response_text)
+        speech_text = outcome.effects.public_speech if outcome.effects.local_only else response_text
 
         # 3. Language-aware synthesis (response language separate from STT).
         if response_language is None:
@@ -209,7 +222,8 @@ class MultilingualSpeechPipeline:
         audio = None
         used_fallback = True
         try:
-            audio = self.tts.synthesize(response_text, response_language)
+            if speech_text:
+                audio = self.tts.synthesize(speech_text, response_language)
             used_fallback = audio is None
         except Exception as exc:  # noqa: BLE001
             logger.debug("TTS failed: %s", type(exc).__name__)

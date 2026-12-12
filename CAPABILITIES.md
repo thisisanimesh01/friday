@@ -1,5 +1,27 @@
 # FRIDAY Capabilities
 
+## Phase 7.4 — Contextual Desktop Follow-up Intelligence
+
+**Automated verification passed. Personal acceptance deferred to Phase 7.5.**
+Milestone publication uses isolated automated verification and exact-head CI
+gates. Supervised personal testing is mandatory at phase end.
+
+In a single typed or voice session, an explicit foreground app or focused
+window question can establish a reference for a later size, fullscreen,
+minimized or display question. FRIDAY makes a fresh authorized observation
+for each resolvable follow-up. An app-only request establishes app identity.
+The first successful window follow-up then establishes focused-window
+identity. A change requires a fresh explicit request.
+
+The route accepts bounded English, Hindi and Hinglish phrasing. A reference
+expires after 60 seconds of inactivity or when the topic changes. Detailed
+results stay local and out of history and speech providers. Spoken output can
+acknowledge the local result generically. When an app or window cannot be
+verified, or a display does not have a unique largest overlap, FRIDAY reports
+the limitation. Focused-window data requires Accessibility permission.
+
+See the [desktop context runbook](docs/desktop_context.md).
+
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 
 FRIDAY provides on-demand metadata for the canonical macOS system copies

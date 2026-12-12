@@ -1,5 +1,57 @@
 # FRIDAY Agent Handoff
 
+## Permanent milestone release workflow
+
+Publish each milestone through one dedicated issue, branch and linked PR.
+Use meaningful atomic commits, a full isolated regression, staged and
+outgoing privacy and security audits, and all ten mandatory CI checks on
+the exact final PR head. Merge with the exact-head guard. Verify all ten
+post-merge main checks, issue closure and the roadmap release record.
+
+Supervised personal acceptance is mandatory at phase end. Consolidate minor
+and major functional corrections during phase-end acceptance. Resolve known
+security-critical defects, unsafe behavior, data leakage and mandatory CI
+failures before milestone publication. Record only personal tests actually
+performed.
+
+## Phase 7.4 — Contextual Desktop Follow-up Intelligence
+
+Issue #262 and PR #263 track this milestone. **Automated verification
+passed. Personal acceptance deferred to Phase 7.5.** Use the
+[desktop context runbook](docs/desktop_context.md) for phase-end typed and
+voice checks. Hindi OCR, speech recognition and broader conversational
+routing remain assigned to Phase 7.5.
+
+Candidate `2a93e4ecc4f2059488b7d33eba5fd5ae5e72b735` collected 3,427
+tests, with 3,385 passed and 42 skipped. There were zero failures,
+deselections or errors. The focused run passed 226/226. GitHub coverage
+was 71.31% line and 60.67% branch. All ten candidate checks passed.
+
+The earlier isolated macOS Python 3.11 run collected 3,425 tests before two
+final display cases were added, with 3,423 passed and two skipped. The
+project environment supplied optional Libra synthesis assets and dependencies
+that clean GitHub CI omitted. GitHub skipped 39 Libra cases and one WAV
+case requiring optional soundfile. Both runs skipped two tests requiring a
+live local Ollama service. The existing skip predicates apply.
+
+The existing ActionRegistry and multilingual desktop query classifier route
+follow-ups to the same Swift observer. The interactive runtime owns a session
+channel. The helper reads metadata only on request and retains just the
+verified app launch identity and focused Accessibility handle. It drops the
+reference on verification failure and exits after an idle minute. Python
+checks the response nonce, scope, ownership, shape and geometry. The shared
+core keeps desktop results out of model requests, speech and history, except
+for a fixed generic speech acknowledgment. The legacy 7.1 capture inspection
+uses its separate invocation. One-shot Phase 7.3 queries retain their scope.
+
+The audit found legacy visual document actions, local extraction and optional
+local-model summaries in the existing registry and document module. Those
+paths retain their own document permissions and PrivacyGuard checks. The
+follow-up route uses desktop metadata only and invokes neither those paths
+nor Phase 7.2 OCR. It reuses the Phase 2 core and Phase 6 registry with a
+session-owned reference. Phase 3 memory and multilingual recall stay outside
+desktop reference resolution.
+
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 
 Issue #260 and PR #261 track the milestone. The user explicitly approved
@@ -23,9 +75,9 @@ The 7.1 Calculator capture preflight uses its existing separate invocation
 and binary. Automated verification uses simulated adapters under isolation.
 See the [desktop context runbook](docs/desktop_context.md).
 
-Release completion requires successful post-merge main CI. Phase 7.4 is
-proposed only. Hindi OCR, speech recognition and conversational routing
-remain assigned to Phase 7.5.
+Phase 7.3 was released after all ten main CI checks passed. Hindi OCR,
+speech recognition and broader conversational routing remain assigned to
+Phase 7.5.
 
 ## Phase 7.2 — Local OCR and Text Extraction
 

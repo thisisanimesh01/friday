@@ -72,3 +72,62 @@ you time to select the harmless app manually. Run each command separately.
 
 Automated verification type-checks Swift and mocks desktop observation.
 The live steps are reserved for personal acceptance.
+
+## Phase 7.4 supervised acceptance
+
+Keep Calculator and a blank TextEdit window available. Focused-window fields
+require macOS Accessibility authorization. Use an approved Calculator window
+as the first foreground target. Launch from the repository with the existing
+project virtual environment.
+
+For the typed sequence, focus Calculator during the first eight seconds.
+When the terminal prints the TextEdit instruction, switch to blank TextEdit
+and keep it focused until the sequence ends. The pipe feeds one interactive
+FRIDAY session, so the questions share one reference.
+
+```sh
+{
+  sleep 8
+  printf '%s\n' 'Which application am I using?' 'Is it fullscreen?' \
+    'What is its size?' 'Which display is it on?' 'What about it?'
+  sleep 15
+  printf '%s\n' 'Switch to blank TextEdit now.' >&2
+  sleep 8
+  printf '%s\n' 'Is it fullscreen?' 'Which application am I using?' 'exit'
+} | .venv/bin/python main.py --mode offline --no-memory
+```
+
+Check that the initial result identifies Calculator, then shows the
+fullscreen state, dimensions, and associated display or an explicit display
+limitation. “What about it?” should ask which detail you mean. The first
+follow-up after the switch should report a context change. The explicit app
+query should identify TextEdit.
+
+For supervised voice acceptance, start the existing voice entry with the
+approved provider configuration. Do not add a wake-word option.
+
+```sh
+.venv/bin/python main.py --voice-input --speak --mode online --no-memory
+```
+
+Focus Calculator, ask “Which application am I using?” and wait for the
+response. Ask “Is it fullscreen?” and verify the result in the terminal.
+Any audible acknowledgment should be generic. Stop the session after testing.
+Confirm both sessions created no screenshots, capture prompts or unintended
+system changes. Share only pass/fail and any general limitation.
+
+One display is sufficient for personal acceptance. The offline tests cover
+a synthetic single display, a window spanning multiple displays, equal
+overlap, missing displays, and invalid geometry.
+
+```sh
+bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q \
+  tests/test_desktop_followup.py tests/test_desktop_observation.py \
+  tests/test_candidate_voice_entry.py
+```
+
+An app-only question binds app identity without reading a window. The first
+successful window follow-up binds that window. An explicit new app or window
+query can establish a new reference. A display layout request is standalone.
+A reference expires after 60 seconds of inactivity and is cleared when the
+conversation changes topic or the observation fails verification.
