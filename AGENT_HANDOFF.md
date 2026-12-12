@@ -2,19 +2,30 @@
 
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 
-Issue #260 tracks the candidate pending personal acceptance. The legacy
-desktop helper remains a single Swift source. Its scoped observation mode
-uses NSWorkspace, the foreground app's Accessibility element and Core
-Graphics display metadata. The timestamp-free request envelope binds the
-result to a fresh nonce and scope. Native snapshots are rechecked, and the
-Python side validates ownership, types, geometry and disclosure. The 7.1
-capture preflight retains its separate invocation and binary.
+Issue #260 and PR #261 track the milestone. The user explicitly approved
+supervised acceptance **APPROVED — 8/8** on candidate
+`27065647d38d306fe1dea006095aafea543dadc1`.
 
-Verify privacy with synthetic fixtures and use Calculator or a blank TextEdit
-window for supervised read-only acceptance. Follow the
-[desktop context runbook](docs/desktop_context.md). Keep the PR in draft
-pending explicit approval. Keep the 7.1 multilingual conversation and 7.2
-Hindi OCR deferrals in Phase 7.5.
+Terminal evidence confirmed Calculator foreground recognition, focused-window
+geometry, fullscreen and minimized state retrieval, display layout, active
+window-to-display association, the natural-language desktop CLI query and
+fresh foreground recognition after switching to TextEdit. The natural-language
+query was marked untested on the form and confirmed by terminal output. The user
+separately reported no screenshots, capture prompts or unintended system
+changes. Live voice desktop-context and multi-display acceptance were outside
+the supervised session.
+
+The Swift helper uses NSWorkspace for foreground identity, Accessibility for
+authorized focused-window metadata and Core Graphics for display metadata.
+The request binds each result to a fresh nonce and scope. Native snapshots
+are rechecked, and Python validates ownership, types, geometry and disclosure.
+The 7.1 Calculator capture preflight uses its existing separate invocation
+and binary. Automated verification uses simulated adapters under isolation.
+See the [desktop context runbook](docs/desktop_context.md).
+
+Release completion requires successful post-merge main CI. Phase 7.4 is
+proposed only. Hindi OCR, speech recognition and conversational routing
+remain assigned to Phase 7.5.
 
 ## Phase 7.2 — Local OCR and Text Extraction
 

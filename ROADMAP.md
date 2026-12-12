@@ -2,12 +2,24 @@
 
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 
-Issue #260 tracks the draft candidate and supervised acceptance. FRIDAY
-supports scoped foreground app, focused window and display questions through
-the existing macOS helper, ActionRegistry and shared intent routes. This
-milestone exposes only verified metadata and results stay in the local
-display. Further Hindi OCR and multilingual conversation work remains
-assigned to Phase 7.5. See the [desktop context runbook](docs/desktop_context.md).
+Issue #260 and PR #261 track this milestone. Supervised acceptance is
+**APPROVED — 8/8**. Release completion requires successful post-merge main CI.
+
+FRIDAY answers on-demand questions about the foreground app, focused window,
+display layout and window-to-display association. Detailed metadata stays
+local. Focused-window queries require macOS Accessibility permission.
+See the [desktop context runbook](docs/desktop_context.md).
+
+### Phase 7.4 proposal
+
+Evaluate an explicit, read-only follow-up flow for desktop context. Scope
+the work around fresh observations for each request, clear responses when
+context is unavailable, and supervised verification of voice requests and
+ambiguous display associations. Detailed results stay local and the existing
+capture and OCR authorization boundaries apply. Implementation is pending.
+
+Hindi OCR, speech recognition and conversational routing remain deferred to
+Phase 7.5.
 
 ## Phase 7.2 — Local OCR and Text Extraction
 
