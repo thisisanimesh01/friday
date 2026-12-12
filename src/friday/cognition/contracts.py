@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from friday.macos.desktop_context import DesktopSession
 
 
 class Modality(str, Enum):
@@ -56,6 +59,7 @@ class SessionContext:
     mic_active: bool = False
     voice_active: bool = False
     input_source: str = "text"
+    desktop_session: Optional["DesktopSession"] = field(default=None, repr=False)
 
 
 @dataclass

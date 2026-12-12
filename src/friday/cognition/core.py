@@ -172,6 +172,8 @@ class CognitiveCore:
             )
 
         if references_protected_location(user_input):
+            if session.desktop_session is not None:
+                session.desktop_session.close()
             effects.clear_pending = pending is not None
             return respond("FRIDAY can't access protected information.")
 
@@ -192,6 +194,8 @@ class CognitiveCore:
         )
 
         context_query = classify_context_query(user_input)
+        if not context_query and session.desktop_session is not None:
+            session.desktop_session.close()
         ocr_selection = classify_ocr_intent(user_input)
         screenshot_intent = classify_screenshot_intent(user_input)
         read_action = desktop_read_action(user_input)
@@ -404,7 +408,9 @@ class CognitiveCore:
             return respond("I can't process sensitive or private information.")
 
         if context_query:
-            result = dispatch_context_query(context_query, dry_run=dry_run)
+            result = dispatch_context_query(
+                context_query, dry_run=dry_run, desktop_session=session.desktop_session,
+            )
             effects.local_only = True
             effects.clear_last_input = True
             if result.success and not result.simulated:

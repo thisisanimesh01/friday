@@ -998,9 +998,45 @@ def dispatch_ocr_intent(selection: str, *, dry_run: bool) -> ActionResult:
 
 
 _CONTEXT_QUERIES = (
+    ("get_active_window_context", "follow_fullscreen", (
+        r"(?:is it|has it gone) full ?screen",
+        r"(?:(?:what is|what's) )?its fullscreen state",
+        r"(?:ye|yeh) full ?screen hai",
+        r"(?:क्या )?(?:यह|ये) फुल ?स्क्रीन है",
+    )),
+    ("get_active_window_context", "follow_minimized", (
+        r"(?:is it|has it been) minimi[sz]ed",
+        r"(?:(?:what is|what's) )?its minimi[sz]ed state",
+        r"(?:ye|yeh) minimi[sz]ed hai",
+        r"(?:क्या )?(?:यह|ये) मिनिमाइ[ज़ज] है",
+    )),
+    ("get_active_window_context", "follow_size", (
+        r"(?:(?:what is|what are|what's) )?its (?:size|dimensions)",
+        r"how (?:big|large) is it",
+        r"iska size kya hai",
+        r"(?:इसका आकार|इसका साइज़) क्या है",
+    )),
+    ("get_active_window_context", "size", (
+        r"how (?:big|large) is (?:this|the (?:focused|active|current)) window",
+        r"(?:what is|what's) (?:this window's size|the size of (?:this|the focused) window)",
+        r"is window ka size kya hai",
+        r"इस विंडो का आकार क्या है",
+    )),
+    ("get_display_layout", "follow_associated", (
+        r"(?:which|what) (?:display|monitor|screen) is it on",
+        r"(?:(?:what is|what's) )?its (?:display|monitor)",
+        r"(?:which|what) (?:display|monitor|screen) (?:hosts|contains) it",
+        r"(?:ye|yeh) kis (?:display|monitor|screen) par hai",
+        r"(?:यह|ये) किस (?:डिस्प्ले|मॉनिटर|स्क्रीन) पर है",
+    )),
+    ("get_active_window_context", "ambiguous_reference", (
+        r"(?:(?:what about|tell me about|describe) )?it",
+        r"what is its state",
+        r"is it full ?screen or minimi[sz]ed",
+    )),
     ("get_active_window_context", "app", (
         r"(?:which|what) (?:app|application) (?:am i (?:using|in)|is (?:this|(?:currently )?(?:active|in focus|open))|has focus)",
-        r"(?:current|active|foreground|frontmost) (?:app|application)",
+        r"(?:this|current|active|foreground|frontmost) (?:app|application)",
         r"(?:abhi )?(?:kaunsa|kaunsi|kaun si) (?:app|application) (?:abhi )?(?:open|active|khuli|chal rahi) hai",
         r"kaunsa app (?:chal raha )?hai",
         r"(?:मैं )?(?:अभी )?कौन[- ]?सी ऐप (?:मैं )?(?:इस्तेमाल कर रह[ाी] हूँ|खुली है|चल रही है)",
@@ -1022,6 +1058,7 @@ _CONTEXT_QUERIES = (
         r"(?:what is (?:my|the) )?(?:display|screen|monitor) resolution",
         r"how many (?:active )?(?:displays|monitors|screens) (?:are (?:active|connected)|do i have)",
         r"(?:display|screen|monitor) layout",
+        r"(?:show me |tell me )?(?:the )?current display (?:information|info|layout)",
         r"(?:display|screen) (?:ka )?resolution (?:batao|kya hai)",
         r"(?:स्क्रीन|डिस्प्ले) का (?:रिज़ॉल्यूशन|रेजोल्यूशन) (?:क्या है|बताओ)",
     )),
@@ -1039,21 +1076,51 @@ def classify_context_query(text: str) -> tuple[str, str] | None:
     """Match only standalone scoped requests, preserving safe lexical variants."""
     import unicodedata
 
+    from friday.authorization_guard import blocks_dispatch
+
     if not text or len(text) > 240:
         return None
-    phrase = unicodedata.normalize("NFKC", strip_friday_address(text)).casefold()
+    phrase = unicodedata.normalize("NFKC", strip_friday_address(text)).casefold().replace("’", "'")
     phrase = " ".join(phrase.rstrip(".!?।").split())
     phrase = re.sub(r"^(?:please|kindly|कृपया) ", "", phrase)
     phrase = re.sub(r" (?:please|kindly)$", "", phrase)
     for action, scope, patterns in _CONTEXT_QUERIES:
         if any(re.fullmatch(pattern, phrase) for pattern in patterns):
             return action, scope
+    # Narrow local fallback for unrecognized current-desktop questions.
+    # Educational, hypothetical, quoted, and negated requests never observe.
+    if not blocks_dispatch(phrase) and re.fullmatch(
+        r"(?:which|what|where|how|is|does|can you check) [^?]*\b"
+        r"(?:this (?:app|application|window|display|screen)|"
+        r"(?:current|active|foreground|focused) (?:app|application|window|display)|"
+        r"it (?:full ?screen|minimi[sz]ed|on (?:a|the) (?:display|monitor)))\b[^?]*",
+        phrase,
+    ):
+        return "get_desktop_context", "unsupported"
     return None
 
 
-def dispatch_context_query(query: tuple[str, str], *, dry_run: bool) -> ActionResult:
-    action, scope = query
-    return default_registry.execute(action, scope=scope, dry_run=dry_run)
+def dispatch_context_query(
+    query: tuple[str, str], *, dry_run: bool, desktop_session=None,
+) -> ActionResult:
+    from friday.macos.desktop_context import CONTEXT_ERRORS
+
+    action, requested = query
+    follow = requested.startswith("follow_")
+    detail = requested.removeprefix("follow_")
+    scope = "window" if detail in {"size", "fullscreen", "minimized"} else detail
+    if requested == "ambiguous_reference" or (follow and desktop_session is None and not dry_run):
+        status = requested if requested == "ambiguous_reference" else "missing_reference"
+        return ActionResult(success=False, action_name=action, error=CONTEXT_ERRORS[status])
+    options = {}
+    if desktop_session is not None and scope in {"app", "window", "associated", "context"}:
+        options = {"desktop_session": desktop_session, "follow": follow}
+    elif desktop_session is not None and not dry_run:
+        desktop_session.close()
+    result = default_registry.execute(action, scope=scope, dry_run=dry_run, **options)
+    if detail != scope and result.success and isinstance(result.data, dict):
+        result.data["requested_field"] = detail
+    return result
 
 
 def route_macos_intent(

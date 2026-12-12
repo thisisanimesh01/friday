@@ -7,7 +7,9 @@ import json
 import os
 import re
 import secrets
+import select
 import subprocess
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -106,25 +108,21 @@ def get_desktop_context_helper_path() -> Path:
     bin_path = bin_dir / "friday_desktop_observer"
     swift_src = bin_dir / "friday_desktop_context.swift"
 
-    if bin_path.exists() and os.access(bin_path, os.X_OK):
+    if not swift_src.is_file():
+        return bin_path
+    if (bin_path.is_file() and os.access(bin_path, os.X_OK)
+            and bin_path.stat().st_mtime_ns >= swift_src.stat().st_mtime_ns):
         return bin_path
 
-    # Build if swiftc is available
-    if swift_src.exists():
-        bin_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            swiftc_bin = "/usr/bin/swiftc"
-            subprocess.run(
-                [swiftc_bin, "-O", str(swift_src), "-o", str(bin_path)],
-                check=True,
-                capture_output=True,
-                timeout=60,
-            )
-            bin_path.chmod(0o755)
-            return bin_path
-        except (OSError, subprocess.SubprocessError):
-            pass
-
+    # Build next to the destination and publish only a complete executable.
+    with tempfile.TemporaryDirectory(dir=bin_dir) as build:
+        executable = Path(build) / bin_path.name
+        subprocess.run(
+            ["/usr/bin/swiftc", "-O", str(swift_src), "-o", str(executable)],
+            check=True, capture_output=True, timeout=60,
+        )
+        executable.chmod(0o755)
+        executable.replace(bin_path)
     return bin_path
 
 
@@ -142,6 +140,10 @@ CONTEXT_ERRORS = {
     "stale_context": "The desktop context changed during verification. Try a fresh request.",
     "ambiguous_context": "I couldn’t verify a unique window or display association.",
     "provider_failure": "I couldn’t verify desktop context from the local provider.",
+    "missing_reference": "Which app or window do you mean? Ask about the foreground app or focused window first.",
+    "expired_reference": "The desktop reference expired. Ask about the foreground app or focused window again.",
+    "changed_reference": "The foreground app or focused window changed. Start with a fresh desktop request.",
+    "ambiguous_reference": "Which desktop detail do you mean? Ask for the window size, state, or display.",
 }
 _MAX_GEOMETRY = 131_072
 _CONTEXT_DEADLINE = 5
@@ -282,9 +284,93 @@ def observe_desktop_context(scope: str) -> dict[str, Any]:
         return _context_status("provider_failure")
 
 
+
+class DesktopSession:
+    """Session-owned observer channel. The native helper alone retains identity."""
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen | None = None
+        self._expires = 0.0
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        self._expires = 0.0
+        if process is not None:
+            process.stdin.close()
+            try:
+                process.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            finally:
+                process.stdout.close()
+
+    def observe(self, scope: str, *, follow: bool) -> dict[str, Any]:
+        if scope not in _CONTEXT_SCOPES or scope == "displays":
+            return _context_status("unsupported_metadata")
+        if follow and self._process is None:
+            return _context_status("missing_reference")
+        if self._process is not None and (
+            time.monotonic() >= self._expires or self._process.poll() is not None
+        ):
+            self.close()
+            if follow:
+                return _context_status("expired_reference")
+
+        try:
+            if self._process is None:
+                binary = get_desktop_context_helper_path()
+                if not binary.is_file() or not os.access(binary, os.X_OK):
+                    return _context_status("provider_failure")
+                self._process = subprocess.Popen(
+                    [str(binary), "--observe-session"], stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+                )
+            nonce = secrets.token_hex(16)
+            mode = "follow" if follow else "anchor"
+            started = time.monotonic()
+            deadline = started + _CONTEXT_DEADLINE
+            request = f"{mode} {scope} {nonce}\n".encode("ascii")
+            if self._process.stdin.write(request) != len(request):
+                self.close()
+                return _context_status("provider_failure")
+            response = bytearray()
+            fd = self._process.stdout.fileno()
+            while len(response) <= 16_384:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+                    self.close()
+                    return _context_status("stale_context")
+                chunk = os.read(fd, 4_096)
+                if not chunk:
+                    break
+                response.extend(chunk)
+                if b"\n" in chunk:
+                    if len(response) <= 16_384 and response.endswith(b"\n") and response.count(b"\n") == 1:
+                        result = _decode_observation(json.loads(response), scope, nonce)
+                        if result["status"] == "success":
+                            self._expires = started + 60
+                        else:
+                            self.close()
+                        return result
+                    break
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            pass
+        self.close()
+        return _context_status("provider_failure")
+
+
 def format_desktop_observation(data: dict[str, Any]) -> str:
     if data["status"] != "success":
         return data["error"]
+    field = data.get("requested_field")
+    if field == "size":
+        window = data["window"]
+        return f"The focused window is {window['width']:g} × {window['height']:g} points."
+    if field in {"fullscreen", "minimized"}:
+        value = data["window"].get(field)
+        state = "unavailable" if value is None else "yes" if value else "no"
+        return f"{field.capitalize()} state is {state}."
     lines = []
     if app := data.get("app"):
         lines.append(f"The foreground app is {app}.")

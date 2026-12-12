@@ -676,7 +676,9 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False,
                  conversation_test=False):
     from friday.language_config import is_multilingual_enabled
+    from friday.macos.desktop_context import DesktopSession
 
+    desktop_session = DesktopSession()
     pending_action = None
     input_source = "text"
     conversation_history: list[tuple[str, str]] = []
@@ -1277,6 +1279,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             conversation_history=conversation_history,
             pending_action=pending_action,
             input_source=input_source,
+            desktop_session=desktop_session,
             last_input=last_input,
             mode=runtime_mode.get_mode(),
             mic_active=mic_active,
@@ -1488,6 +1491,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 streaming_metrics=streaming_metrics,
             )
             print(collector.format_snapshot(snapshot), flush=True)
+
+    desktop_session.close()
+
 
 if __name__ == "__main__":
     run_friday()

@@ -2,9 +2,19 @@ import Foundation
 import AppKit
 import ApplicationServices
 
+// The session keeps only native identity references between explicit requests.
+struct DesktopReference {
+    let pid: pid_t
+    let bundle: String
+    let launched: Date
+    let window: AXUIElement?
+}
+
 // Desktop observation deliberately requests no AX title, document, URL or contents.
-func observeDesktop(_ scope: String, _ nonce: String) {
+func observeDesktop(_ scope: String, _ nonce: String, _ follow: Bool,
+                    _ reference: inout DesktopReference?) {
     func emit(_ status: String, _ fields: [String: Any] = [:]) {
+        if status != "success" { reference = nil }
         var result = fields
         result["version"] = 1
         result["nonce"] = nonce
@@ -13,6 +23,7 @@ func observeDesktop(_ scope: String, _ nonce: String) {
         if let data = try? JSONSerialization.data(withJSONObject: result),
            let output = String(data: data, encoding: .utf8) {
             print(output)
+            fflush(stdout)
         }
     }
 
@@ -33,6 +44,9 @@ func observeDesktop(_ scope: String, _ nonce: String) {
             ]
         }
     }
+
+    if !follow { reference = nil }
+    if follow && reference == nil { return emit("missing_reference") }
 
     if scope == "displays" {
         guard let displays = readDisplays() else { return emit("unsupported_metadata") }
@@ -62,9 +76,14 @@ func observeDesktop(_ scope: String, _ nonce: String) {
     }
 
     let pid = app.processIdentifier
+    if let previous = reference,
+       previous.pid != pid || previous.bundle != bundle || previous.launched != launched {
+        return emit("changed_reference")
+    }
     var fields: [String: Any] = ["bundle": bundle, "pid": Int(pid)]
     if scope == "app" {
         guard sameForeground() else { return emit("stale_context") }
+        reference = DesktopReference(pid: pid, bundle: bundle, launched: launched, window: nil)
         return emit("success", fields)
     }
 
@@ -119,6 +138,11 @@ func observeDesktop(_ scope: String, _ nonce: String) {
     guard AXUIElementGetPid(window, &owner) == .success, owner == pid else {
         return emit("ambiguous_context")
     }
+    if let previous = reference?.window {
+        guard attribute(previous, kAXRoleAttribute).0 == .success, CFEqual(previous, window) else {
+            return emit("changed_reference")
+        }
+    }
     guard let bounds = geometry(window) else {
         return emit(sameForeground() ? "unsupported_metadata" : "stale_context")
     }
@@ -150,13 +174,30 @@ func observeDesktop(_ scope: String, _ nonce: String) {
     snapshot["fullscreen"] = fullscreen
     snapshot["minimized"] = minimized
     fields["window"] = snapshot
+    reference = DesktopReference(pid: pid, bundle: bundle, launched: launched, window: window)
     emit("success", fields)
+}
+
+let observationScopes = ["app", "window", "displays", "associated", "context"]
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--observe-session" {
+    var reference: DesktopReference?
+    // Wait only for requests. Drop the native handle and exit after one idle minute.
+    var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    while poll(&input, 1, 60_000) > 0, let line = readLine() {
+        let parts = line.split(separator: " ")
+        guard parts.count == 3, (parts[0] == "anchor" || parts[0] == "follow"),
+              observationScopes.contains(String(parts[1])), parts[2].count == 32,
+              parts[2].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { break }
+        observeDesktop(String(parts[1]), String(parts[2]), parts[0] == "follow", &reference)
+    }
+    exit(0)
 }
 
 if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--observe" {
     let scope = CommandLine.arguments[2]
-    if ["app", "window", "displays", "associated", "context"].contains(scope) {
-        observeDesktop(scope, CommandLine.arguments[3])
+    if observationScopes.contains(scope) {
+        var reference: DesktopReference?
+        observeDesktop(scope, CommandLine.arguments[3], false, &reference)
     }
     exit(0)
 }
