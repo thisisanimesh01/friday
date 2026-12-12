@@ -36,7 +36,7 @@ def adapters(monkeypatch):
             {"text": text.splitlines()[0], "x": 2, "y": 5, "width": 60, "height": 12, "confidence": 0.88},
         ],
     }
-    monkeypatch.setattr(ocr, "inspect_ocr_languages", lambda: {
+    monkeypatch.setattr(ocr, "inspect_ocr_languages", lambda engine="auto": {
         "apple_vision": {"available": True, "supported_languages": ["en-US"]},
         "tesseract": {"available": True, "supported_languages": ["eng", "hin"]},
     })
@@ -127,11 +127,17 @@ def test_oversized_png_dimensions_are_rejected(workspace, adapters):
 
 
 def test_calculator_provenance_requires_matching_bytes(workspace, adapters, monkeypatch):
+    _, raw = adapters
+    raw["elements"] = [
+        {"text": "42", "x": 50, "y": 9, "width": 28, "height": 12, "confidence": 0.92},
+    ]
+    raw["text"] = "42"
     sample = workspace / "images" / "sample.png"
     capture = workspace / "screenshots" / "approved.png"
     capture.write_bytes(sample.read_bytes())
     monkeypatch.setattr(media_capture, "_latest_calculator_capture", (capture, sha256(capture.read_bytes()).digest()))
-    assert ocr.extract_text_from_image(ocr.CALCULATOR_CAPTURE).status == "success"
+    result = ocr.extract_text_from_image(ocr.CALCULATOR_CAPTURE)
+    assert (result.status, result.text) == ("success", "42")
     capture.write_bytes(b"replacement")
     with pytest.raises(privacy_guard.PrivacyViolationError):
         ocr.extract_text_from_image(ocr.CALCULATOR_CAPTURE)
@@ -190,3 +196,31 @@ def test_cli_explicit_image_with_optional_arguments_omitted(workspace, adapters,
 
     assert main(["--ocr-image", "images/sample.png"]) == 0
     assert "Cabin 42" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("display", "confidence", "status"), [
+    ("−123.45", 0.94, "success"),
+    ("Y:", 0.96, "low_confidence"),
+    ("128.45", 0.44, "low_confidence"),
+    ("128.45 0", 0.92, "low_confidence"),
+])
+def test_calculator_display_does_not_guess_from_keypad(workspace, adapters, display, confidence, status):
+    calls, raw = adapters
+    capture = workspace / "screenshots" / "calculator.png"
+    media_capture.create_synthetic_test_png(capture, width=80, height=90)
+    media_capture._latest_calculator_capture = (capture, sha256(capture.read_bytes()).digest())
+    raw["text"] = display + "\n7"
+    raw["elements"] = [
+        {"text": display, "x": 50, "y": 9, "width": 28, "height": 12, "confidence": confidence},
+        {"text": "7", "x": 60, "y": 60, "width": 7, "height": 10, "confidence": 0.92},
+    ]
+
+    result = ocr.extract_text_from_image(ocr.CALCULATOR_CAPTURE)
+
+    assert result.status == status
+    if status == "success":
+        assert result.text == display and len(result.elements) == 1
+        assert [call[0] for call in calls] == ["tesseract"]
+    else:
+        assert display in result.text
+        assert [call[0] for call in calls] == ["tesseract", "apple_vision"]

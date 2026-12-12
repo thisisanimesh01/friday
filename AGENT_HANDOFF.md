@@ -14,6 +14,18 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Phase 7.5.1 — Consolidated Corrections
+
+[Issue #266](https://github.com/thisisanimesh01/friday/issues/266) covers
+this milestone. The release baseline is `b6b2eade584034dc6409b9439ade79aab2163bee`.
+Detailed desktop speech awaits a separate local voice audition. Simran remains
+the approved ordinary voice, and the capture code never enters synthesized text.
+
+Use the [short supervised retest](docs/phase7_acceptance.md). The Hindi
+language asset belongs in ignored project-local storage. Keep evaluation
+aggregates and synthetic examples in release material. **Phase 7 personal
+acceptance is pending.**
+
 ## Phase 7.5 — Final Visual Integration and Phase Acceptance
 
 Issue #264 tracks the milestone. Publish implementation only after the

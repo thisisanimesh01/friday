@@ -116,7 +116,9 @@ def get_ocr_helper_binary_path() -> Path:
     bin_path = bin_dir / "friday_vision_ocr"
     swift_src = bin_dir / "friday_vision_ocr.swift"
 
-    if bin_path.exists() and os.access(bin_path, os.X_OK):
+    if bin_path.exists() and os.access(bin_path, os.X_OK) and (
+        not swift_src.exists() or bin_path.stat().st_mtime_ns >= swift_src.stat().st_mtime_ns
+    ):
         return bin_path
 
     # Check if we can build it from swift source
@@ -138,14 +140,14 @@ def get_ocr_helper_binary_path() -> Path:
     return bin_path
 
 
-def inspect_ocr_languages() -> dict[str, Any]:
+def inspect_ocr_languages(engine: str = "auto") -> dict[str, Any]:
     """Inspect and return runtime supported recognition languages and revisions."""
-    vision_bin = get_ocr_helper_binary_path()
+    vision_bin = get_ocr_helper_binary_path() if engine in {"auto", "apple_vision"} else None
     vision_supported = False
     vision_langs: list[str] = []
     vision_revs: list[str] = []
 
-    if vision_bin.exists() and os.access(vision_bin, os.X_OK):
+    if vision_bin is not None and vision_bin.exists() and os.access(vision_bin, os.X_OK):
         try:
             proc = subprocess.run(
                 [str(vision_bin), "--list-languages"],
@@ -165,7 +167,7 @@ def inspect_ocr_languages() -> dict[str, Any]:
     tesseract_bin = shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
     tesseract_supported = False
     tesseract_langs: list[str] = []
-    if os.path.exists(tesseract_bin) and os.access(tesseract_bin, os.X_OK):
+    if engine in {"auto", "tesseract"} and os.path.exists(tesseract_bin) and os.access(tesseract_bin, os.X_OK):
         try:
             proc = subprocess.run(
                 [tesseract_bin, "--list-langs"],
@@ -366,6 +368,8 @@ def execute_tesseract_ocr(
     image_path: Path,
     languages: list[str] | None = None,
     timeout_seconds: float = 30.0,
+    *,
+    sparse_text: bool = False,
 ) -> dict[str, Any]:
     """Execute Tesseract OCR as fallback for Hindi or other unsupported languages."""
     tesseract_bin = shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
@@ -381,10 +385,17 @@ def execute_tesseract_ocr(
 
     start_time = time.perf_counter()
     # Output TSV for bounding boxes and confidence scores
+    # The caller has already confined and validated this temporary snapshot.
+    # Feed bytes directly so Leptonica never reinterprets a path as an image list.
+    pixels = image_path.read_bytes()
+    command = [tesseract_bin, "stdin", "stdout", "-l", lang_arg]
+    if sparse_text:
+        command.extend(("--psm", "11"))
     tsv_proc = subprocess.run(
-        [tesseract_bin, str(image_path), "stdout", "-l", lang_arg, "tsv"],
-        capture_output=True,
-        text=True,
+        [*command, "-c", "tessedit_create_tsv=1"],
+        input=pixels,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         timeout=timeout_seconds,
     )
     latency = time.perf_counter() - start_time
@@ -393,7 +404,7 @@ def execute_tesseract_ocr(
         raise RuntimeError("Tesseract could not process the image.")
 
     # Parse TSV
-    lines = tsv_proc.stdout.splitlines()
+    lines = tsv_proc.stdout.decode("utf-8").splitlines()
     elements: list[dict[str, Any]] = []
     words_by_line: dict[tuple[str, ...], list[str]] = {}
 
@@ -414,7 +425,7 @@ def execute_tesseract_ocr(
                         "height": float(parts[9]),
                     })
 
-    w, h = parse_image_dimensions(image_path)
+    w, h = parse_png_dimensions(pixels)
     return {
         "status": "success",
         "engine": "tesseract",
@@ -476,31 +487,75 @@ def _recognize(
     if preferred not in {"auto", "apple_vision", "tesseract"}:
         raise OCRUnavailableError("Choose an available local OCR engine.")
 
-    available = inspect_ocr_languages()
+    calculator_auto = mode == "calculator" and preferred == "auto"
+    available = None if calculator_auto else inspect_ocr_languages(preferred)
     vision_languages = [VISION_LANGUAGES.get(lang, lang) for lang in requested]
     tesseract_languages = [TESSERACT_LANGUAGES.get(lang, lang) for lang in requested]
     backends = (
         ("apple_vision", vision_languages, execute_vision_ocr),
         ("tesseract", tesseract_languages, execute_tesseract_ocr),
     )
+    if calculator_auto:
+        # Tesseract is the measured Calculator path. Only start Vision if the
+        # local reading fails or cannot be verified.
+        backends = backends[::-1]
     installed = False
     failure = None
+    uncertain = None
     for engine, configured, recognize in backends:
-        if preferred not in {"auto", engine} or not available[engine]["available"]:
+        if preferred not in {"auto", engine}:
+            continue
+        capability = (available if available is not None else inspect_ocr_languages(engine))[engine]
+        if not capability["available"]:
             continue
         installed = True
-        if set(configured).issubset(available[engine]["supported_languages"]):
+        if set(configured).issubset(capability["supported_languages"]):
             try:
                 if engine == "apple_vision":
-                    return recognize(snapshot, languages=configured, recognition_mode=mode)
-                return recognize(snapshot, languages=configured)
-            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                    result = recognize(snapshot, languages=configured, recognition_mode=mode)
+                elif mode == "calculator":
+                    result = recognize(snapshot, languages=configured, sparse_text=True)
+                else:
+                    return recognize(snapshot, languages=configured)
+                if mode != "calculator":
+                    return result
+                if display := _calculator_reading(result):
+                    return dict(result, elements=[display], text=display["text"])
+                if uncertain is None or (not uncertain["elements"] and result["elements"]):
+                    uncertain = result
+            except (OSError, RuntimeError, UnicodeError, subprocess.SubprocessError) as exc:
                 failure = exc
+    if uncertain is not None:
+        return dict(uncertain, uncertain_display=True)
     if failure is not None:
         raise RuntimeError("The installed OCR engine could not process the image.") from None
     if installed:
         raise OCRLanguageError("The requested language combination is unavailable in the installed local OCR engines.")
     raise OCRUnavailableError("No selected local OCR engine is available.")
+
+
+_CALCULATOR_NUMBER = re.compile(
+    r"[+−-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+|"
+    r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]+)?)"
+    r"(?:[eE][+−-]?[0-9]+)?"
+)
+
+
+def _calculator_reading(result: dict[str, Any]) -> dict[str, Any] | None:
+    """Select a single intact, high-confidence display reading above the keypad."""
+    width, height = result["image_width"], result["image_height"]
+    candidates = [
+        box for box in result["elements"]
+        if box["y"] >= 0 and box["y"] + box["height"] <= height * 0.36
+        and box["x"] + box["width"] >= width * 0.65
+        and any(char.isdecimal() for char in box["text"])
+    ]
+    if len(candidates) != 1:
+        return None
+    reading = candidates[0]
+    if _CALCULATOR_NUMBER.fullmatch(reading["text"]) and 0.8 <= (reading["confidence"] or 0) <= 1:
+        return reading
+    return None
 
 
 def _text_element(raw: dict, width: int, height: int) -> TextElement:
@@ -570,6 +625,8 @@ def extract_text_from_image(
         )
 
     _, pixels = _ocr_input(image_path)
+    if image_path == CALCULATOR_CAPTURE and recognition_mode == "general":
+        recognition_mode = "calculator"
     res = _extract_pixels(pixels, languages, preferred_engine, recognition_mode)
     if export_format and not is_private_session:
         res.export_path = str(export_ocr_result(res, format_type=export_format))
@@ -611,7 +668,9 @@ def _extract_pixels(
     status = "success"
     if not elements:
         status, extracted_text = "no_text", ""
-    elif any(element.confidence is not None and element.confidence < 0.5 for element in elements):
+    elif raw.get("uncertain_display") or any(
+        element.confidence is not None and element.confidence < 0.5 for element in elements
+    ):
         status = "low_confidence"
     return OCRResult(
         status=status,
@@ -638,6 +697,7 @@ def create_synthetic_ground_truth_image(
     directory: Path,
     ink: float = 0.0,
     blur: bool = False,
+    calculator: bool = False,
 ) -> Path:
     """Render synthetic text into a caller-owned temporary directory."""
     if privacy_guard.references_protected_location(directory):
@@ -661,6 +721,7 @@ struct Fixture: Decodable {
     let fontSize: Int
     let ink: Double
     let blur: Bool
+    let calculator: Bool
 }
 let fixture = try JSONDecoder().decode(Fixture.self, from: FileHandle.standardInput.readDataToEndOfFile())
 let width = fixture.width
@@ -688,8 +749,19 @@ let attributes: [NSAttributedString.Key: Any] = [
 for (index, content) in text.components(separatedBy: "\n").enumerated() {
     let attrStr = NSAttributedString(string: content, attributes: attributes)
     let line = CTLineCreateWithAttributedString(attrStr)
-    context.textPosition = CGPoint(x: 24, y: height - fixture.fontSize - 24 - index * (fixture.fontSize + 16))
+    let lineWidth = CTLineGetTypographicBounds(line, nil, nil, nil)
+    let x = fixture.calculator ? Double(width) - lineWidth - 32 : 24
+    context.textPosition = CGPoint(x: x, y: Double(height - fixture.fontSize - 24 - index * (fixture.fontSize + 16)))
     CTLineDraw(line, context)
+}
+if fixture.calculator {
+    for (row, keys) in ["789", "456", "123", "0.="].enumerated() {
+        for (column, key) in keys.enumerated() {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(key), attributes: attributes))
+            context.textPosition = CGPoint(x: 46 + 104 * column, y: height - 173 - 67 * row)
+            CTLineDraw(line, context)
+        }
+    }
 }
 
 guard let original = context.makeImage() else { exit(1) }
@@ -714,7 +786,8 @@ CGImageDestinationFinalize(dest)
         proc = subprocess.run(
             ["/usr/bin/swift", str(temp_script)],
             input=json.dumps({"text": text, "outputPath": str(out_path), "fontName": font_name,
-                              "width": width, "height": height, "fontSize": font_size, "ink": ink, "blur": blur}),
+                              "width": width, "height": height, "fontSize": font_size, "ink": ink, "blur": blur,
+                              "calculator": calculator}),
             capture_output=True, text=True, timeout=15,
         )
         if proc.returncode != 0:

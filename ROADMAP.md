@@ -14,6 +14,17 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Phase 7.5.1 — Final Corrections and Performance
+
+[Issue #266](https://github.com/thisisanimesh01/friday/issues/266) tracks the
+consolidated Phase 7 follow-up. The release gate covers intent-specific
+privacy-safe speech, exact local capture confirmation, fresh contextual
+follow-ups, synthetic OCR and measured pipeline performance.
+
+**Phase 7 personal acceptance is pending.** Use the focused
+[Phase 7.5.1 retest](docs/phase7_acceptance.md). Phase 8 requires explicit
+Phase 7 approval.
+
 ## Phase 7.5 — Final Visual Integration and Phase Acceptance
 
 Issue #264 tracks implementation publication and the Phase 7 acceptance
