@@ -232,8 +232,8 @@ class CognitiveCore:
                 return respond("The screenshot request expired. Please request a new screenshot.")
 
             suffix = screenshot_approval_suffix(user_input)
-            voice = session.input_source == "voice"
-            if voice:
+            code_required = session.input_source in {"voice", "local_capture_code"}
+            if code_required:
                 code = normalize_screenshot_code(suffix or "")
                 if not code or code != pending["code"]:
                     effects.clear_pending = False
@@ -438,7 +438,7 @@ class CognitiveCore:
                 }
                 if mic_active or session.mic_active:
                     effects.public_speech = "Confirm on screen to save one screenshot."
-                    answer += f" Say yes followed by {code}, or type yes if the window can stay in focus."
+                    answer += f" Say yes followed by {code}, or type yes followed by the code."
             return respond(answer)
 
         if read_action:
@@ -719,13 +719,20 @@ class CognitiveCore:
         # Canonical session, app and resource handlers retain priority.
         matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
-            from friday.macos.registry import LOCAL_AUTOMATION_ACTIONS, LOCAL_WORKFLOW_ACTIONS
+            from friday.macos.registry import (
+                LOCAL_AUTOMATION_ACTIONS,
+                LOCAL_VISUAL_RESULTS,
+                LOCAL_WORKFLOW_ACTIONS,
+            )
 
             if mac_result.action_name in LOCAL_WORKFLOW_ACTIONS:
                 return review_workflow(mac_result)
             effects.local_only = (
-                mac_result.action_name.startswith("workspace_") or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS
+                mac_result.action_name.startswith("workspace_")
+                or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_VISUAL_RESULTS
             )
+            if mac_result.action_name in LOCAL_VISUAL_RESULTS:
+                effects.clear_last_input = True
             if mac_result.action_name.startswith("workspace_"):
                 effects.clear_last_input = True
                 if mac_result.success and not mac_result.simulated and isinstance(mac_result.data, dict):

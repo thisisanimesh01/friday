@@ -8,6 +8,7 @@ English, Hindi, and Hinglish with explicit cloud audio authorization.
 """
 
 import logging
+import math
 import os
 import re
 import shutil
@@ -31,11 +32,12 @@ class TranscriptionResult:
     text: str
     language: str
     duration_s: float
-    confidence: float = 1.0
+    confidence: float | None = None
     error: Optional[str] = None
     # Phase 4.4 additive fields (defaults preserve prior behaviour):
     raw_text: Optional[str] = None       # un-normalized recognition (privacy permitting)
     needs_clarification: bool = False    # low confidence / silence / ambiguous
+    is_final: bool = True
     code_switched: bool = False          # intra-sentence language switch detected
 
     @property
@@ -64,18 +66,55 @@ def normalize_transcript(raw: str) -> str:
     return " ".join(words).strip()
 
 
-def is_safe_to_execute(result: TranscriptionResult) -> bool:
-    """Return True only for confident, non-empty, non-clarification transcripts.
+def _recognition_quality(segments: list[tuple[object, object]]) -> tuple[float | None, bool]:
+    """Use available segment metadata. Missing values remain unknown."""
+    scores = [
+        float(logprob) for logprob, _ in segments
+        if type(logprob) in (int, float) and math.isfinite(logprob) and logprob <= 0
+    ]
+    confidence = math.exp(sum(scores) / len(scores)) if scores else None
+    silence = bool(segments) and all(
+        type(no_speech) in (int, float) and 0.6 <= no_speech <= 1
+        and (logprob is None or (type(logprob) in (int, float) and logprob <= -1))
+        for logprob, no_speech in segments
+    )
+    return confidence, silence
 
-    Ambiguous or low-confidence recognition must never be silently converted into
-    an executable command.
-    """
+
+def is_unsupported_transcription(text: str, language: str) -> bool:
+    detected = (language or "").casefold()
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+    has_devanagari = any("\u0900" <= ch <= "\u097f" for ch in text)
+    supported = detected in {"", "en", "english", "hi", "hindi", "auto"}
+    return has_cjk or (not supported and not text.isascii() and not has_devanagari)
+
+
+def is_incomplete_transcription(text: str) -> bool:
+    phrase = normalize_transcript(text).casefold().strip(" .,!?:;।…")
+    phrase = re.sub(r"^(?:friday|fridai|फ्राइडे|फ्राईडे|फ्रेडे)(?:[, :]+|$)", "", phrase)
+    words = phrase.split()
+    return (
+        not any(char.isalpha() or char.isdigit() for char in phrase)
+        or bool(re.fullmatch(
+            r"(?:what|where|which|who|how|kya|kaun|kahan|क्या|कौन|कहाँ)(?: (?:is|was|are|the|है))?"
+            r"|(?:open|show me|tell me|explain|take a|capture the|read the|खोलो|बताओ|दिखाओ)"
+            r"|(?:can|could|would) you|(?:please|kindly|कृपया)",
+            phrase,
+        ))
+        or (len(words) >= 4 and len(set(words)) == 1)
+    )
+
+
+def is_safe_to_execute(result: TranscriptionResult) -> bool:
+    """Reject partial, empty and recognizably uncertain speech before dispatch."""
+    confidence = result.confidence
     return bool(
         result.text
-        and result.text.strip()
-        and not result.needs_clarification
-        and result.confidence >= 0.5
+        and getattr(result, "is_final", True)
+        and not getattr(result, "needs_clarification", False)
+        and (confidence is None or (math.isfinite(confidence) and 0.5 <= confidence <= 1))
         and result.error is None
+        and not is_incomplete_transcription(result.text)
     )
 
 
@@ -209,12 +248,12 @@ class WhisperEngine:
             seg_list = list(segments)
             text = " ".join(seg.text for seg in seg_list).strip()
             detected_lang = getattr(info, "language", hint)
-            logprobs = [getattr(seg, "avg_logprob", 0.0) for seg in seg_list]
-            confidence = 1.0
-            if logprobs:
-                import math
-                confidence = max(0.0, min(1.0, math.exp(sum(logprobs) / len(logprobs))))
-            error = "low_confidence" if (text and confidence < 0.5) else None
+            confidence, silence = _recognition_quality([
+                (getattr(seg, "avg_logprob", None), getattr(seg, "no_speech_prob", None))
+                for seg in seg_list
+            ])
+            low_confidence = confidence is not None and confidence < 0.5
+            error = "low_confidence" if text and (silence or low_confidence) else None
             return TranscriptionResult(
                 text=text,
                 language=detected_lang,
@@ -260,7 +299,6 @@ class WhisperEngine:
             text="",
             language=self.language,
             duration_s=round(duration, 2),
-            confidence=0.0,
             error="Local STT engine not configured. Install faster-whisper/whisper or configure STT_MODEL_PATH.",
         )
 
@@ -293,7 +331,6 @@ class WhisperEngine:
                 text="",
                 language=self.language,
                 duration_s=round(duration, 2),
-                confidence=0.0,
             )
         finally:
             if os.path.exists(tmp_path):
@@ -360,7 +397,6 @@ class GroqSTTEngine:
                 text="",
                 language=self.language,
                 duration_s=round(duration, 2),
-                confidence=0.0,
                 error="Online STT not authorized or network unavailable. Set CLOUD_STT_AUTHORIZED=true and ensure GROQ_API is configured.",
             )
 
@@ -403,7 +439,6 @@ class GroqSTTEngine:
                     text="",
                     language=self.language,
                     duration_s=round(duration, 2),
-                    confidence=0.0,
                     error=error_category,
                 )
 
@@ -411,14 +446,11 @@ class GroqSTTEngine:
             text = data.get("text", "").strip()
             detected_lang = data.get("language", self.language)
 
-            # Calculate confidence from segments if available
-            confidence = 1.0
-            segments = data.get("segments", [])
-            if segments:
-                import math
-                logprobs = [seg.get("avg_logprob", 0.0) for seg in segments]
-                if logprobs:
-                    confidence = max(0.0, min(1.0, math.exp(sum(logprobs) / len(logprobs))))
+            segments = data.get("segments")
+            confidence, silence = _recognition_quality([
+                (seg.get("avg_logprob"), seg.get("no_speech_prob"))
+                for seg in segments if isinstance(seg, dict)
+            ] if isinstance(segments, list) else [])
 
             from friday.audio.multilingual import romanized_to_devanagari, script_of
             from friday.language_detection import Language, detect_language
@@ -429,7 +461,8 @@ class GroqSTTEngine:
                 code_switched = script_of(native_script) == "mixed"
 
             # Low confidence handling - use a lower threshold for multilingual
-            error = "low_confidence" if (text and confidence < 0.35) else None
+            low_confidence = confidence is not None and confidence < 0.35
+            error = "low_confidence" if text and (silence or low_confidence) else None
 
             return TranscriptionResult(
                 text=text,
@@ -446,7 +479,6 @@ class GroqSTTEngine:
                 text="",
                 language=self.language,
                 duration_s=round(duration, 2),
-                confidence=0.0,
                 error="timeout",
             )
         except requests.ConnectionError:
@@ -455,7 +487,6 @@ class GroqSTTEngine:
                 text="",
                 language=self.language,
                 duration_s=round(duration, 2),
-                confidence=0.0,
                 error="connection_failed",
             )
         except requests.RequestException as e:
@@ -464,7 +495,6 @@ class GroqSTTEngine:
                 text="",
                 language=self.language,
                 duration_s=round(duration, 2),
-                confidence=0.0,
                 error="network_error",
             )
         except Exception as e:
@@ -473,7 +503,6 @@ class GroqSTTEngine:
                 text="",
                 language=self.language,
                 duration_s=round(duration, 2),
-                confidence=0.0,
                 error="transcription_failed",
             )
 
@@ -564,14 +593,11 @@ class SherpaSTTEngine:
             return TranscriptionResult(
                 text=text, language=self.language,
                 duration_s=round(duration, 2),
-                confidence=1.0 if text else 0.0,
-                error="low_confidence" if (text and not text.strip()) else None,
             )
         except Exception as exc:  # noqa: BLE001 - STT must fail soft
             logger.debug("Indic STT failed: %s", type(exc).__name__)
             return TranscriptionResult(
                 text="", language=self.language, duration_s=round(duration, 2),
-                confidence=0.0,
             )
 
 
@@ -623,7 +649,7 @@ class MultilingualSTTEngine(WhisperEngine):
         # uncertain would make the multilingual backend unusable for Hindi and
         # Hinglish.
         silent = not raw.strip()
-        low_conf = base.confidence < 0.35
+        low_conf = base.confidence is not None and base.confidence < 0.35
         needs_clarification = bool(
             silent or low_conf or (not raw.strip() and base.error is not None)
         )
@@ -636,6 +662,7 @@ class MultilingualSTTEngine(WhisperEngine):
             confidence=base.confidence,
             error=base.error,
             raw_text=raw,
+            is_final=base.is_final,
             needs_clarification=needs_clarification,
             code_switched=code_switched,
         )

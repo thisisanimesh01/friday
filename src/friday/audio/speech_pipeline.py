@@ -44,7 +44,7 @@ class SpeechTurnResult:
     reason: str = ""
     transcript: str = ""
     stt_language: str = "auto"
-    stt_confidence: float = 1.0
+    stt_confidence: float | None = None
     response_text: str = ""
     response_language: str = "en"
     kind: str = ""
@@ -133,8 +133,18 @@ class MultilingualSpeechPipeline:
         response_language=None,
     ) -> SpeechTurnResult:
         """Run one speech turn. Never opens the mic or plays audio."""
+        from friday.audio.stt import (
+            GroqSTTEngine,
+            is_incomplete_transcription,
+            is_unsupported_transcription,
+        )
         from friday.macos.desktop_context import DesktopSession
-        from friday.macos.router import classify_context_query
+        from friday.macos.router import (
+            classify_context_query,
+            classify_ocr_intent,
+            classify_screenshot_intent,
+            is_screenshot_confirmation_attempt,
+        )
 
         own_session = session is None
         session = session or SessionContext(conversation_history=[])
@@ -142,6 +152,9 @@ class MultilingualSpeechPipeline:
         # 1. STT (recognition language resolved separately from response language).
         stt_hint = resolve_stt_language()
         t0 = time.perf_counter()
+        if isinstance(self.stt, GroqSTTEngine) and (session.pending_action or {}).get("type") == "screen_capture":
+            return SpeechTurnResult(ok=False, reason="local_confirmation_required",
+                                    response_text="Type yes followed by the on-screen code, or cancel.")
         try:
             tr = self.stt.transcribe_pcm16(pcm16, sample_rate, language_hint=stt_hint)
         except Exception as exc:  # noqa: BLE001 - STT must fail soft
@@ -153,10 +166,14 @@ class MultilingualSpeechPipeline:
         if not transcript:
             return SpeechTurnResult(ok=False, reason="no_speech", stt_language=stt_hint,
                                     stt_ms=stt_ms)
+        raw = (getattr(tr, "raw_text", None) or transcript).strip()
+        pending_capture = (session.pending_action or {}).get("type") == "screen_capture"
+        capture_code = pending_capture or is_screenshot_confirmation_attempt(raw)
         # Low-confidence / partial transcripts never reach the core (no dispatch).
-        if tr.confidence < self.low_confidence_threshold:
+        confidence = tr.confidence
+        if confidence is not None and not self.low_confidence_threshold <= confidence <= 1:
             return SpeechTurnResult(
-                ok=False, reason="low_confidence", transcript=transcript,
+                ok=False, reason="low_confidence", transcript="" if capture_code else transcript,
                 stt_language=tr.language, stt_confidence=tr.confidence,
                 response_text="Sorry, I didn't catch that clearly. Could you repeat?",
                 response_language="en", stt_ms=stt_ms,
@@ -166,10 +183,22 @@ class MultilingualSpeechPipeline:
         # §7). The original transcript is never used to authorize anything here.
         from friday.authorization_guard import mentions_action
 
-        desktop_query = classify_context_query(transcript)
-        if tr.confidence < self.uncertain_threshold and (desktop_query or mentions_action(transcript)):
+        desktop_query = classify_context_query(raw)
+        screenshot = classify_screenshot_intent(raw)
+        ocr_request = classify_ocr_intent(raw) is not None
+        needs_capture_score = capture_code or screenshot == "review"
+        if (
+            not getattr(tr, "is_final", True)
+            or getattr(tr, "needs_clarification", False)
+            or getattr(tr, "error", None)
+            or is_incomplete_transcription(transcript)
+            or is_unsupported_transcription(transcript, tr.language)
+            or (needs_capture_score and confidence is None)
+            or (confidence is not None and confidence < self.uncertain_threshold
+                and (desktop_query or screenshot or ocr_request or capture_code or mentions_action(raw)))
+        ):
             return SpeechTurnResult(
-                ok=False, reason="uncertain", transcript=transcript,
+                ok=False, reason="uncertain", transcript="" if capture_code else transcript,
                 stt_language=tr.language, stt_confidence=tr.confidence,
                 response_text="I'm not fully sure I heard that correctly. "
                               "Could you confirm what you'd like me to do?",
@@ -180,8 +209,16 @@ class MultilingualSpeechPipeline:
         t0 = time.perf_counter()
         if session.desktop_session is None and desktop_query:
             session.desktop_session = DesktopSession()
+        visual_request = desktop_query or screenshot or ocr_request
+        if raw != transcript and not visual_request and (
+            classify_context_query(transcript) or classify_screenshot_intent(transcript)
+            or classify_ocr_intent(transcript) is not None
+        ):
+            return SpeechTurnResult(ok=False, reason="uncertain",
+                                    response_text="Could you repeat the full request?")
+        session.input_source = "voice"
         try:
-            outcome = self.core.process_turn(transcript, session)
+            outcome = self.core.process_turn(raw if visual_request or capture_code else transcript, session)
         finally:
             if own_session and session.desktop_session is not None:
                 session.desktop_session.close()
@@ -236,11 +273,12 @@ class MultilingualSpeechPipeline:
             rtf = round(tts_ms / 1000.0 / dur, 3) if dur > 0 else None
 
         return SpeechTurnResult(
-            ok=True, transcript=transcript, stt_language=tr.language,
+            ok=True, transcript="" if capture_code else transcript, stt_language=tr.language,
             stt_confidence=tr.confidence, response_text=response_text,
             response_language=getattr(response_language, "value", str(response_language)),
             kind=outcome.kind.value, audio=audio, audio_available=audio is not None,
             used_text_fallback=used_fallback, stt_ms=round(stt_ms, 1),
             llm_ms=round(llm_ms, 1), tts_ms=round(tts_ms, 1), ttft_ms=ttft,
-            rtf=rtf, model_calls=model_calls, pending=session.pending_action or {},
+            rtf=rtf, model_calls=model_calls,
+            pending={} if (session.pending_action or {}).get("type") == "screen_capture" else session.pending_action or {},
         )

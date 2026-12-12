@@ -150,7 +150,7 @@ class ActionRegistry:
             return None
 
     def _register_execution(self, name: str, kwargs: dict[str, Any], execution_id: str) -> None:
-        if name in LOCAL_CONTEXT_ACTIONS:
+        if name in LOCAL_VISUAL_RESULTS:
             return
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         with self._execution_lock:
@@ -162,7 +162,7 @@ class ActionRegistry:
             }
 
     def _unregister_execution(self, name: str, kwargs: dict[str, Any]) -> None:
-        if name in LOCAL_CONTEXT_ACTIONS:
+        if name in LOCAL_VISUAL_RESULTS:
             return
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         now = time.time()
@@ -389,7 +389,8 @@ class ActionRegistry:
             self._unregister_execution(name, kwargs)
             return ActionResult(
                 success=False,
-                error=f"Action execution error: {e}",
+                error="The local visual action could not be completed." if name in LOCAL_VISUAL_RESULTS
+                else f"Action execution error: {e}",
                 action_name=name,
                 risk=act.risk.value,
                 duration_s=duration,
@@ -415,7 +416,7 @@ def record_audit_log(
     Private-session suppression: Suppressed completely during private sessions
     to prevent logging user actions or activity to disk.
     """
-    if action_name in LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS:
+    if action_name in LOCAL_VISUAL_RESULTS:
         return
 
     try:
@@ -551,6 +552,10 @@ LOCAL_CONTEXT_ACTIONS = frozenset({"get_desktop_context", "get_active_window_con
 
 LOCAL_OCR_ACTIONS = frozenset({"extract_text", "ocr_image"})
 
+
+LOCAL_VISUAL_RESULTS = LOCAL_CONTEXT_ACTIONS | LOCAL_OCR_ACTIONS | frozenset({
+    "inspect_document", "summarize_document", "ask_document", "redact_text", "redact_image",
+})
 
 LOCAL_CAPTURE_ACTIONS = frozenset({"capture_screen", "check_screen_recording_permission", "cancel_capture"})
 
@@ -1968,8 +1973,9 @@ def create_default_registry() -> ActionRegistry:
     ) -> dict[str, Any]:
         from friday.macos.redaction import SensitiveDataRedactor
         redactor = SensitiveDataRedactor(mask_style=mask_style)
-        res = redactor.redact_text(text)
-        return res.to_dict()
+        res = redactor.redact_text(text).to_dict()
+        del res["original_text"]
+        return res
 
     def _redact_image_handler(
         image_path: str,

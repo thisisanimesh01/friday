@@ -873,26 +873,38 @@ def normalize_screenshot_code(text: str) -> str:
     return code if len(code) == 8 else ""
 
 
-# Alias normalization is scoped to screenshot classification and cannot activate
-# listening or change the meaning of another desktop command.
-_SCREENSHOT_ADDRESS = re.compile(r"^(?:फ्रेडे|फ्राइडे|राडे|फ्राईडे)(?:[,،:]\s*|\s+)")
+# Visual aliases are only applied after listening has already started.
+_VISUAL_ADDRESS = re.compile(r"^(?:fridai|fryday|fridey|फ्रेडे|राडे|फ्राईडे|फ्राइडे जी)(?:[,،:]\s*|\s+)")
+
+
+def _visual_phrase(text: str) -> str:
+    normalized = unicodedata.normalize("NFC", text).casefold().replace("’", "'")
+    normalized = _VISUAL_ADDRESS.sub("", normalized)
+    return " ".join(strip_friday_address(normalized).rstrip(".!?।").split())
+
+
 _SCREENSHOT_NOUN = re.compile(
-    r"(?<!\S)(?:screen[ -]?shot(?P<plural>s)?|स्क्र[ीि]न\s*श[ॉा]ट(?P<hindi_plural>्स|स)?)(?!\S)"
+    r"(?<!\S)(?:screen[ -]?shot(?P<plural>s)?|स्क्र[ीि]न[ -]*श[ॉोा]ट(?P<hindi_plural>्स|स|ों)?)(?!\S)"
 )
 _SCREENSHOT_POLITE = re.compile(r"^(?:(?:please|kindly) |(?:can|could|would) you ){1,2}| (?:please|कृपया)$")
 _SCREENSHOT_ENGLISH = re.compile(
-    r"(?:take|capture|get|snap) (?:(?P<count>a|one|an|[0-9]+|two|three|some|several) )?"
+    r"(?:take|capture|get|snap|grab|save) (?:(?P<count>a|one|an|[0-9]+|two|three|some|several|multiple) )?"
     r"(?P<noun>screenshots?)(?: of (?P<target>[^;!?]+))?"
 )
 _SCREENSHOT_HINDI = re.compile(
-    r"(?:(?P<target>[^;!?]+) (?:का|की|ka|ki) )?(?P<noun>screenshots?) (?:लो|lo|(?:ले|le) (?:लो|lo|दो|do))"
+    r"(?:(?P<target>[^;!?]+?) (?:का|की|ka|ki) )?"
+    r"(?:(?P<count>एक|ek|दो|do|कई|kai|[0-9०-९]+) )?(?P<noun>screenshots?) "
+    r"(?:लो|lo|लीजिए|लेना|खींचिए|lijiye|(?:ले|le) ?(?:लो|lo|दो|do|लीजिए|lijiye)|"
+    r"(?:खींच|ख[ीि]च|kheench|khich) ?(?:लो|lo|दो|do|लीजिए|lijiye)?|"
+    r"(?:capture|कैप्चर|save|सेव) ?(?:करो|karo|कर दो|kar do|कीजिए))"
 )
 _SCREENSHOT_WINDOW = re.compile(
     r"capture (?:(?:the|this) )?(?P<target>(?:[\w-]+ )?window|(?:entire |full )?screen|desktop|region)"
     r"|(?P<hinglish>active window|current window) capture karo"
 )
 _SUPPORTED_SCREENSHOT_TARGETS = {
-    "active window", "current window", "calculator", "calculator window",
+    "active window", "current window", "focused window", "calculator", "calculator window",
+    "कैलकुलेटर", "कैलकुलेटर विंडो", "कैलकुलेटर window", "calculator विंडो",
 }
 _SCREENSHOT_MESSAGES = {
     "clarify": "Do you want one screenshot of the active Calculator window? Ask for one screenshot.",
@@ -906,29 +918,33 @@ def classify_screenshot_intent(text: str) -> str | None:
 
     if not text or len(text) > 240 or blocks_dispatch(text):
         return None
-    phrase = _SCREENSHOT_ADDRESS.sub("", strip_friday_address(text).casefold())
-    phrase = " ".join(re.sub(r"[,،]", " ", phrase.rstrip(".?!।")).split())
-    phrase = _SCREENSHOT_POLITE.sub("", phrase)
+    phrase = " ".join(re.sub(r"[,،]", " ", _visual_phrase(text)).split())
+    phrase = _SCREENSHOT_POLITE.sub("", phrase).removeprefix("कृपया ")
     phrase = _SCREENSHOT_NOUN.sub(
         lambda match: "screenshots" if match["plural"] or match["hindi_plural"] else "screenshot",
         phrase,
     )
-    match = _SCREENSHOT_ENGLISH.fullmatch(phrase) or _SCREENSHOT_HINDI.fullmatch(phrase)
+    english = _SCREENSHOT_ENGLISH.fullmatch(phrase)
+    match = english or _SCREENSHOT_HINDI.fullmatch(phrase)
     if match:
         parts = match.groupdict()
         target = re.sub(r"^(?:the|this) ", "", parts.get("target") or "")
         if target and target not in _SUPPORTED_SCREENSHOT_TARGETS:
             # Preserve the established generic Hindi request without treating
             # a named or broad target as the Calculator window.
-            if "count" in parts or target not in {"स्क्रीन", "screen"}:
+            if english or target not in {"स्क्रीन", "screen"}:
                 return "unsupported"
-        if parts["noun"] == "screenshots" or parts.get("count") not in {None, "a", "an", "one", "1"}:
+        if parts["noun"] == "screenshots" or parts.get("count") not in {None, "a", "an", "one", "1", "१", "एक", "ek"}:
             return "clarify"
         return "review"
     if window := _SCREENSHOT_WINDOW.fullmatch(phrase):
         target = window["target"] or window["hinglish"]
         return "review" if target in {"window", "active window", "current window", "calculator window"} else "unsupported"
-    if re.fullmatch(r"(?:(?:i need |i want )?(?:a )?|take |capture |get |snap )screenshots?(?: le| ले)?", phrase):
+    if re.fullmatch(
+        r"(?:(?:i need |i want )?(?:a )?|(?:take|capture|get|save|grab|snap) )"
+        r"screenshots?(?: le| ले)?|(?:screenshots? (?:bana do|बना दो|काढो|nikal do))|कैप्चर करो",
+        phrase,
+    ):
         return "clarify"
     return None
 
@@ -1001,7 +1017,7 @@ _CONTEXT_QUERIES = (
     ("get_active_window_context", "follow_fullscreen", (
         r"(?:is it|has it gone) full ?screen",
         r"(?:(?:what is|what's) )?its fullscreen state",
-        r"(?:ye|yeh) full ?screen hai",
+        r"(?:ye|yeh|यह|ये) (?:full ?screen|फुल ?स्क्रीन) (?:hai|है)",
         r"(?:क्या )?(?:यह|ये) फुल ?स्क्रीन है",
     )),
     ("get_active_window_context", "follow_minimized", (
@@ -1013,7 +1029,8 @@ _CONTEXT_QUERIES = (
     ("get_active_window_context", "follow_size", (
         r"(?:(?:what is|what are|what's) )?its (?:size|dimensions)",
         r"how (?:big|large) is it",
-        r"iska size kya hai",
+        r"(?:iska|iss ka) (?:size|आकार) kya hai",
+        r"(?:इसका|इस का) (?:size|साइज़|आकार) (?:क्या है|बताओ)",
         r"(?:इसका आकार|इसका साइज़) क्या है",
     )),
     ("get_active_window_context", "size", (
@@ -1026,7 +1043,7 @@ _CONTEXT_QUERIES = (
         r"(?:which|what) (?:display|monitor|screen) is it on",
         r"(?:(?:what is|what's) )?its (?:display|monitor)",
         r"(?:which|what) (?:display|monitor|screen) (?:hosts|contains) it",
-        r"(?:ye|yeh) kis (?:display|monitor|screen) par hai",
+        r"(?:ye|yeh|यह|ये) (?:kis|किस) (?:display|monitor|screen|डिस्प्ले|मॉनिटर) (?:par|पर) (?:hai|है)",
         r"(?:यह|ये) किस (?:डिस्प्ले|मॉनिटर|स्क्रीन) पर है",
     )),
     ("get_active_window_context", "ambiguous_reference", (
@@ -1039,6 +1056,8 @@ _CONTEXT_QUERIES = (
         r"(?:this|current|active|foreground|frontmost) (?:app|application)",
         r"(?:abhi )?(?:kaunsa|kaunsi|kaun si) (?:app|application) (?:abhi )?(?:open|active|khuli|chal rahi) hai",
         r"kaunsa app (?:chal raha )?hai",
+        r"(?:abhi|अभी) (?:kaun ?s[ai]|कौन[ -]?स[ाी]) (?:app|ऐप|application) (?:active|open|चालू|खुली) (?:hai|है)",
+        r"(?:tell me|show me|check) (?:the )?(?:foreground|focused|active|current) (?:app|application)",
         r"(?:मैं )?(?:अभी )?कौन[- ]?सी ऐप (?:मैं )?(?:इस्तेमाल कर रह[ाी] हूँ|खुली है|चल रही है)",
     )),
     ("get_active_window_context", "window", (
@@ -1066,6 +1085,8 @@ _CONTEXT_QUERIES = (
     ("get_desktop_context", "context", (r"desktop context",)),
     ("get_desktop_context", "unsupported", (
         r"how are my windows arranged|window layout|what am i working on|check screen|screen awareness",
+        r"(?:what is|what's) (?:visible )?on (?:my|this|the) screen",
+        r"(?:can you )?(?:read|describe) (?:everything on )?(?:my|the|this) screen",
         r"(?:what is written|read text) (?:on|in|from) (?:my|the|this) (?:screen|window)",
         r"(?:what is|explain) the error on (?:my|the|this) (?:screen|window)",
     )),
@@ -1074,14 +1095,11 @@ _CONTEXT_QUERIES = (
 
 def classify_context_query(text: str) -> tuple[str, str] | None:
     """Match only standalone scoped requests, preserving safe lexical variants."""
-    import unicodedata
-
     from friday.authorization_guard import blocks_dispatch
 
     if not text or len(text) > 240:
         return None
-    phrase = unicodedata.normalize("NFKC", strip_friday_address(text)).casefold().replace("’", "'")
-    phrase = " ".join(phrase.rstrip(".!?।").split())
+    phrase = _visual_phrase(text)
     phrase = re.sub(r"^(?:please|kindly|कृपया) ", "", phrase)
     phrase = re.sub(r" (?:please|kindly)$", "", phrase)
     for action, scope, patterns in _CONTEXT_QUERIES:
@@ -1775,6 +1793,11 @@ def format_action_result(action_result: ActionResult) -> str:
         )
 
     # ── Milestone 7.4 Document Intelligence Formatters ───────────────────────
+    if act == "redact_text" and isinstance(data, dict):
+        from friday.personality.response_style import sanitize_terminal_text
+
+        return sanitize_terminal_text(data.get("redacted_text", ""))
+
     if act == "inspect_document" and isinstance(data, dict):
         if data.get("error"):
             return f"Document error: {data['error']}"
