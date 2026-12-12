@@ -1,5 +1,23 @@
 # FRIDAY Capabilities
 
+## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
+
+FRIDAY provides on-demand metadata for the canonical macOS system copies
+of Calculator, TextEdit and Terminal. Local results can include the foreground
+app label, focused window bounds, confirmed fullscreen or minimized state,
+display count and resolution, and a verified window-to-display association.
+Focused-window observation requires macOS Accessibility permission. FRIDAY
+validates freshness and app identity and reports missing permission or
+unavailable context explicitly.
+
+Desktop observation excludes screen pixels, window titles and document
+contents. Requests run on demand, with no continuous or background
+observation. Detailed results stay local.
+
+Supervised acceptance for issue #260 and PR #261 is **APPROVED — 8/8**.
+Live voice desktop context and multi-display behavior remain unverified
+in supervised use. [Commands and limitations](docs/desktop_context.md).
+
 ## Phase 7.2 — Local OCR and Text Extraction
 
 For issue #258 and PR #259, the user reported supervised acceptance of all

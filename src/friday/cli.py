@@ -481,9 +481,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Display comprehensive metadata-only desktop context without capturing screen pixels.",
     )
     parser.add_argument(
+        "--foreground-app", action="store_true", help="Display the eligible foreground app without reading window data.",
+    )
+    parser.add_argument(
+        "--active-window-display", action="store_true", help="Display the verified focused window’s display association.",
+    )
+    parser.add_argument(
         "--active-window",
         action="store_true",
-        help="Query frontmost application and active window geometry and title.",
+        help="Query focused-window geometry and available state.",
     )
     parser.add_argument(
         "--display-layout",
@@ -494,12 +500,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--ask-desktop",
         type=str,
         default=None,
-        help="Ask contextual question about your desktop using Ollama qwen2.5:3b (metadata-only).",
+        help="Ask a scoped desktop metadata question for a local answer.",
     )
     parser.add_argument(
         "--benchmark-desktop-context",
         action="store_true",
-        help="Run latency and process memory benchmark on Desktop Context Engine.",
+        help="Time construction of a synthetic desktop context result.",
     )
     # ── Milestone 7.4: Visual Document Understanding Flags ───────────────────
     parser.add_argument(
@@ -1418,71 +1424,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_evaluation(args.ocr_engine)
 
     # Milestone 7.3 Desktop Context CLI Handlers
-    if args.active_window:
-        from friday.macos.registry import default_registry
-        from friday.macos.router import format_action_result
-
-        res = default_registry.execute(name="get_active_window_context", dry_run=args.dry_run)
-        print(format_action_result(res))
-        return 0 if res.success else 1
-
-    if args.display_layout:
-        from friday.macos.registry import default_registry
-        from friday.macos.router import format_action_result
-
-        res = default_registry.execute(name="get_display_layout", dry_run=args.dry_run)
-        print(format_action_result(res))
-        return 0 if res.success else 1
-
-    if args.desktop_context:
-        from friday.macos.registry import default_registry
-        from friday.macos.router import format_action_result
-
-        res = default_registry.execute(name="get_desktop_context", dry_run=args.dry_run)
-        print(format_action_result(res))
-        return 0 if res.success else 1
-
+    context_command = next((command for enabled, command in (
+        (args.foreground_app, ("get_active_window_context", "app")),
+        (args.active_window, ("get_active_window_context", "window")),
+        (args.active_window_display, ("get_display_layout", "associated")),
+        (args.display_layout, ("get_display_layout", "displays")),
+        (args.desktop_context, ("get_desktop_context", "context")),
+    ) if enabled), None)
     if args.ask_desktop:
-        from friday.macos.desktop_context import (
-            answer_contextual_query_with_ollama,
-            get_desktop_context,
-        )
+        from friday.macos.router import classify_context_query
 
-        ctx = get_desktop_context(filter_privacy=True, dry_run=args.dry_run)
-        answer = answer_contextual_query_with_ollama(args.ask_desktop, ctx)
-        print(f"\n[Desktop Intelligence Response]:\n{answer}")
-        return 0
+        context_command = classify_context_query(args.ask_desktop)
+        if context_command is None:
+            print("Ask for the foreground app, focused window, or display information.")
+            return 1
+    if context_command:
+        from friday.macos.router import dispatch_context_query, format_action_result
+
+        result = dispatch_context_query(context_command, dry_run=args.dry_run)
+        print(format_action_result(result))
+        return 0 if result.success else 1
 
     if args.benchmark_desktop_context:
-        import resource
-        import time
-
         from friday.macos.desktop_context import get_desktop_context
 
-        print("Running FRIDAY Desktop Context Benchmark...")
-        mem_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
-
-        t0 = time.perf_counter()
-        cold_ctx = get_desktop_context(filter_privacy=True)
-        cold_lat = time.perf_counter() - t0
-
-        warm_lats = []
-        for _ in range(5):
-            t_start = time.perf_counter()
-            get_desktop_context(filter_privacy=True)
-            warm_lats.append(time.perf_counter() - t_start)
-
-        mem_after = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
-        avg_warm = sum(warm_lats) / len(warm_lats)
-
-        print("\nDesktop Context Benchmark Results:")
-        print(f"  Frontmost App:          {cold_ctx.frontmost_app_name}")
-        print(f"  Cold Retrieval Latency: {cold_lat * 1000:.1f} ms ({cold_lat:.3f}s)")
-        print(f"  Warm Retrieval (avg):   {avg_warm * 1000:.1f} ms ({avg_warm:.3f}s)")
-        print(f"  RAM Delta (Incremental): {max(0.0, mem_after - mem_before):.2f} MB")
-        print(f"  Peak RSS:               {mem_after:.2f} MB")
-        print(f"  Onscreen Windows:       {len(cold_ctx.visible_windows)}")
-        print(f"  Screens Discovered:     {len(cold_ctx.screens)}")
+        result = get_desktop_context(dry_run=True)
+        print(f"Synthetic desktop context construction took {result.latency_seconds * 1000:.2f} ms.")
         return 0
 
     # Milestone 7.4 Document Intelligence CLI Handlers

@@ -177,9 +177,11 @@ class CognitiveCore:
 
         from friday.macos.router import (
             DESKTOP_READ_SPEECH,
+            classify_context_query,
             classify_ocr_intent,
             classify_screenshot_intent,
             desktop_read_action,
+            dispatch_context_query,
             dispatch_ocr_intent,
             format_resource_result,
             is_screenshot_confirmation_attempt,
@@ -189,12 +191,13 @@ class CognitiveCore:
             strip_friday_address,
         )
 
+        context_query = classify_context_query(user_input)
         ocr_selection = classify_ocr_intent(user_input)
         screenshot_intent = classify_screenshot_intent(user_input)
         read_action = desktop_read_action(user_input)
         if conversation_test:
             interpretation = self._nlu.interpret(user_input)
-            if read_action or screenshot_intent or ocr_selection is not None or interpretation.category in {
+            if read_action or screenshot_intent or context_query or ocr_selection is not None or interpretation.category in {
                 IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION,
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
             }:
@@ -399,6 +402,14 @@ class CognitiveCore:
         }
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
+
+        if context_query:
+            result = dispatch_context_query(context_query, dry_run=dry_run)
+            effects.local_only = True
+            effects.clear_last_input = True
+            if result.success and not result.simulated:
+                effects.public_speech = "I’ve displayed the desktop information."
+            return respond(_app.format_action_result(result))
 
         if ocr_selection is not None:
             result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)

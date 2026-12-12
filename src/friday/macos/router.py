@@ -58,12 +58,6 @@ ROUTING_PATTERNS = [
         "browser_close",
         lambda m, text: {},
     ),
-    # Active application query
-    (
-        re.compile(r"(?i)\b(?:active\s+app|frontmost\s+app|which\s+app\s+is\s+active|current\s+app|kaunsa\s+app\s+chal\s+raha\s+hai)\b"),
-        "get_active_app",
-        lambda m, text: {},
-    ),
     # Launch application (e.g., "open calculator", "launch terminal", "calculator kholo", "start brave")
     (
         re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?$"),
@@ -410,32 +404,6 @@ ROUTING_PATTERNS = [
     (
         re.compile(r"(?i)\b(?:check\s+ocr\s+status|ocr\s+status|get\s+ocr\s+status)\b"),
         "get_ocr_engine_status",
-        lambda m, text: {},
-    ),
-    # ── Milestone 7.3: Active Window & Desktop Context Intents ──────────────
-    (
-        re.compile(r"(?i)\b(?:which\s+app(?:lication)?(?:\s+am\s+i\s+using)?|what\s+app\s+is\s+this|kaunsa\s+app\s+hai)\b"),
-        "get_active_window_context",
-        lambda m, text: {},
-    ),
-    (
-        re.compile(r"(?i)\b(?:what\s+window\s+is\s+currently\s+active|active\s+window|current\s+window|active\s+window\s+kya\s+hai)\b"),
-        "get_active_window_context",
-        lambda m, text: {},
-    ),
-    (
-        re.compile(r"(?i)\b(?:which\s+monitor\s+am\s+i\s+using|which\s+monitor|which\s+display|display\s+layout|screen\s+layout)\b"),
-        "get_display_layout",
-        lambda m, text: {},
-    ),
-    (
-        re.compile(r"(?i)\b(?:how\s+are\s+my\s+windows\s+arranged|window\s+layout|desktop\s+context|what\s+am\s+i\s+working\s+on|screen\s+par\s+kya\s+khula\s+hai|screen\s+awareness|current\s+screen\s+awareness|check\s+screen|screen\s+context)\b"),
-        "get_desktop_context",
-        lambda m, text: {},
-    ),
-    (
-        re.compile(r"(?i)\b(?:current\s+window\s+ka\s+size|active\s+window\s+size|window\s+size\s+batao)\b"),
-        "get_active_window_context",
         lambda m, text: {},
     ),
     # ── Milestone 7.4: Visual Document Understanding Intents ─────────────────
@@ -1029,6 +997,65 @@ def dispatch_ocr_intent(selection: str, *, dry_run: bool) -> ActionResult:
     return default_registry.execute("extract_text", image_path=selection, dry_run=dry_run)
 
 
+_CONTEXT_QUERIES = (
+    ("get_active_window_context", "app", (
+        r"(?:which|what) (?:app|application) (?:am i (?:using|in)|is (?:this|(?:currently )?(?:active|in focus|open))|has focus)",
+        r"(?:current|active|foreground|frontmost) (?:app|application)",
+        r"(?:abhi )?(?:kaunsa|kaunsi|kaun si) (?:app|application) (?:abhi )?(?:open|active|khuli|chal rahi) hai",
+        r"kaunsa app (?:chal raha )?hai",
+        r"(?:मैं )?(?:अभी )?कौन[- ]?सी ऐप (?:मैं )?(?:इस्तेमाल कर रह[ाी] हूँ|खुली है|चल रही है)",
+    )),
+    ("get_active_window_context", "window", (
+        r"(?:tell me about|describe|show me) (?:this|the (?:current|active|focused)) window",
+        r"(?:what|which) window (?:is (?:currently )?(?:active|focused|in focus)|am i using)",
+        r"(?:this|current|active|focused) window(?: (?:size|position|bounds|state))?",
+        r"(?:is )?(?:this|the (?:current|active|focused)) window (?:full ?screen|minimi[sz]ed)",
+        r"(?:current|active|is) window (?:ka )?(?:size|position|state) (?:batao|dikhao)",
+        r"(?:इस|सक्रिय) विंडो (?:के बारे में|का आकार|की स्थिति) बताओ",
+    )),
+    ("get_display_layout", "associated", (
+        r"which (?:display|monitor|screen)(?: am i using| (?:is (?:this|the (?:current|active|focused)) window on))?",
+        r"(?:this|active|current) window (?:kaunse|kis) (?:display|monitor) par hai",
+        r"यह विंडो किस (?:डिस्प्ले|मॉनिटर) पर है",
+    )),
+    ("get_display_layout", "displays", (
+        r"(?:what is (?:my|the) )?(?:display|screen|monitor) resolution",
+        r"how many (?:active )?(?:displays|monitors|screens) (?:are (?:active|connected)|do i have)",
+        r"(?:display|screen|monitor) layout",
+        r"(?:display|screen) (?:ka )?resolution (?:batao|kya hai)",
+        r"(?:स्क्रीन|डिस्प्ले) का (?:रिज़ॉल्यूशन|रेजोल्यूशन) (?:क्या है|बताओ)",
+    )),
+    ("get_desktop_context", "app", (r"screen par kya khula hai",)),
+    ("get_desktop_context", "context", (r"desktop context",)),
+    ("get_desktop_context", "unsupported", (
+        r"how are my windows arranged|window layout|what am i working on|check screen|screen awareness",
+        r"(?:what is written|read text) (?:on|in|from) (?:my|the|this) (?:screen|window)",
+        r"(?:what is|explain) the error on (?:my|the|this) (?:screen|window)",
+    )),
+)
+
+
+def classify_context_query(text: str) -> tuple[str, str] | None:
+    """Match only standalone scoped requests, preserving safe lexical variants."""
+    import unicodedata
+
+    if not text or len(text) > 240:
+        return None
+    phrase = unicodedata.normalize("NFKC", strip_friday_address(text)).casefold()
+    phrase = " ".join(phrase.rstrip(".!?।").split())
+    phrase = re.sub(r"^(?:please|kindly|कृपया) ", "", phrase)
+    phrase = re.sub(r" (?:please|kindly)$", "", phrase)
+    for action, scope, patterns in _CONTEXT_QUERIES:
+        if any(re.fullmatch(pattern, phrase) for pattern in patterns):
+            return action, scope
+    return None
+
+
+def dispatch_context_query(query: tuple[str, str], *, dry_run: bool) -> ActionResult:
+    action, scope = query
+    return default_registry.execute(action, scope=scope, dry_run=dry_run)
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -1054,6 +1081,9 @@ def route_macos_intent(
     # media, reminders, memory, camera/screenshot) must not dispatch, including
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
+
+    if context_query := classify_context_query(cleaned):
+        return True, dispatch_context_query(context_query, dry_run=dry_run)
 
     ocr_selection = classify_ocr_intent(cleaned)
     if ocr_selection is not None:
@@ -1316,6 +1346,13 @@ def format_action_result(action_result: ActionResult) -> str:
     """Format an ActionResult for conversational display."""
     if action_result.action_name in WORKFLOW_RESULT_ACTIONS:
         return format_workflow_result(action_result)
+
+    from friday.macos.registry import LOCAL_CONTEXT_ACTIONS
+
+    if action_result.action_name in LOCAL_CONTEXT_ACTIONS and isinstance(action_result.data, dict):
+        from friday.macos.desktop_context import format_desktop_observation
+
+        return format_desktop_observation(action_result.data)
 
     if action_result.action_name in {"extract_text", "ocr_image"} and not action_result.success:
         return action_result.error or "The local OCR request could not be completed."
@@ -1669,40 +1706,6 @@ def format_action_result(action_result: ActionResult) -> str:
             f"  • English Advertised: {data.get('english_supported')}\n"
             f"  • Offline Confinement: {data.get('offline_only')}"
         )
-
-    # ── Milestone 7.3 Desktop Context Formatters ─────────────────────────────
-    if act == "get_active_window_context" and isinstance(data, dict):
-        b = data.get("active_window_bounds", {})
-        b_str = f"{int(b.get('width', 0))}x{int(b.get('height', 0))} at ({int(b.get('x', 0))}, {int(b.get('y', 0))})"
-        fs_str = " [Fullscreen]" if data.get("is_fullscreen") else ""
-        return (
-            f"Active Application: **{data.get('frontmost_app_name')}** ({data.get('frontmost_bundle_id')})\n"
-            f"Active Window: *'{data.get('active_window_title') or 'Untitled'}'*{fs_str}\n"
-            f"Window Bounds: {b_str} (Display {data.get('active_window_display', 0)})"
-        )
-
-    if act == "get_desktop_context" and isinstance(data, dict):
-        wins = data.get("visible_windows", [])
-        w_lines = []
-        for w in wins[:5]:
-            w_lines.append(f"  • {w.get('owner_name')}: '{w.get('title')}' ({int(w.get('width', 0))}x{int(w.get('height', 0))})")
-        wins_formatted = "\n".join(w_lines) if w_lines else "  • No visible windows detected"
-        sc_cnt = len(data.get("screens", []))
-        return (
-            f"Desktop Context Summary:\n"
-            f"  • Frontmost: {data.get('frontmost_app_name')} (PID {data.get('frontmost_pid')})\n"
-            f"  • Active Window: '{data.get('active_window_title')}'\n"
-            f"  • Displays: {sc_cnt} active screen(s)\n"
-            f"Visible Windows ({len(wins)} total):\n{wins_formatted}"
-        )
-
-    if act == "get_display_layout" and isinstance(data, dict):
-        sc_list = data.get("screens", [])
-        lines = [f"Display Configuration ({data.get('screen_count', 0)} display(s)):"]
-        for sc in sc_list:
-            pri = " [Primary]" if sc.get("is_primary") else ""
-            lines.append(f"  • Display {sc.get('index')}{pri}: {int(sc.get('width', 0))}x{int(sc.get('height', 0))} (Visible: {int(sc.get('visible_width', 0))}x{int(sc.get('visible_height', 0))})")
-        return "\n".join(lines)
 
     # ── Milestone 7.4 Document Intelligence Formatters ───────────────────────
     if act == "inspect_document" and isinstance(data, dict):

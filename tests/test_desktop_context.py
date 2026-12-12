@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from friday.macos import desktop_context
 from friday.macos.desktop_context import (
     classify_desktop_intent,
     filter_sensitive_title,
@@ -19,7 +20,12 @@ def test_desktop_context_dry_run_never_touches_hardware():
     assert len(ctx.visible_windows) > 0
 
 
-def test_desktop_context_structure():
+def test_desktop_context_structure(monkeypatch):
+    monkeypatch.setattr(desktop_context, "observe_desktop_context", lambda scope: {
+        "status": "success", "scope": scope, "app": "Calculator",
+        "window": {"x": 10, "y": 20, "width": 300, "height": 400},
+        "displays": [], "display": {"number": 1},
+    })
     ctx = get_desktop_context(filter_privacy=True)
     assert ctx.status == "success"
     assert isinstance(ctx.frontmost_app_name, str)

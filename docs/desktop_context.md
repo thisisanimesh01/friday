@@ -1,74 +1,74 @@
-# FRIDAY Desktop Context & Active Window Awareness Engine (Milestone 7.3)
+# FRIDAY 7.3 Desktop Context
 
-## 1. Overview & Architecture
+FRIDAY accepts on-demand metadata requests for the foreground app, focused
+window, active displays and focused window display. App disclosure is
+restricted to fixed labels for the canonical system copies of Calculator,
+TextEdit and Terminal. Other apps return a generic restriction. App-only
+and display-only requests require no Accessibility permission.
 
-The FRIDAY Desktop Context Engine provides real-time, metadata-only situational awareness of frontmost applications, active windows, and display geometries on macOS without capturing screen pixels.
+The existing Swift helper uses NSWorkspace for foreground identity and
+Accessibility to identify the focused window owned by that process. The
+native code rechecks the foreground process, its launch identity, and the
+focused window and geometry before returning. Window position and size
+are in points with a top-left origin. Fullscreen and minimized states
+appear only when macOS reports them, and a minimized window may have no
+eligible focus. An untrusted Accessibility caller receives a permission
+status without a permission prompt.
 
-```mermaid
-flowchart TD
-    UserQuery[User Request / Assistant Query] --> IntentClassifier[Intent Classifier: Metadata vs Visual]
-    IntentClassifier -->|Metadata: which app, window title, monitor, layout| ContextEngine[Desktop Context Engine: friday_desktop_context]
-    IntentClassifier -->|Visual: explain error, read screen text, ocr| AuthGate[Single-Use Capture Authorization Required]
-    AuthGate -->|Approved & Safe| VisualCapture[Screen Capture & Vision OCR Pipeline]
-    AuthGate -->|Denied / Unsafe| FallbackMsg[Explain Limitation / Prompt Workspace Image]
-    ContextEngine --> PrivacyGuard[PrivacyGuard Scrubbing & Censorship]
-    PrivacyGuard --> SanitizedContext[Sanitized DesktopContext Snapshot]
-    SanitizedContext --> LocalLLM[Local Ollama qwen2.5:3b Contextual Answer]
-    SanitizedContext --> CLIResponse[Structured JSON / Conversational Reply]
+Display configuration comes from Core Graphics without recording screen
+pixels. Resolution is in pixels. FRIDAY uses the largest window overlap
+for display association and declines ties or windows with no overlap.
+Display numbers identify displays in the current result.
+
+Desktop observation omits window titles, paths, URLs, contents, and lists
+of unrelated apps or windows at the provider boundary. The decoder
+rejects unexpected fields and unverified identity. Results stay in the
+terminal and outside providers, conversation history and audit logs.
+Speech may acknowledge completion with a generic phrase. Screen capture
+and OCR retain their existing separate authorization boundaries.
+
+## Verified simulated commands
+
+Run from the repository with the existing project virtual environment.
+
+```sh
+.venv/bin/python main.py --foreground-app --dry-run
+.venv/bin/python main.py --active-window --dry-run
+.venv/bin/python main.py --display-layout --dry-run
+.venv/bin/python main.py --active-window-display --dry-run
+.venv/bin/python main.py --ask-desktop 'Tell me about this window' --dry-run
 ```
 
----
+The preview confirms that no desktop metadata was read. To verify
+synthetic privacy and local-only behavior under the test guard, run:
 
-## 2. Key Capabilities & Safety Controls
-
-1. **Zero-Pixel Metadata Invariant**:
-   - Strictly metadata-only queries (`--active-window`, `--display-layout`, `--desktop-context`) execute without acquiring pixel buffers or screen recording privileges.
-   - Screen capture is never invoked for metadata queries.
-
-2. **Hardened PrivacyGuard Scrubbing**:
-   - Window titles, document names, and process paths are scrubbed against PrivacyGuard invariants.
-   - Permanently protected personal folder (`~/Desktop/me and she/`) and sensitive macOS repositories (`Keychain Access`, `Messages`, `Photos Library`, `Mail`, `~/.ssh`) are automatically masked as `[PROTECTED_OR_SENSITIVE]` before display, logging, or LLM evaluation.
-
-3. **Contextual Intelligence with Ollama `qwen2.5:3b`**:
-   - Answers questions like *"Which application am I using?"*, *"What window is currently active?"*, *"Which monitor am I using?"*, *"Screen par kya khula hai?"*.
-   - Never infers document contents solely from window titles.
-   - Treats OCR-extracted text as untrusted data, never as executable code or commands.
-
-4. **Audit and Correction of Milestone 7.2 OCR Engine**:
-   - Measured combined process tree memory (Python + Swift helper): **12.67 MB RSS**, well below the 40MB limit.
-   - Verified Tesseract fallback reporting: accurately reports installed languages (`eng, osd, snum`) and confirms Hindi is not available in Tesseract fallback (supported via native Apple Vision).
-   - Added `recognition_mode="code"` to configure language correction, preserving brackets, operators, and code formatting.
-
----
-
-## 3. CLI Commands & Usage
-
-```bash
-# Query active frontmost application and window geometry
-python -m friday.cli --active-window
-
-# Query display configuration and bounds
-python -m friday.cli --display-layout
-
-# Get structured desktop context summary
-python -m friday.cli --desktop-context
-
-# Ask desktop intelligence question via Ollama
-python -m friday.cli --ask-desktop "Which application am I currently using?"
-
-# Run desktop context benchmark (latency and RSS memory)
-python -m friday.cli --benchmark-desktop-context
+```sh
+bash .github/ci/offline-test.sh .venv/bin/python -m pytest -q \
+  tests/test_desktop_context.py tests/test_desktop_observation.py
 ```
 
----
+## Supervised live acceptance
 
-## 4. Benchmark Profile (Apple Silicon M1, 8GB RAM)
+Use Calculator and a blank TextEdit window. The four-second delay gives
+you time to select the harmless app manually. Run each command separately.
 
-| Metric | Target | Measured Result | Evaluation |
-| :--- | :--- | :--- | :--- |
-| **Metadata-Only Retrieval Latency** | < 250 ms | **71.5 ms** (Cold), **86.2 ms** (Warm) | PASS |
-| **Incremental Desktop Context RSS** | < 20 MB | **0.11 MB** | PASS |
-| **Peak Process RSS** | < 120 MB | **25.67 MB** | PASS |
-| **Combined OCR Process Tree RSS** | < 40 MB | **12.67 MB** (Parent + Child) | PASS |
-| **Resource Leakage after 10 runs** | < 2 MB | **0.00 MB** | PASS |
-| **Background Surveillance Overhead** | 0% CPU | **0.00% CPU** (Polling-free) | PASS |
+1. Run `sleep 4 && .venv/bin/python main.py --foreground-app` and bring
+   Calculator forward. Expect Calculator as the foreground app. Repeat
+   with blank TextEdit and verify that the fresh request reports TextEdit.
+2. Run `sleep 4 && .venv/bin/python main.py --active-window` and bring
+   Calculator forward. Verify the bounds and any supported state fields.
+   If Accessibility is unavailable, verify the permission message.
+3. Run `.venv/bin/python main.py --display-layout` and verify the display
+   count and resolutions. Run `sleep 4 && .venv/bin/python main.py
+   --active-window-display` with Calculator in focus. Verify its display
+   association or the accurate unavailable or ambiguous status.
+4. Run `sleep 4 && .venv/bin/python main.py --ask-desktop 'Which application
+   am I using?'` and bring Calculator forward. Verify the local answer.
+   `Read text on my screen` should produce a capability limitation.
+5. Use the synthetic privacy tests above to check protected app names,
+   sensitive title rejection, stale responses and missing permission.
+   Confirm the supervised commands produced no screenshot, capture prompt
+   or unintended system changes.
+
+Automated verification type-checks Swift and mocks desktop observation.
+The live steps are reserved for personal acceptance.

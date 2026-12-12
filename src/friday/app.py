@@ -1126,6 +1126,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     }
 
                 from friday.macos.router import (
+                    classify_context_query,
                     classify_ocr_intent,
                     classify_screenshot_intent,
                     desktop_read_action,
@@ -1180,6 +1181,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if classify_ocr_intent(transcribed) is not None:
                         print("[Please repeat the full OCR request or type it.]", flush=True)
                         continue
+                    if classify_context_query(raw_transcript):
+                        return raw_transcript
+                    if classify_context_query(transcribed):
+                        print("[Please repeat the full desktop context request or type it.]", flush=True)
+                        continue
                     if desktop_read_action(transcribed):
                         return transcribed
                     if classify_screenshot_intent(raw_transcript):
@@ -1188,6 +1194,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue
                     interpreted = repair_spoken_conversation(transcribed)
+                    if classify_context_query(interpreted):
+                        print("[Please repeat the full desktop context request or type it.]", flush=True)
+                        continue
                     if classify_ocr_intent(interpreted) is not None:
                         print("[Please repeat the full OCR request or type it.]", flush=True)
                         continue

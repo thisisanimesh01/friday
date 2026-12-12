@@ -1,5 +1,26 @@
 # FRIDAY Roadmap
 
+## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
+
+Issue #260 and PR #261 track this milestone. Supervised acceptance is
+**APPROVED — 8/8**. Release completion requires successful post-merge main CI.
+
+FRIDAY answers on-demand questions about the foreground app, focused window,
+display layout and window-to-display association. Detailed metadata stays
+local. Focused-window queries require macOS Accessibility permission.
+See the [desktop context runbook](docs/desktop_context.md).
+
+### Phase 7.4 proposal
+
+Evaluate an explicit, read-only follow-up flow for desktop context. Scope
+the work around fresh observations for each request, clear responses when
+context is unavailable, and supervised verification of voice requests and
+ambiguous display associations. Detailed results stay local and the existing
+capture and OCR authorization boundaries apply. Implementation is pending.
+
+Hindi OCR, speech recognition and conversational routing remain deferred to
+Phase 7.5.
+
 ## Phase 7.2 — Local OCR and Text Extraction
 
 For issue #258 and PR #259, the user reported supervised acceptance of all
@@ -28,13 +49,6 @@ shows results locally, and asks for an exact selection when the reference is
 ambiguous. See [the OCR runbook](docs/ocr.md) for measured engine support and
 acceptance commands. The multilingual speech issues listed under Phase 7.1
 remain assigned to Phase 7.5 integration and acceptance.
-
-### Proposed Phase 7.3 — Desktop Context and Active Window Awareness
-
-Audit the existing metadata-only desktop context engine. Verify on-demand
-frontmost app, window and display metadata, protected-content redaction,
-and fail-closed handling of stale or ambiguous results. Use simulated
-regressions and supervised acceptance under a dedicated issue and PR.
 
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 

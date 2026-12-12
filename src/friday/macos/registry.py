@@ -275,6 +275,12 @@ class ActionRegistry:
                 action_name=name, risk=act.risk.value, dry_run=True, simulated=True,
             )
 
+        if dry_run and name in LOCAL_CONTEXT_ACTIONS:
+            return ActionResult(
+                success=True, data="Desktop context preview. No desktop metadata was read.",
+                action_name=name, dry_run=True, simulated=True,
+            )
+
         if dry_run and name in LOCAL_OCR_ACTIONS:
             return ActionResult(
                 success=True, data="OCR preview only. No image was read.", action_name=name,
@@ -331,7 +337,7 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS
                     or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
@@ -405,7 +411,7 @@ def record_audit_log(
     Private-session suppression: Suppressed completely during private sessions
     to prevent logging user actions or activity to disk.
     """
-    if action_name in LOCAL_OCR_ACTIONS:
+    if action_name in LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS:
         return
 
     try:
@@ -534,6 +540,9 @@ LOCAL_WORKFLOW_ACTIONS = frozenset({
     "workflow_preview", "workflow_execute", "workflow_followup", "run_workflow",
     "stop_workflow", "list_workflows", "create_workflow", "delete_workflow",
 })
+
+
+LOCAL_CONTEXT_ACTIONS = frozenset({"get_desktop_context", "get_active_window_context", "get_display_layout"})
 
 
 LOCAL_OCR_ACTIONS = frozenset({"extract_text", "ocr_image"})
@@ -1830,85 +1839,42 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
-    # 36. Milestone 7.3: Active Window Awareness & Desktop Context
+    # 36. Milestone 7.3: explicitly scoped, metadata-only reads.
     def _get_desktop_context_handler(
-        filter_privacy: bool = True,
-        is_private_session: bool = False,
+        scope: str = "context", filter_privacy: bool = True, is_private_session: bool = False,
     ) -> dict[str, Any]:
-        from friday.macos.desktop_context import get_desktop_context
+        from friday.macos.desktop_context import observe_desktop_context
 
-        res = get_desktop_context(
-            filter_privacy=filter_privacy,
-            is_private_session=is_private_session,
+        return observe_desktop_context(scope)
+
+    def _get_active_window_context_handler(scope: str = "window") -> dict[str, Any]:
+        return _get_desktop_context_handler(scope=scope)
+
+    def _get_display_layout_handler(scope: str = "displays") -> dict[str, Any]:
+        return _get_desktop_context_handler(scope=scope)
+
+    for context_name, description, context_handler, schema in (
+        ("get_desktop_context", "Read scoped desktop context.", _get_desktop_context_handler,
+         {"scope": str, "filter_privacy": bool, "is_private_session": bool}),
+        ("get_active_window_context", "Read foreground app or focused window metadata.",
+         _get_active_window_context_handler, {"scope": str}),
+        ("get_display_layout", "Read display resolutions or active-window display association.",
+         _get_display_layout_handler, {"scope": str}),
+    ):
+        reg.register(
+            ActionDefinition(
+                name=context_name,
+                description=description,
+                risk=RiskTier.READ_ONLY,
+                handler=context_handler,
+                required_args=frozenset(),
+                arg_schema=schema,
+                platform_requirements=frozenset({"macos"}),
+                simulation_supported=True,
+                required_permissions=frozenset(),
+                result_schema={"status": str, "app": str, "window": dict, "displays": list, "display": dict},
+            )
         )
-        return res.to_dict()
-
-    def _get_active_window_context_handler() -> dict[str, Any]:
-        from friday.macos.desktop_context import get_desktop_context
-
-        res = get_desktop_context(filter_privacy=True)
-        return {
-            "status": res.status,
-            "frontmost_app_name": res.frontmost_app_name,
-            "frontmost_bundle_id": res.frontmost_bundle_id,
-            "active_window_title": res.active_window_title,
-            "active_window_bounds": res.active_window_bounds,
-            "active_window_display": res.active_window_display,
-            "is_fullscreen": res.is_fullscreen,
-        }
-
-    def _get_display_layout_handler() -> dict[str, Any]:
-        from friday.macos.desktop_context import get_desktop_context
-
-        res = get_desktop_context(filter_privacy=True)
-        return {
-            "status": res.status,
-            "screen_count": len(res.screens),
-            "screens": [s.to_dict() for s in res.screens],
-        }
-
-    reg.register(
-        ActionDefinition(
-            name="get_desktop_context",
-            description="Get structured desktop context including frontmost app, active window, screens and layout.",
-            risk=RiskTier.READ_ONLY,
-            handler=_get_desktop_context_handler,
-            required_args=frozenset(),
-            arg_schema={"filter_privacy": bool, "is_private_session": bool},
-            platform_requirements=frozenset({"macos"}),
-            simulation_supported=True,
-            required_permissions=frozenset(),
-            result_schema={"status": str, "frontmost_app_name": str, "frontmost_bundle_id": str, "active_window_title": str, "active_window_bounds": dict, "active_window_display": int, "is_fullscreen": bool, "screens": list, "applications": list},
-        )
-    )
-    reg.register(
-        ActionDefinition(
-            name="get_active_window_context",
-            description="Get active application and front window metadata without screen capture.",
-            risk=RiskTier.READ_ONLY,
-            handler=_get_active_window_context_handler,
-            required_args=frozenset(),
-            arg_schema={},
-            platform_requirements=frozenset({"macos"}),
-            simulation_supported=True,
-            required_permissions=frozenset(),
-            result_schema={"status": str, "frontmost_app_name": str, "frontmost_bundle_id": str, "active_window_title": str, "active_window_bounds": dict, "active_window_display": int, "is_fullscreen": bool},
-        )
-    )
-    reg.register(
-        ActionDefinition(
-            name="get_display_layout",
-            description="Get display configuration and screen coordinates.",
-            risk=RiskTier.READ_ONLY,
-            handler=_get_display_layout_handler,
-            required_args=frozenset(),
-            arg_schema={},
-            platform_requirements=frozenset({"macos"}),
-            simulation_supported=True,
-            required_permissions=frozenset(),
-            result_schema={"status": str, "screen_count": int, "screens": list},
-        )
-    )
 
     # 37. Milestone 7.4: Visual Document Understanding & Intelligence
     def _inspect_document_handler(
