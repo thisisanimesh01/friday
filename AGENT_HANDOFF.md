@@ -14,6 +14,30 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Phase 7.5 — Final Visual Integration and Phase Acceptance
+
+Issue #264 tracks the milestone. Publish implementation only after the
+automated gates pass. Phase 7 personal acceptance is pending. Use the
+[phase-end runbook](docs/phase7_acceptance.md) and record only checks the
+user performed. Phase 8 requires explicit Phase 7 approval.
+
+The visual classifiers now share bounded address and phrase normalization.
+The same ActionRegistry keeps capture authorization, OCR selection and
+desktop identity checks separate. The recognition layer distinguishes
+finalized and partial results, measures confidence from available segment
+metadata and rejects incomplete requests before model or action dispatch.
+Groq remains available for ordinary speech. Capture confirmation uses the
+existing local Whisper path or local keyboard input. Legacy document and
+redaction outputs use the same local-only boundary as OCR and desktop
+context. Provider failures omit private document diagnostics.
+
+The installed Tesseract verified synthetic English fixtures, with reduced
+small-text accuracy. Hindi and Hindi–English OCR could not be verified.
+Apple Vision advertised the languages and failed processing under network
+isolation. The runbook records the measured errors, latency and optional
+Hindi traineddata requirement. Live voice, capture and desktop behavior
+remain for personal acceptance. Multi-display ambiguity was simulated.
+
 ## Phase 7.4 — Contextual Desktop Follow-up Intelligence
 
 Issue #262 and PR #263 track this milestone. **Automated verification

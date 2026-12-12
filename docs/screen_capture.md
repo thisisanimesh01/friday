@@ -1,5 +1,7 @@
 # FRIDAY Screen Capture & Display Awareness (Milestone 7.1)
 
+> This is a historical design and validation record. The current [Phase 7 runbook](phase7_acceptance.md) defines Calculator-only live capture, verification evidence and pending personal acceptance.
+
 ## Overview
 Milestone 7.1 establishes the foundational, permission-hardened screen capture and display inspection architecture for project FRIDAY on macOS (Apple Silicon M1, 8GB RAM). 
 
