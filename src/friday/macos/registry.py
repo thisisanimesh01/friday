@@ -275,6 +275,12 @@ class ActionRegistry:
                 action_name=name, risk=act.risk.value, dry_run=True, simulated=True,
             )
 
+        if dry_run and name in LOCAL_OCR_ACTIONS:
+            return ActionResult(
+                success=True, data="OCR preview only. No image was read.", action_name=name,
+                dry_run=True, simulated=True,
+            )
+
         if dry_run:
             if not act.simulation_supported:
                 return ActionResult(
@@ -325,7 +331,7 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"}
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS
                     or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
@@ -399,6 +405,9 @@ def record_audit_log(
     Private-session suppression: Suppressed completely during private sessions
     to prevent logging user actions or activity to disk.
     """
+    if action_name in LOCAL_OCR_ACTIONS:
+        return
+
     try:
         from friday.memory.memory_manager import is_private_session
         if is_private_session():
@@ -525,6 +534,9 @@ LOCAL_WORKFLOW_ACTIONS = frozenset({
     "workflow_preview", "workflow_execute", "workflow_followup", "run_workflow",
     "stop_workflow", "list_workflows", "create_workflow", "delete_workflow",
 })
+
+
+LOCAL_OCR_ACTIONS = frozenset({"extract_text", "ocr_image"})
 
 
 LOCAL_CAPTURE_ACTIONS = frozenset({"capture_screen", "check_screen_recording_permission", "cancel_capture"})
@@ -1728,16 +1740,28 @@ def create_default_registry() -> ActionRegistry:
         export_format: str | None = None,
         is_private_session: bool = False,
     ) -> dict[str, Any]:
-        from friday.macos.ocr import extract_text_from_image
+        from friday.macos.ocr import OCRLanguageError, OCRUnavailableError, extract_text_from_image
 
-        res = extract_text_from_image(
-            image_path=image_path,
-            languages=languages,
-            preferred_engine=preferred_engine,
-            export_format=export_format,
-            is_private_session=is_private_session,
-        )
-        return res.to_dict()
+        try:
+            return extract_text_from_image(
+                image_path=image_path,
+                languages=languages,
+                preferred_engine=preferred_engine,
+                export_format=export_format,
+                is_private_session=is_private_session,
+            ).to_dict()
+        except PermissionError:
+            return {"status": "privacy_rejection", "error": "I couldn't verify an authorized workspace image."}
+        except OCRLanguageError as exc:
+            return {"status": "unsupported_language", "error": str(exc)}
+        except OCRUnavailableError as exc:
+            return {"status": "engine_unavailable", "error": str(exc)}
+        except FileNotFoundError as exc:
+            return {"status": "unsupported_input", "error": str(exc)}
+        except ValueError:
+            return {"status": "unsupported_input", "error": "Choose a valid, supported workspace PNG image."}
+        except (OSError, RuntimeError, subprocess.SubprocessError, TypeError, KeyError):
+            return {"status": "processing_failure", "error": "The local OCR engine could not process the image."}
 
     def _inspect_ocr_languages_handler() -> dict[str, Any]:
         from friday.macos.ocr import inspect_ocr_languages
@@ -1760,7 +1784,7 @@ def create_default_registry() -> ActionRegistry:
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"ocr"}),
-            result_schema={"text": str, "engine": str, "latency_seconds": float, "export_path": str, "has_prompt_injection": bool, "injection_warnings": list},
+            result_schema={"text": str, "engine": str, "latency_seconds": float, "has_prompt_injection": bool, "injection_warnings": list},
         )
     )
     reg.register(
@@ -1774,7 +1798,7 @@ def create_default_registry() -> ActionRegistry:
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"ocr"}),
-            result_schema={"text": str, "engine": str, "latency_seconds": float, "export_path": str, "has_prompt_injection": bool, "injection_warnings": list},
+            result_schema={"text": str, "engine": str, "latency_seconds": float, "has_prompt_injection": bool, "injection_warnings": list},
         )
     )
     reg.register(
