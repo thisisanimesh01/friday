@@ -22,6 +22,7 @@ import time
 import uuid
 import zlib
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,12 @@ logger = get_logger("MacOSMediaCapture")
 
 CAMERA_SUBDIR = "camera"
 SCREENSHOTS_SUBDIR = "screenshots"
+_latest_calculator_capture: tuple[Path, bytes] | None = None
+
+
+def latest_calculator_capture() -> tuple[Path, bytes] | None:
+    """Return the file and digest from this process's last verified capture."""
+    return _latest_calculator_capture
 
 
 # ── Single-Use Authorization Token ───────────────────────────────────────────
@@ -640,6 +647,8 @@ def capture_screen(
                     if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
                         return {"error": "The screenshots folder changed during capture."}
                     _publish(current, filename, data)
+                    global _latest_calculator_capture
+                    _latest_calculator_capture = (root / SCREENSHOTS_SUBDIR / filename, sha256(data).digest())
     except FileExistsError:
         return {"error": "A screenshot with that name already exists."}
     except subprocess.TimeoutExpired:

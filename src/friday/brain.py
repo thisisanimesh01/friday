@@ -177,11 +177,12 @@ def handle_input(user_input):
         from friday.macos.registry import (
             LOCAL_AUTOMATION_ACTIONS,
             LOCAL_CAPTURE_ACTIONS,
+            LOCAL_OCR_ACTIONS,
             LOCAL_WORKFLOW_ACTIONS,
         )
 
         if (not mac_result.action_name.startswith("workspace_")
-                and mac_result.action_name not in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | LOCAL_CAPTURE_ACTIONS):
+                and mac_result.action_name not in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | LOCAL_CAPTURE_ACTIONS | LOCAL_OCR_ACTIONS):
             store_memory(user_input, mac_resp)
         return mac_resp
 

@@ -1,5 +1,34 @@
 # FRIDAY Agent Handoff
 
+## Phase 7.2 — Local OCR and Text Extraction
+
+For issue #258 and PR #259, the user reported supervised acceptance of all
+nine checks. The decision is **APPROVED — 9/9**, with release completion
+gated on successful post-merge main CI. The user approved English extraction,
+Hindi extraction or an accurate unsupported-language response, numeric and
+multiline recognition, invalid-image rejection, offline OCR, typed OCR, local
+result privacy, and absence of unintended files or system changes. The report
+was supplied without an additional terminal transcript.
+
+The network-denied synthetic evaluation measured 0% English fixture character
+and word error, 100% numeric fixture digit accuracy, 5.88% small-text character
+error, 33.33% small-text word error, and 28/28 valid bounding boxes. Median
+latency was 118.6 ms, with a 103.5–232.8 ms range. These measurements apply to
+the evaluated synthetic corpus. The installed Tesseract lacked Hindi language
+packs. Apple Vision advertised Hindi and timed out in the restricted harness.
+Apple Vision Hindi recognition and Hindi OCR accuracy remain unverified.
+Defer further Hindi OCR verification to Phase 7.5 integration and acceptance,
+subject to the authoritative roadmap.
+
+The legacy architecture came from issue #72 and PR #73. FRIDAY reuses both native
+adapters, PrivacyGuard, descriptor-relative workspace I/O, the 7.1 PNG
+validator, ActionRegistry and the local-only display path. Calculator capture
+provenance is scoped to the current process and bound to the published bytes.
+Named images use the same validated snapshot path, with no directory search.
+
+See the [OCR runbook](docs/ocr.md) for the synthetic procedure. The deferred
+7.1 speech work remains assigned to Phase 7.5.
+
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
 Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.

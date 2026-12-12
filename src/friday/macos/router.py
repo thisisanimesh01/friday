@@ -403,16 +403,6 @@ ROUTING_PATTERNS = [
     ),
     # ── Milestone 7.2: Local OCR & Text Extraction Intents ───────────────────
     (
-        re.compile(r"(?i)\b(?:extract\s+text\s+from|read\s+text\s+from|ocr\s+image|ocr\s+file|text\s+extract\s+karo)\s+([^\s]+)\b"),
-        "extract_text",
-        lambda m, text: {"image_path": m.group(1).strip()},
-    ),
-    (
-        re.compile(r"(?i)\b(?:what\s+does\s+this\s+image\s+say|is\s+image\s+me\s+kya\s+likha\s+hai)\s*(?:in\s+)?([^\s]+)?\b"),
-        "extract_text",
-        lambda m, text: {"image_path": m.group(1).strip() if m.group(1) else "latest"},
-    ),
-    (
         re.compile(r"(?i)\b(?:inspect\s+ocr\s+languages|check\s+ocr\s+languages|list\s+ocr\s+languages|ocr\s+languages)\b"),
         "inspect_ocr_languages",
         lambda m, text: {},
@@ -981,6 +971,64 @@ def review_screenshot_intent(intent: str, *, dry_run: bool) -> ActionResult:
     return ActionResult(success=False, action_name="capture_screen", error=_SCREENSHOT_MESSAGES[intent])
 
 
+_OCR_ENGLISH = re.compile(
+    r"(?:extract (?:the )?text from|read (?:the )?text from|read|ocr (?:image|file)) +(.+)",
+    re.IGNORECASE,
+)
+_OCR_MULTILINGUAL = re.compile(
+    r"(?:(?:is|iss) image me(?:in)? kya likha hai|what does this image say)(?: (.+))?"
+    r"|(?:this |is |iss )?(?:screen ?shot|image) (?:ka|ki) (?:text|likha hua) (?:padho|padh lo)(?: (.+))?"
+    r"|(?:इस |यह )?(?:स्क्रीन ?शॉट|इमेज|तस्वीर) (?:का |में )?(?:टेक्स्ट|पाठ) (?:पढ़ो|पढो|पढ़िए)(?: (.+))?",
+    re.IGNORECASE,
+)
+
+
+def classify_ocr_intent(text: str) -> str | None:
+    """Return an explicit selection, or an empty clarification request."""
+    from friday.authorization_guard import blocks_dispatch
+    from friday.macos.ocr import CALCULATOR_CAPTURE
+
+    if not text or len(text) > 512:
+        return None
+    phrase = strip_friday_address(text).rstrip(".?!।").strip()
+    guard_text = re.sub(r" +([\"'])([^\"'\r\n]+\.png)\1$", " image", phrase, flags=re.IGNORECASE)
+    if blocks_dispatch(guard_text):
+        return None
+    phrase = re.sub(r"^(?:please|कृपया)\s+", "", phrase, flags=re.IGNORECASE)
+    if match := _OCR_ENGLISH.fullmatch(phrase):
+        target = match[1].strip()
+        if target.casefold() in {"calculator screenshot", "the calculator screenshot"}:
+            return CALCULATOR_CAPTURE
+        if target.casefold() in {
+            "this screenshot", "the screenshot", "this image", "the image", "an image", "image", "screenshot",
+        }:
+            return ""
+    elif match := _OCR_MULTILINGUAL.fullmatch(phrase):
+        target = next((part for part in match.groups() if part), "").strip()
+        if not target:
+            return ""
+    else:
+        return None
+    # A path can be quoted or contain spaces. Keep its case and spelling.
+    if target[:1] in {"'", '"'} and target[-1:] == target[:1]:
+        target = target[1:-1]
+    if target.casefold().endswith(".png") and not any(c in target for c in ('"', "'", "\n", "\r")):
+        return target
+    # Keep explicit OCR requests local even when their file type is ineligible.
+    if phrase.casefold().startswith(("extract text", "extract the text", "read text", "read the text from", "ocr ")):
+        return ""
+    return None
+
+
+def dispatch_ocr_intent(selection: str, *, dry_run: bool) -> ActionResult:
+    if not selection:
+        return ActionResult(
+            success=False, action_name="extract_text",
+            error='Which workspace PNG should I read? Give its exact path, such as images/sample.png.',
+        )
+    return default_registry.execute("extract_text", image_path=selection, dry_run=dry_run)
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -1007,6 +1055,9 @@ def route_macos_intent(
     # legacy fallback paths that pass raw user text.
     from friday.authorization_guard import blocks_dispatch
 
+    ocr_selection = classify_ocr_intent(cleaned)
+    if ocr_selection is not None:
+        return True, dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
     if screenshot_intent := classify_screenshot_intent(cleaned):
         return True, review_screenshot_intent(screenshot_intent, dry_run=dry_run)
 
@@ -1265,6 +1316,9 @@ def format_action_result(action_result: ActionResult) -> str:
     """Format an ActionResult for conversational display."""
     if action_result.action_name in WORKFLOW_RESULT_ACTIONS:
         return format_workflow_result(action_result)
+
+    if action_result.action_name in {"extract_text", "ocr_image"} and not action_result.success:
+        return action_result.error or "The local OCR request could not be completed."
 
     if action_result.action_name == "capture_screen" and not action_result.success:
         if action_result.requires_confirmation:
@@ -1585,16 +1639,15 @@ def format_action_result(action_result: ActionResult) -> str:
 
     # ── Milestone 7.2 OCR Formatters ─────────────────────────────────────────
     if act in ("extract_text", "ocr_image") and isinstance(data, dict):
-        if data.get("error"):
-            return f"OCR Extraction error: {data['error']}"
-        warn_str = ""
-        if data.get("has_prompt_injection"):
-            warn_str = f"\n⚠️ Prompt Injection Alert: Neutralized suspicious command in text ({len(data.get('injection_warnings', []))} pattern matches)."
-        export_str = f" (Saved to {data.get('export_path')})" if data.get("export_path") else ""
-        return (
-            f"Extracted Text [{data.get('engine', 'apple_vision')} | {data.get('latency_seconds', 0.0):.2f}s]{export_str}:\n"
-            f"\"{data.get('text', '').strip()}\"{warn_str}"
-        )
+        from friday.personality.response_style import sanitize_terminal_text
+
+        if data["status"] == "no_text":
+            return "I couldn’t find any text in the image."
+        heading = "Some text may be inaccurate." if data["status"] == "low_confidence" else "Text from the image"
+        text = sanitize_terminal_text(data["text"])
+        warning = "\nThe image contains instruction-like text. It is displayed as image content." if data["has_prompt_injection"] else ""
+        export = "\nI saved the requested local export." if data.get("export_path") else ""
+        return f"{heading}\n{text}{warning}{export}"
 
     if act == "inspect_ocr_languages" and isinstance(data, dict):
         v_langs = data.get("apple_vision", {}).get("supported_languages", [])
@@ -1612,8 +1665,8 @@ def format_action_result(action_result: ActionResult) -> str:
         return (
             f"OCR Engine Status: {data.get('status').upper()}\n"
             f"  • Active Backend: {data.get('primary_engine')}\n"
-            f"  • Hindi Supported: {data.get('hindi_supported')}\n"
-            f"  • English Supported: {data.get('english_supported')}\n"
+            f"  • Hindi Advertised: {data.get('hindi_supported')}\n"
+            f"  • English Advertised: {data.get('english_supported')}\n"
             f"  • Offline Confinement: {data.get('offline_only')}"
         )
 

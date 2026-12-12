@@ -1,5 +1,38 @@
 # FRIDAY Capabilities
 
+## Phase 7.2 — Local OCR and Text Extraction
+
+For issue #258 and PR #259, the user reported supervised acceptance of all
+nine checks. The decision is **APPROVED — 9/9**, with release completion
+gated on successful post-merge main CI. The user approved English extraction,
+Hindi extraction or an accurate unsupported-language response, numeric and
+multiline recognition, invalid-image rejection, offline OCR, typed OCR, local
+result privacy, and absence of unintended files or system changes. The report
+was supplied without an additional terminal transcript.
+
+The network-denied synthetic evaluation measured 0% English fixture character
+and word error, 100% numeric fixture digit accuracy, 5.88% small-text character
+error, 33.33% small-text word error, and 28/28 valid bounding boxes. Median
+latency was 118.6 ms, with a 103.5–232.8 ms range. These measurements apply to
+the evaluated synthetic corpus. The installed Tesseract lacked Hindi language
+packs. Apple Vision advertised Hindi and timed out in the restricted harness.
+Apple Vision Hindi recognition and Hindi OCR accuracy remain unverified.
+Defer further Hindi OCR verification to Phase 7.5 integration and acceptance,
+subject to the authoritative roadmap.
+
+FRIDAY reads authorized PNGs with Apple Vision or
+an already installed Tesseract backend. PNGs must be non-interlaced, 8-bit
+RGB/RGBA, at most 1 MiB and at most 8 million pixels. Enter a workspace-relative
+path or an absolute path within the workspace. Calculator OCR uses the latest
+capture verified by the same FRIDAY process. A read request never starts a
+capture or browses folders.
+
+Local results include text, in-bounds pixel boxes, configured languages,
+available confidence scores and an explicit processing status. An OCR turn
+keeps extracted text out of conversation history, providers and audit logs.
+The terminal displays the text. Speech can use a generic acknowledgment.
+[Commands and measured language support](docs/ocr.md).
+
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
 Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.

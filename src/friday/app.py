@@ -1126,6 +1126,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     }
 
                 from friday.macos.router import (
+                    classify_ocr_intent,
                     classify_screenshot_intent,
                     desktop_read_action,
                     is_screenshot_confirmation_attempt,
@@ -1161,7 +1162,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     # The STT engine handles auto-detection per utterance.
                     if wake_engine is not None:
                         wake_deadline = time.monotonic() + session_timeout
+                    ocr_request = classify_ocr_intent(raw_transcript) is not None
                     shown = "[screenshot confirmation]" if capture_confirmation else sanitize_terminal_text(transcribed)
+                    if ocr_request:
+                        shown = "[local OCR request]"
                     print(f"{CYAN}admin (voice):{RESET} {shown}", flush=True)
                     lifecycle.transition(AudioState.THINKING)
                     lifecycle.reset_recovery()
@@ -1171,8 +1175,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print("[Please repeat the full request or type it.]", flush=True)
                         continue
                     input_source = "voice"
-                    if pending_action is not None or capture_confirmation:
+                    if pending_action is not None or capture_confirmation or ocr_request:
                         return raw_transcript
+                    if classify_ocr_intent(transcribed) is not None:
+                        print("[Please repeat the full OCR request or type it.]", flush=True)
+                        continue
                     if desktop_read_action(transcribed):
                         return transcribed
                     if classify_screenshot_intent(raw_transcript):
@@ -1181,6 +1188,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue
                     interpreted = repair_spoken_conversation(transcribed)
+                    if classify_ocr_intent(interpreted) is not None:
+                        print("[Please repeat the full OCR request or type it.]", flush=True)
+                        continue
                     if classify_screenshot_intent(interpreted):
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
                         continue

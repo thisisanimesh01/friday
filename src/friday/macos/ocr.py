@@ -1,35 +1,10 @@
-"""macOS Local OCR & Text Extraction Engine (Milestone 7.2).
-
-Architecture & Privacy Guarantees:
-1. MODULAR OFFLINE OCR ENGINE:
-   - Primary Backend: Apple Vision Framework (VNRecognizeTextRequest) via compiled native Swift helper.
-   - Secondary / Fallback: Lightweight Tesseract OCR (/opt/homebrew/bin/tesseract) for unsupported systems/languages.
-   - Zero cloud uploads, zero external API transmissions, strictly offline operation.
-2. RUNTIME LANGUAGE & REVISION INSPECTION:
-   - Detects available recognition languages (e.g., en-US, hi-IN, mr-IN, etc.) and Vision API revisions dynamically.
-   - Supports English, Hindi/Devanagari, mixed-language text, printed text, numbers, and code snippets.
-3. STRUCTURED DATA & BOUNDING BOXES:
-   - Extracts recognized text, bounding boxes [x, y, width, height] in pixel coordinates, confidence scores [0.0..1.0],
-     and image dimensions.
-   - Normalizes orientation and handles corrupt, oversized, empty, or invalid images fail-closed.
-4. PRIVACY GUARD INTEGRATION & WORKSPACE CONFINEMENT:
-   - Input files strictly validated against authorized workspace locations (~/Desktop/friday workspace/).
-   - Deny-by-default access to permanently protected personal folder ('~/Desktop/me and she/') and macOS sensitive directories.
-   - Export files strictly written to '~/Desktop/friday workspace/exports/' (plain text .txt or structured .json).
-   - Private sessions: OCR processed entirely in-memory; persistent caches, logs, and automatic disk writes suppressed.
-5. PROMPT INJECTION DEFENSE & SAFETY:
-   - Extracted OCR text is treated strictly as untrusted data, NEVER as executable code or tool commands.
-   - Automatic scanning for prompt-injection markers with neutralization/warning flags.
-   - Sensitive credentials (API keys, private keys, passwords) redacted from logs and audit trails.
-6. PERFORMANCE & RESOURCE BOUNDS (Apple Silicon M1):
-   - Fast recognition (~0.05s - 0.25s typical screenshot latency).
-   - Memory overhead < 40MB incremental RSS; immediate process resource release upon completion.
-"""
+"""Local OCR adapters for Apple Vision and installed Tesseract languages."""
 
 from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -38,25 +13,23 @@ import subprocess
 import time
 import uuid
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from friday.logger import get_logger
+from friday.security import privacy_guard
 from friday.security.privacy_guard import (
     PrivacyViolationError,
     ensure_workspace_layout,
     get_workspace_path,
-    is_path_permanently_protected,
     validate_workspace_path,
 )
 
-logger = get_logger("MacOSLocalOCR")
-
 EXPORTS_SUBDIR = "exports"
-MAX_IMAGE_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB bound
-MAX_IMAGE_PIXELS = 100_000_000  # 100 Megapixels max bound
-ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".webp", ".heic"}
+CALCULATOR_CAPTURE = "calculator:"
+TESSERACT_LANGUAGES = {"en-US": "eng", "en": "eng", "hi-IN": "hin", "hi": "hin"}
+VISION_LANGUAGES = {"en": "en-US", "hi": "hi-IN", "eng": "en-US", "hin": "hi-IN"}
 
 # Common prompt injection signatures commonly hidden in images
 PROMPT_INJECTION_PATTERNS = [
@@ -83,7 +56,7 @@ CREDENTIAL_PATTERNS = [
 class TextElement:
     """Represents a localized OCR text bounding box."""
     text: str
-    confidence: float
+    confidence: float | None
     x: float
     y: float
     width: float
@@ -96,7 +69,7 @@ class TextElement:
 @dataclass
 class OCRResult:
     """Structured representation of OCR recognition output."""
-    status: str  # 'success', 'dry_run', 'failed'
+    status: str
     engine: str  # 'apple_vision', 'tesseract', 'dry_run'
     text: str
     elements: list[TextElement]
@@ -133,7 +106,7 @@ def scan_for_prompt_injection(text: str) -> tuple[bool, list[str]]:
     for pattern in PROMPT_INJECTION_PATTERNS:
         match = pattern.search(text)
         if match:
-            warnings.append(f"Detected suspicious pattern: '{match.group(0)}'")
+            warnings.append("The image contains instruction-like text.")
     return bool(warnings), warnings
 
 
@@ -158,10 +131,9 @@ def get_ocr_helper_binary_path() -> Path:
                 timeout=60,
             )
             bin_path.chmod(0o755)
-            logger.info(f"Compiled native Vision OCR helper at {bin_path}")
             return bin_path
-        except Exception as e:
-            logger.warning(f"Failed to compile native Vision OCR helper: {e}")
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     return bin_path
 
@@ -187,8 +159,8 @@ def inspect_ocr_languages() -> dict[str, Any]:
                     vision_supported = True
                     vision_langs = data.get("supported_languages", [])
                     vision_revs = data.get("supported_revisions", [])
-        except Exception as e:
-            logger.debug(f"Vision language check failed: {e}")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
 
     tesseract_bin = shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
     tesseract_supported = False
@@ -206,8 +178,8 @@ def inspect_ocr_languages() -> dict[str, Any]:
                 lines = proc.stdout.splitlines()
                 # Lines after header are languages
                 tesseract_langs = [line.strip() for line in lines[1:] if line.strip()]
-        except Exception as e:
-            logger.debug(f"Tesseract language check failed: {e}")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
 
     return {
         "status": "success",
@@ -300,54 +272,63 @@ def parse_image_dimensions(file_path: Path) -> tuple[int, int]:
     return 0, 0
 
 
+def _ocr_input(target_path: str | Path) -> tuple[Path, bytes]:
+    from friday.macos.media_capture import SCREENSHOTS_SUBDIR, latest_calculator_capture
+    from friday.sandbox.workspace_io import _directory, _parts, _read
+
+    capture = latest_calculator_capture()
+    if target_path == CALCULATOR_CAPTURE:
+        if capture is None:
+            raise FileNotFoundError("No verified Calculator screenshot is available in this session.")
+        target_path = capture[0]
+    root = privacy_guard.WORKSPACE_ROOT
+    if privacy_guard.references_protected_location(root):
+        raise PrivacyViolationError("The workspace is protected.")
+    try:
+        parts = _parts(str(Path(target_path).expanduser()), root)
+    except (PermissionError, ValueError) as exc:
+        raise PrivacyViolationError("I can only read an eligible image inside the workspace.") from exc
+    if not parts or Path(parts[-1]).suffix.casefold() != ".png":
+        raise ValueError("Choose an eligible PNG image.")
+    path = root.joinpath(*parts)
+    is_capture = parts[0].casefold() == SCREENSHOTS_SUBDIR
+    if is_capture and (capture is None or capture[0] != path):
+        raise PrivacyViolationError("Choose the Calculator screenshot verified in this session.")
+    try:
+        with _directory(root, parts[:-1]) as directory:
+            data = _read(directory, parts[-1])
+    except FileNotFoundError:
+        raise FileNotFoundError("I couldn't find that workspace image.") from None
+    except OSError:
+        raise PrivacyViolationError("I couldn't safely open that workspace image.") from None
+    if is_capture and sha256(data).digest() != capture[1]:
+        raise PrivacyViolationError("The verified Calculator screenshot has changed.")
+    return path, data
+
+
 def validate_ocr_input_path(target_path: str | Path) -> Path:
-    """Strictly validate that image is authorized and resides inside Friday workspace.
+    """Verify that the named PNG can be opened inside the authorized workspace."""
+    return _ocr_input(target_path)[0]
 
-    Enforces PrivacyGuard invariants:
-    - Never accesses '~/Desktop/me and she/' or sensitive system paths.
-    - Resolves realpath to eliminate symlinks, hardlinks, and path traversal.
-    - Validates file existence, format, and size bounds.
-    """
-    if is_path_permanently_protected(target_path):
-        raise PrivacyViolationError(
-            f"Access denied: Target path '{target_path}' is protected by PrivacyGuard."
-        )
 
-    # Validate path belongs to workspace
-    resolved = validate_workspace_path(target_path)
-    if not resolved.exists():
-        raise FileNotFoundError(f"OCR image does not exist: {resolved}")
-    if not resolved.is_file():
-        raise ValueError(f"OCR target is not a regular file: {resolved}")
+class OCRUnavailableError(RuntimeError):
+    """No installed OCR engine can handle the request."""
 
-    # Check extension
-    if resolved.suffix.lower() not in ALLOWED_IMAGE_EXTENSIONS:
-        raise ValueError(
-            f"Unsupported image format '{resolved.suffix}'. Supported formats: {', '.join(sorted(ALLOWED_IMAGE_EXTENSIONS))}"
-        )
 
-    # Check file size
-    file_size = resolved.stat().st_size
-    if file_size == 0:
-        raise ValueError(f"Cannot perform OCR on empty (0 byte) file: {resolved}")
-    if file_size > MAX_IMAGE_FILE_SIZE_BYTES:
-        raise ValueError(
-            f"Image file size ({file_size / (1024 * 1024):.2f} MB) exceeds maximum safe limit ({MAX_IMAGE_FILE_SIZE_BYTES / (1024 * 1024)} MB)"
-        )
-
-    return resolved
+class OCRLanguageError(ValueError):
+    """The installed OCR engines lack a requested language."""
 
 
 def execute_vision_ocr(
     image_path: Path,
     languages: list[str] | None = None,
     recognition_mode: str = "general",
-    timeout_seconds: float = 30.0,
+    timeout_seconds: float = 15.0,
 ) -> dict[str, Any]:
     """Execute Apple Vision OCR using the native compiled helper."""
     bin_path = get_ocr_helper_binary_path()
     if not bin_path.exists() or not os.access(bin_path, os.X_OK):
-        raise RuntimeError(f"Apple Vision OCR binary not available or not executable at {bin_path}")
+        raise OCRUnavailableError("Apple Vision OCR is unavailable.")
 
     args = [str(bin_path), str(image_path)]
     if languages:
@@ -369,16 +350,13 @@ def execute_vision_ocr(
     latency = time.perf_counter() - start_time
 
     if proc.returncode != 0:
-        err_msg = proc.stderr.strip() or proc.stdout.strip() or f"Vision OCR failed with exit code {proc.returncode}"
-        raise RuntimeError(f"Vision OCR execution failed: {err_msg}")
-
+        raise RuntimeError("Apple Vision could not process the image.")
     try:
-        data = json.loads(proc.stdout.strip())
-    except Exception as e:
-        raise ValueError(f"Failed to parse Vision OCR output JSON: {e} -> '{proc.stdout}'")
-
+        data = json.loads(proc.stdout)
+    except ValueError:
+        raise RuntimeError("Apple Vision returned unreadable output.") from None
     if data.get("status") != "success":
-        raise RuntimeError(f"Vision OCR returned error: {data.get('error', 'Unknown error')}")
+        raise RuntimeError("Apple Vision could not process the image.")
 
     data["latency_seconds"] = latency
     return data
@@ -392,14 +370,13 @@ def execute_tesseract_ocr(
     """Execute Tesseract OCR as fallback for Hindi or other unsupported languages."""
     tesseract_bin = shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
     if not os.path.exists(tesseract_bin) or not os.access(tesseract_bin, os.X_OK):
-        raise RuntimeError(f"Tesseract OCR binary not found or not executable at {tesseract_bin}")
+        raise OCRUnavailableError("Tesseract OCR is unavailable.")
 
     # Map language codes (e.g. en-US -> eng, hi-IN -> hin)
-    lang_map = {"en-US": "eng", "en": "eng", "hi-IN": "hin", "hi": "hin"}
     mapped_langs = []
     if languages:
         for lang_code in languages:
-            mapped_langs.append(lang_map.get(lang_code, lang_code))
+            mapped_langs.append(TESSERACT_LANGUAGES.get(lang_code, lang_code))
     lang_arg = "+".join(mapped_langs) if mapped_langs else "eng"
 
     start_time = time.perf_counter()
@@ -413,21 +390,21 @@ def execute_tesseract_ocr(
     latency = time.perf_counter() - start_time
 
     if tsv_proc.returncode != 0:
-        raise RuntimeError(f"Tesseract OCR failed: {tsv_proc.stderr.strip()}")
+        raise RuntimeError("Tesseract could not process the image.")
 
     # Parse TSV
     lines = tsv_proc.stdout.splitlines()
     elements: list[dict[str, Any]] = []
-    text_words: list[str] = []
+    words_by_line: dict[tuple[str, ...], list[str]] = {}
 
     if len(lines) > 1:
         for line in lines[1:]:
-            parts = line.split("\t")
+            parts = line.split("\t", 11)
             if len(parts) >= 12:
                 word = parts[11].strip()
                 conf_val = float(parts[10]) if parts[10] != "-1" else -1.0
                 if word and conf_val >= 0:
-                    text_words.append(word)
+                    words_by_line.setdefault(tuple(parts[1:5]), []).append(word)
                     elements.append({
                         "text": word,
                         "confidence": conf_val / 100.0,
@@ -441,10 +418,10 @@ def execute_tesseract_ocr(
     return {
         "status": "success",
         "engine": "tesseract",
-        "languages": [lang_arg],
+        "languages": lang_arg.split("+"),
         "image_width": w,
         "image_height": h,
-        "text": " ".join(text_words),
+        "text": "\n".join(" ".join(words) for words in words_by_line.values()),
         "elements": elements,
         "latency_seconds": latency,
     }
@@ -476,26 +453,71 @@ def export_ocr_result(
 
     export_path = validate_workspace_path(exports_dir / filename, subfolder=EXPORTS_SUBDIR)
 
-    # Atomic write via temp file
-    temp_path = export_path.with_suffix(f".tmp_{nonce}")
-    try:
-        if fmt == "json":
-            payload = ocr_result.to_dict()
-            temp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        else:
-            header = f"# FRIDAY OCR Export\n# Engine: {ocr_result.engine}\n# Timestamp: {datetime.datetime.now().isoformat()}\n\n"
-            content = header + ocr_result.text + "\n"
-            temp_path.write_text(content, encoding="utf-8")
+    from friday.sandbox.workspace_io import _directory, _publish
 
-        temp_path.replace(export_path)
-        logger.info(f"Saved OCR export to {export_path}")
-        return export_path
-    finally:
-        if temp_path.exists():
+    payload = (
+        json.dumps(ocr_result.to_dict(), indent=2, ensure_ascii=False)
+        if fmt == "json" else ocr_result.text + "\n"
+    )
+    with _directory(exports_dir, ()) as directory:
+        _publish(directory, export_path.name, payload.encode("utf-8"))
+    return export_path
+
+
+def _recognize(
+    snapshot: Path, languages: list[str] | None, preferred: str, mode: str,
+) -> dict[str, Any]:
+    requested = languages or ["en-US"]
+    if len(requested) > 8 or any(
+        not isinstance(lang, str) or not re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z]{2,8})*", lang)
+        for lang in requested
+    ):
+        raise OCRLanguageError("Choose valid local OCR language codes.")
+    if preferred not in {"auto", "apple_vision", "tesseract"}:
+        raise OCRUnavailableError("Choose an available local OCR engine.")
+
+    available = inspect_ocr_languages()
+    vision_languages = [VISION_LANGUAGES.get(lang, lang) for lang in requested]
+    tesseract_languages = [TESSERACT_LANGUAGES.get(lang, lang) for lang in requested]
+    backends = (
+        ("apple_vision", vision_languages, execute_vision_ocr),
+        ("tesseract", tesseract_languages, execute_tesseract_ocr),
+    )
+    installed = False
+    failure = None
+    for engine, configured, recognize in backends:
+        if preferred not in {"auto", engine} or not available[engine]["available"]:
+            continue
+        installed = True
+        if set(configured).issubset(available[engine]["supported_languages"]):
             try:
-                temp_path.unlink()
-            except Exception:
-                pass
+                if engine == "apple_vision":
+                    return recognize(snapshot, languages=configured, recognition_mode=mode)
+                return recognize(snapshot, languages=configured)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                failure = exc
+    if failure is not None:
+        raise RuntimeError("The installed OCR engine could not process the image.") from None
+    if installed:
+        raise OCRLanguageError("The requested language combination is unavailable in the installed local OCR engines.")
+    raise OCRUnavailableError("No selected local OCR engine is available.")
+
+
+def _text_element(raw: dict, width: int, height: int) -> TextElement:
+    x, y, w, h = (float(raw[key]) for key in ("x", "y", "width", "height"))
+    confidence = raw.get("confidence")
+    if confidence is not None and (not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1):
+        raise RuntimeError("The OCR engine returned invalid confidence.")
+    # Vision can round a normalized edge a fraction of a pixel beyond the image.
+    if not (all(math.isfinite(value) for value in (x, y, w, h))
+            and min(x, y) >= -0.001 and min(w, h) > 0
+            and x + w <= width + 0.001 and y + h <= height + 0.001):
+        raise RuntimeError("The OCR engine returned an invalid bounding box.")
+    left, top = max(0.0, x), max(0.0, y)
+    right, bottom = min(width, x + w), min(height, y + h)
+    if right <= left or bottom <= top or not isinstance(raw["text"], str):
+        raise RuntimeError("The OCR engine returned an invalid text element.")
+    return TextElement(raw["text"], confidence, left, top, right - left, bottom - top)
 
 
 def extract_text_from_image(
@@ -547,74 +569,62 @@ def extract_text_from_image(
             injection_warnings=[],
         )
 
-    # 1. Strictly validate input path against PrivacyGuard
-    valid_path = validate_ocr_input_path(image_path)
+    _, pixels = _ocr_input(image_path)
+    res = _extract_pixels(pixels, languages, preferred_engine, recognition_mode)
+    if export_format and not is_private_session:
+        res.export_path = str(export_ocr_result(res, format_type=export_format))
+    return res
 
-    # 2. Inspect image dimensions
-    width, height = parse_image_dimensions(valid_path)
-    if width > 0 and height > 0 and (width * height) > MAX_IMAGE_PIXELS:
-        raise ValueError(f"Image dimensions ({width}x{height}) exceed maximum allowed pixel count ({MAX_IMAGE_PIXELS})")
 
-    # 3. Select OCR Engine
-    chosen_engine = preferred_engine.lower()
-    raw_output: dict[str, Any] | None = None
+def _extract_pixels(
+    pixels: bytes, languages: list[str] | None, preferred_engine: str, recognition_mode: str,
+) -> OCRResult:
+    from friday.macos.media_capture import validate_and_strip_png
 
-    if chosen_engine in {"auto", "apple_vision"}:
-        try:
-            raw_output = execute_vision_ocr(
-                valid_path,
-                languages=languages,
-                recognition_mode=recognition_mode,
-            )
-        except Exception as vision_err:
-            logger.warning(f"Vision OCR failed: {vision_err}. Checking Tesseract fallback...")
-            if chosen_engine == "apple_vision":
-                raise
+    start_time = time.perf_counter()
+    with TemporaryDirectory(prefix="friday-ocr-") as directory:
+        snapshot = Path(directory) / "input.png"
+        snapshot.write_bytes(pixels)
+        valid, _ = validate_and_strip_png(snapshot)
+        if not valid:
+            raise ValueError("The PNG is invalid or exceeds the supported image limits.")
+        width, height = parse_png_dimensions(snapshot.read_bytes())
+        raw = _recognize(snapshot, languages, preferred_engine, recognition_mode)
 
-    if raw_output is None:
-        raw_output = execute_tesseract_ocr(valid_path, languages=languages)
-
-    # 4. Construct elements
-    elements: list[TextElement] = []
-    for elem in raw_output.get("elements", []):
-        elements.append(
-            TextElement(
-                text=elem.get("text", ""),
-                confidence=float(elem.get("confidence", 0.0)),
-                x=float(elem.get("x", 0.0)),
-                y=float(elem.get("y", 0.0)),
-                width=float(elem.get("width", 0.0)),
-                height=float(elem.get("height", 0.0)),
-            )
-        )
-
-    extracted_text = raw_output.get("text", "")
-
-    # 5. Prompt injection scanning
+    if (
+        not isinstance(raw, dict) or raw.get("engine") not in {"apple_vision", "tesseract"}
+        or not isinstance(raw.get("languages"), list) or not all(isinstance(lang, str) for lang in raw["languages"])
+        or not isinstance(raw.get("elements"), list) or not isinstance(raw.get("text"), str)
+        or (raw.get("image_width"), raw.get("image_height")) != (width, height)
+    ):
+        raise RuntimeError("The OCR engine returned inconsistent image dimensions.")
+    try:
+        elements = [_text_element(element, width, height) for element in raw["elements"]]
+    except (KeyError, TypeError, ValueError):
+        raise RuntimeError("The OCR engine returned an invalid text element.") from None
+    if raw["engine"] == "apple_vision":
+        elements.sort(key=lambda element: (element.y, element.x))
+        extracted_text = "\n".join(element.text for element in elements)
+    else:
+        extracted_text = raw["text"].strip()
     has_injection, warnings = scan_for_prompt_injection(extracted_text)
-    if has_injection:
-        logger.warning(f"Prompt injection detected in OCR text for {valid_path.name}: {warnings}")
-
-    # 6. Build OCRResult
-    res = OCRResult(
-        status="success",
-        engine=raw_output.get("engine", "apple_vision"),
+    status = "success"
+    if not elements:
+        status, extracted_text = "no_text", ""
+    elif any(element.confidence is not None and element.confidence < 0.5 for element in elements):
+        status = "low_confidence"
+    return OCRResult(
+        status=status,
+        engine=raw["engine"],
         text=extracted_text,
         elements=elements,
-        languages=raw_output.get("languages", []),
-        image_width=raw_output.get("image_width", width),
-        image_height=raw_output.get("image_height", height),
-        latency_seconds=raw_output.get("latency_seconds", time.perf_counter() - start_time),
+        languages=raw["languages"],
+        image_width=width,
+        image_height=height,
+        latency_seconds=time.perf_counter() - start_time,
         has_prompt_injection=has_injection,
         injection_warnings=warnings,
     )
-
-    # 7. Handle export if requested (suppressed during private sessions)
-    if export_format and not is_private_session:
-        saved_export = export_ocr_result(res, format_type=export_format)
-        res.export_path = str(saved_export)
-
-    return res
 
 
 def create_synthetic_ground_truth_image(
@@ -624,17 +634,22 @@ def create_synthetic_ground_truth_image(
     font_name: str = "Helvetica",
     width: int = 600,
     height: int = 150,
-    subfolder: str = "images",
+    *,
+    directory: Path,
+    ink: float = 0.0,
+    blur: bool = False,
 ) -> Path:
-    """Generate a synthetic ground-truth test image strictly inside the Friday workspace."""
-    workspace_dir = get_workspace_path(subfolder)
-    out_path = validate_workspace_path(workspace_dir / output_filename, subfolder=subfolder)
+    """Render synthetic text into a caller-owned temporary directory."""
+    if privacy_guard.references_protected_location(directory):
+        raise PrivacyViolationError("Synthetic image output is protected.")
+    out_path = directory / Path(output_filename).name
 
     # Native CoreGraphics image generator script via Swift
     swift_script = r"""
 import Foundation
 import CoreGraphics
 import CoreText
+import CoreImage
 import ImageIO
 
 struct Fixture: Decodable {
@@ -644,6 +659,8 @@ struct Fixture: Decodable {
     let width: Int
     let height: Int
     let fontSize: Int
+    let ink: Double
+    let blur: Bool
 }
 let fixture = try JSONDecoder().decode(Fixture.self, from: FileHandle.standardInput.readDataToEndOfFile())
 let width = fixture.width
@@ -663,17 +680,28 @@ context.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
 // Render text
 let font = CTFontCreateWithName(fixture.fontName as CFString, CGFloat(fixture.fontSize), nil)
-let color = CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
+let color = CGColor(gray: fixture.ink, alpha: 1)
 let attributes: [NSAttributedString.Key: Any] = [
     NSAttributedString.Key(kCTFontAttributeName as String): font,
     NSAttributedString.Key(kCTForegroundColorAttributeName as String): color
 ]
-let attrStr = NSAttributedString(string: text, attributes: attributes)
-let line = CTLineCreateWithAttributedString(attrStr)
-context.textPosition = CGPoint(x: 20, y: 45)
-CTLineDraw(line, context)
+for (index, content) in text.components(separatedBy: "\n").enumerated() {
+    let attrStr = NSAttributedString(string: content, attributes: attributes)
+    let line = CTLineCreateWithAttributedString(attrStr)
+    context.textPosition = CGPoint(x: 24, y: height - fixture.fontSize - 24 - index * (fixture.fontSize + 16))
+    CTLineDraw(line, context)
+}
 
-guard let cgImage = context.makeImage() else { exit(1) }
+guard let original = context.makeImage() else { exit(1) }
+var cgImage = original
+if fixture.blur {
+    let input = CIImage(cgImage: original)
+    let filtered = input.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 1.6])
+    guard let blurred = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(filtered, from: input.extent) else {
+        exit(1)
+    }
+    cgImage = blurred
+}
 let url = URL(fileURLWithPath: outputPath) as CFURL
 guard let dest = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil) else { exit(1) }
 CGImageDestinationAddImage(dest, cgImage, nil)
@@ -686,7 +714,7 @@ CGImageDestinationFinalize(dest)
         proc = subprocess.run(
             ["/usr/bin/swift", str(temp_script)],
             input=json.dumps({"text": text, "outputPath": str(out_path), "fontName": font_name,
-                              "width": width, "height": height, "fontSize": font_size}),
+                              "width": width, "height": height, "fontSize": font_size, "ink": ink, "blur": blur}),
             capture_output=True, text=True, timeout=15,
         )
         if proc.returncode != 0:
