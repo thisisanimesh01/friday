@@ -43,6 +43,7 @@ def _normal(text):
 def run_evaluation(preferred_engine: str = "auto") -> int:
     """Print aggregate engine evidence without exposing even synthetic OCR output."""
     latencies = []
+    failed = False
     with TemporaryDirectory(prefix="friday-ocr-evaluation-") as temp:
         try:
             for name, expected, languages, size, ink, blur in CASES:
@@ -54,6 +55,10 @@ def run_evaluation(preferred_engine: str = "auto") -> int:
                     result = _extract_pixels(image.read_bytes(), languages, preferred_engine, "general")
                 except OCRLanguageError:
                     print(json.dumps({"case": name, "status": "unsupported_language"}))
+                    continue
+                except (OCRUnavailableError, OSError, RuntimeError):
+                    failed = True
+                    print(json.dumps({"case": name, "status": "engine_unavailable"}))
                     continue
                 actual = _normal(result.text)
                 reference = _normal(expected)
@@ -78,4 +83,4 @@ def run_evaluation(preferred_engine: str = "auto") -> int:
             return 1
     if latencies:
         print(f"Median end-to-end OCR latency: {statistics.median(latencies) * 1000:.1f} ms")
-    return 0
+    return int(failed)

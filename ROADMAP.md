@@ -14,6 +14,23 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Phase 7.5 — Final Visual Integration and Phase Acceptance
+
+Issue #264 tracks implementation publication and the Phase 7 acceptance
+runbook. Implementation release requires the automated milestone gates.
+**Phase 7 personal acceptance is pending.** Phase 8 requires explicit
+Phase 7 approval.
+
+The integrated flow covers Calculator capture and single-use confirmation,
+explicit local OCR selection, fresh desktop metadata and contextual follow-ups.
+Visual intent normalization covers bounded English, Hindi and mixed-script
+Hinglish. Incomplete speech asks for clarification, and a pending capture
+code stays on the device even when ordinary voice recognition uses Groq.
+Tesseract verified English on synthetic fixtures. Hindi and mixed OCR remain
+unverified on the installed engines.
+
+[Phase 7 acceptance and measured OCR limits](docs/phase7_acceptance.md).
+
 ## Phase 7.4 — Contextual Desktop Follow-up Intelligence
 
 Issue #262 and PR #263 track this milestone. **Automated verification

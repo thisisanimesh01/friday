@@ -13,7 +13,7 @@ def test_whisper_engine_unconfigured_returns_empty_text_with_error():
         res = engine.transcribe_pcm16(b"\x00\x01" * 1600, sample_rate=16000)
     assert isinstance(res, TranscriptionResult)
     assert res.text == ""
-    assert res.confidence == 0.0
+    assert res.confidence is None
     assert res.error is not None
     assert "Local STT engine not configured" in res.error
 

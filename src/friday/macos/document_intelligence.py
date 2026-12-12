@@ -358,7 +358,7 @@ def process_document(
     try:
         valid_path = validate_document_input_path(file_path)
     except Exception as e:
-        logger.warning(f"Document validation failed for {file_path}: {e}")
+        logger.warning("Document validation failed (%s).", type(e).__name__)
         p_obj = Path(file_path)
         return DocumentAnalysisResult(
             status="failed",
@@ -441,7 +441,7 @@ def process_document(
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
             if proc.returncode != 0:
-                logger.warning(f"PDF extraction failed for {valid_path}: {proc.stderr.strip() or proc.stdout.strip()}")
+                logger.warning("PDF extraction failed (exit %s).", proc.returncode)
                 return DocumentAnalysisResult(
                     status="failed",
                     file_name=valid_path.name,
@@ -449,12 +449,12 @@ def process_document(
                     page_count=0,
                     pages=[],
                     full_text="",
-                    error=f"PDF extraction failed: {proc.stderr.strip() or proc.stdout.strip()}",
+                    error="The local PDF extractor could not process the document.",
                     latency_seconds=time.perf_counter() - start_time,
                 )
             data = json.loads(proc.stdout.strip())
         except Exception as e:
-            logger.warning(f"PDF extraction exception: {e}")
+            logger.warning("PDF extraction failed (%s).", type(e).__name__)
             return DocumentAnalysisResult(
                 status="failed",
                 file_name=valid_path.name,
@@ -591,7 +591,7 @@ def summarize_document(
             res = data.get("response", "").strip()
             return res if res else deterministic_summary
     except Exception as e:
-        logger.debug(f"Ollama call offline or failed: {e}. Returning deterministic summary.")
+        logger.debug("Local summary model unavailable (%s).", type(e).__name__)
         return deterministic_summary
 
 
@@ -673,7 +673,7 @@ def answer_document_question(
             res = data.get("response", "").strip()
             return res if res else deterministic_answer
     except Exception as e:
-        logger.debug(f"Ollama Q&A offline or failed: {e}. Returning deterministic grounding.")
+        logger.debug("Local question-answering model unavailable (%s).", type(e).__name__)
         return deterministic_answer
 
 
@@ -717,7 +717,7 @@ def export_document_analysis(
             temp_path.write_text(content, encoding="utf-8")
 
         temp_path.replace(export_path)
-        logger.info(f"Saved document export to {export_path}")
+        logger.info("Saved requested local document export.")
         return export_path
     finally:
         if temp_path.exists():

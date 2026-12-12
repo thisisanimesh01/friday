@@ -1,5 +1,24 @@
 # FRIDAY Capabilities
 
+## Phase 7.5 — Final Visual Integration
+
+Interactive visual requests use the existing registered actions. Bounded
+English, Hindi and Hinglish variants can start one Calculator screenshot
+review, select an existing image for local OCR, or request fresh metadata.
+Plural or unclear capture requests receive clarification. Uncertain or
+partial speech cannot confirm a screenshot. Pending visible-code input uses
+local speech recognition or the keyboard. Ordinary authorized Groq STT and
+the approved voice and endpointing settings are preserved.
+
+Detailed visual results remain local. Document and redaction actions keep
+inputs and results out of action logs, conversation history and speech.
+Deterministic masking covers recognized sensitive patterns and explicitly
+labeled values. Desktop follow-ups retain their 60-second expiry and app
+and window verification. Hindi and mixed-language OCR remain unverified
+on the installed host engines. Phase 7 personal acceptance is pending.
+
+[Acceptance runbook](docs/phase7_acceptance.md).
+
 ## Phase 7.4 — Contextual Desktop Follow-up Intelligence
 
 **Automated verification passed. Personal acceptance deferred to Phase 7.5.**

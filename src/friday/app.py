@@ -134,16 +134,9 @@ def is_last_message_query(query: str) -> bool:
     return any(t in query for t in triggers)
 
 def is_unsupported_transcription(text: str, language: str) -> bool:
-    """Return True if a transcript is likely a mis-recognition in an unrelated language.
+    from friday.audio.stt import is_unsupported_transcription as unsupported
 
-    Flags CJK output (e.g. spurious Chinese during English/Hinglish speech) and
-    non-ASCII text whose detected language is outside the supported set
-    (English / Hindi / auto). Roman Hindi is ASCII, so it is never flagged.
-    """
-    detected = (language or "").casefold()
-    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
-    unsupported = detected not in ("", "en", "english", "hi", "hindi", "auto") and not text.isascii()
-    return has_cjk or unsupported
+    return unsupported(text, language)
 
 
 def answer_runtime_state_question(user_input: str) -> str | None:
@@ -755,6 +748,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     mic = None
     mic_detector = None
     stt_engine = None
+    local_capture_stt = None
     tts_engine = None
     # H.5: show the honest "natural Hinglish speech unavailable" note at most
     # once per session (the full Hinglish text reply is always shown).
@@ -981,13 +975,27 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source
+        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source, local_capture_stt
         input_source = "text"
         collector.mark_turn_start()
         stt_result_dict = None
         if not mic_active or mic_detector is None or stt_engine is None:
             sys.stdout.flush()
             return input("admin: ").strip()
+
+        # A pending screenshot code must never enter the online recognizer.
+        local_confirmation = cloud_voice_input and (pending_action or {}).get("type") == "screen_capture"
+        turn_stt = stt_engine
+        if local_confirmation:
+            from friday.audio.stt import WhisperEngine
+
+            input_source = "local_capture_code"
+            if local_capture_stt is None:
+                local_capture_stt = WhisperEngine(language="auto")
+            if not local_capture_stt.is_available():
+                return input("Type yes followed by the on-screen code, or cancel: ").strip()
+            turn_stt = local_capture_stt
+        use_cloud_stt = cloud_voice_input and not local_confirmation
 
         import select
 
@@ -1012,7 +1020,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         stage = "capture"
         try:
             while True:
-                if cloud_voice_input and not stt_engine.is_available():
+                if use_cloud_stt and not turn_stt.is_available():
                     if not waiting_for_stt:
                         print("\n[Cloud transcription unavailable. Type your request to continue.]",
                               flush=True)
@@ -1036,7 +1044,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 lifecycle.transition(AudioState.LISTENING)
                 with lifecycle.capture(mic, audio_callback):
                     while True:
-                        if cloud_voice_input and not stt_engine.is_available():
+                        if use_cloud_stt and not turn_stt.is_available():
                             break
                         if select.select([sys.stdin], [], [], 0)[0]:
                             line = sys.stdin.readline()
@@ -1088,14 +1096,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
-                if cloud_voice_input and not stt_engine.is_available():
+                if use_cloud_stt and not turn_stt.is_available():
                     continue
                 # Stream is closed here (before transcription and while speaking).
                 collector.mark_stage("Speech capture ended")
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 stage = "transcribe"
                 started = time.perf_counter()
-                res = stt_engine.transcribe_pcm16(bytes(speech_buffer),
+                res = turn_stt.transcribe_pcm16(bytes(speech_buffer),
                                                   language_hint=conversation_language)
                 collector.mark_stage("STT completed")
                 _logger.debug("STT completed in %.3fs; input %.2fs; endpoint %s",
@@ -1144,8 +1152,6 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 if mic_detector.endpoint_reason == "limit":
                     recovering = True
                     recovery_silence = 0
-                    if res.text.strip() and not capture_confirmation:
-                        print(f"\n[Incomplete transcription] {sanitize_terminal_text(res.text.strip())}", flush=True)
                     print("[Recording limit reached. Please repeat in shorter parts or type the full request.]", flush=True)
                     continue
                 elif (res.error == "low_confidence" or getattr(res, "needs_clarification", False)) and res.text.strip():
@@ -1160,6 +1166,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         _clarify = "I didn't catch that clearly — could you say it again in English or Hindi?"
                         print(f"\n[{_clarify}]", flush=True)
                         continue
+                    from friday.audio.stt import is_safe_to_execute
+                    from friday.authorization_guard import mentions_action
+
+                    screenshot_request = classify_screenshot_intent(raw_transcript)
+                    needs_capture_score = capture_confirmation or screenshot_request == "review"
+                    uncertain_action = res.confidence is not None and res.confidence < 0.7 and (
+                        needs_capture_score or classify_context_query(raw_transcript)
+                        or classify_ocr_intent(raw_transcript) is not None or mentions_action(raw_transcript)
+                    )
+                    if not is_safe_to_execute(res) or uncertain_action or (needs_capture_score and res.confidence is None):
+                        print("[Please repeat the full request or type it.]", flush=True)
+                        continue
                     # Keep conversation_language as "auto" for multilingual sessions to allow
                     # free language switching. Only update if user explicitly requests a language.
                     # The STT engine handles auto-detection per utterance.
@@ -1172,11 +1190,6 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print(f"{CYAN}admin (voice):{RESET} {shown}", flush=True)
                     lifecycle.transition(AudioState.THINKING)
                     lifecycle.reset_recovery()
-                    from friday.audio.stt import is_safe_to_execute
-
-                    if not is_safe_to_execute(res):
-                        print("[Please repeat the full request or type it.]", flush=True)
-                        continue
                     input_source = "voice"
                     if pending_action is not None or capture_confirmation or ocr_request:
                         return raw_transcript
@@ -1190,7 +1203,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         continue
                     if desktop_read_action(transcribed):
                         return transcribed
-                    if classify_screenshot_intent(raw_transcript):
+                    if screenshot_request:
                         return raw_transcript
                     if classify_screenshot_intent(transcribed):
                         print("[Please repeat the full screenshot request or type it.]", flush=True)
@@ -1211,6 +1224,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 else:
                     # Provide specific guidance based on STT error category
                     error = res.error or "unknown"
+                    if local_confirmation and not res.text.strip() and error != "low_confidence":
+                        return input("Type yes followed by the on-screen code, or cancel: ").strip()
                     if error in ("auth_failed", "rate_limited", "server_error", "bad_request"):
                         msg = f"[STT service error ({error}). Please try again or type your request.]"
                     elif error == "timeout":
@@ -1273,6 +1288,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if user_input.lower().strip() in exit_commands or is_farewell(user_input):
             display_response("Alright, see you later 👋")
             break
+
+        if input_source == "local_capture_code" and pending_action:
+            from friday.macos.router import normalize_screenshot_code, screenshot_approval_suffix
+
+            code = normalize_screenshot_code(screenshot_approval_suffix(user_input) or "")
+            if code == pending_action["code"] and time.monotonic() + 4 < pending_action["expires"]:
+                print("[Bring Calculator back to the foreground within four seconds.]", flush=True)
+                time.sleep(4)
 
         # ── Deterministic Voice Mode Commands ──────────────────────────────
         session = SessionContext(

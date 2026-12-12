@@ -1,5 +1,7 @@
 # Vision Privacy, Redaction & Security Hardening (Milestone 7.5)
 
+> This is a historical design and validation record. The current [Phase 7 runbook](phase7_acceptance.md) defines Calculator-only live capture, verification evidence and pending personal acceptance.
+
 ## 1. Executive Summary & Architecture Overview
 
 Milestone 7.5 represents the comprehensive security audit, privacy isolation hardening, sensitive data redaction engine, and real-world validation suite for **Phase 7: Vision & Screen Awareness**.

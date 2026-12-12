@@ -52,6 +52,13 @@ RE_API_KEYS = [
     re.compile(r"\b(ey[a-zA-Z0-9_-]{10,}\.ey[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,})\b"),
 ]
 
+RE_LABELED_VALUES = re.compile(
+    r"(?i)\b(?P<label>password|passphrase|pin|account(?:[ _-](?:id|number))?"
+    r"|private[ _-](?:file|filename))(?P<separator>[ \t]*[:=][ \t]*)"
+    r"(?P<value>\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s,;]+)"
+)
+
+
 RE_PRIVATE_KEYS = [
     # PEM block headers
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
@@ -157,6 +164,7 @@ class SensitiveDataRedactor:
             "email": 0,
             "phone_number": 0,
             "url_credential": 0,
+            "labeled_value": 0,
         }
 
         # 1. Private Keys (Multi-line PEM blocks)
@@ -224,6 +232,13 @@ class SensitiveDataRedactor:
             if matches:
                 counts["sensitive_title"] += len(matches)
                 redacted = pattern.sub(self._get_replacement("sensitive_title", "Chat"), redacted)
+
+        # 9. Explicitly labeled values that lack a recognizable token shape.
+        def mask_labeled(match: re.Match) -> str:
+            value = match["value"]
+            return match["label"] + match["separator"] + self._get_replacement("labeled_value", value)
+
+        redacted, counts["labeled_value"] = RE_LABELED_VALUES.subn(mask_labeled, redacted)
 
         total_redacted = sum(counts.values())
         return RedactionResult(
