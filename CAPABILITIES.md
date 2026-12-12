@@ -1,5 +1,21 @@
 # FRIDAY Capabilities
 
+## Phase 7.5.1 — Desktop, Capture and OCR Corrections
+
+Desktop speech acknowledges the specific query without disclosing observed
+values. Related read-only display queries preserve the session reference.
+Follow-ups still verify identity and obtain fresh observations, and ambiguous
+references receive a local clarification.
+
+Interactive capture validates the visible code for either input method.
+Cloud voice sessions try an installed local Whisper model for spoken
+confirmation and offer the keyboard if local recognition is unavailable.
+Confirmation and immediate replay audio stay local during the review window.
+The Calculator OCR selector checks the display region and flags uncertain
+text. Tesseract can use explicitly installed project-local Hindi traineddata.
+
+[Phase 7.5.1 retest](docs/phase7_acceptance.md).
+
 ## Phase 7.5 — Final Visual Integration
 
 Interactive visual requests use the existing registered actions. Bounded

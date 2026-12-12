@@ -1,5 +1,125 @@
 # Phase 7 supervised personal acceptance
 
+## Phase 7.5.1 focused retest
+
+Run from the FRIDAY checkout with the existing approved Groq and Simran
+configuration. Keep Calculator and an empty TextEdit window available. Use
+only a disposable Calculator value and start with Calculator focused.
+
+```sh
+FRIDAY_LANGUAGE_MODE=multilingual TESSDATA_PREFIX="$PWD/models/tessdata" \
+  .venv/bin/python main.py --voice-input --speak --mode online --no-memory --diagnostics
+```
+
+Omit `TESSDATA_PREFIX` if the optional project-local pack is absent.
+
+1. Ask “Which application am I using?”, “Show me current display information”,
+   “Is it fullscreen?” and “Which display is it on?” Check that the terminal
+   gives the relevant values and the spoken acknowledgments vary by question.
+   Ask “What about it?” and expect a clarification. Switch to the blank window
+   and confirm that a follow-up cannot reuse the Calculator identity.
+2. Enter a synthetic value in Calculator. Request one screenshot, then say
+   “yes” followed by the eight visible digits in English. Keep Calculator
+   focused. If FRIDAY prompts for keyboard input, type `yes` and the full
+   code and return focus during the four-second prompt. Expect one new file
+   and no spoken code. Request a separate review and cancel it to verify
+   that cancellation creates no file.
+3. Ask “Read text from the Calculator screenshot.” Compare the local result
+   with the known display. Record uncertainty as such if FRIDAY flags it.
+4. Ask “Why is the sky blue?”, “बारिश कैसे बनती है?” and “Rainbow kaise
+   banta hai?” Then say “Where is…” and pause. Expect three relevant answers,
+   a clarification for the fragment, and no extra actions.
+5. Repeat a harmless conversational prompt three times. Note the first turn
+   separately from the warm turns. Record endpoint silence, STT processing,
+   first text and first audio from diagnostics where present. For
+   post-transcript latency, subtract the cumulative `STT completed` stage
+   from first audio. Mark overlapping or unavailable measurements as such.
+   Confirm that spoken output excludes desktop values, OCR text and codes
+   and that only the intended PNG was created.
+
+Standalone language and device-free pipeline measurements are available locally.
+
+```sh
+TESSDATA_PREFIX="$PWD/models/tessdata" .venv/bin/python main.py --ocr-status
+TESSDATA_PREFIX="$PWD/models/tessdata" .venv/bin/python main.py --benchmark-ocr --ocr-engine tesseract
+PYTHON_DOTENV_DISABLED=1 FRIDAY_MEMORY_ENABLED=false .venv/bin/python scripts/benchmark_phase751.py
+```
+
+The Hindi pack is the Apache-2.0 `tessdata_fast` 4.1.0 version
+at commit `65727574dfcd264acbb0c3e07860e4e9e9b22185`.
+The expected SHA-256 is
+`4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825`.
+The ignored installation directory `models/tessdata/` contains
+`hin.traineddata` and the existing compatible `eng.traineddata`.
+[Upstream asset](https://github.com/tesseract-ocr/tessdata_fast/blob/65727574dfcd264acbb0c3e07860e4e9e9b22185/hin.traineddata) ·
+[Apache-2.0 license](https://github.com/tesseract-ocr/tessdata_fast/blob/65727574dfcd264acbb0c3e07860e4e9e9b22185/LICENSE)
+
+Detailed private speech needs separate listening approval. To audition the
+installed Libra Nina local voice, use the existing supervised audition
+utility. Select Libra Nina, toggle playback with `p`, and try “You're
+currently using Calculator, Boss”, “No, the window isn't fullscreen” and
+“It's on your primary display.” Use only these synthetic samples.
+
+```sh
+.venv/bin/python scripts/phase_4_3_audition_cli.py --play
+```
+
+## Phase 7.5.1 measured corrections
+
+The original desktop response used one static generic acknowledgment. The
+display-layout route explicitly closed the session's identity channel. The
+correction uses static, intent-specific speech and keeps the identity channel
+for related reads. An ambiguous question asks for a detail without observing
+the desktop or invoking a model.
+
+Confirmation had been using package presence as a model availability check
+and the conversation language for digit decoding. The cloud voice path now
+requires a locally loadable model that supplies measured recognition metadata.
+It uses English for the pending code and switches to keyboard input if the
+local path is unavailable. The existing capture grant still checks scope,
+identity, expiry and single use. A replay during the original review lifetime
+stays on the device. Actual local digit recognition and perceived voice
+quality require the supervised retest.
+
+On an Apple M1 with 8 GiB, the same synthetic voice fixtures produced these
+median and p95 timings in milliseconds. The warmed benchmark processed 120
+turns with simulated providers and devices. The local-action row includes
+registry dispatch and synthetic observation.
+
+| Stage | Baseline median / p95 | Candidate median / p95 |
+| --- | ---: | ---: |
+| Endpoint trailing silence, audio timeline | 1520 / 1520 | 1520 / 1520 |
+| STT stub completion | 0.0029 / 0.0123 | 0.0024 / 0.0058 |
+| Desktop intent classification | 0.0424 / 0.2563 | 0.0311 / 0.0885 |
+| Local action with simulated adapter | 0.0379 / 0.1174 | 0.0345 / 0.0689 |
+| LLM stub to first token | 0.0002 / 0.0005 | 0.0002 / 0.0005 |
+| TTS stub to first PCM | 0.0002 / 0.0007 | 0.0002 / 0.0004 |
+| Final transcript to first PCM | 0.2689 / 2.7383 | 0.2513 / 1.9723 |
+| Metadata turn, post-STT to first PCM | 0.2359 / 1.0213 | 0.2267 / 0.5420 |
+| Warm total compute per turn | 4.1916 / 18.7878 | 3.9664 / 7.4180 |
+
+The first import and turn took 934.3 ms and 779.1 ms in this pair. Cold
+times varied across runs. Peak RSS was 100.8 and 92.5 MiB. Mean process
+CPU was 38.5% and 79.0% with a peak per-turn reading of about one logical
+core in both runs. Short sampling windows and concurrent host activity
+limit resource comparisons. PCM was never played. Actual provider latency,
+audible response latency and live capture latency remain unmeasured.
+The existing endpoint settings and authorized cloud streaming paths are used.
+
+The matched, network-denied Tesseract runs used the same generated images
+and installed language data. Median end-to-end OCR latency across 12 valid
+fixtures was 127.7 ms before and 112.3 ms after. Calculator output improved
+from two exact displays out of three to three out of three. The baseline
+miss included keypad artifacts. The candidate uses sparse recognition and a
+bounded display region, and labels uncertain output. The actual display
+contents from the reported personal test are unknown. English, Devanagari
+and mixed fixtures each had zero character and word errors on Tesseract.
+The small English fixture still had 5.88% character and 33.33% word error.
+The invalid PNG was rejected. Apple Vision advertised English and Hindi,
+but its network-denied processing did not yield verified text on the test host.
+
+## Original Phase 7.5 release evidence
+
 Personal acceptance is pending. The automated voice and capture tests used
 synthetic audio, windows and PNGs. The OCR benchmark used installed local
 engines with generated images and network access denied. This procedure is
