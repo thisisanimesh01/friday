@@ -23,6 +23,9 @@ CASES = (
     ("small", "Cabin lights off.", ["en-US"], 13, 0.0, False),
     ("low_contrast", "Silver thread on white paper", ["en-US"], 26, 0.8, False),
     ("blur", "Blue kettle on the shelf", ["en-US"], 26, 0.0, True),
+    ("calculator", "902147.58", ["en-US"], 39, 0.0, False),
+    ("calculator_negative", "-0.407", ["en-US"], 31, 0.0, False),
+    ("calculator_dim", "75106.32", ["en-US"], 24, 0.55, True),
     ("empty", "", ["en-US"], 32, 0.0, False),
 )
 
@@ -47,12 +50,16 @@ def run_evaluation(preferred_engine: str = "auto") -> int:
     with TemporaryDirectory(prefix="friday-ocr-evaluation-") as temp:
         try:
             for name, expected, languages, size, ink, blur in CASES:
+                calculator = name.startswith("calculator")
                 image = create_synthetic_ground_truth_image(
                     expected, name + ".png", font_size=size, font_name="Arial Unicode MS",
-                    width=950, height=220, directory=Path(temp), ink=ink, blur=blur,
+                    width=360 if calculator else 950, height=420 if calculator else 220,
+                    directory=Path(temp), ink=ink, blur=blur, calculator=calculator,
                 )
                 try:
-                    result = _extract_pixels(image.read_bytes(), languages, preferred_engine, "general")
+                    result = _extract_pixels(
+                        image.read_bytes(), languages, preferred_engine, "calculator" if calculator else "general",
+                    )
                 except OCRLanguageError:
                     print(json.dumps({"case": name, "status": "unsupported_language"}))
                     continue

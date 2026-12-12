@@ -116,8 +116,12 @@ request.recognitionLevel = .accurate
 var languageCorrection = true
 if CommandLine.arguments.count > 3 {
     let modeArg = CommandLine.arguments[3].lowercased()
-    if modeArg == "code" || modeArg == "raw" || modeArg == "false" {
+    if modeArg == "code" || modeArg == "raw" || modeArg == "false" || modeArg == "calculator" {
         languageCorrection = false
+    }
+    if modeArg == "calculator" {
+        // Focus on the display above the keypad. Vision uses a bottom-left origin.
+        request.regionOfInterest = CGRect(x: 0, y: 0.64, width: 1, height: 0.36)
     }
 }
 request.usesLanguageCorrection = languageCorrection
