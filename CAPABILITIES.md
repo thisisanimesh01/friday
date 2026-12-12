@@ -1,6 +1,10 @@
 # FRIDAY Capabilities
 
-## Phase 7.4 — Contextual Desktop Follow-up Intelligence (candidate)
+## Phase 7.4 — Contextual Desktop Follow-up Intelligence
+
+**Automated verification passed. Personal acceptance deferred to Phase 7.5.**
+Milestone publication uses isolated automated verification and exact-head CI
+gates. Supervised personal testing is mandatory at phase end.
 
 In a single typed or voice session, an explicit foreground app or focused
 window question can establish a reference for a later size, fullscreen,

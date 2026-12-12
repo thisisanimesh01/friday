@@ -1,8 +1,23 @@
 # FRIDAY Roadmap
 
+## Permanent milestone release workflow
+
+Publish each milestone through one dedicated issue, branch and linked PR.
+Use meaningful atomic commits, a full isolated regression, staged and
+outgoing privacy and security audits, and all ten mandatory CI checks on
+the exact final PR head. Merge with the exact-head guard. Verify all ten
+post-merge main checks, issue closure and the roadmap release record.
+
+Supervised personal acceptance is mandatory at phase end. Consolidate minor
+and major functional corrections during phase-end acceptance. Resolve known
+security-critical defects, unsafe behavior, data leakage and mandatory CI
+failures before milestone publication. Record only personal tests actually
+performed.
+
 ## Phase 7.4 — Contextual Desktop Follow-up Intelligence
 
-Issue #262 tracks the candidate and supervised personal acceptance. An
+Issue #262 and PR #263 track this milestone. **Automated verification
+passed. Personal acceptance deferred to Phase 7.5.** An
 explicit foreground app or focused-window request can establish a short-lived
 reference inside one session. Supported follow-ups request fresh metadata
 and verify identity before answering. Missing, expired, changed and ambiguous
@@ -10,12 +25,15 @@ references get local clarification. Detailed responses stay in the terminal.
 Display association still requires a unique largest overlap.
 
 The [supervised acceptance procedure](docs/desktop_context.md#phase-74-supervised-acceptance)
-covers typed and voice follow-ups in Calculator and blank TextEdit. Automated
-voice and multi-display checks use synthetic inputs. Personal acceptance is
-pending.
+covers typed and voice follow-ups in Calculator and blank TextEdit, including
+fresh size, state and display results, app changes, ambiguous references and
+the absence of screenshot acquisition or unintended system changes. Voice and
+multi-display cases were verified with synthetic inputs. Live multi-display
+behavior remains unverified. Synthetic display ambiguity is sufficient when a
+second monitor is unavailable.
 
 Hindi OCR, speech recognition and broader conversational routing remain
-assigned to Phase 7.5.
+assigned to Phase 7.5. Release completion follows successful post-merge main CI.
 
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 

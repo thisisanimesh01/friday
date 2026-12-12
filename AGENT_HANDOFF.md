@@ -1,10 +1,38 @@
 # FRIDAY Agent Handoff
 
+## Permanent milestone release workflow
+
+Publish each milestone through one dedicated issue, branch and linked PR.
+Use meaningful atomic commits, a full isolated regression, staged and
+outgoing privacy and security audits, and all ten mandatory CI checks on
+the exact final PR head. Merge with the exact-head guard. Verify all ten
+post-merge main checks, issue closure and the roadmap release record.
+
+Supervised personal acceptance is mandatory at phase end. Consolidate minor
+and major functional corrections during phase-end acceptance. Resolve known
+security-critical defects, unsafe behavior, data leakage and mandatory CI
+failures before milestone publication. Record only personal tests actually
+performed.
+
 ## Phase 7.4 — Contextual Desktop Follow-up Intelligence
 
-Issue #262 tracks the candidate. Keep its PR in draft pending explicit
-supervised acceptance. Use the [desktop context runbook](docs/desktop_context.md)
-for the exact typed and voice commands.
+Issue #262 and PR #263 track this milestone. **Automated verification
+passed. Personal acceptance deferred to Phase 7.5.** Use the
+[desktop context runbook](docs/desktop_context.md) for phase-end typed and
+voice checks. Hindi OCR, speech recognition and broader conversational
+routing remain assigned to Phase 7.5.
+
+Candidate `2a93e4ecc4f2059488b7d33eba5fd5ae5e72b735` collected 3,427
+tests, with 3,385 passed and 42 skipped. There were zero failures,
+deselections or errors. The focused run passed 226/226. GitHub coverage
+was 71.31% line and 60.67% branch. All ten candidate checks passed.
+
+The earlier isolated macOS Python 3.11 run collected 3,425 tests before two
+final display cases were added, with 3,423 passed and two skipped. The
+project environment supplied optional Libra synthesis assets and dependencies
+that clean GitHub CI omitted. GitHub skipped 39 Libra cases and one WAV
+case requiring optional soundfile. Both runs skipped two tests requiring a
+live local Ollama service. The existing skip predicates apply.
 
 The existing ActionRegistry and multilingual desktop query classifier route
 follow-ups to the same Swift observer. The interactive runtime owns a session
