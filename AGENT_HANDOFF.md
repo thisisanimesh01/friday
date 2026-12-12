@@ -1,5 +1,29 @@
 # FRIDAY Agent Handoff
 
+## Phase 7.4 — Contextual Desktop Follow-up Intelligence
+
+Issue #262 tracks the candidate. Keep its PR in draft pending explicit
+supervised acceptance. Use the [desktop context runbook](docs/desktop_context.md)
+for the exact typed and voice commands.
+
+The existing ActionRegistry and multilingual desktop query classifier route
+follow-ups to the same Swift observer. The interactive runtime owns a session
+channel. The helper reads metadata only on request and retains just the
+verified app launch identity and focused Accessibility handle. It drops the
+reference on verification failure and exits after an idle minute. Python
+checks the response nonce, scope, ownership, shape and geometry. The shared
+core keeps desktop results out of model requests, speech and history, except
+for a fixed generic speech acknowledgment. The legacy 7.1 capture inspection
+uses its separate invocation. One-shot Phase 7.3 queries retain their scope.
+
+The audit found legacy visual document actions, local extraction and optional
+local-model summaries in the existing registry and document module. Those
+paths retain their own document permissions and PrivacyGuard checks. The
+follow-up route uses desktop metadata only and invokes neither those paths
+nor Phase 7.2 OCR. It reuses the Phase 2 core and Phase 6 registry with a
+session-owned reference. Phase 3 memory and multilingual recall stay outside
+desktop reference resolution.
+
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 
 Issue #260 and PR #261 track the milestone. The user explicitly approved
@@ -23,9 +47,9 @@ The 7.1 Calculator capture preflight uses its existing separate invocation
 and binary. Automated verification uses simulated adapters under isolation.
 See the [desktop context runbook](docs/desktop_context.md).
 
-Release completion requires successful post-merge main CI. Phase 7.4 is
-proposed only. Hindi OCR, speech recognition and conversational routing
-remain assigned to Phase 7.5.
+Phase 7.3 was released after all ten main CI checks passed. Hindi OCR,
+speech recognition and broader conversational routing remain assigned to
+Phase 7.5.
 
 ## Phase 7.2 — Local OCR and Text Extraction
 

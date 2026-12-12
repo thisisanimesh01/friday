@@ -1,25 +1,31 @@
 # FRIDAY Roadmap
 
+## Phase 7.4 — Contextual Desktop Follow-up Intelligence
+
+Issue #262 tracks the candidate and supervised personal acceptance. An
+explicit foreground app or focused-window request can establish a short-lived
+reference inside one session. Supported follow-ups request fresh metadata
+and verify identity before answering. Missing, expired, changed and ambiguous
+references get local clarification. Detailed responses stay in the terminal.
+Display association still requires a unique largest overlap.
+
+The [supervised acceptance procedure](docs/desktop_context.md#phase-74-supervised-acceptance)
+covers typed and voice follow-ups in Calculator and blank TextEdit. Automated
+voice and multi-display checks use synthetic inputs. Personal acceptance is
+pending.
+
+Hindi OCR, speech recognition and broader conversational routing remain
+assigned to Phase 7.5.
+
 ## Phase 7.3 — Privacy-Safe Desktop Context Intelligence
 
 Issue #260 and PR #261 track this milestone. Supervised acceptance is
-**APPROVED — 8/8**. Release completion requires successful post-merge main CI.
+**APPROVED — 8/8**. Released after all ten checks passed on the main merge commit.
 
 FRIDAY answers on-demand questions about the foreground app, focused window,
 display layout and window-to-display association. Detailed metadata stays
 local. Focused-window queries require macOS Accessibility permission.
 See the [desktop context runbook](docs/desktop_context.md).
-
-### Phase 7.4 proposal
-
-Evaluate an explicit, read-only follow-up flow for desktop context. Scope
-the work around fresh observations for each request, clear responses when
-context is unavailable, and supervised verification of voice requests and
-ambiguous display associations. Detailed results stay local and the existing
-capture and OCR authorization boundaries apply. Implementation is pending.
-
-Hindi OCR, speech recognition and conversational routing remain deferred to
-Phase 7.5.
 
 ## Phase 7.2 — Local OCR and Text Extraction
 
