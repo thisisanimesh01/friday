@@ -1665,8 +1665,8 @@ def format_action_result(action_result: ActionResult) -> str:
         return (
             f"OCR Engine Status: {data.get('status').upper()}\n"
             f"  • Active Backend: {data.get('primary_engine')}\n"
-            f"  • Hindi Supported: {data.get('hindi_supported')}\n"
-            f"  • English Supported: {data.get('english_supported')}\n"
+            f"  • Hindi Advertised: {data.get('hindi_supported')}\n"
+            f"  • English Advertised: {data.get('english_supported')}\n"
             f"  • Offline Confinement: {data.get('offline_only')}"
         )
 

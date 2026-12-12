@@ -183,3 +183,10 @@ def test_dry_run_and_logging_keep_filenames_private(workspace, adapters, monkeyp
     preview = default_registry.execute("extract_text", image_path="images/sample.png", dry_run=True)
     assert "sample.png" not in format_action_result(preview)
     assert len(adapters[0]) == 1
+
+
+def test_cli_explicit_image_with_optional_arguments_omitted(workspace, adapters, capsys):
+    from friday.cli import main
+
+    assert main(["--ocr-image", "images/sample.png"]) == 0
+    assert "Cabin 42" in capsys.readouterr().out

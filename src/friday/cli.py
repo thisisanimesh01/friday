@@ -1392,16 +1392,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.macos.registry import default_registry
         from friday.macos.router import format_action_result
 
-        langs = [lang.strip() for lang in args.ocr_languages.split(",") if lang.strip()] if args.ocr_languages else None
+        options = {}
+        if args.ocr_languages:
+            options["languages"] = [lang.strip() for lang in args.ocr_languages.split(",")]
+        if args.ocr_export:
+            options["export_format"] = args.ocr_export
         res = default_registry.execute(
             name="extract_text",
             dry_run=args.dry_run,
             confirmed=args.yes,
             image_path=args.ocr_image,
-            languages=langs,
             preferred_engine=args.ocr_engine,
-            export_format=args.ocr_export,
             is_private_session=args.private or os.environ.get("FRIDAY_MODE") == "private",
+            **options,
         )
         print(format_action_result(res))
         return 0 if res.success else 1
