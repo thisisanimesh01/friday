@@ -2,51 +2,45 @@
 
 ## Phase 7.1 — On-Demand Screen Capture and Privacy Foundation
 
-Issue #256 follows the merged legacy PR #71 and closed issue #70. Phase 6 is
-released at 7/7. Phase 7.1 is pending supervised acceptance. The candidate
-reuses the existing registry, capture adapter, desktop metadata helper and
-workspace storage. It checks Screen Recording permission without acquiring
-pixels, binds one approval to a specific active Calculator window, and
-rechecks identity and privacy before and after capture. Full-screen, region
-and arbitrary application captures are unavailable. The app does not launch
-Calculator or request OS permissions.
+Issue #256 and PR #257 track this milestone. Phase 6 was released at 7/7.
+The supervised acceptance decision for Phase 7.1 is **APPROVED WITH KNOWN
+LIMITATIONS**. Release completion requires successful post-merge main CI.
 
-The attended window capture needs the existing Swift helper built in its
-capture-inspection mode. The mode skips the helper's AppleScript fallback.
-Screenshot PNGs are published without overwriting and with metadata stripped.
-Results and filenames are kept out of history, memory and cloud speech.
-No external upload is part of this action. Visual reasoning, OCR changes,
-and further Phase 7 milestones remain outside this release.
+Supervised acceptance verified zero-write simulation, passive Screen Recording
+permission, Calculator eligibility, live CLI capture, and live English voice
+capture. The final terminal result confirmed that an English screenshot request
+completed after spoken authorization and saved a valid PNG inside the authorized
+workspace. The user reported that cancellation and multiple-capture protection
+worked, the confirmation code was excluded from speech, and no unexpected
+screenshot artifacts appeared during final acceptance.
 
-Initial supervised simulation, passive permission and helper compilation
-passed. Live Calculator capture and English voice capture were refused at
-window review, and mixed-script Hinglish missed the capture route. The
-correction makes simulation zero-write, adds a metadata-only eligibility
-diagnostic, validates the native PNG pixel stream before publication, and
-routes explicit mixed-script requests through the existing confirmation.
-A legacy simulation path could publish blue fixtures. A historical test
-used the workspace selected by HOME, so it could publish there if run
-outside the isolated runner. The origin of the reported files is unconfirmed.
-Rebuild the helper and use the metadata-only diagnostic before the live retest.
-The supervised retest confirmed zero-write simulation, active permission,
-helper compilation, foreground rejection and eligibility, one valid CLI
-screenshot in the workspace, and recognition of the English voice request.
-The shorter spoken confirmation was rejected by the previous exact grammar.
-The correction accepts an explicit yes plus the current code, keeps the code
-on screen, and reports invalid, expired, and missing authorization separately.
-The subsequent live voice report found intermittent eligibility refusals.
-CLI and voice share the capture review and the same passive helper. The voice
-loop closes microphone input before review and starts playback after review.
-The specific live refusal remains unknown. The correction displays safe
-reason codes at review and at each recheck. The helper checks foreground
-identity around the Quartz snapshot and echoes a fresh request nonce to
-reject stale responses. Rebuild the helper for this candidate. A refusal
-requires a fresh user request before any capture can be authorized.
-Screenshot routing now classifies bounded multilingual intent before
-conversation or transcript repair. It recognizes supported address and
-spelling variants, asks for one capture when the count is ambiguous, and
-explains unsupported targets locally. A recognized request still only opens
-a review. Live multilingual voice acceptance and personal approval are pending.
+Live capture remains Calculator-only. Each screenshot requires a fresh,
+single-use authorization bound to the reviewed window and its visible
+confirmation code. The capture path rechecks window identity and privacy before
+and after capture, validates the PNG, strips metadata, and writes exclusively to
+secure local workspace storage. Screen Recording permission is checked passively.
+Simulation performs no writes. The approved voice and microphone configuration,
+released Phase 6 capabilities, and permanent protected-directory restrictions
+remain in force. Automated verification uses simulated adapters and isolated
+state.
+
+The release accepts English live voice capture. Hindi and Hinglish recognition
+remain incomplete. Defer the following work to Phase 7.5 integration and
+acceptance, subject to the authoritative roadmap.
+
+- Hindi screenshot spelling and word-separation variations.
+- Speech recognition transcription inaccuracies.
+- Incorrect conversational fallback for unmatched action requests.
+- Irrelevant or fabricated conversational responses to unclear speech.
+- Further multilingual intent generalization.
+
+### Proposed Phase 7.2 — Local OCR and Text Extraction
+
+Review the legacy local OCR implementation against the current capture and
+privacy boundaries. Validate offline, on-demand text extraction from authorized
+inputs, including English and Devanagari accuracy, bounding boxes, and synthetic
+privacy regressions. Track the milestone in a dedicated issue, branch and pull
+request before implementation.
 
 
 ## Phase 6.7 — Final Desktop Integration, Usability and Acceptance
