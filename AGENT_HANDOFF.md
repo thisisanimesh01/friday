@@ -22,6 +22,24 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.2 — Deterministic Reasoning
+
+[Issue #274](https://github.com/thisisanimesh01/friday/issues/274) tracks this
+extension. The shared Reasoner uses the existing SafeCalculator AST for
+bounded rational arithmetic, the existing unit table for compatible
+conversions, and the local clock, calendar and IANA zone database for time
+questions. The production core passes calculation context separately from
+chat history. The context contains only a verified value, an original amount
+when available, and a monotonic deadline. Calculated replies use ephemeral
+state and are excluded from conversation persistence.
+
+Test oracle cases cover malformed and oversized arithmetic, zero division,
+negative values, fractions, rounded roots, date boundaries, DST, decimal and
+binary units, fresh-rate requirements, multilingual parsing, action guards and
+follow-up expiry. The fixture benchmark uses synthetic PCM and stubbed
+providers. Local live providers and audio remain for supervised Phase 8
+acceptance. Milestone 8.3 remains outside this change.
+
 ## Phase 8.1 — Factual Verification Foundation
 
 [Issue #272](https://github.com/thisisanimesh01/friday/issues/272) tracks the
