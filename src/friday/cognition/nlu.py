@@ -84,6 +84,13 @@ _SYS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 
 # Allow generic component questions before the legacy broad CPU/RAM patterns.
 # Keep device ownership, current metrics and imperative requests outside this exception.
+_MULTILINGUAL_EDUCATIONAL = re.compile(
+    r"(?:types|kinds|examples|principles|basics) of .{2,160} (?:batao|samjhao|बताओ|समझाओ|बताइए)"
+    r"|.{2,160} (?:के|की) (?:प्रकार|उदाहरण|सिद्धांत|विशेषताएँ) (?:बताओ|समझाओ|बताइए)"
+    r"|.{2,160} (?:ke|ki) (?:types|examples|principles) (?:batao|samjhao)",
+    re.IGNORECASE,
+)
+
 _COMPONENT = r"(?:cpu|gpu|ram|processor)"
 _COMPONENT_LIST = rf"{_COMPONENT}(?:\s*(?:,|/|and\b|or\b|aur\b|और|या)\s*{_COMPONENT})*"
 _COMPONENT_EDUCATIONAL = re.compile(
@@ -235,7 +242,11 @@ class NaturalLanguageInterpreter:
                               provenance="deterministic", confidence=0.95)
 
         # Educational / how-to (never an action).
-        if _EDUCATIONAL_RE.search(normalized) or _COMPONENT_EDUCATIONAL.fullmatch(normalized.rstrip("?.!। ")):
+        if (
+            _EDUCATIONAL_RE.search(normalized)
+            or _COMPONENT_EDUCATIONAL.fullmatch(normalized.rstrip("?.!। "))
+            or _MULTILINGUAL_EDUCATIONAL.fullmatch(normalized.rstrip("?.!। "))
+        ):
             return self._make(original, normalized, IntentCategory.EDUCATIONAL_FACTUAL,
                               provenance="semantic", confidence=0.8)
 

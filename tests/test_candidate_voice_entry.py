@@ -279,7 +279,7 @@ def test_unavailable_local_recognizer_offers_exact_keyboard_confirmation(tmp_pat
 def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
     root = Path(__file__).resolve().parents[1]
     script = [
-        "Fridai, Calculator की ek screen-shot कैप्चर करो।",
+        "फ्राईडे, टेक वन स्क्रिन – शाट।",
         {"text": "yes 00000000", "confidence": 0.9, "bad_code": True},
         None,
         {"text": "yes", "confidence": 0.97, "replay_code": True},
@@ -293,6 +293,7 @@ def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
         "Where is",
         "Take one screenshot",
         "cancel",
+        "What about it?",
     ]
     env = {
         **os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(root / "src"),
@@ -311,7 +312,9 @@ def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
     assert "Fullscreen state is no" in output and "320 × 200 points" in output
     assert "focused window is on display 1" in output
     assert "foreground app or focused window changed" in output
-    assert output.count("Please repeat the full request or type it.") == 2
+    assert output.count("Please repeat the full request or type it.") == 1
+    assert "PLAYED Which desktop detail do you mean?" in output
+    assert "Error executing macOS action" not in output
     assert "I cancelled the screenshot request" in output
     assert "Rainbows" not in output
     played = [line for line in output.splitlines() if line.startswith("PLAYED")]

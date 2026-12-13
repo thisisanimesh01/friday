@@ -1042,6 +1042,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             except queue.Full:
                 overflowed.set()
 
+        last_retry_notice = None
+
+        def show_retry(message: str) -> None:
+            nonlocal last_retry_notice
+            if message != last_retry_notice:
+                print(f"\n[{message}]", flush=True)
+                last_retry_notice = message
+
         stage = "capture"
         try:
             while True:
@@ -1194,7 +1202,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     continue
                 elif (res.error == "low_confidence" or getattr(res, "needs_clarification", False)) and res.text.strip():
                     _repeat = "I'm not sure I heard that clearly — could you repeat it in English or Hindi?"
-                    print(f"\n[{_repeat}]", flush=True)
+                    show_retry(_repeat)
                     continue
                 elif not res.error and res.text.strip() and not getattr(res, "needs_clarification", False):
                     transcribed = res.text.strip()
@@ -1202,7 +1210,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         if stt_result_dict is not None:
                             stt_result_dict["error"] = "unsupported_transcript"
                         _clarify = "I didn't catch that clearly — could you say it again in English or Hindi?"
-                        print(f"\n[{_clarify}]", flush=True)
+                        show_retry(_clarify)
                         continue
                     from friday.audio.stt import is_safe_to_execute
                     from friday.authorization_guard import mentions_action
@@ -1217,7 +1225,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if not is_safe_to_execute(res) or uncertain_action or (needs_capture_score and res.confidence is None):
                         if local_confirmation and res.confidence is None:
                             return keyboard_confirmation()
-                        print("[Please repeat the full request or type it.]", flush=True)
+                        show_retry("Please repeat the full request or type it.")
                         continue
                     # Keep conversation_language as "auto" for multilingual sessions to allow
                     # free language switching. Only update if user explicitly requests a language.
@@ -1269,18 +1277,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if local_confirmation:
                         return keyboard_confirmation()
                     if error in ("auth_failed", "rate_limited", "server_error", "bad_request"):
-                        msg = f"[STT service error ({error}). Please try again or type your request.]"
+                        msg = f"STT service error ({error}). Please try again or type your request."
                     elif error == "timeout":
-                        msg = "[STT request timed out. Please try again or type your request.]"
+                        msg = "STT request timed out. Please try again or type your request."
                     elif error == "connection_failed":
-                        msg = "[STT connection failed. Check internet and try again, or type your request.]"
+                        msg = "STT connection failed. Check internet and try again, or type your request."
                     elif error in ("network_error", "transcription_failed"):
-                        msg = "[STT network error. Please try again or type your request.]"
+                        msg = "STT network error. Please try again or type your request."
                     elif error == "low_confidence":
-                        msg = "[Speech recognized with low confidence. Please repeat more clearly.]"
+                        msg = "Speech recognized with low confidence. Please repeat more clearly."
                     else:
-                        msg = "[I couldn't transcribe that clearly. Please repeat or type it.]"
-                    print(f"\n{msg}", flush=True)
+                        msg = "I couldn't transcribe that clearly. Please repeat or type it."
+                    show_retry(msg)
                     continue
         except (KeyboardInterrupt, EOFError):
             raise

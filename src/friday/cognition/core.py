@@ -421,7 +421,10 @@ class CognitiveCore:
                     "associated": "I’ve shown which display the window is on.",
                     "displays": "Your display layout is in the terminal.",
                 }.get(detail, "I’ve put the desktop details in the terminal.")
-            return respond(_app.format_action_result(result))
+            answer = _app.format_action_result(result)
+            if context_query[1] == "ambiguous_reference":
+                effects.public_speech = answer
+            return respond(answer)
 
         if ocr_selection is not None:
             result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
@@ -597,6 +600,9 @@ class CognitiveCore:
             reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
                 return respond(reasoning.answer)
+
+        if interpretation_category == IntentCategory.EDUCATIONAL_FACTUAL:
+            return request_model(self._model_request(user_input, history))
 
         if starts_new_topic(user_input):
             effects.clear_history = True

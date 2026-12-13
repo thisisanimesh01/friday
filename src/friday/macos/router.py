@@ -884,12 +884,23 @@ def _visual_phrase(text: str) -> str:
 
 
 _SCREENSHOT_NOUN = re.compile(
-    r"(?<!\S)(?:screen[ -]?shot(?P<plural>s)?|स्क्र[ीि]न[ -]*श[ॉोा]ट(?P<hindi_plural>्स|स|ों)?)(?!\S)"
+    r"(?<!\S)(?:screen(?:[ ‐‑–-]+)?shot(?P<plural>s)?|(?:स्?क्र|सकर)[ीि]न[ ‐‑–-]*श[ॉोाू]ट(?P<hindi_plural>्स|स|ों)?)(?!\S)"
 )
 _SCREENSHOT_POLITE = re.compile(r"^(?:(?:please|kindly) |(?:can|could|would) you ){1,2}| (?:please|कृपया)$")
+_SCREENSHOT_TRANSCRIBED_PREFIX = re.compile(
+    r"^(?:(?:प्ली[ज़ज]+|प्ल[ीि]ज) )?"
+    r"(?P<verb>टेक|कैप्चर|केप्चर|स्नैप|ग्रैब|सेव|गेट)"
+    r"(?: (?P<count>अ|ए|वन|एक|टू|थ्री))?(?= screenshots?(?: |$))"
+)
+_SCREENSHOT_VERBS = {
+    "टेक": "take", "कैप्चर": "capture", "केप्चर": "capture", "स्नैप": "snap",
+    "ग्रैब": "grab", "सेव": "save", "गेट": "get",
+}
+_SCREENSHOT_COUNTS = {"अ": "a", "ए": "a", "वन": "one", "एक": "one", "टू": "two", "थ्री": "three"}
+
 _SCREENSHOT_ENGLISH = re.compile(
     r"(?:take|capture|get|snap|grab|save) (?:(?P<count>a|one|an|[0-9]+|two|three|some|several|multiple) )?"
-    r"(?P<noun>screenshots?)(?: of (?P<target>[^;!?]+))?"
+    r"(?P<noun>screenshots?)(?: (?:of|ऑफ) (?P<target>[^;!?]+))?"
 )
 _SCREENSHOT_HINDI = re.compile(
     r"(?:(?P<target>[^;!?]+?) (?:का|की|ka|ki) )?"
@@ -904,7 +915,7 @@ _SCREENSHOT_WINDOW = re.compile(
 )
 _SUPPORTED_SCREENSHOT_TARGETS = {
     "active window", "current window", "focused window", "calculator", "calculator window",
-    "कैलकुलेटर", "कैलकुलेटर विंडो", "कैलकुलेटर window", "calculator विंडो",
+    "कैलकुलेटर", "कैल्कुलेटर", "कैलकुलेटर विंडो", "कैल्कुलेटर विंडो", "कैलकुलेटर window", "calculator विंडो",
 }
 _SCREENSHOT_MESSAGES = {
     "clarify": "Do you want one screenshot of the active Calculator window? Ask for one screenshot.",
@@ -924,6 +935,13 @@ def classify_screenshot_intent(text: str) -> str | None:
         lambda match: "screenshots" if match["plural"] or match["hindi_plural"] else "screenshot",
         phrase,
     )
+    if prefix := _SCREENSHOT_TRANSCRIBED_PREFIX.match(phrase):
+        count = _SCREENSHOT_COUNTS.get(prefix["count"], "")
+        phrase = " ".join(part for part in (
+            _SCREENSHOT_VERBS[prefix["verb"]], count, phrase[prefix.end():].strip()
+        ) if part)
+        if blocks_dispatch(phrase):
+            return None
     english = _SCREENSHOT_ENGLISH.fullmatch(phrase)
     match = english or _SCREENSHOT_HINDI.fullmatch(phrase)
     if match:
@@ -1135,7 +1153,7 @@ def classify_context_query(text: str) -> tuple[str, str] | None:
 def dispatch_context_query(
     query: tuple[str, str], *, dry_run: bool, desktop_session=None,
 ) -> ActionResult:
-    from friday.macos.desktop_context import CONTEXT_ERRORS
+    from friday.macos.desktop_context import _context_status
 
     action, requested = query
     follow = requested.startswith("follow_")
@@ -1143,7 +1161,8 @@ def dispatch_context_query(
     scope = "window" if detail in {"size", "fullscreen", "minimized"} else detail
     if requested == "ambiguous_reference" or (follow and desktop_session is None and not dry_run):
         status = requested if requested == "ambiguous_reference" else "missing_reference"
-        return ActionResult(success=False, action_name=action, error=CONTEXT_ERRORS[status])
+        data = _context_status(status)
+        return ActionResult(success=False, action_name=action, data=data, error=data["error"])
     options = {}
     if desktop_session is not None and scope in {"app", "window", "associated", "context"}:
         options = {"desktop_session": desktop_session, "follow": follow}
@@ -1448,10 +1467,17 @@ def format_action_result(action_result: ActionResult) -> str:
 
     from friday.macos.registry import LOCAL_CONTEXT_ACTIONS
 
-    if action_result.action_name in LOCAL_CONTEXT_ACTIONS and isinstance(action_result.data, dict):
-        from friday.macos.desktop_context import format_desktop_observation
+    if action_result.action_name in LOCAL_CONTEXT_ACTIONS:
+        from friday.macos.desktop_context import CONTEXT_ERRORS, format_desktop_observation
 
-        return format_desktop_observation(action_result.data)
+        if isinstance(action_result.data, dict):
+            status = action_result.data.get("status")
+            if isinstance(status, str) and status in CONTEXT_ERRORS:
+                return CONTEXT_ERRORS[status]
+            if action_result.success and status == "success":
+                return format_desktop_observation(action_result.data)
+        if not action_result.success:
+            return CONTEXT_ERRORS["provider_failure"]
 
     if action_result.action_name in {"extract_text", "ocr_image"} and not action_result.success:
         return action_result.error or "The local OCR request could not be completed."
