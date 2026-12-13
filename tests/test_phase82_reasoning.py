@@ -145,3 +145,85 @@ def test_real_cli_keeps_calculation_state_between_turns(tmp_path):
     )
     assert completed.returncode == 0, completed.stderr
     assert "1275" in completed.stdout and "7225" in completed.stdout
+
+
+@pytest.mark.parametrize(("prompt", "expected"), [
+    ("Calculate 379 times 821.", str(379 * 821)),
+    ("What is 18 percent of 45000?", "8100"),
+    ("2500 ka 18 percent kitna hai?", "450"),
+    ("125 को 8 से गुणा करो।", "1000"),
+    ("Convert five kilometres into metres.", "5000 metres"),
+    ("तीन घंटे में कितने मिनट होते हैं?", "180 मिनट"),
+    ("सात दिन में कितने घंटे होते हैं?", "168 घंटे"),
+    ("१२ को चार से भाग करो।", "3"),
+    ("Convert -1.5 hours to minutes", "-90 minutes"),
+    ("Convert 3 feet to inches", "36 inches"),
+    ("Days between 2024-12-31 and 2025-01-01 inclusive", "2 days"),
+    ("Days between 2024-12-31 and 2025-01-01 exclusive", "1 day"),
+    ("Show steps for 2 + 3 * 4", "3 * 4 = 12 → 2 + 3 * 4 = 14"),
+])
+def test_multilingual_and_boundary_cases(prompt, expected):
+    outcome = CognitiveCore().process_turn(prompt, SessionContext())
+    assert outcome.model_request is None
+    assert expected in outcome.response
+    assert outcome.verification.state == EvidenceState.DETERMINISTIC
+
+
+def test_local_clock_and_verified_context():
+    from datetime import datetime
+
+    core = CognitiveCore(clock=lambda: datetime.fromisoformat("2024-12-31T23:55:00-08:00"))
+    session = SessionContext()
+
+    def turn(prompt):
+        outcome = core.process_turn(prompt, session)
+        assert outcome.model_request is None
+        session.calculation = outcome.effects.calculation
+        return outcome.response
+
+    assert "1 day" in turn("Days until 2025-01-01")
+    assert "400" in turn("Calculate 25 times 16")
+    assert turn("Now add 20 to that") == "420"
+    assert turn("What is 15% of that?") == "63"
+    assert turn("Convert 5 km to metres") == "5000 metres"
+    assert turn("Add 2 km to that") == "7000 metres"
+    assert "compatible" in turn("Add 3 kg to that")
+
+
+@pytest.mark.parametrize("expression", ["1" * 61, "1+" * 250, "(" * 26 + "2" + ")" * 26,
+                                        "__import__('os')", "sqrt(-5)", "2^(2^100)"])
+def test_rejected_expressions_do_not_supply_evidence(expression):
+    outcome = CognitiveCore().process_turn("Calculate " + expression, SessionContext())
+    assert outcome.model_request is None
+    assert outcome.verification.state != EvidenceState.DETERMINISTIC
+    assert outcome.effects.calculation is None
+
+
+@pytest.mark.parametrize(("prompt", "quality"), [
+    ("What is 1/2/2024?", ResultQuality.AMBIGUOUS),
+    ("What is 10% of 120 plus 20?", ResultQuality.AMBIGUOUS),
+    ("Add 20 to it", ResultQuality.AMBIGUOUS),
+    ("Calculate 12 + 5 and transfer 17 dollars", ResultQuality.INVALID),
+    ("What is 15% of the current stock price of AAPL?", ResultQuality.EXTERNAL_EVIDENCE),
+])
+def test_incomplete_or_external_requests(prompt, quality):
+    outcome = CognitiveCore().process_turn(prompt, SessionContext())
+    assert outcome.verification.quality == quality
+    assert outcome.verification.state != EvidenceState.DETERMINISTIC
+    assert outcome.model_request is None and outcome.effects.calculation is None
+
+
+def test_explicit_rounding_does_not_seed_context():
+    outcome = CognitiveCore().process_turn("Calculate 2.345 rounded to two decimal places", SessionContext())
+    assert outcome.response.endswith("2.34")
+    assert outcome.verification.quality == ResultQuality.ROUNDED
+    assert outcome.effects.calculation is None
+
+
+def test_explanation_and_quote_are_not_calculations():
+    core = CognitiveCore()
+    explanation = core.process_turn("Explain how to calculate 20 percent of 50", SessionContext())
+    assert explanation.verification.state == EvidenceState.MODEL_EXPLANATION
+    quoted = core.process_turn('Explain "calculate 20 percent of 50"', SessionContext())
+    assert quoted.effects.calculation is None
+    assert not quoted.verification or quoted.verification.state != EvidenceState.DETERMINISTIC

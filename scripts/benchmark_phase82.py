@@ -47,7 +47,7 @@ def summarize(values):
 def run():
     core = CognitiveCore()
     original_turn = core.process_turn
-    routing, warm, ordinary = [], [], []
+    routing, warm, ordinary, ordinary_routes = [], [], [], []
     calls = accurate = clarifications = 0
     text, expected = FIXTURES[0]
 
@@ -79,6 +79,7 @@ def run():
             pipeline.process(bytes(3200), session=SessionContext(mode="offline"))
         routing.clear()
         calls = accurate = clarifications = 0
+        misroutes = 0
         cpu_start, wall_start = process_time(), perf_counter()
         for text, expected in FIXTURES * 10:
             started = perf_counter()
@@ -86,7 +87,9 @@ def run():
             assert result.ok
             elapsed = (perf_counter() - started) * 1000
             warm.append(elapsed)
+            misroutes += result.model_calls != int(expected is None)
             if expected is None:
+                ordinary_routes.append(routing[-1])
                 ordinary.append(elapsed)
             else:
                 accurate += expected.casefold() in result.response_text.casefold() and result.model_calls == 0
@@ -107,6 +110,7 @@ def run():
         "turns": len(warm), "route_ms": summarize(routing), "warm_turn_ms": summarize(warm),
         "peak_rss_mib": round(peak_mib, 2), "cpu_time_ms": round(cpu_time * 1000, 2),
         "cpu_percent": round(cpu_time / wall_time * 100, 2), "model_calls": calls,
+        "ordinary_route_ms": summarize(ordinary_routes), "incorrect_routes": misroutes,
         "ordinary_warm_ms": summarize(ordinary), "deterministic_stage_ms": summarize(execution),
         "accurate_expected_cases": accurate, "expected_cases": (len(FIXTURES) - 2) * 10,
         "structured_clarifications": clarifications,
