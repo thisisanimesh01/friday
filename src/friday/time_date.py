@@ -18,13 +18,13 @@ def get_day():
     return today.strftime("Today is %A")
 
 
-def answer_calendar_question(text: str) -> str | None:
+def answer_calendar_question(text: str, *, clock=None) -> str | None:
     query = text.strip().casefold().rstrip("?.!")
     if match := re.fullmatch(r"(?:is|was|will) (\d{1,4})(?: be)? (?:a )?leap year", query):
         year = int(match[1])
         if year >= 1:
             return f"{year} is {'a' if calendar.isleap(year) else 'not a'} leap year."
-    now = datetime.now().astimezone()
+    now = (clock() if clock else datetime.now().astimezone())
     if re.fullmatch(r"(?:what is (?:the )?current month|what month is it|current month)", query):
         return now.strftime("The current month is %B.")
     if re.fullmatch(r"(?:what is (?:the )?current year|what year is it|current year)", query):
@@ -37,7 +37,7 @@ def answer_calendar_question(text: str) -> str | None:
 _DATE = r"\d{4}-\d{2}-\d{2}"
 _CLOCK = r"\d{1,2}:\d{2}"
 _ZONE = r"(?:UTC|[A-Za-z][A-Za-z_+-]*(?:/[A-Za-z][A-Za-z_+-]*){1,3})"
-_DATE_DIFF = re.compile(rf"(?:how many days|days|difference) between ({_DATE}) and ({_DATE})", re.I)
+_DATE_DIFF = re.compile(rf"(?:how many days|days|difference) between ({_DATE}) and ({_DATE})(?: (inclusive|exclusive))?", re.I)
 _UNTIL = re.compile(rf"(?:how many )?days (?:until|to) ({_DATE})", re.I)
 _AGE = re.compile(rf"(?:age (?:for|from|of someone born on)|how old is someone born on|how old am i if i was born on) ({_DATE})(?: (?:on|as of) ({_DATE}))?", re.I)
 _SHIFT = re.compile(rf"(add|subtract) (\d{{1,5}}) (days?|weeks?|months?|years?) (to|from) ({_DATE})", re.I)
@@ -53,7 +53,7 @@ _DATE_REQUEST = re.compile(
 )
 
 
-def calculate_calendar(text: str) -> tuple[str, str] | None:
+def calculate_calendar(text: str, *, clock=None) -> tuple[str, str] | None:
     """Return a status and answer for supported explicit dates or clock values."""
     from datetime import date, timedelta, timezone
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -65,13 +65,15 @@ def calculate_calendar(text: str) -> tuple[str, str] | None:
     try:
         if match := _DATE_DIFF.fullmatch(text):
             days = abs((date.fromisoformat(match[2]) - date.fromisoformat(match[1])).days)
-            return "exact", f"{days} days."
+            if (match[3] or "").lower() == "inclusive":
+                return "exact", f"{days + 1} days counting both dates."
+            return "exact", f"{days} day{'s' if days != 1 else ''} elapsed."
         if match := _UNTIL.fullmatch(text):
-            days = (date.fromisoformat(match[1]) - datetime.now().astimezone().date()).days
-            return "exact", f"{days} days from the host’s local date." if days >= 0 else f"{-days} days before the host’s local date."
+            days = (date.fromisoformat(match[1]) - (clock() if clock else datetime.now().astimezone()).date()).days
+            return "exact", f"{days} day{'s' if days != 1 else ''} from the host’s local date." if days >= 0 else f"{-days} days before the host’s local date."
         if match := _AGE.fullmatch(text):
             born = date.fromisoformat(match[1])
-            at = date.fromisoformat(match[2]) if match[2] else datetime.now().astimezone().date()
+            at = date.fromisoformat(match[2]) if match[2] else (clock() if clock else datetime.now().astimezone()).date()
             if born > at:
                 return "invalid", "The birth date is after the reference date."
             years = at.year - born.year - ((at.month, at.day) < (born.month, born.day))

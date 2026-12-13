@@ -187,7 +187,7 @@ class SafeCalculator:
     MAX_NUMERIC_DIGITS = 1000
 
     @classmethod
-    def evaluate(cls, expression: str, *, exact: bool = False) -> float | int | Fraction:
+    def evaluate(cls, expression: str, *, exact: bool = False, steps: list[str] | None = None) -> float | int | Fraction:
         """Safely parse and evaluate mathematical expression string."""
         if not expression or not expression.strip():
             raise ValueError("Expression cannot be empty.")
@@ -203,6 +203,9 @@ class SafeCalculator:
                 raise ValueError(f"Security error: banned token '{b}' in expression.")
 
         expression = expression.strip()
+        deadline = time.monotonic() + 0.1
+        if expression.count("(") > cls.MAX_AST_DEPTH:
+            raise ValueError("Too many parentheses.")
         try:
             node = ast.parse(expression, mode="eval")
         except SyntaxError as e:
@@ -213,10 +216,12 @@ class SafeCalculator:
         if node_count > cls.MAX_AST_NODES:
             raise ValueError(f"Expression exceeds maximum AST node complexity ({node_count} > {cls.MAX_AST_NODES}).")
 
-        return cls._eval_node(node.body, depth=1, source=expression if exact else None)
+        return cls._eval_node(node.body, depth=1, source=expression if exact else None, deadline=deadline, steps=steps)
 
     @classmethod
-    def _eval_node(cls, node: ast.AST, depth: int = 1, source: str | None = None) -> float | int | Fraction:
+    def _eval_node(cls, node: ast.AST, depth: int = 1, source: str | None = None, *, deadline=None, steps=None) -> float | int | Fraction:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError("Calculation time limit exceeded.")
         if depth > cls.MAX_AST_DEPTH:
             raise ValueError(f"Expression exceeds maximum AST recursion depth ({cls.MAX_AST_DEPTH}).")
 
@@ -234,7 +239,7 @@ class SafeCalculator:
         elif isinstance(node, ast.Call):
             if not isinstance(node.func, ast.Name) or node.keywords or len(node.args) != 1:
                 raise ValueError("Unsupported mathematical function.")
-            value = cls._eval_node(node.args[0], depth=depth + 1, source=source)
+            value = cls._eval_node(node.args[0], depth=depth + 1, source=source, deadline=deadline, steps=steps)
             if node.func.id == "sqrt":
                 if isinstance(value, Fraction) and value >= 0:
                     numerator, denominator = math.isqrt(value.numerator), math.isqrt(value.denominator)
@@ -247,8 +252,8 @@ class SafeCalculator:
                 return all(value % divisor for divisor in range(3, math.isqrt(value) + 1, 2))
             raise ValueError("Unsupported mathematical function or argument.")
         elif isinstance(node, ast.BinOp):
-            left = cls._eval_node(node.left, depth=depth + 1, source=source)
-            right = cls._eval_node(node.right, depth=depth + 1, source=source)
+            left = cls._eval_node(node.left, depth=depth + 1, source=source, deadline=deadline, steps=steps)
+            right = cls._eval_node(node.right, depth=depth + 1, source=source, deadline=deadline, steps=steps)
             op_type = type(node.op)
             if op_type not in cls._OPERATORS:
                 raise ValueError(f"Unsupported binary operator: {op_type.__name__}")
@@ -263,9 +268,12 @@ class SafeCalculator:
                     right = right.numerator
                 if isinstance(left, Fraction) and max(left.numerator.bit_length(), left.denominator.bit_length()) * abs(right) > 3500:
                     raise ValueError("Exponentiation exceeds safety limits.")
-            return cls._checked_number(cls._OPERATORS[op_type](left, right))
+            result = cls._checked_number(cls._OPERATORS[op_type](left, right))
+            if steps is not None and source and not isinstance(result, float):
+                steps.append(f"{ast.get_source_segment(source, node)} = {result}")
+            return result
         elif isinstance(node, ast.UnaryOp):
-            operand = cls._eval_node(node.operand, depth=depth + 1, source=source)
+            operand = cls._eval_node(node.operand, depth=depth + 1, source=source, deadline=deadline, steps=steps)
             op_type = type(node.op)
             if op_type not in cls._UNARY_OPERATORS:
                 raise ValueError(f"Unsupported unary operator: {op_type.__name__}")

@@ -56,7 +56,8 @@ from friday.security.privacy_guard import references_protected_location
 class CognitiveCore:
     """Authoritative cognitive pipeline for a single turn."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, clock=None) -> None:
+        self._clock = clock
         # The model invocation interface is resolved lazily so the core stays
         # import-light and testable without provider initialization.
         self._model = None
@@ -185,8 +186,8 @@ class CognitiveCore:
                 effects.clear_last_input = True
                 if session.mode == "private":
                     effects.local_only = True
-                if result.value is not None and result.category == ProblemCategory.ARITHMETIC and result.verified:
-                    effects.calculation = CalculationContext(result.value, result.original, time.monotonic() + 60)
+                if result.value is not None and result.verified:
+                    effects.calculation = CalculationContext(result.value, result.original, time.monotonic() + 60, result.unit)
                 requirement = (Requirement.CURRENT_EVIDENCE if result.quality == ResultQuality.EXTERNAL_EVIDENCE
                                else Requirement.AMBIGUOUS if result.quality == ResultQuality.AMBIGUOUS
                                else Requirement.CALCULATION)
@@ -258,7 +259,7 @@ class CognitiveCore:
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
             }:
                 return respond("Desktop actions and persistent memory are disabled in this conversation test.")
-            explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic())
+            explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic(), clock=self._clock)
             if explicit is not None:
                 return reasoned(explicit)
             decision = self._model_selector.select(interpretation, user_input)
@@ -534,7 +535,7 @@ class CognitiveCore:
                 )
             return respond(answer)
 
-        explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic())
+        explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic(), clock=self._clock)
         if explicit is not None:
             return reasoned(explicit)
 
@@ -745,7 +746,7 @@ class CognitiveCore:
         if compound:
             return respond(compound)
 
-        calendar_answer = _app.answer_calendar_question(user_input)
+        calendar_answer = _app.answer_calendar_question(user_input, clock=self._clock)
         if calendar_answer:
             return reasoned(ReasoningResult(
                 ProblemCategory.TEMPORAL, Strategy.DETERMINISTIC, calendar_answer,

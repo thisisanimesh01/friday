@@ -300,6 +300,8 @@ def _quantities(text: str) -> str:
 
 
 def _numeric(value, *, original=None, category=ProblemCategory.ARITHMETIC, suffix="") -> ReasoningResult:
+    if isinstance(value, Fraction) and max(value.numerator.bit_length(), value.denominator.bit_length()) > 3322:
+        raise ValueError("Calculation exceeds numeric limits")
     if isinstance(value, float):
         return ReasoningResult(category, Strategy.DETERMINISTIC, f"Approximately {value:.12g}{suffix}.",
                                verified=True, quality=ResultQuality.ROUNDED)
@@ -314,7 +316,7 @@ def _numeric(value, *, original=None, category=ProblemCategory.ARITHMETIC, suffi
         else:
             rendered = f"{value} (approximately {preview:.12g})"
     return ReasoningResult(category, Strategy.DETERMINISTIC, rendered + suffix,
-                           verified=True, quality=ResultQuality.EXACT, value=value, original=original)
+                           verified=True, quality=ResultQuality.EXACT, value=value, original=original, unit=suffix.strip())
 
 
 def _reply(quality: ResultQuality, answer: str, category=ProblemCategory.ARITHMETIC) -> ReasoningResult:
@@ -371,6 +373,8 @@ def _follow_up(match, context: CalculationContext | None, now: float) -> Reasoni
     current = original if ref == "the original amount" else context.value
     if current is None:
         return _reply(ResultQuality.AMBIGUOUS, "Which original amount do you mean?")
+    if context.unit and (sub or add):
+        return _reply(ResultQuality.AMBIGUOUS, "Which unit should I use?")
     if sub:
         result = current - (context.value if amount in {"that", "the result"} else _fraction(amount))
     elif add:
@@ -378,7 +382,7 @@ def _follow_up(match, context: CalculationContext | None, now: float) -> Reasoni
     else:
         factor = _fraction(operand or hindi_operand)
         result = current * factor if op == "multiply" or hindi_op in {"गुणा", "multiply"} else current / factor
-    return _numeric(result, original=original)
+    return _numeric(result, original=original, suffix=" " + context.unit if context.unit else "")
 
 
 def _fraction(text: str) -> Fraction:
@@ -394,7 +398,7 @@ class Reasoner:
     """Deterministic-first, bounded reasoner. Stateless and reused."""
 
     def reason_explicit(
-        self, text: str, *, context: CalculationContext | None = None, now: float = 0.0,
+        self, text: str, *, context: CalculationContext | None = None, now: float = 0.0, clock=None,
     ) -> ReasoningResult | None:
         """Handle whole-turn numerical requests before semantic or model routing."""
         if len(text) > 384:
@@ -411,28 +415,59 @@ class Reasoner:
         # Ordinary turns avoid the numeric grammars and number-word substitutions.
         if not any(char.isdecimal() for char in lower) and not (
             _CALC_LEAD.match(lower) or _FOLLOW_CUE.search(lower)
-            or _WORD_OP.search(lower) or lower.startswith(("square root ", "mean of ", "median of ", "compare "))
+            or " में कितने " in lower or " से गुणा " in lower or _WORD_OP.search(lower) or lower.startswith(("convert ", "average of ", "now ", "show steps", "square root ", "mean of ", "median of ", "compare "))
         ):
             return None
         from friday.time_date import calculate_calendar
 
-        if calendar_result := calculate_calendar(raw):
+        if calendar_result := calculate_calendar(raw, clock=clock):
             status, answer = calendar_result
             return _reply(ResultQuality(status), answer, ProblemCategory.TEMPORAL)
 
         if re.search(r"(?<![0-9])[0-9]{61,}", lower):
             return _reply(ResultQuality.INVALID, "That number is too large for a bounded calculation.") if _is_exact_request(lower) or _MATH_EXPR.fullmatch(lower) else None
 
-        phrase = _quantities(lower)
+        show_steps = lower.startswith("show steps for ") or lower.endswith(" step by step")
+        lower = lower.removeprefix("show steps for ").removesuffix(" step by step")
+        phrase = _quantities(lower.removeprefix("now "))
         phrase = _CALC_LEAD.sub("", phrase, count=1)
+        if re.fullmatch(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{4}", phrase):
+            return _reply(ResultQuality.AMBIGUOUS, "Is that a date? Please use YYYY-MM-DD or parentheses for arithmetic.")
+        if re.match(r"(?:what is|calculate|compute|what's) ", lower) and re.search(
+            r"\b(?:(?:current |live |latest )?(?:stock|share) price|current exchange rate)\b", lower
+        ):
+            return _reply(ResultQuality.EXTERNAL_EVIDENCE, "I need current market evidence for that calculation.")
         if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", phrase):
             return _reply(ResultQuality.AMBIGUOUS, "That looks like a date. What date calculation would you like?")
         try:
+            if hindi := re.fullmatch(rf"({_ATOM}) को ({_ATOM}) से (गुणा|भाग) करो", phrase):
+                a, b = map(_fraction, hindi.groups()[:2])
+                return _numeric(a * b if hindi[3] == "गुणा" else a / b)
+            if duration := re.fullmatch(rf"({_ATOM}) (घंटे|घंटों|दिन|मिनट) में कितने (मिनट|सेकंड|घंटे)(?: होते हैं)?", phrase):
+                scales = {"दिन": 86400, "घंटे": 3600, "घंटों": 3600, "मिनट": 60, "सेकंड": 1}
+                return _numeric(_fraction(duration[1]) * scales[duration[2]] / scales[duration[3]],
+                                suffix=" " + duration[3], category=ProblemCategory.UNIT_CONVERSION)
+            percent_ref = re.fullmatch(rf"({_NUMBER})\s*(?:%|percent) of (?:that|the result|it)", phrase)
+            quantity_ref = re.fullmatch(rf"add ({_ATOM}) ([a-z]+) to (?:that|the result|it)", phrase)
+            if percent_ref or quantity_ref:
+                if not context or now >= context.expires_at:
+                    return _reply(ResultQuality.AMBIGUOUS, "Which number should I use?")
+                suffix = " " + context.unit if context.unit else ""
+                if percent_ref:
+                    return _numeric(context.value * _fraction(percent_ref[1]) / 100, original=context.value, suffix=suffix)
+                source = _norm_unit(quantity_ref[2])
+                target = _norm_unit(context.unit)
+                if not source or not target or source[0] != target[0]:
+                    return _reply(ResultQuality.UNSUPPORTED, "Please use compatible units.")
+                delta = _conversion(raw, _fraction(quantity_ref[1]), quantity_ref[2], context.unit)
+                return _numeric(context.value + delta.value, suffix=suffix)
+            if re.match(r"^(?:add|subtract|multiply|divide) ", phrase):
+                phrase = re.sub(r"\bit\b", "that", phrase)
             if follow := _FOLLOW_UP.fullmatch(phrase):
                 return _follow_up(follow, context, now)
             if _FOLLOW_CUE.search(phrase):
                 return _reply(ResultQuality.AMBIGUOUS, "Please specify the operation and the number it should use.")
-            if match := _CONVERSION_HINGLISH.fullmatch(raw) or _CONVERSION_EXACT.fullmatch(_quantities(raw)):
+            if match := _CONVERSION_HINGLISH.fullmatch(raw) or _CONVERSION_EXACT.fullmatch(_quantities(raw) if any(c.isdecimal() for c in raw) else phrase):
                 return _conversion(raw, _fraction(match[1]), match[2], match[3])
             if match := _PERCENT_EXACT.fullmatch(phrase):
                 percent, original = map(_fraction, match.groups())
@@ -441,6 +476,8 @@ class Reasoner:
             if match := _PERCENT_OF_BASE.fullmatch(phrase):
                 original, percent = map(_fraction, match.groups())
                 return _numeric(original * percent / 100, original=original)
+            if _PERCENT_EXACT.match(phrase) or _PERCENT_OF_BASE.match(phrase):
+                return _reply(ResultQuality.AMBIGUOUS, "Please give the percentage and its base as a separate calculation.")
             if match := _PERCENT_CHANGE.fullmatch(phrase):
                 before, after = map(_fraction, match.groups())
                 if before <= 0:
@@ -488,6 +525,9 @@ class Reasoner:
                 operation = min if name.startswith("min") else max if name.startswith("max") else statistics.median if name == "median" else statistics.mean
                 return _numeric(operation(numbers))
 
+            rounding = re.fullmatch(r"(.+?) (?:rounded |round )?to (\d{1,2}) decimal places?", phrase)
+            if rounding:
+                phrase = rounding[1]
             expr = _WORD_OP.sub(lambda item: _WORD_SYMBOL[item[1]], phrase)
             root = re.fullmatch(r"(?:the )?square root of (.+)", expr)
             if root:
@@ -497,7 +537,20 @@ class Reasoner:
             ):
                 from friday.plugins.framework import SafeCalculator
 
-                result = _numeric(SafeCalculator.evaluate(expr.replace("^", "**"), exact=True))
+                steps = [] if show_steps else None
+                result = _numeric(SafeCalculator.evaluate(expr.replace("^", "**"), exact=True, steps=steps))
+                if rounding:
+                    places = int(rounding[2])
+                    if places > 12 or result.value is None:
+                        return _reply(ResultQuality.UNSUPPORTED, "Use an exact expression and up to 12 decimal places.")
+                    rounded = round(result.value, places)
+                    with localcontext() as ctx:
+                        ctx.prec = 1020
+                        decimal = Decimal(rounded.numerator) / Decimal(rounded.denominator)
+                    return replace(result, answer=f"Rounded to nearest, ties to even: {decimal:.{places}f}",
+                                   quality=ResultQuality.ROUNDED, value=None)
+                if steps:
+                    return replace(result, answer=" → ".join(steps), steps=steps)
                 if result.quality == ResultQuality.ROUNDED:
                     return result
                 label = re.sub(r"(?<=[0-9)])\s*(\*\*|//|[+*/%^-])\s*", r" \1 ", " ".join(expr.split()))
@@ -509,7 +562,7 @@ class Reasoner:
         except (ValueError, OverflowError):
             return _reply(ResultQuality.INVALID, "I couldn’t calculate that as a bounded real-number expression.")
         if _CALC_REQUEST.match(lower) and (
-            phrase.startswith(tuple("0123456789+-(.")) or re.match(r"(?:sqrt|nan|inf(?:inity)?)\b", phrase)
+            phrase.startswith(("__", "import ", "eval(", "exec(")) or phrase.startswith(tuple("0123456789+-(.")) or re.match(r"(?:sqrt|nan|inf(?:inity)?)\b", phrase)
         ):
             return _reply(ResultQuality.INVALID, "Please give a complete numerical expression using supported operations.")
         return None

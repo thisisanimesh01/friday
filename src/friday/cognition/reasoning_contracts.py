@@ -50,6 +50,7 @@ class CalculationContext:
     value: Fraction
     original: Fraction | None
     expires_at: float
+    unit: str = ''
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,7 @@ class ReasoningResult:
     quality: ResultQuality | None = None
     value: Fraction | None = None
     original: Fraction | None = None
+    unit: str = ''
     provenance: str = "deterministic"  # deterministic | model
 
     @property
