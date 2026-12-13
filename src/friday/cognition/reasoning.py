@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from dataclasses import replace
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Optional
@@ -435,7 +436,8 @@ class Reasoner:
                 return _conversion(raw, _fraction(match[1]), match[2], match[3])
             if match := _PERCENT_EXACT.fullmatch(phrase):
                 percent, original = map(_fraction, match.groups())
-                return _numeric(original * percent / 100, original=original)
+                result = _numeric(original * percent / 100, original=original)
+                return replace(result, answer=f"{match[1]} * {match[2]} / 100 = {result.answer}")
             if match := _PERCENT_OF_BASE.fullmatch(phrase):
                 original, percent = map(_fraction, match.groups())
                 return _numeric(original * percent / 100, original=original)
@@ -495,7 +497,13 @@ class Reasoner:
             ):
                 from friday.plugins.framework import SafeCalculator
 
-                return _numeric(SafeCalculator.evaluate(expr.replace("^", "**"), exact=True))
+                result = _numeric(SafeCalculator.evaluate(expr.replace("^", "**"), exact=True))
+                if result.quality == ResultQuality.ROUNDED:
+                    return result
+                label = " ".join(expr.split())
+                if " to the power of " in phrase and (power := re.fullmatch(r"(.+?)\s*\^\s*(.+)", label)):
+                    label = f"({power[1]}) ** {power[2]}"
+                return replace(result, answer=f"{label} = {result.answer}")
         except ZeroDivisionError:
             return _reply(ResultQuality.INVALID, "Division by zero is undefined.")
         except (ValueError, OverflowError):
@@ -648,6 +656,12 @@ class Reasoner:
             return self._rate(float(m.group(1)), m.group(2), m.group(3),
                               float(m.group(4)), m.group(5), norm)
 
+        if m := re.fullmatch(
+            rf"(?:i )?(?:earn|save) ({_NUMBER}) (?:a|per) (day|week|hour) for ({_NUMBER}) (days?|weeks?|hours?)",
+            norm, re.IGNORECASE,
+        ):
+            return self._rate(float(m[1]), "", m[2], float(m[3]), m[4], norm)
+
         # 7d. General rate/duration ("N unit daily M days", "N unit M days").
         m = _RATE_A_RE.search(norm) or _RATE_B_RE.search(norm)
         if m:
@@ -757,12 +771,15 @@ class Reasoner:
         spend = float(m.group(1) or m.group(2))
         question, answer = history[-1]
         previous = get_reasoner().reason(question)
-        if not previous.is_answerable or previous.answer != answer or previous.category not in {
+        if not previous.is_answerable or previous.category not in {
             ProblemCategory.ARITHMETIC, ProblemCategory.WORD_PROBLEM,
         }:
             return None
         prior = _last_number(previous.answer)
-        if prior is None:
+        if prior is None or (
+            previous.answer != answer
+            and (not re.fullmatch(_NUMBER, answer.strip()) or float(answer) != prior)
+        ):
             return None
         ans = prior - spend
         return Reasoner._det(
@@ -799,7 +816,7 @@ class Reasoner:
         unit = rate_unit.lower().strip()
         return Reasoner._det(
             ProblemCategory.WORD_PROBLEM,
-            f"{_fmt(ans)} {unit}",
+            f"{_fmt(ans)} {unit}".strip(),
             steps=[f"rate = {_fmt(value)} {unit} per {period}",
                    f"periods = {_fmt(count)} {count_unit}",
                    f"{_fmt(value)} * {_fmt(count)} = {_fmt(ans)} {unit}"],

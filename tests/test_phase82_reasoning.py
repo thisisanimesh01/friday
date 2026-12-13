@@ -98,7 +98,7 @@ def test_verified_number_chain_and_no_conversation_history_reuse(monkeypatch):
         stt.transcribe_pcm16.return_value = TranscriptionResult(text, "en", 1.0, confidence=0.98)
         return pipeline.process(bytes(3200), session=session)
 
-    assert speak("What is 15% of 8500?").response_text == "1275"
+    assert speak("What is 15% of 8500?").response_text == "15 * 8500 / 100 = 1275"
     assert speak("Subtract that from the original amount.").response_text == "7225"
     assert speak("पिछले जवाब को दो से भाग करो।").response_text == "3612.5"
     assert session.conversation_history == []
@@ -118,7 +118,7 @@ def test_expired_or_fabricated_values_cannot_ground_calculation():
 
 def test_private_result_has_no_speech_or_history():
     outcome = CognitiveCore().process_turn("Calculate 19 * 17", SessionContext(mode="private"))
-    assert outcome.response == "323"
+    assert outcome.response == "19 * 17 = 323"
     assert not outcome.effects.retain_response and outcome.effects.local_only
     assert outcome.effects.public_speech is None
 
