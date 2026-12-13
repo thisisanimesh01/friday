@@ -1083,7 +1083,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     while True:
                         if capture_review is not None and time.monotonic() >= capture_review["expires"]:
                             return "[screenshot review expired]"
-                        if local_replay_guard and not local_confirmation and time.monotonic() >= capture_code_private_until:
+                        if (
+                            local_replay_guard and not local_confirmation and not speech_buffer
+                            and time.monotonic() >= capture_code_private_until
+                        ):
                             break
                         if use_cloud_stt and not turn_stt.is_available():
                             break
@@ -1138,7 +1141,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
-                if local_replay_guard and not local_confirmation and time.monotonic() >= capture_code_private_until:
+                # Finish an utterance that started under the local guard with
+                # the same recognizer, even if the guard expired mid-capture.
+                if (
+                    local_replay_guard and not local_confirmation and not speech_buffer
+                    and time.monotonic() >= capture_code_private_until
+                ):
                     return get_input(_attempt)
                 if use_cloud_stt and not turn_stt.is_available():
                     continue

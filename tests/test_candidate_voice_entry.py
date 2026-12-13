@@ -315,6 +315,7 @@ def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
     assert output.count("Please repeat the full request or type it.") == 1
     assert "PLAYED Which desktop detail do you mean?" in output
     assert "Error executing macOS action" not in output
+    assert "REPLAY WINDOW EXPIRED DURING SPEECH" in output
     assert "I cancelled the screenshot request" in output
     assert "Rainbows" not in output
     played = [line for line in output.splitlines() if line.startswith("PLAYED")]
@@ -345,6 +346,8 @@ def _run_synthetic_launcher(main_path):
     review_code = None
     last_review_code = None
     visual_integration = os.getenv("FRIDAY_SYNTHETIC_VISUAL_INTEGRATION") == "1"
+    capture_clock = [time.monotonic()]
+    replay_expired = False
 
     class SyntheticInput:
         def __init__(self, *, callback, blocksize, **_):
@@ -418,6 +421,9 @@ def _run_synthetic_launcher(main_path):
         if review_code and activation in screen_activations:
             assert isinstance(engine, stt.WhisperEngine), "A pending confirmation reached cloud STT"
         if activation == SCREEN_SCRIPT_ACTIVATION:
+            if visual_integration and captures == 13:
+                assert replay_expired and isinstance(engine, stt.ConfirmationWhisperEngine)
+                capture_clock[0] = time.monotonic()
             text = script[captures - 1]
             if isinstance(text, dict):
                 entry = text
@@ -625,7 +631,22 @@ def _run_synthetic_launcher(main_path):
         elif activation == "screen-cli-diagnostic":
             sys.argv = [main_path, "--diagnose-screen-capture"]
     if visual_integration:
+        from friday import app
         from friday.macos import desktop_context, ocr
+
+        app.time = SimpleNamespace(monotonic=lambda: capture_clock[0], perf_counter=time.perf_counter, sleep=time.sleep)
+        process_chunk = vad.SpeechEndpointDetector.process_chunk
+
+        def advance_clock_during_speech(detector, chunk, **kwargs):
+            nonlocal replay_expired
+            in_progress, completed = process_chunk(detector, chunk, **kwargs)
+            if captures == 13 and in_progress and not replay_expired:
+                capture_clock[0] += 31
+                replay_expired = True
+                print("REPLAY WINDOW EXPIRED DURING SPEECH", flush=True)
+            return in_progress, completed
+
+        vad.SpeechEndpointDetector.process_chunk = advance_clock_during_speech
 
         def recognize(snapshot, languages, preferred, mode):
             assert snapshot.is_file() and not captured
