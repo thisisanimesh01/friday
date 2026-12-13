@@ -500,7 +500,7 @@ class Reasoner:
                 result = _numeric(SafeCalculator.evaluate(expr.replace("^", "**"), exact=True))
                 if result.quality == ResultQuality.ROUNDED:
                     return result
-                label = " ".join(expr.split())
+                label = re.sub(r"(?<=[0-9)])\s*(\*\*|//|[+*/%^-])\s*", r" \1 ", " ".join(expr.split()))
                 if " to the power of " in phrase and (power := re.fullmatch(r"(.+?)\s*\^\s*(.+)", label)):
                     label = f"({power[1]}) ** {power[2]}"
                 return replace(result, answer=f"{label} = {result.answer}")
