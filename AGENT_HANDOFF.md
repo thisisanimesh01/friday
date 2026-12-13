@@ -14,6 +14,31 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Permanent development requirements
+
+Treat smoothness, response speed, resource efficiency and privacy as permanent
+development requirements. Optimize for Apple Silicon M1 with 8 GB RAM while
+preserving recognition quality and authorization. Preserve the established
+performance baseline and distinguish observed live results from synthetic
+measurements when evaluating changes.
+
+## Phase 7 — Official Closure
+
+**COMPLETE — USER APPROVED WITH DOCUMENTED LIMITATIONS.**
+
+On 2026-12-14, the user reported a **5/5** final supervised retest and gave the
+explicit decision **Approved — Close Phase 7**. The overall subjective
+experience averaged **8.5/10**. Response speed and voice smoothness scored
+9/10 each, natural conversation and speech recognition 8/10 each, context
+understanding 9/10, and the overall experience rating 8/10.
+
+Use the accepted limitations and performance observations in the authoritative
+roadmap for future work. Keep keyboard confirmation available, and continue
+to treat local OCR results as potentially imperfect. Phase 8 remains
+unstarted. Its existing roadmap entry documents the title only.
+
+[Phase 7 closure record](ROADMAP.md#phase-7--official-closure).
+
 ## Phase 7.5.2 — Final Functional Corrections
 
 The user approved the Phase 7 experience at **8.5/10**. Speed and voice
@@ -21,7 +46,7 @@ smoothness were 9/10 each, natural conversation and recognition were
 8/10 each, context was 9/10, and overall experience was 8/10.
 The remaining live functional checks are tracked under
 [issue #268](https://github.com/thisisanimesh01/friday/issues/268).
-Phase 8 remains gated on verifying those checks or accepting them as limitations.
+The subsequent supervised retest closed Phase 7 with the limitations documented above.
 
 [Targeted Phase 7.5.2 retest](docs/phase7_acceptance.md#phase-752-targeted-retest).
 
@@ -29,8 +54,8 @@ Six live conversation turns averaged about 476 ms for STT and 1.02 seconds
 from finalized STT to first synthesized audio. The user's local synthetic
 Tesseract benchmark reported 87.8 ms median, zero English, Hindi and mixed
 character and word errors, exact numeric output, and three successful
-Calculator-style reads. Capture review was refused, so live screenshot-to-OCR
-is still open. No live refusal predicate was established. The desktop capture
+Calculator-style reads. The initial capture review was refused and its
+predicate was unknown. The subsequent retest confirmed local OCR invocation. The desktop capture
 gate still treats sensitive visible titles as a valid privacy refusal.
 
 ## Phase 7.5.1 — Consolidated Corrections
@@ -48,7 +73,7 @@ acceptance is pending.**
 ## Phase 7.5 — Final Visual Integration and Phase Acceptance
 
 Issue #264 tracks the milestone. Publish implementation only after the
-automated gates pass. Phase 7 personal acceptance is pending. Use the
+automated gates pass. Personal acceptance was pending at this milestone. Use the
 [phase-end runbook](docs/phase7_acceptance.md) and record only checks the
 user performed. Phase 8 requires explicit Phase 7 approval.
 
