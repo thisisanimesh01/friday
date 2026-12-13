@@ -464,7 +464,21 @@ _CAPTURE_REFUSALS = {
 }
 
 
+_CAPTURE_PRIVACY_REASONS = {
+    "protected_foreground_application": "The foreground app is restricted.",
+    "sensitive_active_title": "The active window did not pass the privacy check.",
+    "sensitive_visible_title": "A visible window did not pass the privacy check.",
+    "sensitive_target_window": "The requested window did not pass the privacy check.",
+}
+
+
 def _capture_refusal(reason: str, stage: str) -> dict[str, str]:
+    if reason in _CAPTURE_PRIVACY_REASONS:
+        return {
+            "status": "privacy_blocked", "reason": reason,
+            "error": f"[{stage}: privacy_blocked] {_CAPTURE_PRIVACY_REASONS[reason]}",
+            "guidance": "Return to a cleared Calculator window and request a fresh review.",
+        }
     message = _CAPTURE_REFUSALS[reason]
     guidance = (
         "Bring the cleared Calculator window to the front and request a fresh screenshot."
@@ -486,9 +500,15 @@ def _inspect_capture_window() -> tuple[str, tuple | None]:
         if snapshot.status in {"helper_missing", "helper_outdated", "helper_permission_unavailable",
                                 "stale_metadata", "foreground_changed"}:
             return snapshot.status, None
+        if snapshot.status == "protected_application":
+            return "protected_foreground_application", None
         if snapshot.status != "success":
             return "metadata_unavailable", None
         if snapshot.contains_sensitive_content:
+            if snapshot.active_window_title == "[PROTECTED_OR_SENSITIVE]":
+                return "sensitive_active_title", None
+            if any(window.is_protected_or_sensitive for window in snapshot.visible_windows):
+                return "sensitive_visible_title", None
             return "privacy_blocked", None
         if snapshot.frontmost_bundle_id != "com.apple.calculator":
             return "calculator_not_frontmost", None
@@ -504,7 +524,7 @@ def _inspect_capture_window() -> tuple[str, tuple | None]:
             return "calculator_window_not_topmost", None
         window = candidates[0]
         if window.is_protected_or_sensitive:
-            return "privacy_blocked", None
+            return "sensitive_target_window", None
         if not window.title or not snapshot.active_window_title:
             return "window_title_unavailable", None
         if (

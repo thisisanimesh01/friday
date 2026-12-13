@@ -14,6 +14,17 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Phase 7.5.2 — Final Functional Corrections
+
+The user approved the Phase 7 experience at **8.5/10**. Speed and voice
+smoothness were 9/10 each, natural conversation and recognition were
+8/10 each, context was 9/10, and overall experience was 8/10.
+The remaining live functional checks are tracked under
+[issue #268](https://github.com/thisisanimesh01/friday/issues/268).
+Phase 8 remains gated on verifying those checks or accepting them as limitations.
+
+[Targeted Phase 7.5.2 retest](docs/phase7_acceptance.md#phase-752-targeted-retest).
+
 ## Phase 7.5.1 — Final Corrections and Performance
 
 [Issue #266](https://github.com/thisisanimesh01/friday/issues/266) tracks the

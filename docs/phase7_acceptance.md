@@ -1,5 +1,44 @@
 # Phase 7 supervised personal acceptance
 
+## Phase 7.5.2 targeted retest
+
+The user rated the Phase 7 experience **8.5/10**. Six measured conversation
+turns averaged about 476 ms for STT processing and 1.02 seconds from finalized
+STT to first synthesized audio. The user's synthetic Tesseract benchmark
+measured 87.8 ms median with three successful Calculator-style reads,
+100% numeric accuracy and zero character and word errors on English,
+Hindi and mixed fixtures. Live screenshot-to-OCR remains open after a
+capture privacy refusal.
+
+From the project checkout, use the approved providers and voice.
+
+```sh
+FRIDAY_LANGUAGE_MODE=multilingual TESSDATA_PREFIX="$PWD/models/tessdata" \
+  .venv/bin/python main.py --voice-input --speak --mode online --no-memory --diagnostics
+```
+
+1. Ask “types of machine learning बताओ”. Expect an explanation. Try
+   “How do I open Calculator?” and verify that it gives information while
+   leaving the desktop alone.
+2. Focus Calculator with a synthetic value and say “टेक वन स्क्रीन शॉट”.
+   Expect a single review. If eligible, confirm once with the current
+   on-screen code and ask “Read text from the Calculator screenshot.”
+   If the review is refused, record the fixed reason only. Do not report
+   the capture-to-OCR workflow as verified unless it completes.
+3. Ask “Which application am I using?” followed by “What about it?” Expect a
+   direct request for a desktop detail. Try two unclear fragments followed
+   by a clear request and check that the microphone returns to listening
+   without repeating an identical clarification or triggering an action.
+
+A metadata-only eligibility check can distinguish a restricted foreground app
+from a sensitive active, visible, or target window. Launch it only during
+supervised testing with Calculator focused. A privacy refusal is an expected
+outcome when the relevant gate is active.
+
+```sh
+.venv/bin/python main.py --diagnose-screen-capture
+```
+
 ## Phase 7.5.1 focused retest
 
 Run from the FRIDAY checkout with the existing approved Groq and Simran
