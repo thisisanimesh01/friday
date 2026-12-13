@@ -1059,6 +1059,13 @@ Numerical follow-ups use verified values from the immediately preceding
 calculation and expire after 60 seconds. An unrelated turn clears the
 reference. Calculator context is session-local and is never persisted.
 
+[PR #275](https://github.com/thisisanimesh01/friday/pull/275) extends the
+existing path with unit-aware follow-ups, optional arithmetic steps,
+explicit rounding and inclusive dates. The focused regression passed
+121 cases. Synthetic voice evaluation matched all 140 expected local
+responses, with 20 model calls for the 20 conversational controls and
+zero incorrect routes. Personal and live speech testing remain deferred.
+
 
 ## Hindi/Hinglish production integration (not started)
 ## H.5 — CONDITIONAL CLOSURE (session 4, 2026-12-06; not merged; milestone #3 open)

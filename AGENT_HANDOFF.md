@@ -40,6 +40,18 @@ follow-up expiry. The fixture benchmark uses synthetic PCM and stubbed
 providers. Local live providers and audio remain for supervised Phase 8
 acceptance. Milestone 8.3 remains outside this change.
 
+The context also carries the unit suffix for compatible follow-ups. Keep
+arithmetic step collection opt-in and use the injected local clock for
+calendar tests. The AST walk checks a 100 ms deadline alongside structural
+and integer bounds. Rounded answers cannot seed a new calculation.
+
+Run the Phase 8.1 verification, Phase 8.2 reasoning and Phase 1.3 reasoning
+tests together through the offline wrapper (121 cases). Compare
+`scripts/benchmark_phase82.py` in isolated snapshots using the same
+script and interpreter. Its 160 turns repeat 16 prompts ten times.
+Expected-answer matches include clarifications and evidence limitations.
+Use separate held-out tests to check evidence quality and action denial.
+
 ## Phase 8.1 — Factual Verification Foundation
 
 [Issue #272](https://github.com/thisisanimesh01/friday/issues/272) tracks the
