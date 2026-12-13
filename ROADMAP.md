@@ -1042,8 +1042,30 @@ conversation, tool authorization and provider boundaries. Retain the
 | 8.6 Integrated Factual Intelligence | Exercise end-to-end routing across local reasoning, memory, providers and evidence. |
 | 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
 
-Issue #272 tracks 8.1. Milestones 8.2 through 8.7 are future work. Personal
-acceptance is deferred to the end of Phase 8.
+Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
+Milestones 8.3 through 8.7 remain future work. Personal acceptance is
+deferred to the end of Phase 8.
+
+### Phase 8.2 — Deterministic Reasoning
+
+The shared conversation path uses the released reasoner, calculator and
+calendar boundaries. It handles bounded exact arithmetic, percentages,
+statistics, unit conversions, ISO dates and explicit IANA time zones. It
+asks for clarification on ambiguous dates, daylight-saving folds and
+unavailable calculation references. Currency conversions require current
+rate evidence. The 8.2 path starts no external lookup.
+
+Numerical follow-ups use verified values from the immediately preceding
+calculation and expire after 60 seconds. An unrelated turn clears the
+reference. Calculator context is session-local and is never persisted.
+
+[PR #275](https://github.com/thisisanimesh01/friday/pull/275) extends the
+existing path with unit-aware follow-ups, optional arithmetic steps,
+explicit rounding and inclusive dates. The focused regression passed
+121 cases. Synthetic voice evaluation matched all 140 expected local
+responses, with 20 model calls for the 20 conversational controls and
+zero incorrect routes. Personal and live speech testing remain deferred.
+
 
 ## Hindi/Hinglish production integration (not started)
 ## H.5 — CONDITIONAL CLOSURE (session 4, 2026-12-06; not merged; milestone #3 open)

@@ -1,5 +1,35 @@
 # FRIDAY Capabilities
 
+## Phase 8.2 — Deterministic Reasoning
+
+The bounded arithmetic path supports precedence, powers, roots, decimals,
+fractions, percentages, percentage change, discounts, inclusive tax,
+comparisons and simple statistics. It distinguishes exact values, rounded
+values, estimates and invalid or ambiguous input. Supported requests use
+the local calculator without a model call.
+
+Use YYYY-MM-DD dates with explicit IANA time zones for clock conversion.
+Month and year shifts clamp to the final day of the destination month.
+DST gaps are invalid and repeated times require disambiguation. Decimal
+storage units such as MB and binary units such as MiB use distinct factors.
+Currency conversions need current rate evidence.
+
+English, Hindi and Hinglish support bounded number words and Devanagari
+digits. Verified numeric follow-ups can refer to the previous result or
+the original amount when the prior operation supplied one. References
+expire after 60 seconds or an intervening unrelated turn.
+
+Try “Show steps for 2 + 3 * 4” for the evaluated operations, or
+“Calculate 2.345 rounded to two decimal places” for ties-to-even rounding
+(0–12 places). Try “Convert five kilometres into metres” followed by
+“Add 2 km to that”. “तीन घंटे में कितने मिनट होते हैं?” returns 180 मिनट.
+“2500 ka 18 percent kitna hai?” returns 450.
+
+Date differences report elapsed days by default. Append “inclusive” to
+count both dates. Fixed duration conversions accept negative values.
+The supported grammar is finite. Use explicit arithmetic with parentheses
+for ambiguous combinations and ISO dates for calendar requests.
+
 ## Phase 8.1 — Factual Verification Foundation
 
 English, Hindi and Hinglish turns share the existing conversation route.

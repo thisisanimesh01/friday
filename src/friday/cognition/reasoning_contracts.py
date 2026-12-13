@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from fractions import Fraction
 from typing import Optional
 
 
@@ -32,6 +33,24 @@ class Strategy(str, Enum):
     MODEL = "model"                   # bounded model reasoning (open-ended)
     CLARIFY = "clarify"               # materially underspecified
     LIMITATION = "limitation"         # no reliable answer available
+
+
+class ResultQuality(str, Enum):
+    EXACT = "exact"
+    ROUNDED = "rounded"
+    ESTIMATE = "estimate"
+    AMBIGUOUS = "ambiguous"
+    INVALID = "invalid"
+    UNSUPPORTED = "unsupported"
+    EXTERNAL_EVIDENCE = "external_evidence"
+
+
+@dataclass(frozen=True, slots=True)
+class CalculationContext:
+    value: Fraction
+    original: Fraction | None
+    expires_at: float
+    unit: str = ''
 
 
 @dataclass(frozen=True)
@@ -56,6 +75,10 @@ class ReasoningResult:
     candidates: list[str] = field(default_factory=list)
     uncertainty: Optional[str] = None
     steps: list[str] = field(default_factory=list)
+    quality: ResultQuality | None = None
+    value: Fraction | None = None
+    original: Fraction | None = None
+    unit: str = ''
     provenance: str = "deterministic"  # deterministic | model
 
     @property

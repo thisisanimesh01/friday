@@ -16,6 +16,7 @@ import operator
 import time
 from dataclasses import dataclass, field
 from enum import Enum
+from fractions import Fraction
 from typing import Any, Callable, Dict, List, Optional
 
 from friday.logger import get_logger
@@ -186,7 +187,7 @@ class SafeCalculator:
     MAX_NUMERIC_DIGITS = 1000
 
     @classmethod
-    def evaluate(cls, expression: str) -> float | int:
+    def evaluate(cls, expression: str, *, exact: bool = False, steps: list[str] | None = None) -> float | int | Fraction:
         """Safely parse and evaluate mathematical expression string."""
         if not expression or not expression.strip():
             raise ValueError("Expression cannot be empty.")
@@ -201,8 +202,12 @@ class SafeCalculator:
             if b in expr_lower:
                 raise ValueError(f"Security error: banned token '{b}' in expression.")
 
+        expression = expression.strip()
+        deadline = time.monotonic() + 0.1
+        if expression.count("(") > cls.MAX_AST_DEPTH:
+            raise ValueError("Too many parentheses.")
         try:
-            node = ast.parse(expression.strip(), mode="eval")
+            node = ast.parse(expression, mode="eval")
         except SyntaxError as e:
             raise ValueError(f"Invalid math expression syntax: {e}")
 
@@ -211,53 +216,81 @@ class SafeCalculator:
         if node_count > cls.MAX_AST_NODES:
             raise ValueError(f"Expression exceeds maximum AST node complexity ({node_count} > {cls.MAX_AST_NODES}).")
 
-        return cls._eval_node(node.body, depth=1)
+        return cls._eval_node(node.body, depth=1, source=expression if exact else None, deadline=deadline, steps=steps)
 
     @classmethod
-    def _eval_node(cls, node: ast.AST, depth: int = 1) -> float | int:
+    def _eval_node(cls, node: ast.AST, depth: int = 1, source: str | None = None, *, deadline=None, steps=None) -> float | int | Fraction:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError("Calculation time limit exceeded.")
         if depth > cls.MAX_AST_DEPTH:
             raise ValueError(f"Expression exceeds maximum AST recursion depth ({cls.MAX_AST_DEPTH}).")
 
         if isinstance(node, ast.Constant):
-            if isinstance(node.value, (int, float)):
-                if isinstance(node.value, int) and len(str(abs(node.value))) > cls.MAX_NUMERIC_DIGITS:
-                    raise ValueError("Numeric constant exceeds maximum digit bound.")
-                return node.value
+            if type(node.value) in {int, float}:
+                value = cls._checked_number(node.value)
+                if source is not None:
+                    token = ast.get_source_segment(source, node) or ""
+                    # The exact conversational grammar accepts decimal literals only.
+                    if "e" in token.lower() or "_" in token:
+                        raise ValueError("Use a plain decimal number.")
+                    return cls._checked_number(Fraction(token))
+                return value
             raise ValueError(f"Unsupported constant type: {type(node.value)}")
         elif isinstance(node, ast.Call):
             if not isinstance(node.func, ast.Name) or node.keywords or len(node.args) != 1:
                 raise ValueError("Unsupported mathematical function.")
-            value = cls._eval_node(node.args[0], depth=depth + 1)
+            value = cls._eval_node(node.args[0], depth=depth + 1, source=source, deadline=deadline, steps=steps)
             if node.func.id == "sqrt":
-                return math.sqrt(value)
+                if isinstance(value, Fraction) and value >= 0:
+                    numerator, denominator = math.isqrt(value.numerator), math.isqrt(value.denominator)
+                    if numerator**2 == value.numerator and denominator**2 == value.denominator:
+                        return Fraction(numerator, denominator)
+                return cls._checked_number(math.sqrt(value))
             if node.func.id == "isprime" and type(value) is int and 0 <= value <= 10**12:
                 if value < 2 or value % 2 == 0:
                     return value == 2
                 return all(value % divisor for divisor in range(3, math.isqrt(value) + 1, 2))
             raise ValueError("Unsupported mathematical function or argument.")
         elif isinstance(node, ast.BinOp):
-            left = cls._eval_node(node.left, depth=depth + 1)
-            right = cls._eval_node(node.right, depth=depth + 1)
+            left = cls._eval_node(node.left, depth=depth + 1, source=source, deadline=deadline, steps=steps)
+            right = cls._eval_node(node.right, depth=depth + 1, source=source, deadline=deadline, steps=steps)
             op_type = type(node.op)
             if op_type not in cls._OPERATORS:
                 raise ValueError(f"Unsupported binary operator: {op_type.__name__}")
             if op_type in (ast.Div, ast.FloorDiv, ast.Mod) and right == 0:
                 raise ZeroDivisionError("Division by zero in mathematical expression.")
-            if op_type == ast.Pow and (right > 1000 or (isinstance(left, (int, float)) and abs(left) > 1e6)):
-                raise ValueError("Exponentiation exceeds safety limits.")
-
-            result = cls._OPERATORS[op_type](left, right)
-            if isinstance(result, int) and len(str(abs(result))) > cls.MAX_NUMERIC_DIGITS:
-                raise ValueError("Intermediate numeric calculation exceeds safety size limit.")
+            if op_type == ast.Pow:
+                if abs(right) > 1000 or abs(left) > 10**6:
+                    raise ValueError("Exponentiation exceeds safety limits.")
+                if isinstance(right, Fraction):
+                    if right.denominator != 1:
+                        raise ValueError("Use an integer exponent or a square root.")
+                    right = right.numerator
+                if isinstance(left, Fraction) and max(left.numerator.bit_length(), left.denominator.bit_length()) * abs(right) > 3500:
+                    raise ValueError("Exponentiation exceeds safety limits.")
+            result = cls._checked_number(cls._OPERATORS[op_type](left, right))
+            if steps is not None and source and not isinstance(result, float):
+                steps.append(f"{ast.get_source_segment(source, node)} = {result}")
             return result
         elif isinstance(node, ast.UnaryOp):
-            operand = cls._eval_node(node.operand, depth=depth + 1)
+            operand = cls._eval_node(node.operand, depth=depth + 1, source=source, deadline=deadline, steps=steps)
             op_type = type(node.op)
             if op_type not in cls._UNARY_OPERATORS:
                 raise ValueError(f"Unsupported unary operator: {op_type.__name__}")
             return cls._UNARY_OPERATORS[op_type](operand)
         else:
             raise ValueError(f"Unsupported AST node expression: {type(node).__name__}")
+
+
+    @classmethod
+    def _checked_number(cls, value):
+        if type(value) is float and math.isfinite(value):
+            return value
+        if type(value) is int and value.bit_length() <= 3322 and len(str(abs(value))) <= cls.MAX_NUMERIC_DIGITS:
+            return value
+        if isinstance(value, Fraction) and max(value.numerator.bit_length(), value.denominator.bit_length()) <= 3322:
+            return value
+        raise ValueError("The result is outside the supported real-number range.")
 
 
 class PluginManager:

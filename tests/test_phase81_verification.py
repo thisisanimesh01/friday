@@ -10,6 +10,7 @@ from friday.audio.speech_pipeline import MultilingualSpeechPipeline
 from friday.audio.stt import TranscriptionResult
 from friday.cognition.contracts import SessionContext, TurnKind
 from friday.cognition.core import CognitiveCore
+from friday.cognition.reasoning_contracts import ResultQuality
 from friday.cognition.verification import CapabilityState, EvidenceState, Requirement, Verification
 from friday.macos.registry import default_registry
 
@@ -50,7 +51,8 @@ def test_production_speech_pipeline(prompt, requirement, state, model_calls, mon
     result = MultilingualSpeechPipeline(core=core, stt_engine=stt, tts=SimpleNamespace(synthesize=lambda *_: None)).process(b"synthetic")
     assert result.ok and result.model_calls == model_calls
     assert model.call_count == model_calls
-    assert observed == [Verification(requirement, state)]
+    quality = ResultQuality.EXACT if requirement == Requirement.CALCULATION else None
+    assert observed == [Verification(requirement, state, quality=quality)]
     dispatch.assert_not_called()
 
 
