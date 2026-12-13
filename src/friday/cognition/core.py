@@ -36,7 +36,14 @@ from friday.cognition.nlu_contracts import (
     IntentCategory,
 )
 from friday.cognition.reasoning import get_reasoner
-from friday.cognition.reasoning_contracts import Strategy
+from friday.cognition.reasoning_contracts import ProblemCategory, ReasoningResult, Strategy
+from friday.cognition.verification import (
+    EvidenceState,
+    Requirement,
+    Verification,
+    assess_model_turn,
+    describe_capability,
+)
 from friday.security.privacy_guard import references_protected_location
 
 
@@ -156,18 +163,42 @@ class CognitiveCore:
         pending = session.pending_action
         history = session.conversation_history
         lower_input = user_input.lower().strip()
+        intent_category = None
 
         def respond(text: str, *, speak: bool = False, record: bool = False,
-                    terminate: bool = False) -> TurnOutcome:
+                    terminate: bool = False, verification: Verification | None = None) -> TurnOutcome:
             return TurnOutcome(
                 kind=TurnKind.RESPOND, response=text, effects=effects,
-                record=record, terminate=terminate,
+                record=record, terminate=terminate, verification=verification,
                 timing_ms=round((time.perf_counter() - started) * 1000, 2),
             )
 
-        def request_model(request: ModelRequest) -> TurnOutcome:
+        def reasoned(result: ReasoningResult) -> TurnOutcome:
+            requirement = assess_model_turn(user_input, intent_category).requirement
+            evidence = (
+                EvidenceState.UNVERIFIED
+                if result.category in {ProblemCategory.DECISION, ProblemCategory.ANALYTICAL}
+                else EvidenceState.DETERMINISTIC
+            )
+            return respond(result.answer, verification=Verification(requirement, evidence))
+
+        def request_model(context_history: list[tuple[str, str]], *, prepared: ModelRequest | None = None) -> TurnOutcome:
+            assessment = assess_model_turn(user_input, intent_category)
+            if assessment.state in {EvidenceState.UNAVAILABLE, EvidenceState.CONTRADICTORY}:
+                if assessment.state == EvidenceState.CONTRADICTORY:
+                    english = "The accounts you described disagree. I need comparable sources before I can confirm either claim."
+                    hindi = "आपके बताए स्रोतों में मतभेद है। पुष्टि के लिए मुझे तुलना करने योग्य स्रोत चाहिए।"
+                elif assessment.requirement == Requirement.CURRENT_EVIDENCE:
+                    english = "That may have changed. I don’t have current evidence to confirm it."
+                    hindi = "यह बदल चुका हो सकता है। पुष्टि के लिए मेरे पास ताज़ा जानकारी नहीं है।"
+                else:
+                    english = "I don’t have enough verified information to confirm that."
+                    hindi = "इसकी पुष्टि करने के लिए मेरे पास पर्याप्त सत्यापित जानकारी नहीं है।"
+                return respond(_app.localized_ack(user_input, english, hindi), verification=assessment)
             return TurnOutcome(
-                kind=TurnKind.MODEL, model_request=request, effects=effects, record=True,
+                kind=TurnKind.MODEL, model_request=prepared or self._model_request(user_input, context_history),
+                effects=effects, record=True,
+                verification=assessment,
                 timing_ms=round((time.perf_counter() - started) * 1000, 2),
             )
 
@@ -201,6 +232,7 @@ class CognitiveCore:
             session.desktop_session.close()
         if conversation_test:
             interpretation = self._nlu.interpret(user_input)
+            intent_category = interpretation.category
             if read_action or screenshot_intent or context_query or ocr_selection is not None or interpretation.category in {
                 IntentCategory.EXPLICIT_ACTION, IntentCategory.INDIRECT_ACTION,
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
@@ -213,8 +245,8 @@ class CognitiveCore:
             if decision.strategy == SelectionStrategy.DETERMINISTIC:
                 reasoning = self._reasoner.reason(user_input, history=history)
                 if reasoning.is_answerable:
-                    return respond(reasoning.answer)
-            return request_model(self._model_request(user_input, history))
+                    return reasoned(reasoning)
+            return request_model(history)
 
         if pending and pending["type"] == "screen_capture":
             from friday.macos.media_capture import revoke_capture_authorization
@@ -283,7 +315,7 @@ class CognitiveCore:
             effects.mic_active = False
             return respond("Listening paused.")
 
-        if _app.is_last_message_query(user_input):
+        if _app.is_last_message_query(user_input) and not lower_input.startswith("what did i say about "):
             return respond(f"You said {session.last_input}" if session.last_input else "You haven't said anything yet.")
         if not _app.is_sensitive(user_input):
             effects.last_input = user_input
@@ -402,6 +434,13 @@ class CognitiveCore:
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
 
+        capability = describe_capability(strip_friday_address(lower_input), session.mode)
+        if capability is not None:
+            availability, message = capability
+            return respond(message, verification=Verification(
+                Requirement.CAPABILITY, EvidenceState.DETERMINISTIC, availability,
+            ))
+
         if context_query:
             result = dispatch_context_query(
                 context_query, dry_run=dry_run, desktop_session=session.desktop_session,
@@ -424,6 +463,8 @@ class CognitiveCore:
             answer = _app.format_action_result(result)
             if context_query[1] == "ambiguous_reference":
                 effects.public_speech = answer
+            if context_query[1] == "ambiguous_reference":
+                return respond(answer, verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE))
             return respond(answer)
 
         if ocr_selection is not None:
@@ -491,6 +532,10 @@ class CognitiveCore:
 
         multilingual_memory = handle_multilingual_memory(user_input)
         if multilingual_memory is not None:
+            if multilingual_memory.startswith("Your "):
+                effects.local_only = True
+                effects.clear_last_input = True
+                return respond(multilingual_memory, verification=Verification(Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY))
             return respond(multilingual_memory)
 
         # ── NLU semantic pre-pass (Phase 1.2) ──────────────────────────────
@@ -499,6 +544,7 @@ class CognitiveCore:
         # indirect actions, and precise system-resource requests such as RAM). It
         # never executes or authorizes; it only refines the single decision path.
         interpretation = self._nlu.interpret(user_input)
+        intent_category = interpretation.category
         if interpretation.is_negated:
             return respond(_app.localized_ack(
                 user_input,
@@ -522,7 +568,7 @@ class CognitiveCore:
             # is withheld. Never run anything for a hypothetical.
             reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
-                return respond(reasoning.answer)
+                return reasoned(reasoning)
             if _app.is_hypothetical_action(user_input):
                 return respond(_app.explain_hypothetical(user_input))
             # Harmless hypothetical reasoning the reasoner can't solve: route to
@@ -556,7 +602,9 @@ class CognitiveCore:
         # for unnecessary clarification. Both are deterministic (0 model calls).
         capability_answer = _app.answer_capability_question(user_input)
         if capability_answer is not None:
-            return respond(capability_answer)
+            return respond(capability_answer, verification=Verification(
+                Requirement.CAPABILITY, EvidenceState.DETERMINISTIC,
+            ))
         if _app.is_suggestion_request(user_input):
             return respond(_app.suggest_productive())
 
@@ -580,7 +628,7 @@ class CognitiveCore:
             # Re-use the existing reasoner for consistency with Phase 1.3 behavior
             reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
-                return respond(reasoning.answer)
+                return reasoned(reasoning)
             # Fall through if deterministic not answerable despite selector decision
 
         elif decision.strategy == SelectionStrategy.LIMITATION:
@@ -599,21 +647,22 @@ class CognitiveCore:
         ):
             reasoning = self._reasoner.reason(user_input, history=history)
             if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
-                return respond(reasoning.answer)
+                return reasoned(reasoning)
 
         if interpretation_category == IntentCategory.EDUCATIONAL_FACTUAL:
-            return request_model(self._model_request(user_input, history))
+            return request_model(history)
 
         if starts_new_topic(user_input):
             effects.clear_history = True
-            return request_model(self._model_request(user_input, []))
+            return request_model([])
         if is_correction(user_input) or is_conversational_followup(user_input):
             model_request = self._model_request(user_input, history)
             if model_request.local_context:
-                return request_model(model_request)
+                return request_model(history, prepared=model_request)
             return respond("What would you like FRIDAY to refer to?")
         if interpretation.category == IntentCategory.AMBIGUOUS and interpretation.ambiguous:
-            return respond(interpretation.clarification or "Could you clarify what you'd like?")
+            return respond(interpretation.clarification or "Could you clarify what you'd like?",
+                           verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE))
         if interpretation.category == IntentCategory.SESSION_CONTROL:
             return respond(self._apply_session_control(interpretation.requested_operation, effects))
         if interpretation.category in (
@@ -673,6 +722,10 @@ class CognitiveCore:
 
         explicit_memory_response = _app.handle_explicit_memory(user_input)
         if explicit_memory_response:
+            if explicit_memory_response.startswith("Your "):
+                effects.local_only = True
+                effects.clear_last_input = True
+                return respond(explicit_memory_response, verification=Verification(Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY))
             return respond(explicit_memory_response)
 
         # Capability router: deterministic math + mode transitions.
@@ -689,7 +742,7 @@ class CognitiveCore:
                     else:
                         rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
                         calc_resp = f"{expr} = {rendered}"
-                    return respond(calc_resp)
+                    return respond(calc_resp, verification=Verification(Requirement.CALCULATION, EvidenceState.DETERMINISTIC))
                 except Exception as e:  # noqa: BLE001
                     return respond(f"Calculation error: {e}")
 
@@ -710,9 +763,19 @@ class CognitiveCore:
             any(_lower_in.startswith(p) for p in ("what is my ", "what's my ", "do you remember ", "what did i say about "))
             and not any(t in _lower_in for t in _sys_terms)
         ):
-            from friday.brain import handle_input as _brain_handle
+            from friday.memory.memory_manager import retrieve_memory
 
-            return respond(_brain_handle(user_input))
+            effects.local_only = True
+            effects.clear_last_input = True
+            hits = retrieve_memory(user_input, limit=1)
+            if hits and (note := hits[0][1].strip()):
+                return respond(f'I found this saved note: "{note}"', verification=Verification(
+                    Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY,
+                ))
+            return respond(_app.localized_ack(
+                user_input, "I don’t have a relevant saved memory for that.",
+                "उस बारे में मेरे पास कोई संबंधित सहेजी हुई जानकारी नहीं है।",
+            ), verification=Verification(Requirement.PERSONAL_MEMORY, EvidenceState.UNAVAILABLE))
 
         # H.3: legacy dispatch boundary defense. A non-executable phrasing that
         # merely mentions an action (explanation / translation / quote / negation
@@ -808,7 +871,7 @@ class CognitiveCore:
             return respond(runtime_answer)
 
         # Ordinary conversation: exactly one model invocation (executed by app).
-        return request_model(self._model_request(user_input, history))
+        return request_model(history)
 
 
 def get_core() -> CognitiveCore:
