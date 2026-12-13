@@ -1,5 +1,22 @@
 # FRIDAY Capabilities
 
+## Phase 7.5.2 — Final Functional Corrections
+
+The user approved the Phase 7 experience at **8.5/10**. Speed and voice
+smoothness were 9/10 each, natural conversation and recognition were
+8/10 each, context was 9/10, and overall experience was 8/10.
+The remaining live functional checks are tracked under
+[issue #268](https://github.com/thisisanimesh01/friday/issues/268).
+Phase 8 remains gated on verifying those checks or accepting them as limitations.
+
+[Targeted Phase 7.5.2 retest](docs/phase7_acceptance.md#phase-752-targeted-retest).
+
+Educational questions use the existing answer path, while action guards
+still protect review and execution. Calculator screenshot review accepts
+bounded Devanagari and separated-word spellings. Capture restrictions and
+visible-code confirmation stay in force. Desktop clarification uses a natural
+local response. Capture diagnostics report fixed privacy reason categories.
+
 ## Phase 7.5.1 — Desktop, Capture and OCR Corrections
 
 Desktop speech acknowledges the specific query without disclosing observed
