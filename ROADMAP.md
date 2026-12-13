@@ -14,6 +14,62 @@ security-critical defects, unsafe behavior, data leakage and mandatory CI
 failures before milestone publication. Record only personal tests actually
 performed.
 
+## Permanent development requirements
+
+Treat smoothness, response speed, resource efficiency and privacy as permanent
+development requirements. Optimize for Apple Silicon M1 with 8 GB RAM while
+preserving recognition quality and authorization. Preserve the established
+performance baseline and distinguish observed live results from synthetic
+measurements when evaluating changes.
+
+## Phase 7 — Official Closure
+
+**COMPLETE — USER APPROVED WITH DOCUMENTED LIMITATIONS.**
+
+On 2026-12-14, the user reported a **5/5** final supervised retest and gave the
+explicit decision **Approved — Close Phase 7**. The overall subjective
+experience averaged **8.5/10**. Response speed and voice smoothness scored
+9/10 each, natural conversation and speech recognition 8/10 each, context
+understanding 9/10, and the overall experience rating 8/10.
+
+Terminal evidence confirmed Hinglish educational conversation, accurate
+foreground recognition, natural contextual clarification, Hindi and English
+screenshot review, correct foreground restriction, keyboard confirmation and
+screenshot storage, invocation of local screenshot OCR, and recovery to
+ordinary conversation.
+
+The verified Phase 7.5.2 baseline is
+`a85b4e90a62f4d1e83d3064a530abc2d073119c9`. PR #269 merged and issue #268
+closed. Regression collected 3,509 tests with 3,467 passes, 42 skips, and zero
+failures, errors or deselections. All 168 focused tests and all ten mandatory
+checks passed. Line coverage was 71.45% and branch coverage was 61.10%.
+[Release CI](https://github.com/thisisanimesh01/friday/actions/runs/49140127286) ·
+[Closure issue #270](https://github.com/thisisanimesh01/friday/issues/270)
+
+### Future improvement register
+
+- Some Hindi screenshot transcription variants still bypass deterministic routing.
+- Spoken screenshot confirmation remains unreliable. The keyboard fallback works.
+- Live screenshot OCR returned partially inaccurate text. The successful
+  synthetic English, Hindi and mixed-language OCR fixtures establish accuracy
+  on those fixtures only.
+- Detailed desktop metadata remains local and is excluded from cloud speech.
+- Live multi-display behavior remains unverified.
+- Occasional recognition clarifications and latency outliers remain.
+
+### Live performance observations
+
+The latest successful educational turn measured 362.3 ms for STT processing,
+about 1.11 seconds from STT completion to first synthesized audio, and about
+1.53 seconds from capture end to first audible response. One failed screenshot
+request took about 15.4 seconds from STT completion to LLM generation start.
+Preserve the existing baseline. The earlier six-turn live averages were about
+476 ms for STT and 1.02 seconds from finalized STT to first synthesized audio.
+[Baseline and acceptance runbook](docs/phase7_acceptance.md)
+
+Phase 8 remains unstarted. Its existing roadmap entry gives the title
+Advanced Factual Verification. The entry lists no objectives or milestones.
+
 ## Phase 7.5.2 — Final Functional Corrections
 
 The user approved the Phase 7 experience at **8.5/10**. Speed and voice
@@ -21,7 +77,7 @@ smoothness were 9/10 each, natural conversation and recognition were
 8/10 each, context was 9/10, and overall experience was 8/10.
 The remaining live functional checks are tracked under
 [issue #268](https://github.com/thisisanimesh01/friday/issues/268).
-Phase 8 remains gated on verifying those checks or accepting them as limitations.
+The subsequent supervised retest closed Phase 7 with the limitations documented above.
 
 [Targeted Phase 7.5.2 retest](docs/phase7_acceptance.md#phase-752-targeted-retest).
 
@@ -32,7 +88,7 @@ consolidated Phase 7 follow-up. The release gate covers intent-specific
 privacy-safe speech, exact local capture confirmation, fresh contextual
 follow-ups, synthetic OCR and measured pipeline performance.
 
-**Phase 7 personal acceptance is pending.** Use the focused
+Personal acceptance was pending at this milestone. Use the focused
 [Phase 7.5.1 retest](docs/phase7_acceptance.md). Phase 8 requires explicit
 Phase 7 approval.
 
@@ -40,7 +96,7 @@ Phase 7 approval.
 
 Issue #264 tracks implementation publication and the Phase 7 acceptance
 runbook. Implementation release requires the automated milestone gates.
-**Phase 7 personal acceptance is pending.** Phase 8 requires explicit
+**Personal acceptance was pending at this milestone.** Phase 8 requires explicit
 Phase 7 approval.
 
 The integrated flow covers Calculator capture and single-use confirmation,

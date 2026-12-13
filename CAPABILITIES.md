@@ -1,5 +1,27 @@
 # FRIDAY Capabilities
 
+## Phase 7 — Official Closure
+
+**COMPLETE — USER APPROVED WITH DOCUMENTED LIMITATIONS.**
+
+On 2026-12-14, the user reported a **5/5** final supervised retest and gave the
+explicit decision **Approved — Close Phase 7**. The overall subjective
+experience averaged **8.5/10**. Response speed and voice smoothness scored
+9/10 each, natural conversation and speech recognition 8/10 each, context
+understanding 9/10, and the overall experience rating 8/10.
+
+The supervised retest confirmed Hinglish educational conversation, foreground
+recognition, contextual clarification, Hindi and English Calculator review,
+foreground restrictions, keyboard confirmation and storage, local OCR
+invocation, and recovery to conversation. The live OCR text was partially
+inaccurate. The successful synthetic language fixtures cover only the
+evaluated inputs. Spoken confirmation, remaining Hindi transcription
+variants, live multi-display behavior, and recognition and latency outliers
+remain in the future improvement register. Detailed desktop metadata stays
+local and is excluded from cloud TTS.
+
+[Phase 7 closure record](ROADMAP.md#phase-7--official-closure).
+
 ## Phase 7.5.2 — Final Functional Corrections
 
 The user approved the Phase 7 experience at **8.5/10**. Speed and voice
@@ -7,7 +29,7 @@ smoothness were 9/10 each, natural conversation and recognition were
 8/10 each, context was 9/10, and overall experience was 8/10.
 The remaining live functional checks are tracked under
 [issue #268](https://github.com/thisisanimesh01/friday/issues/268).
-Phase 8 remains gated on verifying those checks or accepting them as limitations.
+The subsequent supervised retest closed Phase 7 with the limitations documented above.
 
 [Targeted Phase 7.5.2 retest](docs/phase7_acceptance.md#phase-752-targeted-retest).
 
@@ -48,7 +70,7 @@ inputs and results out of action logs, conversation history and speech.
 Deterministic masking covers recognized sensitive patterns and explicitly
 labeled values. Desktop follow-ups retain their 60-second expiry and app
 and window verification. Hindi and mixed-language OCR remain unverified
-on the installed host engines. Phase 7 personal acceptance is pending.
+on the installed host engines. Personal acceptance was pending at this milestone.
 
 [Acceptance runbook](docs/phase7_acceptance.md).
 
