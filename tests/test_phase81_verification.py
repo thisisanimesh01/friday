@@ -18,6 +18,8 @@ from friday.macos.registry import default_registry
     ("Let's talk about a relaxing hobby.", Requirement.CONVERSATION, EvidenceState.MODEL_EXPLANATION, 1),
     ("What is the capital of Peru?", Requirement.STABLE_FACT, EvidenceState.UNVERIFIED, 1),
     ("Explain how a prism separates light.", Requirement.EDUCATIONAL, EvidenceState.MODEL_EXPLANATION, 1),
+    ("Who is the president of Mexico?", Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE, 0),
+    ("Who was the first president of Mexico?", Requirement.STABLE_FACT, EvidenceState.UNVERIFIED, 1),
     ("Who is the current prime minister of Canada?", Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE, 0),
     ("अभी भारत के राष्ट्रपति कौन हैं?", Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE, 0),
     ("abhi Japan ka prime minister kaun hai?", Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE, 0),
@@ -56,6 +58,9 @@ def test_production_speech_pipeline(prompt, requirement, state, model_calls, mon
     ("Do you support Calculator screenshots?", CapabilityState.PERMISSION_REQUIRED, "visible confirmation code"),
     ("Can you take a full-screen screenshot?", CapabilityState.UNSUPPORTED, "Calculator"),
     ("Can you access the camera?", CapabilityState.UNSUPPORTED, "Calculator"),
+    ("क्या आप स्क्रीन शॉट ले सकती हैं?", CapabilityState.PERMISSION_REQUIRED, "visible confirmation code"),
+    ("Do you support reading battery status?", CapabilityState.VERIFIED, "battery level"),
+    ("Do you support this undefined fixture feature?", CapabilityState.UNCERTAIN, "confirm support"),
     ("Do you support local OCR?", CapabilityState.RESTRICTED, "locally"),
     ("Can you search the web?", CapabilityState.UNAVAILABLE, "unavailable"),
 ])

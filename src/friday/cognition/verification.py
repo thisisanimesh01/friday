@@ -48,6 +48,11 @@ _CURRENT = re.compile(
     r"\b(?:current (?:president|prime minister|leader|mayor|governor|ceo|price|exchange rate|population|inflation|ranking|score|status)|currently|latest|today(?:'s)?|right now|as of now|this week|"
     r"present[- ]day|live price|aaj(?: ka| ki)?|abhi|filhaal)\b|वर्तमान|नवीनतम|ताज़ा|आज|अभी"
 )
+_CURRENT_HOLDER = re.compile(
+    r"^who (?:is|are) (?!.*\b(?:first|former|previous|in [12]\d{3})\b).{0,100}"
+    r"\b(?:president|prime minister|mayor|governor|chief executive|ceo)\b"
+    r"|(?:राष्ट्रपति|प्रधानमंत्री|मुख्यमंत्री|prime minister|president) (?:कौन|kaun) (?:है|हैं|hai|hain)$"
+)
 _EVIDENCE_CHECK = re.compile(
     r"^(?:verify|fact[- ]check|corroborate|confirm from (?:independent )?(?:sources|evidence))\b"
     r"|^(?:सत्यापित|पुष्टि)\s|\b(?:verify|fact check) kar(?:o| do)\b"
@@ -72,7 +77,7 @@ def assess_model_turn(text: str, category: IntentCategory | None) -> Verificatio
     question = _QUESTION.search(phrase)
     if _PERSONAL.match(phrase):
         return Verification(Requirement.PERSONAL_MEMORY, EvidenceState.UNVERIFIED)
-    if question and _CURRENT.search(phrase):
+    if question and (_CURRENT.search(phrase) or _CURRENT_HOLDER.search(phrase)):
         return Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE)
     if category == IntentCategory.MATHEMATICAL:
         return Verification(Requirement.CALCULATION, EvidenceState.UNVERIFIED)
@@ -94,7 +99,7 @@ _CAPABILITY = re.compile(
 _CAPABILITY_TOPICS = (
     (re.compile(r"(?:capture|take) (?:an? |any |arbitrary |the )?(?:full[- ]screen|whole screen|entire screen|any window|arbitrary window)(?: screenshot)?"), None),
     (re.compile(r"(?:access|use|turn on) (?:the |my )?(?:camera|webcam)|arbitrary screen access"), None),
-    (re.compile(r"(?:take |capture )?(?:calculator screenshots?|screenshots)|(?:कैलकुलेटर|calculator) (?:का )?(?:स्क्रीन ?शॉट|screenshot) (?:ले सकते हैं|ले सकती हो|le sakte ho|le sakti ho)"), "capture_screen"),
+    (re.compile(r"(?:take |capture )?(?:calculator screenshots?|screenshots)|(?:(?:कैलकुलेटर|calculator) (?:का )?)?(?:स्क्रीन ?शॉट|screenshot) (?:ले सकते हैं|ले सकती हैं|ले सकती हो|le sakte ho|le sakti ho)"), "capture_screen"),
     (re.compile(r"(?:read|extract) text from (?:local images|workspace images|screenshots)|(?:local |image )?ocr"), "extract_text"),
     (re.compile(r"(?:search|browse) (?:the )?web|web search"), "web_search"),
     (re.compile(r"(?:inspect|read) (?:the )?focused window(?: metadata)?"), "get_active_window_context"),
