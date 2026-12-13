@@ -19,12 +19,17 @@ stay separated. Advanced planning belongs to Phase 10.
 from __future__ import annotations
 
 import re
+import statistics
+from decimal import Decimal, localcontext
+from fractions import Fraction
 from typing import Optional
 
 from friday.cognition.reasoning_contracts import (
+    CalculationContext,
     KnownFact,
     ProblemCategory,
     ReasoningResult,
+    ResultQuality,
     Strategy,
 )
 
@@ -44,15 +49,15 @@ _UNIT_CONVERSIONS = {
         "kg": 1000.0, "kilograms": 1000.0, "kilogram": 1000.0,
         "g": 1.0, "grams": 1.0, "gram": 1.0,
         "mg": 0.001, "milligrams": 0.001,
-        "lb": 453.592, "lbs": 453.592, "pounds": 453.592, "pound": 453.592,
-        "oz": 28.3495, "ounces": 28.3495, "ounce": 28.3495,
+        "lb": 453.59237, "lbs": 453.59237, "pounds": 453.59237, "pound": 453.59237,
+        "oz": 28.349523125, "ounces": 28.349523125, "ounce": 28.349523125,
     },
     "volume": {
         "l": 1.0, "liters": 1.0, "litres": 1.0, "liter": 1.0, "litre": 1.0,
         "ml": 0.001, "milliliters": 0.001, "millilitres": 0.001,
-        "gal": 3.78541, "gallons": 3.78541, "gallon": 3.78541,
-        "qt": 0.946353, "quarts": 0.946353, "quart": 0.946353,
-        "cup": 0.236588, "cups": 0.236588,
+        "gal": 3.785411784, "gallons": 3.785411784, "gallon": 3.785411784,
+        "qt": 0.946352946, "quarts": 0.946352946, "quart": 0.946352946,
+        "cup": 0.2365882365, "cups": 0.2365882365,
     },
     "time": {
         "s": 1.0, "sec": 1.0, "seconds": 1.0, "second": 1.0,
@@ -236,8 +241,270 @@ def _fmt(x: float) -> str:
     return f"{x:.6g}"
 
 
+# Exact arithmetic uses the same SafeCalculator AST as the released calculator.
+_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)"
+_ATOM = rf"{_NUMBER}(?:\s*/\s*{_NUMBER})?"
+_CALC_REQUEST = re.compile(r"^(?:calculate|compute|evaluate|solve)\s+", re.I)
+_CALC_LEAD = re.compile(r"^(?:what is|what's|calculate|compute|evaluate|solve)\s+", re.I)
+_MATH_EXPR = re.compile(r"[0-9+*/().^%\s-]+|sqrt\s*\([0-9+*/().^%\s-]+\)")
+_AGGREGATE = re.compile(r"(mean|average|median|min(?:imum)?|max(?:imum)?) (?:of )?(.+)")
+_COMPARE = re.compile(rf"(?:compare ({_ATOM}) (?:and|with) ({_ATOM})|({_ATOM})\s*(<=|>=|==|<|>)\s*({_ATOM}))")
+_PERCENT_EXACT = re.compile(rf"({_NUMBER})\s*(?:%|percent)\s+of\s+({_ATOM})")
+_PERCENT_OF_BASE = re.compile(rf"({_ATOM}) (?:ka|का|के) ({_NUMBER})\s*(?:%|percent|प्रतिशत)(?: (?:kitna hai|kitna|कितना है|कितना))?")
+_PERCENT_CHANGE = re.compile(rf"percentage change from ({_ATOM}) to ({_ATOM})")
+_ADJUST = re.compile(rf"(?:add|increase) ({_ATOM}) by ({_NUMBER})%|(?:add) ({_NUMBER})% to ({_ATOM})")
+_REDUCE = re.compile(rf"(?:subtract|decrease) ({_ATOM}) by ({_NUMBER})%|(?:subtract) ({_NUMBER})% from ({_ATOM})")
+_TAX = re.compile(rf"({_ATOM}) (including|before) ({_NUMBER})% tax|({_NUMBER})% discount (?:on|off) ({_ATOM})")
+_HINDI_ADJUST = re.compile(rf"({_ATOM}) (?:में|mein) ({_NUMBER})\s*(?:%|percent|प्रतिशत) (जो[ड़ड]़?|घटा|jod|ghata)(?: (?:दो|do))?")
+_FOLLOW_UP = re.compile(
+    rf"(?:(subtract) (that|the result|{_ATOM}) from (the original amount|the result|that)|"
+    rf"(divide|multiply) (the result|the original amount|that) by ({_ATOM})|"
+    rf"(add) ({_ATOM}) to (the result|the original amount|that)|"
+    rf"(?:(?:पिछले (?:जवाब|परिणाम) को)|(?:(?:pichle jawab|result) ko)) ({_ATOM}) (?:से|se) "
+    rf"(भाग|गुणा|divide|multiply)(?: करो| दो| karo| do)?)"
+)
+_FOLLOW_CUE = re.compile(r"^(?:add|subtract|divide|multiply)\b.{0,140}\b(?:the original amount|the result|that)\b|^पिछले (?:जवाब|परिणाम)\b")
+_CONVERSION_EXACT = re.compile(
+    rf"(?:convert )?({_ATOM})\s*(°?[A-Za-z][A-Za-z0-9²³]*)\s+(?:to|in|into)\s+(°?[A-Za-z][A-Za-z0-9²³]*)",
+    re.I,
+)
+_CONVERSION_HINGLISH = re.compile(rf"({_ATOM})\s*(°?[A-Za-z][A-Za-z0-9²³]*)\s+ko\s+(°?[A-Za-z][A-Za-z0-9²³]*) mein convert karo", re.I)
+_CURRENCIES = frozenset("usd eur inr gbp jpy cad aud chf cny dollar dollars rupee rupees euro euros yen sterling".split())
+_RATE_ONLY = re.compile(r"(?:convert |(?:what is the )?exchange rate (?:for |from )?)([a-z]{3,8}) (?:to|in) ([a-z]{3,8})", re.I)
+_DATA_FACTORS = dict(zip(
+    ("B", "KB", "MB", "GB", "TB", "KiB", "MiB", "GiB", "TiB"),
+    (1, 1000, 1000**2, 1000**3, 1000**4, 1024, 1024**2, 1024**3, 1024**4),
+))
+_AREA_FACTORS = {"m2": 1, "km2": 10**6, "cm2": Fraction(1, 10**4), "ft2": Fraction("0.09290304")}
+_TEMPERATURES = {"c": "c", "celsius": "c", "f": "f", "fahrenheit": "f", "k": "k", "kelvin": "k"}
+_SMALL_WORDS = dict(zip("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(), range(20)))
+_SMALL_WORDS.update(zip("शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ek do teen char paanch chhe saat aath nau dus".split(),
+                        (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)))
+_TENS_WORDS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
+_WORD_NUMBER = re.compile(
+    rf"(?<![\w\u0900-\u097f])(?:({'|'.join(_TENS_WORDS)})(?:[- ]({'|'.join(tuple(_SMALL_WORDS)[1:10])}))?"
+    rf"|({'|'.join(_SMALL_WORDS)}))(?![\w\u0900-\u097f])"
+)
+_WORD_OP = re.compile(r"\b(plus|minus|times|multiplied by|divided by|to the power of|negative)\b")
+_WORD_SYMBOL = {"plus": "+", "minus": "-", "times": "*", "multiplied by": "*",
+                "divided by": "/", "to the power of": "^", "negative": "-"}
+
+
+def _quantities(text: str) -> str:
+    def replace(match):
+        tens, units, small = match.groups()
+        return str(_TENS_WORDS[tens] + _SMALL_WORDS.get(units, 0) if tens else _SMALL_WORDS[small])
+
+    return _WORD_NUMBER.sub(replace, text)
+
+
+def _numeric(value, *, original=None, category=ProblemCategory.ARITHMETIC, suffix="") -> ReasoningResult:
+    if isinstance(value, float):
+        return ReasoningResult(category, Strategy.DETERMINISTIC, f"Approximately {value:.12g}{suffix}.",
+                               verified=True, quality=ResultQuality.ROUNDED)
+    value = Fraction(value)
+    rendered = str(value)
+    if value.denominator != 1:
+        with localcontext() as ctx:
+            ctx.prec = 12
+            preview = Decimal(value.numerator) / Decimal(value.denominator)
+        if Fraction(preview) == value:
+            rendered = format(preview, "f")
+        else:
+            rendered = f"{value} (approximately {preview:.12g})"
+    return ReasoningResult(category, Strategy.DETERMINISTIC, rendered + suffix,
+                           verified=True, quality=ResultQuality.EXACT, value=value, original=original)
+
+
+def _reply(quality: ResultQuality, answer: str, category=ProblemCategory.ARITHMETIC) -> ReasoningResult:
+    exact = quality == ResultQuality.EXACT
+    strategy = Strategy.DETERMINISTIC if exact else Strategy.CLARIFY if quality == ResultQuality.AMBIGUOUS else Strategy.LIMITATION
+    return ReasoningResult(category, strategy, answer, verified=exact, quality=quality)
+
+
+def _conversion(raw, value, source, target) -> ReasoningResult | None:
+    category = ProblemCategory.UNIT_CONVERSION
+    if source.lower() in _CURRENCIES or target.lower() in _CURRENCIES:
+        return _reply(ResultQuality.EXTERNAL_EVIDENCE, "A currency conversion needs a current exchange rate.", category)
+    if source in _DATA_FACTORS and target in _DATA_FACTORS:
+        answer = value * _DATA_FACTORS[source] / _DATA_FACTORS[target]
+    elif (src := _TEMPERATURES.get(source.lower().lstrip("°"))) and (dst := _TEMPERATURES.get(target.lower().lstrip("°"))):
+        celsius = (value - 32) * Fraction(5, 9) if src == "f" else value - Fraction("273.15") if src == "k" else value
+        if celsius < -Fraction("273.15"):
+            return _reply(ResultQuality.INVALID, "That temperature is below absolute zero.", category)
+        answer = celsius * Fraction(9, 5) + 32 if dst == "f" else celsius + Fraction("273.15") if dst == "k" else celsius
+    elif (area_from := _AREA_FACTORS.get(source.lower().replace("²", "2"))) and (area_to := _AREA_FACTORS.get(target.lower().replace("²", "2"))):
+        answer = value * area_from / area_to
+    else:
+        lhs, rhs = _norm_unit(source), _norm_unit(target)
+        calendar_units = {"month": 30, "year": 365, "decade": 3650, "century": 36500}
+        source_scale = calendar_units.get(source.casefold().rstrip("s"))
+        target_scale = calendar_units.get(target.casefold().rstrip("s"))
+        if source_scale and target_scale:
+            calendar_months = {30: 1, 365: 12, 3650: 120, 36500: 1200}
+            return _numeric(value * calendar_months[source_scale] / calendar_months[target_scale],
+                            category=category, suffix=f" {target}")
+        if (source_scale or target_scale) and (source_scale or lhs and lhs[0] == "time") and (target_scale or rhs and rhs[0] == "time"):
+            scale_from = source_scale or Fraction(str(_UNIT_CONVERSIONS["time"][lhs[1]])) / 86400
+            scale_to = target_scale or Fraction(str(_UNIT_CONVERSIONS["time"][rhs[1]])) / 86400
+            estimate = float(value * Fraction(scale_from) / Fraction(scale_to))
+            return _reply(ResultQuality.ESTIMATE, f"About {estimate:.12g} {target}, using 30-day months and 365-day years.", category)
+        if not lhs or not rhs:
+            if raw.casefold().startswith("convert ") or lhs or rhs or source in _DATA_FACTORS or target in _DATA_FACTORS:
+                return _reply(ResultQuality.UNSUPPORTED, "I can’t convert those units. Please check the unit names and dimensions.", category)
+            return None
+        if lhs[0] != rhs[0]:
+            return _reply(ResultQuality.UNSUPPORTED, "Those units measure different quantities.", category)
+        # Normalize the released factors to decimals before dividing.
+        scales = _UNIT_CONVERSIONS[lhs[0]]
+        answer = value * Fraction(str(scales[lhs[1]])) / Fraction(str(scales[rhs[1]]))
+    return _numeric(answer, category=category, suffix=f" {target}")
+
+
+def _follow_up(match, context: CalculationContext | None, now: float) -> ReasoningResult:
+    sub, amount, base, op, ref, operand, add, summand, dest, hindi_operand, hindi_op = match.groups()
+    if not context or now >= context.expires_at:
+        return _reply(ResultQuality.AMBIGUOUS, "Which number should I use? Give it explicitly or repeat the calculation.")
+    original = context.original
+    ref = base or ref or dest
+    current = original if ref == "the original amount" else context.value
+    if current is None:
+        return _reply(ResultQuality.AMBIGUOUS, "Which original amount do you mean?")
+    if sub:
+        result = current - (context.value if amount in {"that", "the result"} else _fraction(amount))
+    elif add:
+        result = current + _fraction(summand)
+    else:
+        factor = _fraction(operand or hindi_operand)
+        result = current * factor if op == "multiply" or hindi_op in {"गुणा", "multiply"} else current / factor
+    return _numeric(result, original=original)
+
+
+def _fraction(text: str) -> Fraction:
+    left, sep, right = text.partition("/")
+    return Fraction(left.strip()) / Fraction(right.strip()) if sep else Fraction(left.strip())
+
+
+def _is_exact_request(text: str) -> bool:
+    return bool(_CALC_REQUEST.match(text) or _FOLLOW_CUE.search(text))
+
+
 class Reasoner:
     """Deterministic-first, bounded reasoner. Stateless and reused."""
+
+    def reason_explicit(
+        self, text: str, *, context: CalculationContext | None = None, now: float = 0.0,
+    ) -> ReasoningResult | None:
+        """Handle whole-turn numerical requests before semantic or model routing."""
+        if len(text) > 384:
+            if _is_exact_request(text[:160]) or re.fullmatch(r"[0-9+*/().^% -]+", text[:160]):
+                return _reply(ResultQuality.INVALID, "That calculation is too long. Please give me a shorter expression.")
+            return None
+        raw = " ".join(_translate_digits(text).strip().rstrip("!?।").split())
+        raw = raw.rstrip(".") if raw.endswith(".") else raw
+        if not raw:
+            return None
+        lower = raw.casefold()
+        if (rate := _RATE_ONLY.fullmatch(lower)) and all(unit in _CURRENCIES for unit in rate.groups()):
+            return _reply(ResultQuality.EXTERNAL_EVIDENCE, "A currency conversion needs a current exchange rate.", ProblemCategory.UNIT_CONVERSION)
+        # Ordinary turns avoid the numeric grammars and number-word substitutions.
+        if not any(char.isdecimal() for char in lower) and not (
+            _CALC_LEAD.match(lower) or _FOLLOW_CUE.search(lower)
+            or _WORD_OP.search(lower) or lower.startswith(("square root ", "mean of ", "median of ", "compare "))
+        ):
+            return None
+        from friday.time_date import calculate_calendar
+
+        if calendar_result := calculate_calendar(raw):
+            status, answer = calendar_result
+            return _reply(ResultQuality(status), answer, ProblemCategory.TEMPORAL)
+
+        if re.search(r"(?<![0-9])[0-9]{61,}", lower):
+            return _reply(ResultQuality.INVALID, "That number is too large for a bounded calculation.") if _is_exact_request(lower) or _MATH_EXPR.fullmatch(lower) else None
+
+        phrase = _quantities(lower)
+        phrase = _CALC_LEAD.sub("", phrase, count=1)
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", phrase):
+            return _reply(ResultQuality.AMBIGUOUS, "That looks like a date. What date calculation would you like?")
+        try:
+            if follow := _FOLLOW_UP.fullmatch(phrase):
+                return _follow_up(follow, context, now)
+            if _FOLLOW_CUE.search(phrase):
+                return _reply(ResultQuality.AMBIGUOUS, "Please specify the operation and the number it should use.")
+            if match := _CONVERSION_HINGLISH.fullmatch(raw) or _CONVERSION_EXACT.fullmatch(_quantities(raw)):
+                return _conversion(raw, _fraction(match[1]), match[2], match[3])
+            if match := _PERCENT_EXACT.fullmatch(phrase):
+                percent, original = map(_fraction, match.groups())
+                return _numeric(original * percent / 100, original=original)
+            if match := _PERCENT_OF_BASE.fullmatch(phrase):
+                original, percent = map(_fraction, match.groups())
+                return _numeric(original * percent / 100, original=original)
+            if match := _PERCENT_CHANGE.fullmatch(phrase):
+                before, after = map(_fraction, match.groups())
+                if before <= 0:
+                    return _reply(ResultQuality.INVALID, "Percentage change here needs a positive starting value.")
+                return _numeric((after - before) / before * 100, suffix="%")
+            for pattern, direction in ((_ADJUST, 1), (_REDUCE, -1)):
+                if match := pattern.fullmatch(phrase):
+                    a, b, c, d = match.groups()
+                    original, percent = (_fraction(a), _fraction(b)) if a else (_fraction(d), _fraction(c))
+                    return _numeric(original * (1 + direction * percent / 100), original=original)
+            if match := _HINDI_ADJUST.fullmatch(lower):
+                original, percent = map(_fraction, match.groups()[:2])
+                direction = -1 if match[3] in {"घटा", "ghata"} else 1
+                return _numeric(original * (1 + direction * percent / 100), original=original)
+            if match := _TAX.fullmatch(phrase):
+                a, direction, b, discount, base = match.groups()
+                if discount is not None:
+                    rate, original = _fraction(discount), _fraction(base)
+                    if not 0 <= rate <= 100:
+                        return _reply(ResultQuality.INVALID, "Use a discount from 0% to 100%.")
+                    return _numeric(original * (1 - rate / 100), original=original)
+                original, rate = _fraction(a), _fraction(b)
+                if rate < 0:
+                    return _reply(ResultQuality.INVALID, "Use a nonnegative tax rate.")
+                factor = 1 + rate / 100
+                return _numeric(original / factor if direction == "including" else original * factor, original=original)
+            if match := _COMPARE.fullmatch(phrase):
+                first, second, a, op, b = match.groups()
+                lhs, rhs = _fraction(first or a), _fraction(second or b)
+                relation = "equals" if lhs == rhs else "is less than" if lhs < rhs else "is greater than"
+                if op:
+                    valid = {"<": lhs < rhs, ">": lhs > rhs, "<=": lhs <= rhs, ">=": lhs >= rhs, "==": lhs == rhs}[op]
+                    return _reply(ResultQuality.EXACT, "Yes." if valid else "No.")
+                return _reply(ResultQuality.EXACT, f"{lhs} {relation} {rhs}.")
+            if match := _AGGREGATE.fullmatch(phrase):
+                if re.search(r"\b[0-9]{1,3},[0-9]{3}\b", match[2]):
+                    return _reply(ResultQuality.AMBIGUOUS, "Please separate the numbers with comma and space, and omit digit grouping.")
+                items = re.split(r"\s*,\s*|\s+and\s+", match[2])
+                if len(items) > 24 or any(not re.fullmatch(_ATOM, item) for item in items):
+                    if any(char.isdecimal() for char in match[2]):
+                        return _reply(ResultQuality.INVALID, "Please give up to 24 numbers separated by commas.")
+                    return None
+                numbers = [_fraction(item) for item in items]
+                name = match[1]
+                operation = min if name.startswith("min") else max if name.startswith("max") else statistics.median if name == "median" else statistics.mean
+                return _numeric(operation(numbers))
+
+            expr = _WORD_OP.sub(lambda item: _WORD_SYMBOL[item[1]], phrase)
+            root = re.fullmatch(r"(?:the )?square root of (.+)", expr)
+            if root:
+                expr = f"sqrt({root[1]})"
+            if _MATH_EXPR.fullmatch(expr) and re.search(r"[0-9]", expr) and (
+                _CALC_REQUEST.match(lower) or re.search(r"[-+*/%^]|sqrt", expr)
+            ):
+                from friday.plugins.framework import SafeCalculator
+
+                return _numeric(SafeCalculator.evaluate(expr.replace("^", "**"), exact=True))
+        except ZeroDivisionError:
+            return _reply(ResultQuality.INVALID, "Division by zero is undefined.")
+        except (ValueError, OverflowError):
+            return _reply(ResultQuality.INVALID, "I couldn’t calculate that as a bounded real-number expression.")
+        if _CALC_REQUEST.match(lower) and (
+            phrase.startswith(tuple("0123456789+-(.")) or re.match(r"(?:sqrt|nan|inf(?:inity)?)\b", phrase)
+        ):
+            return _reply(ResultQuality.INVALID, "Please give a complete numerical expression using supported operations.")
+        return None
 
     def reason(self, text: str, *, model_fn=None, history=None) -> ReasoningResult:
         """Return a bounded ReasoningResult. ``model_fn`` is the single model call.
@@ -246,6 +513,8 @@ class Reasoner:
         contextual numerical follow-ups (H.3 §4), e.g. a previously calculated
         amount of 900 followed by "spend 200 from that" -> 700.
         """
+        if len(text) > 2048 or re.search(r"\d{61,}", text):
+            return self._limit("That request exceeds the bounded reasoning limits.")
         raw = re.sub(r"\s+", " ", text.strip())
         norm = _preprocess_multilingual(_translate_digits(raw))
 
@@ -300,7 +569,10 @@ class Reasoner:
             base, exp = float(m.group(1)), int(m.group(2))
             if exp > 1000 or abs(base) > 1e6:
                 return self._limit("That exponentiation exceeds safe limits.")
-            ans = base ** exp
+            try:
+                ans = base ** exp
+            except OverflowError:
+                return self._limit("That exponentiation exceeds safe limits.")
             return self._det(ProblemCategory.ARITHMETIC,
                              f"({_fmt(base)}) ** {exp} = {_fmt(ans)}",
                              steps=[f"{_fmt(base)} raised to {exp} = {_fmt(ans)}"],
@@ -436,8 +708,8 @@ class Reasoner:
                 return self._det(ProblemCategory.ARITHMETIC,
                                  "Division by zero is undefined.",
                                  facts=[KnownFact(norm, "user")])
-            except Exception as e:  # noqa: BLE001
-                return self._limit(f"I couldn't compute that: {e}")
+            except (ValueError, ArithmeticError):
+                return self._limit("I couldn’t compute that expression.")
 
         # 10. Bounded troubleshooting / decision heuristics (deterministic).
         heuristic = self._heuristic(norm)
@@ -483,12 +755,13 @@ class Reasoner:
         if verb.startswith(("minus", "subtract")) and not has_reference:
             return None
         spend = float(m.group(1) or m.group(2))
-        prior = None
-        for _question, answer in reversed(history):
-            value = _last_number(answer)
-            if value is not None:
-                prior = value
-                break
+        question, answer = history[-1]
+        previous = get_reasoner().reason(question)
+        if not previous.is_answerable or previous.answer != answer or previous.category not in {
+            ProblemCategory.ARITHMETIC, ProblemCategory.WORD_PROBLEM,
+        }:
+            return None
+        prior = _last_number(previous.answer)
         if prior is None:
             return None
         ans = prior - spend
@@ -559,6 +832,12 @@ class Reasoner:
             return v
         base = to_seconds(val, fu)
         ans = base / to_seconds(1.0, tu) if to_seconds(1.0, tu) else 0
+        if any(unit.startswith(("cent", "dec", "mo", "y")) for unit in (fu, tu)):
+            return ReasoningResult(
+                ProblemCategory.TEMPORAL, Strategy.DETERMINISTIC,
+                f"About {_fmt(ans)} {to_u}, using fixed calendar averages.",
+                quality=ResultQuality.ESTIMATE,
+            )
         return Reasoner._det(
             ProblemCategory.TEMPORAL,
             f"{_fmt(val)} {from_u} = {_fmt(ans)} {to_u}",

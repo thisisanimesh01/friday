@@ -63,6 +63,7 @@ class SpeechTurnResult:
 
 def _apply_effects(session: SessionContext, fx) -> None:
     """Mirror the app entry point's effect application + history recording."""
+    session.calculation = fx.calculation
     if fx.set_pending is not None:
         session.pending_action = fx.set_pending
     if fx.clear_pending:
@@ -246,7 +247,7 @@ class MultilingualSpeechPipeline:
         else:
             response_text = outcome.response or ""
         llm_ms = (time.perf_counter() - t0) * 1000.0
-        if not outcome.effects.local_only:
+        if not outcome.effects.local_only and outcome.effects.retain_response:
             _record(session, transcript, response_text)
         speech_text = outcome.effects.public_speech if outcome.effects.local_only else response_text
 

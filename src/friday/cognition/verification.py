@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from friday.cognition.nlu_contracts import IntentCategory
+from friday.cognition.reasoning_contracts import ResultQuality
 
 
 class Requirement(str, Enum):
@@ -36,6 +37,7 @@ class Verification:
     requirement: Requirement
     state: EvidenceState
     capability: CapabilityState | None = None
+    quality: ResultQuality | None = None
 
 
 _QUESTION = re.compile(

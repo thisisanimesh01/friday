@@ -36,7 +36,13 @@ from friday.cognition.nlu_contracts import (
     IntentCategory,
 )
 from friday.cognition.reasoning import get_reasoner
-from friday.cognition.reasoning_contracts import ProblemCategory, ReasoningResult, Strategy
+from friday.cognition.reasoning_contracts import (
+    CalculationContext,
+    ProblemCategory,
+    ReasoningResult,
+    ResultQuality,
+    Strategy,
+)
 from friday.cognition.verification import (
     EvidenceState,
     Requirement,
@@ -174,6 +180,20 @@ class CognitiveCore:
             )
 
         def reasoned(result: ReasoningResult) -> TurnOutcome:
+            if result.quality is not None:
+                effects.retain_response = False
+                effects.clear_last_input = True
+                if session.mode == "private":
+                    effects.local_only = True
+                if result.value is not None and result.category == ProblemCategory.ARITHMETIC and result.verified:
+                    effects.calculation = CalculationContext(result.value, result.original, time.monotonic() + 60)
+                requirement = (Requirement.CURRENT_EVIDENCE if result.quality == ResultQuality.EXTERNAL_EVIDENCE
+                               else Requirement.AMBIGUOUS if result.quality == ResultQuality.AMBIGUOUS
+                               else Requirement.CALCULATION)
+                evidence = (EvidenceState.DETERMINISTIC if result.verified
+                            else EvidenceState.UNVERIFIED if result.quality == ResultQuality.ESTIMATE
+                            else EvidenceState.UNAVAILABLE)
+                return respond(result.answer, verification=Verification(requirement, evidence, quality=result.quality))
             requirement = assess_model_turn(user_input, intent_category).requirement
             evidence = (
                 EvidenceState.UNVERIFIED
@@ -238,12 +258,15 @@ class CognitiveCore:
                 IntentCategory.SYSTEM_INFORMATION, IntentCategory.MEMORY_OPERATION,
             }:
                 return respond("Desktop actions and persistent memory are disabled in this conversation test.")
+            explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic())
+            if explicit is not None:
+                return reasoned(explicit)
             decision = self._model_selector.select(interpretation, user_input)
             self._last_model_strategy = decision.strategy
             if decision.strategy == SelectionStrategy.LIMITATION:
                 return respond("I don't have a reliable answer for that yet.")
             if decision.strategy == SelectionStrategy.DETERMINISTIC:
-                reasoning = self._reasoner.reason(user_input, history=history)
+                reasoning = self._reasoner.reason(user_input)
                 if reasoning.is_answerable:
                     return reasoned(reasoning)
             return request_model(history)
@@ -511,6 +534,10 @@ class CognitiveCore:
                 )
             return respond(answer)
 
+        explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic())
+        if explicit is not None:
+            return reasoned(explicit)
+
         if strip_friday_address(user_input).casefold().rstrip("!?.।") in {"hello", "hi", "hey", "नमस्ते"}:
             return respond("Hello. How can I help?")
 
@@ -566,8 +593,10 @@ class CognitiveCore:
         if interpretation.is_hypothetical:
             # Hypothetical *reasoning* is answered; only hypothetical *execution*
             # is withheld. Never run anything for a hypothetical.
-            reasoning = self._reasoner.reason(user_input, history=history)
-            if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
+            reasoning = self._reasoner.reason(user_input)
+            if reasoning.strategy == Strategy.DETERMINISTIC and (
+                reasoning.is_answerable or reasoning.quality == ResultQuality.ESTIMATE
+            ):
                 return reasoned(reasoning)
             if _app.is_hypothetical_action(user_input):
                 return respond(_app.explain_hypothetical(user_input))
@@ -626,8 +655,10 @@ class CognitiveCore:
         if decision.strategy == SelectionStrategy.DETERMINISTIC:
             # Deterministic reasoning succeeded; return the answer without model call
             # Re-use the existing reasoner for consistency with Phase 1.3 behavior
-            reasoning = self._reasoner.reason(user_input, history=history)
-            if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
+            reasoning = self._reasoner.reason(user_input)
+            if reasoning.strategy == Strategy.DETERMINISTIC and (
+                reasoning.is_answerable or reasoning.quality == ResultQuality.ESTIMATE
+            ):
                 return reasoned(reasoning)
             # Fall through if deterministic not answerable despite selector decision
 
@@ -645,8 +676,10 @@ class CognitiveCore:
             IntentCategory.MATHEMATICAL, IntentCategory.EDUCATIONAL_FACTUAL,
             IntentCategory.ORDINARY_CONVERSATION, IntentCategory.AMBIGUOUS,
         ):
-            reasoning = self._reasoner.reason(user_input, history=history)
-            if reasoning.strategy == Strategy.DETERMINISTIC and reasoning.is_answerable:
+            reasoning = self._reasoner.reason(user_input)
+            if reasoning.strategy == Strategy.DETERMINISTIC and (
+                reasoning.is_answerable or reasoning.quality == ResultQuality.ESTIMATE
+            ):
                 return reasoned(reasoning)
 
         if interpretation_category == IntentCategory.EDUCATIONAL_FACTUAL:
@@ -714,7 +747,10 @@ class CognitiveCore:
 
         calendar_answer = _app.answer_calendar_question(user_input)
         if calendar_answer:
-            return respond(calendar_answer)
+            return reasoned(ReasoningResult(
+                ProblemCategory.TEMPORAL, Strategy.DETERMINISTIC, calendar_answer,
+                verified=True, quality=ResultQuality.EXACT,
+            ))
 
         if _app.is_memory_enabled() and _app.parse_memory_command(user_input)[0] == "forget_all":
             effects.set_pending = {"type": "memory_clear", "expires": time.monotonic() + 30}
@@ -743,8 +779,12 @@ class CognitiveCore:
                         rendered = format(ans, ".12g") if isinstance(ans, float) else str(ans)
                         calc_resp = f"{expr} = {rendered}"
                     return respond(calc_resp, verification=Verification(Requirement.CALCULATION, EvidenceState.DETERMINISTIC))
-                except Exception as e:  # noqa: BLE001
-                    return respond(f"Calculation error: {e}")
+                except (ValueError, ArithmeticError):
+                    return reasoned(ReasoningResult(
+                        ProblemCategory.ARITHMETIC, Strategy.LIMITATION,
+                        "I couldn’t calculate that as a bounded real-number expression.",
+                        quality=ResultQuality.INVALID,
+                    ))
 
         if decision.intent == "set_mode":
             mode_arg = decision.plan[0].args.get("mode", "hybrid") if decision.plan else "hybrid"

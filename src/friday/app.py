@@ -684,6 +684,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     )
     turn_allows_cloud = False
     user_input = ""
+    calculation = None
     stt_result_dict = None
 
     def cloud_link_available() -> bool:
@@ -845,7 +846,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             pass
 
     def display_response(text: str, speak: bool = False, *, local_only: bool = False,
-                         public_speech: str | None = None):
+                         public_speech: str | None = None, retain_response: bool = True):
         clean_text = sanitize_terminal_text(str(text))
         try:
             prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
@@ -886,7 +887,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             print(describe_tts_failure_note("streaming TTS output", coordinator.output_error))
                     finally:
                         lifecycle.transition(AudioState.LISTENING)
-                    if user_input:
+                    if user_input and retain_response:
                         record_turn(clean_text)
                     return
                 decision = None
@@ -967,7 +968,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 except Exception as exc:
                     _logger.error("Neural TTS failed: %s", describe_audio_error(exc))
         finally:
-            if not local_only:
+            if not local_only and retain_response:
                 record_turn(clean_text)
 
     def get_input(_attempt: int = 0) -> str:
@@ -1367,6 +1368,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             mode=runtime_mode.get_mode(),
             mic_active=mic_active,
             voice_active=voice_active,
+            calculation=calculation,
         )
         outcome = get_core().process_turn(
             user_input, session, mic_active=mic_active, voice_active=voice_active,
@@ -1376,6 +1378,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         # Apply the core's requested state effects (single authoritative route).
         fx = outcome.effects
+        calculation = fx.calculation
         if fx.voice_active is not None:
             voice_active = fx.voice_active
         if fx.mic_active is not None:
@@ -1404,7 +1407,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if outcome.kind != TurnKind.MODEL:
             if outcome.response is not None:
                 display_response(outcome.response, speak=fx.speak, local_only=fx.local_only,
-                                 public_speech=fx.public_speech)
+                                 public_speech=fx.public_speech, retain_response=fx.retain_response)
             continue
 
         # 8. Conversational Streaming AI via Local Ollama / Brain

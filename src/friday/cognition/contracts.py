@@ -13,6 +13,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
+    from friday.cognition.reasoning_contracts import CalculationContext
     from friday.cognition.verification import Verification
     from friday.macos.desktop_context import DesktopSession
 
@@ -61,6 +62,7 @@ class SessionContext:
     voice_active: bool = False
     input_source: str = "text"
     desktop_session: Optional["DesktopSession"] = field(default=None, repr=False)
+    calculation: CalculationContext | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -118,6 +120,8 @@ class TurnEffects:
     speak: bool = False
     local_only: bool = False
     public_speech: str | None = None
+    retain_response: bool = True
+    calculation: CalculationContext | None = field(default=None, repr=False)
 
 
 @dataclass
