@@ -1,5 +1,21 @@
 # FRIDAY Capabilities
 
+## Phase 8.1 — Factual Verification Foundation
+
+English, Hindi and Hinglish turns share the existing conversation route.
+Recognized current-fact or explicit verification requests can return an
+evidence limitation when the turn has no supporting result. Stable factual
+and educational responses can take the ordinary single-model path.
+Calculated results and saved personal notes carry distinct evidence states.
+Saved-note lookup stays local and model explanations remain unverified.
+
+Specific capability questions use registration metadata without running the
+operation or probing permissions. Calculator review remains restricted to
+one eligible window with Screen Recording permission and visible-code
+confirmation. Local OCR requires explicit selection of an eligible workspace
+PNG. Registered web search remains subject to its existing network, consent
+and permission rules.
+
 ## Phase 7 — Official Closure
 
 **COMPLETE — USER APPROVED WITH DOCUMENTED LIMITATIONS.**
@@ -1033,10 +1049,9 @@ The milestone sequence and acceptance gates are in [ROADMAP.md](ROADMAP.md). Pha
 
 ---
 
-## Phase 8 — Advanced Factual Verification (not started)
+## Phase 8 — Advanced Factual Verification
 
-- **Status:** not started (current Phase 8 differs from legacy network Phase 8).
-- **Tag:** **pending**.
+- **Status:** 8.1 foundation. Later milestones remain planned in the authoritative roadmap.
 
 ---
 

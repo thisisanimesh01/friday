@@ -500,7 +500,8 @@ def _build_turn_messages(
         "and natural feminine agreement. Keep casual answers brief and give detail when asked. "
         "Interpret small speech errors from context when "
         "the meaning is clear. Ask one focused question if a consequential detail is ambiguous, "
-        "and never guess a name, number, target or instruction needed to take an action."
+        "and never guess a name, number, target or instruction needed to take an action. "
+        "Do not invent citations or confidence scores. Claim independent verification only from trusted evidence."
     )
     # Phase 2.2: concise, deterministic expression guidance (turn type + explicit
     # style feedback). Model-free; personality/identity remain authoritative above.

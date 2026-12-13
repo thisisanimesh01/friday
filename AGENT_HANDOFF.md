@@ -22,6 +22,30 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.1 — Factual Verification Foundation
+
+[Issue #272](https://github.com/thisisanimesh01/friday/issues/272) tracks the
+foundation. The text and voice paths share CognitiveCore, the NLU
+interpretation, model selector and provider messaging. Keep safe arithmetic
+and verified reasoning on their released paths. The registry supplies the
+authority for mapped capability answers. Legacy explicit web, real-time and
+research handlers use the existing NetworkGateway and consent gates.
+
+Verification metadata lives on the current turn. It carries a bounded
+requirement and evidence state without storing evidence text, source
+identifiers or confidence percentages. Retrieved evidence has a distinct
+state reserved for future assessment of already-authorized retrieval.
+The contradictory state covers a reported disagreement and does not
+establish that independent sources were checked. Policy decisions grant no
+execution authority. Personal recall uses the existing filtered lookup
+and stays local. Untrusted note content does not feed the model in this path.
+
+The lightweight classifier covers bounded question and capability families.
+It preserves the ordinary model path for other conversation. Provider
+guidance asks for substantiated claims and cites no evidence by itself.
+There is no automatic web retrieval or new model. Phase 8 personal
+acceptance remains deferred.
+
 ## Phase 7 — Official Closure
 
 **COMPLETE — USER APPROVED WITH DOCUMENTED LIMITATIONS.**

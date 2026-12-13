@@ -13,6 +13,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
+    from friday.cognition.verification import Verification
     from friday.macos.desktop_context import DesktopSession
 
 
@@ -130,3 +131,4 @@ class TurnOutcome:
     record: bool = False
     terminate: bool = False
     timing_ms: float = 0.0
+    verification: Verification | None = None
