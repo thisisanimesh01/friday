@@ -67,8 +67,9 @@ Preserve the existing baseline. The earlier six-turn live averages were about
 476 ms for STT and 1.02 seconds from finalized STT to first synthesized audio.
 [Baseline and acceptance runbook](docs/phase7_acceptance.md)
 
-Phase 8 remains unstarted. Its existing roadmap entry gives the title
-Advanced Factual Verification. The entry lists no objectives or milestones.
+At Phase 7 closure, the Phase 8 roadmap entry contained only the title
+Advanced Factual Verification. See the Phase 8 inventory below for the
+subsequent milestone inventory.
 
 ## Phase 7.5.2 — Final Functional Corrections
 
@@ -1025,7 +1026,25 @@ Regression: pytest 2835 passed, ruff/compileall clean; CI guard tests pass. Mile
 - **3.3 Multilingual Memory** — cross-language retrieval across English / Hindi (Devanagari) / Roman Hinglish reusing the multilingual label lexicon + transliteration variants; one shared memory system; cross-language correction/dedup/deletion/recall; false-match protection; names/numbers/technical terms/code/negation preserved. **MERGED (issue #207 / PR #208; merge commit 0f47ef3).**
 - **3.4 Relationship & Context Continuity** — explicit-only entity/relationship layer (people/projects/preferences/goals/activities) with stable IDs, aliases, multilingual + cross-session continuity, conservative reference resolution/abstention, correction/supersession/deletion with cascading link cleanup, and entity-scoped retrieval association (no cross-attribution). **MERGED (issue #210 / PR #211; merge commit 8d14416).**
 - **3.5 Memory Consolidation** — conservative duplicate/contradiction consolidation (canonical keys, provenance, confidence, explicit corrections; never merge unrelated); verified permanent forget across all stores; lightweight inverted index + bounded candidate selection + per-epoch incremental cache (sub-100 ms warm at ≤1000, 3.4× at 10k, accuracy parity); benchmark aggregation reconciliation (micro + macro). **MERGED (issue #213 / PR #214; merge commit 7f2d901).**
-## Phase 8 — Advanced Factual Verification (not started)
+## Phase 8 — Advanced Factual Verification
+
+Ground factual answers in appropriate evidence while preserving the existing
+conversation, tool authorization and provider boundaries. Retain the
+[accepted Phase 7 limitations](#future-improvement-register).
+
+| Milestone | Scope |
+| --- | --- |
+| 8.1 Factual Verification Foundation | Bounded requirements, evidence states, registered capability answers, and explicit uncertainty when evidence is missing. |
+| 8.2 Deterministic Reasoning | Extend coverage and evaluation of the released calculator, conversions, calendar and bounded reasoner. |
+| 8.3 Real-Time Knowledge Retrieval | Integrate eligible factual queries with the existing NetworkGateway and consented research tools. |
+| 8.4 Evidence and Source Intelligence | Evaluate provenance, freshness, relevance and conflicts using the existing research report boundary. |
+| 8.5 Uncertainty and Hallucination Reduction | Evaluate abstention and grounding across languages and request types. |
+| 8.6 Integrated Factual Intelligence | Exercise end-to-end routing across local reasoning, memory, providers and evidence. |
+| 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
+
+Issue #272 tracks 8.1. Milestones 8.2 through 8.7 are future work. Personal
+acceptance is deferred to the end of Phase 8.
+
 ## Hindi/Hinglish production integration (not started)
 ## H.5 — CONDITIONAL CLOSURE (session 4, 2026-12-06; not merged; milestone #3 open)
 - **User decision:** all Hinglish speech **rejected** (Kokoro Beta 4.29, code-switch 4.13, Rumik Ira 5.38, Rumik refined 5.50 — "too artificial"); advanced human-like Hinglish speech **deferred to Phase 5**. H.5 **conditionally accepted**; full multilingual *speech* **not** accepted.
