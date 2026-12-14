@@ -14,6 +14,7 @@ remain independent and fail-closed; the LLM never overrides them.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 from friday.cognition.contextual_interpretation import (
     has_action_clause,
@@ -167,12 +168,16 @@ class CognitiveCore:
         started = time.perf_counter()
         from friday import app as _app
         from friday.cognition.verification import (
+            FactualReference,
             OperationState,
             operation_receipt,
+            resolve_reference,
             uncertainty_reply,
         )
 
         effects = TurnEffects()
+        if session.calculation and session.calculation.mode not in (None, session.mode):
+            session.calculation = None
         pending = session.pending_action
         history = session.conversation_history
         lower_input = user_input.lower().strip()
@@ -180,6 +185,11 @@ class CognitiveCore:
 
         def respond(text: str, *, speak: bool = False, record: bool = False,
                     terminate: bool = False, verification: Verification | None = None) -> TurnOutcome:
+            if verification and verification.expires_at is None and (
+                verification.operation or verification.reference or verification.assessment
+                or verification.requirement in (Requirement.OBSERVATION, Requirement.PERSONAL_MEMORY)
+            ):
+                verification = replace(verification, expires_at=time.monotonic() + 60)
             return TurnOutcome(
                 kind=TurnKind.RESPOND, response=text, effects=effects,
                 record=record, terminate=terminate, verification=verification,
@@ -225,7 +235,10 @@ class CognitiveCore:
                 if session.mode == "private":
                     effects.local_only = True
                 if result.value is not None and result.verified:
-                    effects.calculation = CalculationContext(result.value, result.original, time.monotonic() + 60, result.unit)
+                    effects.calculation = CalculationContext(
+                        result.value, result.original, result.context_deadline or time.monotonic() + 60,
+                        result.unit, session.mode, result.expression,
+                    )
                 requirement = (Requirement.CURRENT_EVIDENCE if result.quality == ResultQuality.EXTERNAL_EVIDENCE
                                else Requirement.AMBIGUOUS if result.quality == ResultQuality.AMBIGUOUS
                                else Requirement.CALCULATION)
@@ -370,7 +383,8 @@ class CognitiveCore:
             else:
                 effects.public_speech = message
             state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
-            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment))
+            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment,
+                reference=FactualReference.from_report(session.mode, report)))
             outcome.retrieval = report
             return outcome
 
@@ -526,13 +540,33 @@ class CognitiveCore:
             return respond("I can't process sensitive or private information.")
 
         phrase = strip_friday_address(lower_input)
-        recovery = uncertainty_reply(phrase, session, self._reasoner, time.monotonic())
+        now = time.monotonic()
+        if not (context_query or screenshot_intent or ocr_selection is not None or read_action):
+            resolved = resolve_reference(phrase, session.previous_verification, session.calculation,
+                                         session.mode, now, self._clock)
+            if resolved:
+                answer, check = resolved
+                effects.local_only = effects.clear_last_input = True
+                effects.retain_response = False
+                if check and check.requirement == Requirement.CALCULATION:
+                    effects.calculation = session.calculation
+                last = session.previous_verification
+                personal = last and last.requirement == Requirement.PERSONAL_MEMORY
+                if session.mode != "private" and not personal and check and check.requirement != Requirement.PERSONAL_MEMORY:
+                    effects.public_speech = "The source is shown in Terminal." if "https://" in answer else answer
+                return respond(answer, verification=check)
+        recovery = uncertainty_reply(phrase, session, self._reasoner, now)
         if recovery:
             answer, check = recovery
+            if check.requirement == Requirement.PERSONAL_MEMORY:
+                effects.local_only = effects.clear_last_input = True
+                effects.retain_response = False
             if check.requirement == Requirement.CALCULATION:
                 effects.clear_last_input = True
                 effects.retain_response = False
                 effects.local_only = session.mode == "private"
+                if check is session.previous_verification:
+                    effects.calculation = session.calculation
             return respond(answer, verification=check)
 
         if question := re.fullmatch(r"what did i say my ([a-z ]{1,32}) was in this chat\??", phrase):
@@ -583,9 +617,11 @@ class CognitiveCore:
             answer = _app.format_action_result(result)
             if context_query[1] == "ambiguous_reference":
                 effects.public_speech = answer
-            if context_query[1] == "ambiguous_reference":
                 return respond(answer, verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE))
-            return respond(answer)
+            observed = (result.success and not result.simulated and not dry_run
+                        and isinstance(result.data, dict) and result.data.get("status") == "success")
+            return respond(answer, verification=Verification(
+                Requirement.OBSERVATION, EvidenceState.DETERMINISTIC if observed else EvidenceState.UNAVAILABLE))
 
         if ocr_selection is not None:
             result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
@@ -632,7 +668,7 @@ class CognitiveCore:
                 )
             return respond(answer)
 
-        explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=time.monotonic(), clock=self._clock)
+        explicit = self._reasoner.reason_explicit(strip_friday_address(user_input), context=session.calculation, now=now, clock=self._clock)
         if explicit is not None:
             return reasoned(explicit)
 
@@ -854,6 +890,11 @@ class CognitiveCore:
             effects.set_pending = {"type": "memory_clear", "expires": time.monotonic() + 30}
             return respond("Confirm forgetting all memories and preferences by typing yes.")
 
+        if session.mode == "private" and re.fullmatch(r"(?:what is|what's) my (?:budget|goal|target|savings)[?.!]*", phrase):
+            effects.local_only = effects.clear_last_input = True
+            effects.retain_response = False
+            return respond("Saved memory is unavailable in private mode.", verification=Verification(
+                Requirement.PERSONAL_MEMORY, EvidenceState.UNAVAILABLE))
         explicit_memory_response = _app.handle_explicit_memory(user_input)
         if explicit_memory_response:
             if explicit_memory_response.startswith(("I found conflicting saved", "I don't know your", "Persistent memory is disabled")):
@@ -864,7 +905,10 @@ class CognitiveCore:
             if explicit_memory_response.startswith("Your "):
                 effects.local_only = True
                 effects.clear_last_input = True
-                return respond(explicit_memory_response, verification=Verification(Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY))
+                label = re.fullmatch(r"Your (budget|goal|target|savings) is \d{1,12}(?:\.\d{1,6})?\.", explicit_memory_response)
+                reference = FactualReference(session.mode, memory_label=label[1]) if label and session.mode != "private" else None
+                return respond(explicit_memory_response, verification=Verification(
+                    Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY, reference=reference))
             return respond(explicit_memory_response)
 
         # Capability router: deterministic math + mode transitions.

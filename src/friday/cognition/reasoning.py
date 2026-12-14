@@ -382,7 +382,8 @@ def _follow_up(match, context: CalculationContext | None, now: float) -> Reasoni
     else:
         factor = _fraction(operand or hindi_operand)
         result = current * factor if op == "multiply" or hindi_op in {"गुणा", "multiply"} else current / factor
-    return _numeric(result, original=original, suffix=" " + context.unit if context.unit else "")
+    answer = _numeric(result, original=original, suffix=" " + context.unit if context.unit else "")
+    return replace(answer, context_deadline=context.expires_at)
 
 
 def _fraction(text: str) -> Fraction:
@@ -447,6 +448,21 @@ class Reasoner:
                 scales = {"दिन": 86400, "घंटे": 3600, "घंटों": 3600, "मिनट": 60, "सेकंड": 1}
                 return _numeric(_fraction(duration[1]) * scales[duration[2]] / scales[duration[3]],
                                 suffix=" " + duration[3], category=ProblemCategory.UNIT_CONVERSION)
+            # Normalize bounded continuations into the existing arithmetic grammar.
+            if change := re.fullmatch(rf"({_ATOM}) (plus|minus) ({_NUMBER}) ?(?:percent|%)", phrase):
+                verb = "increase" if change[2] == "plus" else "decrease"
+                phrase = f"{verb} {change[1]} by {change[3]}%"
+            if lower.startswith("now ") and (short := re.fullmatch(rf"(add|subtract) ({_ATOM})", phrase)):
+                phrase += " to that" if short[1] == "add" else " from that"
+            if local := re.fullmatch(rf"(?:ab |अब )?(?:isme|ismein|इसमें|इससे) ({_ATOM}) (add|subtract|जोड़ो|घटाओ)(?: karo| करो)?", phrase):
+                phrase = f"add {local[1]} to that" if local[2] in ("add", "जोड़ो") else f"subtract {local[1]} from that"
+            if unit := re.fullmatch(r"convert (?:that|it|the result) (?:into|to) ([a-z]+)", phrase):
+                if not context or now >= context.expires_at or not context.unit:
+                    return _reply(ResultQuality.AMBIGUOUS, "Which value and source unit should I use?")
+                result = _conversion(raw, context.value, context.unit, unit[1])
+                if result and result.quality != ResultQuality.EXTERNAL_EVIDENCE:
+                    return replace(result, context_deadline=context.expires_at)
+                return _reply(ResultQuality.UNSUPPORTED, "Please specify compatible units.")
             percent_ref = re.fullmatch(rf"({_NUMBER})\s*(?:%|percent) of (?:that|the result|it)", phrase)
             quantity_ref = re.fullmatch(rf"add ({_ATOM}) ([a-z]+) to (?:that|the result|it)", phrase)
             if percent_ref or quantity_ref:
@@ -454,13 +470,14 @@ class Reasoner:
                     return _reply(ResultQuality.AMBIGUOUS, "Which number should I use?")
                 suffix = " " + context.unit if context.unit else ""
                 if percent_ref:
-                    return _numeric(context.value * _fraction(percent_ref[1]) / 100, original=context.value, suffix=suffix)
+                    result = _numeric(context.value * _fraction(percent_ref[1]) / 100, original=context.value, suffix=suffix)
+                    return replace(result, context_deadline=context.expires_at)
                 source = _norm_unit(quantity_ref[2])
                 target = _norm_unit(context.unit)
                 if not source or not target or source[0] != target[0]:
                     return _reply(ResultQuality.UNSUPPORTED, "Please use compatible units.")
                 delta = _conversion(raw, _fraction(quantity_ref[1]), quantity_ref[2], context.unit)
-                return _numeric(context.value + delta.value, suffix=suffix)
+                return replace(_numeric(context.value + delta.value, suffix=suffix), context_deadline=context.expires_at)
             if re.match(r"^(?:add|subtract|multiply|divide) ", phrase):
                 phrase = re.sub(r"\bit\b", "that", phrase)
             if follow := _FOLLOW_UP.fullmatch(phrase):
@@ -556,7 +573,7 @@ class Reasoner:
                 label = re.sub(r"(?<=[0-9)])\s*(\*\*|//|[+*/%^-])\s*", r" \1 ", " ".join(expr.split()))
                 if " to the power of " in phrase and (power := re.fullmatch(r"(.+?)\s*\^\s*(.+)", label)):
                     label = f"({power[1]}) ** {power[2]}"
-                return replace(result, answer=f"{label} = {result.answer}")
+                return replace(result, answer=f"{label} = {result.answer}", expression=label if len(label) <= 100 else None)
         except ZeroDivisionError:
             return _reply(ResultQuality.INVALID, "Division by zero is undefined.")
         except (ValueError, OverflowError):
