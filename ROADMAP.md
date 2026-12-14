@@ -1040,11 +1040,19 @@ conversation, tool authorization and provider boundaries. Retain the
 | 8.4 Evidence and Source Intelligence | Evaluate provenance, freshness, relevance and conflicts using the existing research report boundary. |
 | 8.5 Uncertainty and Hallucination Reduction | Check claims before speech and ground challenges in existing evidence and receipts. See #280. |
 | 8.6 Integrated Factual Intelligence | Resolve bounded multi-turn references using the shared verification state. See #282. |
-| 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
+| 8.7 Performance and Phase Acceptance | Profile the integrated runtime and prepare supervised acceptance. See #284. |
 
 Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
-Milestone 8.7 remains future work. Personal acceptance is
-deferred to the end of Phase 8.
+**Phase 8 implementation: 7/7 milestones released.**
+
+**Phase 8 personal acceptance: PENDING.**
+
+### Phase 8.7 — Performance and Final Phase Acceptance
+
+Issue #284 completes implementation. The [personal acceptance runbook](docs/phase8_acceptance.md)
+covers the remaining supervised checks. The release preserves Phase 7 limits
+and the existing voice, memory and retrieval permissions. Consolidate findings
+and retest corrections before approval. Phase 8 stays open.
 
 ### Phase 8.6 — Integrated Factual Intelligence
 
@@ -1053,7 +1061,7 @@ facts and follow-up questions through CognitiveCore. Approval remains separate
 from factual context. Follow-ups do not renew the original 60-second deadline.
 See AGENT_HANDOFF.md for the isolated production sequences and paired timings.
 
-Personal acceptance remains deferred. Recommended Phase 8.7 coverage includes
+The recommended acceptance coverage from 8.6 includes
 M1 memory pressure, live first audio and interruptions, code-switched follow-ups,
 dated citations, topic changes, consent cancellation and privacy boundaries.
 

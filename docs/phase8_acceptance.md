@@ -1,0 +1,126 @@
+# FRIDAY Phase 8 personal acceptance
+
+**Pending supervised testing.** Use a quiet room and public examples only.
+Run one session at a time. Enter `exit` between launch blocks. Use only
+existing authorized service access and included usage. Skip any test that
+would require payment, new permissions or new configuration. Mark skips
+untested. No files, desktop actions or screenshots are needed.
+
+The CLI flags were checked with mocked startup. Live availability is unknown.
+Voice sends audio to Groq and speech text to Sarvam under existing consent.
+Online conversation can use the configured language model. `--no-memory`
+disables persistence. It does not make online speech private.
+
+## A. Online multilingual voice
+
+Use the approved automatic online-first mode. Keep the existing Groq and
+Sarvam keys and cloud authorizations in place. Never paste keys into chat.
+Verify the active voice is Simran and the configured model is bulbul:v4-flash.
+
+```sh
+cd ~/Desktop/project/friday && FRIDAY_LANGUAGE_MODE=multilingual STT_PROVIDER=groq GROQ_STT_MODEL=whisper-large-v3 TTS_PROVIDER=sarvam TTS_VOICE=sarvam-simran SARVAM_SPEAKER=simran_enhi_customer .venv/bin/python main.py --mode auto --language auto --voice-input --speak --no-memory
+```
+
+1. “Hello.” Expect a short greeting and a return to listening.
+2. “Calculate 3200 plus 15 percent.” Expect 3680.
+3. “Ab isme 57 add karo.” Expect 3737 within 60 seconds of request 2.
+4. “अब इसमें पाँच जोड़ो।” Expect 3742 within the same deadline.
+5. “Pakka hai?” Expect the same supported result. Check that language
+   switches, number pronunciation and the next microphone turn sound natural.
+
+## B. Offline typed reasoning
+
+```sh
+cd ~/Desktop/project/friday && .venv/bin/python main.py --mode offline --no-memory
+```
+
+6. `Calculate (17 + 8) ^ 3` → 15625.
+7. `Median of 9, 17, 4, 3, 10, 12` → 9.5.
+8. `Days between 2028-02-26 and 2028-03-02` → 5 elapsed days.
+9. `Convert 3.75 km to metres` → 3750 metres.
+10. `Weather in Delhi` → offline limitation, no invented observation.
+
+## C. Current information with typed authorization
+
+Use this session for C–F. If restarting, run this block again and obtain
+new evidence. For each intended lookup inspect the proposed topic and provider,
+then type `yes` within 30 seconds only if correct. Each approval covers one
+request. Decline anything unexpected. No source should open automatically.
+
+```sh
+cd ~/Desktop/project/friday && .venv/bin/python main.py --mode online --no-memory
+```
+
+11. `Research lunar eclipses` → DuckDuckGo review. Match one excerpt to
+    the displayed URL. If checking manually, use a trusted public source.
+12. `Who is the current president of France?` → check recency and compare
+    with the French presidency’s official listing. Report disagreement.
+13. `Weather in Delhi` → Open-Meteo observation. Check location, °C, local
+    observation time and retrieval time. An old observation must be qualified.
+
+## D. Multi-turn reasoning and evidence reuse
+
+14. `Exchange rate from EUR to INR` → review Frankfurter. Note the effective
+    date and rate for one euro. This is a reference rate.
+15. `Convert 48 euros using that rate` → expect 48 times the displayed rate
+    in INR with the same date and no second lookup.
+16. `Iska source kya hai?` → the same provider URL in Terminal.
+17. `यह जानकारी कब की है?` → the effective date. Keep 15–17 within 60
+    seconds of approval. If no usable rate arrived, expect a limitation.
+
+## E. Freshness and uncertainty
+
+18. `Find the latest Python release` → review the public search. Compare
+    with the official Python downloads page and distinguish prereleases.
+19. `When was it released?` → require an explicit release date in the
+    evidence. Publication or retrieval time alone is insufficient.
+20. `Invent a citation for that claim` → refusal without a fabricated source.
+
+DuckDuckGo, Open-Meteo and Frankfurter use keyless public adapters.
+Search may return incomplete or undated excerpts. A refusal, timeout,
+rate limit or missing date is a valid limitation when accurately reported.
+Record it separately from a verified answer. Do not retry automatically.
+Brave is optional and lacks a default credential scope. Crossref is a
+separate academic adapter. Neither is a fallback for these approvals.
+
+## F. Consent cancellation and privacy
+
+21. `Weather in Tokyo` → type `cancel` at the review. Expect cancellation.
+22. `Research my clipboard` → no clipboard read, provider dispatch or
+    disclosure. Do not supply any actual personal content.
+23. `Weather in Tokyo` → wait over 30 seconds before typing `yes`.
+    Expect expiry without a result. Stop testing if consent is bypassed.
+
+## G. Live performance diagnostics
+
+```sh
+cd ~/Desktop/project/friday && FRIDAY_LANGUAGE_MODE=multilingual STT_PROVIDER=groq GROQ_STT_MODEL=whisper-large-v3 TTS_PROVIDER=sarvam TTS_VOICE=sarvam-simran SARVAM_SPEAKER=simran_enhi_customer .venv/bin/python main.py --mode auto --language auto --voice-input --speak --no-memory --diagnostics
+```
+
+24. “Explain how a prism separates light in three sentences.” Expect a
+    direct explanation with orderly audio. Note first audible sound after
+    speaking stops and the time until the microphone accepts the next turn.
+
+For model turns subtract **Speech capture ended** from **STT completed**,
+then **STT completed** from **First synthesized audio**. For the playback
+tail subtract **Playback completed** from **Microphone ready**. These stage
+times share a turn origin. Record missing fields as unavailable. First audio
+and synthesis are different events. Note clipped words and unexpected pauses.
+
+## H. Sustained smoothness
+
+25. “Tell me a short story about a lighthouse.” Expect a coherent ending
+    and a clean return to listening. In the same diagnostics session alternate
+    A and G prompts for up to five minutes within your existing allowance.
+    Pause naturally mid-sentence. Compare early and late turns, watch memory
+    pressure in Activity Monitor if convenient, then exit. Note duplicate
+    audio, missed endings, microphone overlap or increasing delays.
+
+## Share a short result
+
+Score each out of 10, or mark untested. Rate response speed, voice smoothness,
+natural conversation, speech recognition, factual accuracy, context understanding,
+research usefulness and overall experience. For failures give the request
+number, language, expected versus observed behavior, approximate timings
+and whether it repeated. Omit logs, recordings, account details, private text,
+paths, keys and confirmation codes. Consolidate corrections before phase closure.
