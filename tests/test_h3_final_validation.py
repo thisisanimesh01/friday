@@ -26,6 +26,8 @@ def test_final_validation_harness_gates(tmp_path):
     out = tmp_path / "h3_final_results.json"
     proc = subprocess.run(
         [sys.executable, _HARNESS, "--no-model", "--out", str(out)],
+        # Keep the offline harness independent of an earlier session switching to hybrid.
+        env={**os.environ, "FRIDAY_MODE": "offline"},
         capture_output=True, text=True, timeout=300,
     )
     assert proc.returncode == 0, f"harness failed:\n{proc.stdout}\n{proc.stderr}"
