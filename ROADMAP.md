@@ -1039,12 +1039,23 @@ conversation, tool authorization and provider boundaries. Retain the
 | 8.3 Real-Time Knowledge Retrieval | Integrate eligible factual queries with the existing NetworkGateway and consented research tools. |
 | 8.4 Evidence and Source Intelligence | Evaluate provenance, freshness, relevance and conflicts using the existing research report boundary. |
 | 8.5 Uncertainty and Hallucination Reduction | Check claims before speech and ground challenges in existing evidence and receipts. See #280. |
-| 8.6 Integrated Factual Intelligence | Exercise end-to-end routing across local reasoning, memory, providers and evidence. |
+| 8.6 Integrated Factual Intelligence | Resolve bounded multi-turn references using the shared verification state. See #282. |
 | 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
 
 Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
-Milestones 8.6 and 8.7 remain future work. Personal acceptance is
+Milestone 8.7 remains future work. Personal acceptance is
 deferred to the end of Phase 8.
+
+### Phase 8.6 — Integrated Factual Intelligence
+
+Issue #282 connects exact arithmetic, dated public evidence, personal numeric
+facts and follow-up questions through CognitiveCore. Approval remains separate
+from factual context. Follow-ups do not renew the original 60-second deadline.
+See AGENT_HANDOFF.md for the isolated production sequences and paired timings.
+
+Personal acceptance remains deferred. Recommended Phase 8.7 coverage includes
+M1 memory pressure, live first audio and interruptions, code-switched follow-ups,
+dated citations, topic changes, consent cancellation and privacy boundaries.
 
 ### Phase 8.5 — Uncertainty and Hallucination Reduction
 

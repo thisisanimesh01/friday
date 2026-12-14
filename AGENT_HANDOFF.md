@@ -22,6 +22,78 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.6 — Integrated Factual Intelligence
+
+Issue #282. The typed loop and speech pipeline already apply verification
+and calculation effects. The old lookup result lost its reusable values after
+rendering. CognitiveCore now carries a minimal projection in Verification.
+The rate reader supplies the validated pair and decimal value. Search uses
+the existing assessment and comparable quantities, without reparsing prose.
+Reference expiry uses monotonic time. A mode change invalidates the reference.
+A UTC date change requires a fresh lookup before evidence-based arithmetic.
+
+The reference contains no consent, screen capture code, desktop observation
+value, raw excerpt or memory value. Percentages use a fresh local read of
+the saved budget, savings, goal or target. The existing recognition,
+PrivacyGuard, ActionRegistry, gateway, provider and pre-speech validation
+boundaries remain in place. Reuse never requests a provider. New lookups
+retain the typed, single-use 30-second review and existing transport limits.
+
+Focused selection in the isolated checkout
+
+```sh
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence,phase85_uncertainty,phase86_integration}.py
+```
+
+Focused regression collected and passed 491 with 34.91% line and 20.06%
+branch coverage. The full isolated suite collected 3,882, passed
+3,840 and skipped 42 with 73.03% line and 63.41% branch coverage. Both suites had zero failures, errors or
+deselections. The focused run had no skips.
+
+The 61 integration sequences cover 185 turns including 37 approved stub
+reads. The count excludes the CLI exit. Each sequence has specified expected
+answers or limitations. Both intended conversational requests reached the
+mock model once each. No extra model calls, duplicate reads, unauthorized
+execution, private fixture leakage, invalid citations, incorrect reference
+reuse, unnecessary clarification or unexpected acceptance or rejection were
+observed. These results describe the fixtures, not arbitrary language.
+
+Run scripts/benchmark_phase82.py through scripts/benchmark_phase86.py
+individually with the offline test wrapper. For the paired comparison,
+copy benchmark_phase86.py unchanged to the 229978d baseline. The composite
+timer measures the follow-up decision after setup, excluding provider work.
+The baseline could route to the model, whose generation time is excluded.
+
+Median/p95 milliseconds for the matched synthetic runs. The first four
+rows summarize ten alternating pairs of 160 turns. Remaining rows summarize
+three pairs of runs. Peak RSS across runs was 112.03 and 111.58 MiB.
+Median CPU time per 160 turns was 43.94 and 44.09 ms.
+
+| Measure | 8.5 | 8.6 |
+| --- | --- | --- |
+| Routing | 0.1228/0.7083 | 0.1270/0.6389 |
+| Ordinary routing | 0.4843/0.9034 | 0.4808/0.8789 |
+| Warm turn | 0.2066/0.8495 | 0.2103/0.8045 |
+| Reasoning | 0.0285/0.0723 | 0.0303/0.0655 |
+| Evidence | 0.0870/0.1709 | 0.0869/0.1258 |
+| Validation | 0.01506/0.03558 | 0.01525/0.03625 |
+| Composite follow-up | 0.51435/0.74833 | 0.10150/0.20900 |
+| First checked output | 0.00933/0.01050 | 0.00929/0.01013 |
+
+Both versions used four immediately available chunks for initial output,
+140/140 expected local answers, 20 model calls and 30 structured clarifications
+per routing run. Lookup controls had 14/14 intended reads and 0/10 unnecessary
+reads. Both assessed 600/600 evidence cases correctly and had zero incorrect
+acceptances and rejections over 1,000 claim presentations. Four distinct
+composites were repeated 50 times each per run. Expected local results rose
+from 0/200 to 200/200. Model routes fell from 150 to zero with the same
+150 simulated setup reads and no extra reviews. No live latency is implied.
+
+Only narrow whole-turn references are supported. The comparison path covers
+dated compatible lengths, and date arithmetic needs one identified date.
+Model answers supply no evidence. Live speech, physical devices and personal
+acceptance were not tested. Preserve the Phase 7 limitations.
+
 ## Phase 8.5 — Uncertainty and Hallucination Reduction
 
 Issue #280. The audit found that final response cleanup ran too late for

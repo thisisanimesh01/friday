@@ -1,5 +1,26 @@
 # FRIDAY Capabilities
 
+## Phase 8.6 — Integrated Factual Intelligence
+
+Try these sequences in one session, within 60 seconds.
+
+- “Calculate 25000 plus 18 percent” gives 29500. “Now subtract 500”
+  gives 29000. “Ab isme 500 add karo” gives 29500.
+- “Convert 12 km to metres” followed by “Convert that into kilometres”
+  uses the prior quantity and checks the units.
+- “What is the exchange rate from USD to INR?” Review the proposed provider
+  and type `yes` within 30 seconds. After a successful lookup, try “Convert
+  250 dollars using that rate”, “यह जानकारी कब की है?” and “Iska source kya hai?”.
+  The conversion uses a dated reference rate. The source stays in Terminal.
+- “Find the latest Python release” followed by “When was it released?”
+  requires explicit release evidence. An article date alone is insufficient.
+- With an existing numeric budget and memory enabled, “What is my budget?”
+  followed by “What is 15% of that?” reads the current saved amount locally.
+
+A new topic replaces the reference. Conflicts, expired references and missing
+units can require a more specific question. A reference cannot authorize an
+action or another search. Desktop readings never become a live state cache.
+
 ## Phase 8.5 — Uncertainty and Hallucination Reduction
 
 Try “Calculate 9 * 8” followed by “Isn't it 73?” or “Pakka hai?”.
