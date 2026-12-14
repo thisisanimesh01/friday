@@ -1193,3 +1193,19 @@ _REASONER = Reasoner()
 def get_reasoner() -> Reasoner:
     """Return the process-wide reasoner singleton (stateless, reused)."""
     return _REASONER
+
+
+def comparable_quantity(number: str, unit: str):
+    """Normalize bounded evidence values without evaluating arbitrary expressions."""
+    if not re.fullmatch(_NUMBER, number) or len(number) > 24:
+        return None
+    value = _fraction(number)
+    if unit in {"", "%", "usd", "inr", "eur", "gbp", "jpy", "cad", "aud", "chf", "cny"}:
+        return unit or "count", value
+    if unit in {"°c", "°f", "celsius", "fahrenheit", "kelvin"}:
+        converted = _conversion("", value, unit, "kelvin")
+        return ("temperature", converted.value) if converted.value is not None else None
+    if normalized := _norm_unit(unit):
+        dimension, key = normalized
+        return dimension, value * Fraction(str(_UNIT_CONVERSIONS[dimension][key]))
+    return None

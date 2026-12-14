@@ -19,8 +19,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from bs4 import BeautifulSoup
-from friday.logger import get_logger
 
+from friday.logger import get_logger
 from friday.network.credentials import get_credential_provider
 from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway
 
@@ -35,6 +35,8 @@ class SearchResult:
     source_domain: str
     publication_date: str | None = None
     rank: int = 1
+    publisher: str | None = None
+    origin: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -141,7 +143,7 @@ class DuckDuckGoSearchProvider(SearchProvider):
     def parse_html_results(cls, html_content: str, limit: int = 5) -> list[SearchResult]:
         soup = BeautifulSoup(html_content, "html.parser")
         results: list[SearchResult] = []
-        seen_urls: set[str] = set()
+        seen_urls: set[tuple[str, str, str | None]] = set()
 
         for res in soup.find_all("div", class_=re.compile(r"result\b")):
             title_tag = res.find("a", class_=re.compile(r"result__snippet|result__url|result__a\b"))
@@ -160,19 +162,34 @@ class DuckDuckGoSearchProvider(SearchProvider):
 
             # Unquote DuckDuckGo redirect link
             if "uddg=" in raw_url:
-                parsed = urllib.parse.parse_qs(urllib.parse.urlparse(raw_url).query)
+                try:
+                    redirect = urllib.parse.urlparse(raw_url)
+                except ValueError:
+                    continue
+                if redirect.hostname not in {"duckduckgo.com", "html.duckduckgo.com"} or redirect.path != "/l/":
+                    continue
+                parsed = urllib.parse.parse_qs(redirect.query)
                 real_url = parsed.get("uddg", [raw_url])[0]
             else:
                 real_url = raw_url
 
-            if not real_url.startswith("http") or real_url in seen_urls:
+            if not real_url.startswith("http"):
                 continue
-            seen_urls.add(real_url)
 
             title_text = target_tag.get_text(strip=True) or real_url
             snippet_text = snippet_tag.get_text(strip=True) if snippet_tag else ""
 
-            domain = urllib.parse.urlparse(real_url).hostname or ""
+            published = res.find("time", itemprop="datePublished")
+            stamp = published.get("datetime") if published else None
+            publisher = res.find(itemprop="publisher")
+            identity = (real_url, snippet_text, stamp)
+            if identity in seen_urls:
+                continue
+            seen_urls.add(identity)
+            try:
+                domain = urllib.parse.urlparse(real_url).hostname or ""
+            except ValueError:
+                continue
 
             results.append(
                 SearchResult(
@@ -181,6 +198,8 @@ class DuckDuckGoSearchProvider(SearchProvider):
                     snippet=html.unescape(snippet_text),
                     source_domain=domain,
                     rank=len(results) + 1,
+                    publication_date=stamp,
+                    publisher=publisher.get_text(" ", strip=True) if publisher else None,
                 )
             )
             if len(results) >= limit:

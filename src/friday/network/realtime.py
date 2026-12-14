@@ -81,6 +81,15 @@ class ExchangeRateReport:
         return asdict(self)
 
 
+def weather_endpoint(city: str) -> str:
+    lat, lon, tz = CITY_COORDINATES[city]
+    return f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone={urllib.parse.quote(tz)}"
+
+
+def rate_endpoint(base: str, target: str) -> str:
+    return f"https://api.frankfurter.dev/v1/latest?from={base}&to={target}"
+
+
 class RealTimeInfoEngine:
     """Public, keyless real-time data provider integrated with NetworkGateway."""
 
@@ -91,9 +100,8 @@ class RealTimeInfoEngine:
         norm_city = " ".join(city.strip().casefold().split())
         if norm_city not in CITY_COORDINATES:
             raise ValueError(f"Couldn't resolve weather location {city!r}. Specify a supported city.")
-        lat, lon, tz = CITY_COORDINATES[norm_city]
-
-        url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone={urllib.parse.quote(tz)}"
+        tz = CITY_COORDINATES[norm_city][2]
+        url = weather_endpoint(norm_city)
         req = NetworkRequest(url=url, capability="weather", method="GET", dry_run=dry_run)
 
         now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -230,7 +238,7 @@ class RealTimeInfoEngine:
     def get_exchange_rate(self, base: str = "USD", target: str = "INR", dry_run: bool = False) -> ExchangeRateReport:
         b = base.upper().strip()
         t = target.upper().strip()
-        url = f"https://api.frankfurter.dev/v1/latest?from={b}&to={t}"
+        url = rate_endpoint(b, t)
         req = NetworkRequest(url=url, capability="market", method="GET", dry_run=dry_run)
 
         if dry_run:
