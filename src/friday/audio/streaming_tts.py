@@ -29,6 +29,9 @@ from friday.audio.voice_profile import VoiceProfile, VoiceRegistry
 logger = logging.getLogger(__name__)
 
 
+_END_OF_STREAM = object()
+
+
 class StreamingTTSCoordinator:
     """A bounded, single-response producer and ordered playback worker."""
 
@@ -114,15 +117,27 @@ class StreamingTTSCoordinator:
             except queue.Full:
                 continue
 
+    @staticmethod
+    def _finish(target: queue.Queue, done: threading.Event) -> None:
+        """Wake the single consumer without waiting for a free queue slot."""
+        done.set()
+        try:
+            target.put_nowait(_END_OF_STREAM)
+        except queue.Full:
+            # The consumer already has work and will see done after draining.
+            return
+
     def _items(self, source: queue.Queue, done: threading.Event):
         while not self._cancelled.is_set():
+            if done.is_set() and source.empty():
+                return
             try:
                 item = source.get(timeout=0.05)
             except queue.Empty:
-                if done.is_set() and source.empty():
-                    return
                 continue
             try:
+                if item is _END_OF_STREAM:
+                    return
                 if not self._cancelled.is_set():
                     yield item
             finally:
@@ -154,7 +169,7 @@ class StreamingTTSCoordinator:
                 if samples is not None:
                     self._enqueue(self._audio_queue, samples)
         finally:
-            self._synthesis_done.set()
+            self._finish(self._audio_queue, self._synthesis_done)
 
     def _queue_simran_audio(self) -> None:
         # A single scheduler publishes futures in sequence order. The bounded
@@ -166,7 +181,7 @@ class StreamingTTSCoordinator:
                 self._enqueue(self._audio_queue, (sequence, future))
         finally:
             executor.shutdown(wait=False, cancel_futures=self._cancelled.is_set())
-            self._synthesis_done.set()
+            self._finish(self._audio_queue, self._synthesis_done)
 
     def _ordered_simran_audio(self):
         for _, future in self._items(self._audio_queue, self._synthesis_done):
@@ -302,7 +317,7 @@ class StreamingTTSCoordinator:
             except BaseException as exc:
                 producer_errors.append(exc)
             finally:
-                self._input_done.set()
+                self._finish(segment_queue, self._input_done)
 
         def synthesizer() -> None:
             try:
@@ -311,7 +326,7 @@ class StreamingTTSCoordinator:
                     if samples is not None:
                         self._enqueue(audio_queue, (samples, raw_len))
             finally:
-                self._synthesis_done.set()
+                self._finish(audio_queue, self._synthesis_done)
 
         workers = [
             threading.Thread(target=producer, daemon=True, name="StreamingTTSProducer"),
@@ -430,7 +445,7 @@ class StreamingTTSCoordinator:
                     self._stage("First speech segment available")
                     self._enqueue(self._queue, (segment, rate))
             finished = True
-            self._input_done.set()
+            self._finish(self._queue, self._input_done)
             # A long answer may take time to speak, but a stalled backend must
             # not hold the session indefinitely after the final text.
             deadline = monotonic() + 180

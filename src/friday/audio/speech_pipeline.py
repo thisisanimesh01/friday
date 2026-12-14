@@ -184,9 +184,14 @@ class MultilingualSpeechPipeline:
         # §7). The original transcript is never used to authorize anything here.
         from friday.authorization_guard import mentions_action
 
-        desktop_query = classify_context_query(raw)
-        screenshot = classify_screenshot_intent(raw)
-        ocr_request = classify_ocr_intent(raw) is not None
+        # Only inspect the raw wording here when it can affect recognition
+        # recovery or transcript selection. Core always checks the final input.
+        desktop_query = screenshot = None
+        ocr_request = False
+        if raw != transcript or confidence is None or confidence < self.uncertain_threshold:
+            desktop_query = classify_context_query(raw)
+            screenshot = classify_screenshot_intent(raw)
+            ocr_request = classify_ocr_intent(raw) is not None
         needs_capture_score = capture_code or screenshot == "review"
         if (
             not getattr(tr, "is_final", True)
@@ -208,8 +213,6 @@ class MultilingualSpeechPipeline:
 
         # 2. CognitiveCore (authorization happens here, on the transcript).
         t0 = time.perf_counter()
-        if session.desktop_session is None and desktop_query:
-            session.desktop_session = DesktopSession()
         visual_request = desktop_query or screenshot or ocr_request
         if raw != transcript and not visual_request and (
             classify_context_query(transcript) or classify_screenshot_intent(transcript)
@@ -217,6 +220,10 @@ class MultilingualSpeechPipeline:
         ):
             return SpeechTurnResult(ok=False, reason="uncertain",
                                     response_text="Could you repeat the full request?")
+        # Like the typed loop, own an empty session handle. Construction
+        # opens no observer. Only a scoped core query can request an observation.
+        if session.desktop_session is None:
+            session.desktop_session = DesktopSession()
         session.input_source = "voice"
         try:
             outcome = self.core.process_turn(raw if visual_request or capture_code else transcript, session)
