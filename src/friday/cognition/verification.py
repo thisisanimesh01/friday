@@ -47,7 +47,7 @@ _QUESTION = re.compile(
     r"(?: (?:hai|hain|है|हैं|थे|था))?$"
 )
 _CURRENT = re.compile(
-    r"\b(?:current (?:president|prime minister|leader|mayor|governor|ceo|price|exchange rate|population|inflation|ranking|score|status)|currently|latest|today(?:'s)?|right now|as of now|this week|"
+    r"\b(?:current (?:president|prime minister|leader|mayor|governor|ceo|price|exchange rate today|population|inflation|ranking|score|status)|currently|latest|today(?:'s)?|right now|as of now|this week|"
     r"present[- ]day|live price|aaj(?: ka| ki)?|abhi|filhaal)\b|वर्तमान|नवीनतम|ताज़ा|आज|अभी"
 )
 _CURRENT_HOLDER = re.compile(
@@ -158,4 +158,38 @@ def describe_capability(text: str, mode: str) -> tuple[CapabilityState, str] | N
         )
     if text.startswith("do you support "):
         return CapabilityState.UNCERTAIN, "I can’t confirm support for that feature. Which operation do you mean?"
+    return None
+
+
+# Only explicit, whole-turn requests can enter review. These rules grant no access.
+_PUBLIC_SEARCH = re.compile(
+    r"^(?:research(?: on)?|deep research|(?:web )?search(?: the web)?(?: for)?|look up|google karo|खोजो|सर्च करो) (.+)$"
+)
+_TOPICAL = re.compile(
+    r"^(?:(?:what(?: is|'s| are) (?:the )?)?(?:latest (?:news|release|version|updates?)|recent events|"
+    r"current (?:stock |share )?price|news today|weather (?:in|of)|current weather in|exchange rate today|"
+    r"temperature in|ताज़ा खबर|आज का मौसम|aaj ka mausam|latest khabar)\b"
+    r"|(?:who is|who's) (?:the )?(?:current )?(?:ceo|chief executive|president|prime minister) of "
+    r"|(?:what(?: is|'s) )?(?:[a-z]+ ){1,4}(?:latest (?:version|release)|stock price|release date)$"
+    r"|(?:आज |aaj |abhi )?.{2,45} (?:का मौसम|ka mausam|की ताज़ा खबर|ki latest news|का सीईओ|ka ceo|"
+    r"का नया संस्करण|ka latest version|के राष्ट्रपति|के प्रधानमंत्री)(?: .{1,24})?$)"
+)
+_FOLLOW_SEARCH = re.compile(r"^(?:search for that|research that|look it up|उसके बारे में खोजो)$")
+
+
+def public_request(text: str) -> str | None:
+    """Return only the current turn's topic. Empty means clarify locally."""
+    if len(text) > 384:
+        return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
+    query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
+    if query.startswith(("what is the exchange rate from ", "what's the exchange rate from ")):
+        return query
+    if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "latest news", "weather", "exchange rate"}:
+        return ""
+    if match := _PUBLIC_SEARCH.fullmatch(query):
+        return match[1]
+    if query.startswith(("explain ", "how does ", "how do ", "why ", "don't ", "do not ")):
+        return None
+    if _TOPICAL.match(query):
+        return query
     return None

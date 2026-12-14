@@ -985,6 +985,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         # Preserve the code-required input source on every keyboard recovery path.
         capture_review = pending_action if (pending_action or {}).get("type") == "screen_capture" else None
         local_confirmation = capture_review is not None
+        if (pending_action or {}).get("type") == "public_lookup":
+            return input("Type yes to send this query, or cancel: ").strip()
         if local_confirmation:
             input_source = "local_capture_code"
 

@@ -49,6 +49,7 @@ from friday.cognition.verification import (
     Verification,
     assess_model_turn,
     describe_capability,
+    public_request,
 )
 from friday.security.privacy_guard import references_protected_location
 
@@ -180,6 +181,26 @@ class CognitiveCore:
                 timing_ms=round((time.perf_counter() - started) * 1000, 2),
             )
 
+        def offer_lookup(topic, assessment, fallback=None):
+            from friday.network.lookup import available, review
+
+            effects.local_only = effects.clear_last_input = True
+            effects.retain_response = False
+            hindi = _app.localized_ack(user_input, "en", "hi") == "hi"
+            if dry_run or conversation_test or not available(session.mode):
+                message = "ऑनलाइन खोज उपलब्ध नहीं है।" if hindi else "Online lookup is unavailable in this mode or connection."
+                return respond(fallback or message, verification=assessment)
+            plan = review(topic, hindi)
+            if plan is None:
+                message = "कृपया केवल सार्वजनिक विषय और स्पष्ट तारीख दें।" if hindi else "Please specify a public topic without personal details or ambiguous dates."
+                return respond(message, verification=assessment)
+            effects.set_pending = {"type": "public_lookup", "plan": plan, "expires": time.monotonic() + 30}
+            notice = "खोज के लिए टर्मिनल में yes लिखें।" if hindi else "Type yes in Terminal to approve this lookup."
+            effects.public_speech = notice
+            prompt = (f"{plan.provider} को “{plan.topic}” भेजूँ?" if hindi else
+                      f"Send “{plan.topic}” to {plan.provider} once?")
+            return respond(f"{prompt} {notice}", verification=assessment)
+
         def reasoned(result: ReasoningResult) -> TurnOutcome:
             if result.quality is not None:
                 effects.retain_response = False
@@ -194,7 +215,10 @@ class CognitiveCore:
                 evidence = (EvidenceState.DETERMINISTIC if result.verified
                             else EvidenceState.UNVERIFIED if result.quality == ResultQuality.ESTIMATE
                             else EvidenceState.UNAVAILABLE)
-                return respond(result.answer, verification=Verification(requirement, evidence, quality=result.quality))
+                assessment = Verification(requirement, evidence, quality=result.quality)
+                if requirement == Requirement.CURRENT_EVIDENCE:
+                    return offer_lookup(user_input, assessment, result.answer)
+                return respond(result.answer, verification=assessment)
             requirement = assess_model_turn(user_input, intent_category).requirement
             evidence = (
                 EvidenceState.UNVERIFIED
@@ -210,8 +234,7 @@ class CognitiveCore:
                     english = "The accounts you described disagree. I need comparable sources before I can confirm either claim."
                     hindi = "आपके बताए स्रोतों में मतभेद है। पुष्टि के लिए मुझे तुलना करने योग्य स्रोत चाहिए।"
                 elif assessment.requirement == Requirement.CURRENT_EVIDENCE:
-                    english = "That may have changed. I don’t have current evidence to confirm it."
-                    hindi = "यह बदल चुका हो सकता है। पुष्टि के लिए मेरे पास ताज़ा जानकारी नहीं है।"
+                    return offer_lookup(user_input, assessment)
                 else:
                     english = "I don’t have enough verified information to confirm that."
                     hindi = "इसकी पुष्टि करने के लिए मेरे पास पर्याप्त सत्यापित जानकारी नहीं है।"
@@ -306,6 +329,30 @@ class CognitiveCore:
             effects.local_only = True
             effects.clear_last_input = True
             return respond("There's no screenshot request waiting for confirmation. Please request a new screenshot.")
+
+        if pending and pending["type"] == "public_lookup":
+            from friday.network.lookup import available, render, retrieve
+
+            effects.clear_pending = effects.local_only = effects.clear_last_input = True
+            effects.retain_response = False
+            plan = pending["plan"]
+            missing = Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE)
+            if session.input_source == "voice" and lower_input in {"yes", "हाँ", "haan"}:
+                effects.clear_pending = False
+                return respond("Type yes in Terminal to confirm.", verification=missing)
+            if (dry_run or session.input_source != "text" or lower_input != "yes"
+                    or time.monotonic() >= pending["expires"] or not available(session.mode)):
+                return respond("खोज रद्द हुई।" if plan.hindi else "Lookup cancelled or expired.", verification=missing)
+            report = retrieve(plan, _app.default_registry)
+            message = render(report, plan.hindi)
+            if report.sources:
+                effects.public_speech = "स्रोत टर्मिनल में हैं।" if plan.hindi else "I’ve shown the sources in Terminal."
+            else:
+                effects.public_speech = message
+            state = EvidenceState.RETRIEVED if report.sources else EvidenceState.UNAVAILABLE
+            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state))
+            outcome.retrieval = report
+            return outcome
 
         # Deterministic voice-mode commands.
         if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
@@ -464,6 +511,10 @@ class CognitiveCore:
             return respond(message, verification=Verification(
                 Requirement.CAPABILITY, EvidenceState.DETERMINISTIC, availability,
             ))
+
+        topic = public_request(strip_friday_address(user_input))
+        if topic is not None:
+            return offer_lookup(topic, Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE))
 
         if context_query:
             result = dispatch_context_query(

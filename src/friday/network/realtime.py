@@ -50,6 +50,7 @@ class WeatherReport:
     timezone: str
     retrieval_timestamp: str
     source_url: str
+    observation: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -120,6 +121,8 @@ class RealTimeInfoEngine:
         temp = current["temperature"]
         wind = current["windspeed"]
 
+        if type(temp) not in (int, float) or type(code) is not int or type(wind) not in (int, float):
+            raise ValueError("Invalid observation")
         conditions_map = {
             0: "Clear sky",
             1: "Mainly clear",
@@ -139,6 +142,7 @@ class RealTimeInfoEngine:
             windspeed_kmh=float(wind),
             weather_code=int(code),
             condition=condition_str,
+            observation=current.get("time"),
             timezone=tz,
             retrieval_timestamp=now_str,
             source_url=url,
@@ -243,7 +247,9 @@ class RealTimeInfoEngine:
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)
-        rate = float(data.get("rates", {}).get(t, 0.0))
+        if data.get("base") != b or type(data.get("rates", {}).get(t)) not in (int, float):
+            raise ValueError("Unexpected currency pair")
+        rate = float(data["rates"][t])
         date_str = str(data.get("date", ""))
 
         return ExchangeRateReport(
