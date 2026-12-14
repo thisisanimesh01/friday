@@ -47,7 +47,7 @@ _QUESTION = re.compile(
     r"(?: (?:hai|hain|है|हैं|थे|था))?$"
 )
 _CURRENT = re.compile(
-    r"\b(?:current (?:president|prime minister|leader|mayor|governor|ceo|price|exchange rate today|population|inflation|ranking|score|status)|currently|latest|today(?:'s)?|right now|as of now|this week|"
+    r"\b(?:current (?:president|prime minister|leader|mayor|governor|ceo|price|exchange rate|population|inflation|ranking|score|status)|currently|latest|today(?:'s)?|right now|as of now|this week|"
     r"present[- ]day|live price|aaj(?: ka| ki)?|abhi|filhaal)\b|वर्तमान|नवीनतम|ताज़ा|आज|अभी"
 )
 _CURRENT_HOLDER = re.compile(
@@ -163,7 +163,7 @@ def describe_capability(text: str, mode: str) -> tuple[CapabilityState, str] | N
 
 # Only explicit, whole-turn requests can enter review. These rules grant no access.
 _PUBLIC_SEARCH = re.compile(
-    r"^(?:research(?: on)?|deep research|(?:web )?search(?: the web)?(?: for)?|look up|google karo|खोजो|सर्च करो) (.+)$"
+    r"^(?:research(?: on| karo)?|topic research|deep research|internet par search karo|(?:web )?search(?: the web| web)?(?: for)?|look up|google karo|खोजो|सर्च करो) (.+)$"
 )
 _TOPICAL = re.compile(
     r"^(?:(?:what(?: is|'s| are) (?:the )?)?(?:latest (?:news|release|version|updates?)|recent events|"
@@ -182,7 +182,8 @@ def public_request(text: str) -> str | None:
     if len(text) > 384:
         return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
     query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
-    if query.startswith(("what is the exchange rate from ", "what's the exchange rate from ")):
+    query = re.sub(r"^(?:(?:can|could|would) you (?:please )?|what about )", "", query)
+    if query.startswith(("news about ", "khabrein kya hain about ", "exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
         return query
     if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "latest news", "weather", "exchange rate"}:
         return ""

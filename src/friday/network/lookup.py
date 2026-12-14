@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -59,11 +60,12 @@ class Report:
 
 
 def available(mode):
-    return mode in {"online", "hybrid"} and runtime_mode.external_network_available()
+    simulated = os.getenv("FRIDAY_DRY_RUN", "").strip().lower() in {"1", "true", "yes", "on"}
+    return not simulated and mode in {"online", "hybrid"} and runtime_mode.external_network_available()
 
 
 def review(query, hindi):
-    query = " ".join(query.casefold().rstrip("?.!।").split())
+    query = " ".join(query.casefold().rstrip("?.!।").split()).replace("what's ", "what is ", 1)
     # Never send the amount of a conversion, even when the user supplies it.
     if amount := re.fullmatch(r"convert [0-9]{1,12}(?:[.][0-9]+)? ([a-z]{3}) (?:to|into) ([a-z]{3})", query):
         query = f"exchange rate from {amount[1]} to {amount[2]}"

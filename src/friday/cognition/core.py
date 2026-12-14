@@ -182,6 +182,7 @@ class CognitiveCore:
             )
 
         def offer_lookup(topic, assessment, fallback=None):
+            from friday import runtime_mode
             from friday.network.lookup import available, review
 
             effects.local_only = effects.clear_last_input = True
@@ -189,6 +190,17 @@ class CognitiveCore:
             hindi = _app.localized_ack(user_input, "en", "hi") == "hi"
             if dry_run or conversation_test or not available(session.mode):
                 message = "ऑनलाइन खोज उपलब्ध नहीं है।" if hindi else "Online lookup is unavailable in this mode or connection."
+                # Preserve explicit search validation in offline mode. Registry simulation
+                # checks the arguments without invoking the handler or saving its preview.
+                if (not conversation_test and session.mode != "private" and runtime_mode.get_mode() == "offline"
+                        and lower_input.startswith(("search for ", "web search ", "search web for "))):
+                    preview = review(topic, hindi)
+                    if preview and preview.provider == "DuckDuckGo":
+                        checked = _app.default_registry.execute(
+                            "web_search", query=preview.topic, provider="duckduckgo", limit=3, dry_run=True,
+                        )
+                        if checked.success:
+                            message = "खोज के लिए ऑनलाइन मोड चाहिए।" if hindi else "Search is supported, but you’re offline. Nothing was sent."
                 return respond(fallback or message, verification=assessment)
             plan = review(topic, hindi)
             if plan is None:

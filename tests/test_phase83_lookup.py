@@ -250,3 +250,29 @@ def test_reject_invalid_or_stale_search_date(transport, published, monkeypatch):
     monkeypatch.setattr("friday.network.search.DuckDuckGoSearchProvider.search", Mock(return_value=fake))
     assert confirmed().verification.state == EvidenceState.UNAVAILABLE
     transport.assert_not_called()
+
+
+def test_explicit_offline_search_is_only_a_local_preview(monkeypatch):
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    http = Mock(side_effect=AssertionError("offline transport"))
+    monkeypatch.setattr(requests.Session, "request", http)
+    execute = Mock(wraps=default_registry.execute)
+    monkeypatch.setattr(default_registry, "execute", execute)
+    result = CognitiveCore().process_turn("Search for lunar landers", SessionContext(mode="offline"))
+    assert result.effects.set_pending is None and "Nothing was sent" in result.response
+    assert execute.call_count == 1 and execute.call_args.kwargs["dry_run"]
+    http.assert_not_called()
+
+
+@pytest.mark.parametrize("prompt", ["Could you research my notes?", "Can you search for my phone?", "Research that"])
+def test_polite_private_followups_never_leave_the_turn(prompt, transport):
+    outcome = CognitiveCore().process_turn(prompt, SessionContext())
+    assert not outcome.effects.set_pending and not outcome.model_request
+    transport.assert_not_called()
+
+
+def test_explicit_followup_uses_only_fresh_topic(transport):
+    session = SessionContext(conversation_history=[("My hometown is private", "OK")])
+    result = CognitiveCore().process_turn("What about weather in Delhi?", session)
+    assert result.effects.set_pending["plan"].topic == "delhi"
+    transport.assert_not_called()
