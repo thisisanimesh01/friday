@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from friday.cognition.reasoning_contracts import CalculationContext
     from friday.cognition.verification import Verification
     from friday.macos.desktop_context import DesktopSession
+    from friday.network.lookup import Report
 
 
 class Modality(str, Enum):
@@ -136,3 +137,4 @@ class TurnOutcome:
     terminate: bool = False
     timing_ms: float = 0.0
     verification: Verification | None = None
+    retrieval: Report | None = field(default=None, repr=False)

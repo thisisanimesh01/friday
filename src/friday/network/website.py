@@ -86,8 +86,7 @@ class WebsiteUnderstandingEngine:
         parsed_url = urllib.parse.urlparse(url)
         domain = parsed_url.hostname or ""
 
-        # Auto-allow destination domain on user-requested read_url if in online mode
-        self.gateway.allow_domain(domain)
+        # Only the gateway configuration may grant a destination. A URL is data.
 
         req = NetworkRequest(
             url=url,

@@ -21,6 +21,7 @@ import socket
 import threading
 import time
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
@@ -30,7 +31,12 @@ import requests
 
 from friday.logger import get_logger
 from friday.macos.redaction import SensitiveDataRedactor
-from friday.runtime_mode import external_network_allowed, external_network_available, get_mode, is_private_mode
+from friday.runtime_mode import (
+    external_network_allowed,
+    external_network_available,
+    get_mode,
+    is_private_mode,
+)
 from friday.security.privacy_guard import references_protected_location
 
 logger = get_logger("NetworkGateway")
@@ -209,13 +215,24 @@ def _is_ip_blocked(ip_str: str) -> bool:
     except ValueError:
         return True
     return (
-        ip_obj.is_private
+        not ip_obj.is_global
+        or ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_multicast
         or ip_obj.is_reserved
         or ip_obj.is_unspecified
     )
+
+
+# Set only for a confirmed conversational lookup. The worker owns its deadline.
+lookup_deadline: ContextVar[float | None] = ContextVar("lookup_deadline", default=None)
+
+
+def check_lookup_deadline():
+    deadline = lookup_deadline.get()
+    if deadline is not None and time.monotonic() >= deadline:
+        raise NetworkError(NetworkErrorCode.TIMEOUT, "Lookup deadline exceeded.")
 
 
 class NetworkGateway:
@@ -371,8 +388,8 @@ class NetworkGateway:
             )
 
         host = (parsed.hostname or "").lower()
-        if not host:
-            raise NetworkError(NetworkErrorCode.INVALID_URL, "URL is missing hostname.")
+        if not host or parsed.username is not None or parsed.password is not None:
+            raise NetworkError(NetworkErrorCode.INVALID_URL, "Expected a hostname without user information.")
 
         port = parsed.port or (443 if scheme == "https" else 80)
         allowed_ports = (443, 80) if self.allow_http_for_tests else (443,)
@@ -497,9 +514,13 @@ class NetworkGateway:
             authorization.consume()
             del self._authorizations[authorization.nonce]
 
+        check_lookup_deadline()
         host, _port, _ips = self.validate_destination(request.url)
         self._check_rate_limit(host)
 
+        check_lookup_deadline()
+        if lookup_deadline.get() is not None:
+            request = replace(request, timeout_seconds=3, max_retries=0, max_response_bytes=524288)
         session = requests.Session()
         session.trust_env = False  # Block proxy environment-variable bypasses
 
@@ -525,15 +546,22 @@ class NetworkGateway:
                 if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
                     location = resp.headers.get("Location", "")
                     resp.close()
-                    self.validate_destination(location)
                     raise NetworkError(
                         NetworkErrorCode.SSRF_BLOCKED,
                         f"Redirect to '{location}' blocked by single-hop policy.",
                     )
 
+                if lookup_deadline.get() is not None or request.capability == "read_url":
+                    expected = {"text/html", "application/xhtml+xml"} if request.capability in {"web_search", "read_url"} else {"application/json"}
+                    mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                    if resp.status_code != 200 or mime not in expected:
+                        resp.close()
+                        code = NetworkErrorCode.RATE_LIMITED if resp.status_code == 429 else NetworkErrorCode.HTTP_ERROR
+                        raise NetworkError(code, "Unexpected provider response.")
                 chunks: list[bytes] = []
                 total_bytes = 0
                 for chunk in resp.iter_content(chunk_size=8192):
+                    check_lookup_deadline()
                     if self._is_cancelled(request.request_id):
                         resp.close()
                         raise NetworkError(NetworkErrorCode.CANCELLED, "Request cancelled during download.")
@@ -585,6 +613,9 @@ class NetworkGateway:
                     time.sleep(0.1 * (2**attempt))
                     continue
                 raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Network request failed: {exc}") from exc
+
+            finally:
+                session.close()
 
         raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Request failed: {last_exc}")
 

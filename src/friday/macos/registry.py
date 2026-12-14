@@ -101,6 +101,9 @@ class ActionDefinition:
         return True, None
 
 
+_PUBLIC_READERS = frozenset({"web_search", "get_weather", "get_exchange_rate"})
+
+
 class ActionRegistry:
     def __init__(self):
         self._actions: dict[str, ActionDefinition] = {}
@@ -150,7 +153,7 @@ class ActionRegistry:
             return None
 
     def _register_execution(self, name: str, kwargs: dict[str, Any], execution_id: str) -> None:
-        if name in LOCAL_VISUAL_RESULTS:
+        if name in LOCAL_VISUAL_RESULTS or name in _PUBLIC_READERS:
             return
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         with self._execution_lock:
@@ -162,7 +165,7 @@ class ActionRegistry:
             }
 
     def _unregister_execution(self, name: str, kwargs: dict[str, Any]) -> None:
-        if name in LOCAL_VISUAL_RESULTS:
+        if name in LOCAL_VISUAL_RESULTS or name in _PUBLIC_READERS:
             return
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         now = time.time()
@@ -385,6 +388,13 @@ class ActionRegistry:
             )
         except Exception as e:
             duration = time.time() - t0
+            if name in _PUBLIC_READERS:
+                from friday.network.gateway import NetworkError
+
+                code = e.code.value if isinstance(e, NetworkError) else "INVALID_RESPONSE"
+                record_audit_log(name, act.risk.value, {}, success=False, error=code, duration_s=duration)
+                self._unregister_execution(name, kwargs)
+                return ActionResult(success=False, error=code, action_name=name)
             record_audit_log(name, act.risk.value, kwargs, success=False, error=str(e), duration_s=duration)
             self._unregister_execution(name, kwargs)
             return ActionResult(
@@ -416,6 +426,8 @@ def record_audit_log(
     Private-session suppression: Suppressed completely during private sessions
     to prevent logging user actions or activity to disk.
     """
+    if action_name in _PUBLIC_READERS:
+        params, error = {}, None if success else "Provider unavailable"
     if action_name in LOCAL_VISUAL_RESULTS:
         return
 
@@ -2191,6 +2203,9 @@ def create_default_registry() -> ActionRegistry:
     def _web_search_handler(query: str, limit: int = 5, provider: str = "auto") -> dict[str, Any]:
         from friday.network.search import get_web_search_engine
         engine = get_web_search_engine()
+        if provider == "duckduckgo":
+            # A reviewed single-provider request must never trigger automatic fallback.
+            return engine.primary.search(query=query, limit=int(limit)).to_dict()
         res = engine.search(query=query, limit=int(limit), provider=provider)
         return res.to_dict()
 
