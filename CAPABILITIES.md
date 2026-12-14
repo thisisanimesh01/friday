@@ -1,5 +1,22 @@
 # FRIDAY Capabilities
 
+## Phase 8.3 — Real-Time Knowledge Retrieval
+
+Ask “Weather in Tokyo”, “Exchange rate from EUR to INR”, “Latest news on
+spaceflight”, “भारत के प्रधानमंत्री कौन हैं?” or “Mumbai ka mausam kaisa hai?”
+FRIDAY shows the provider and proposed topic. Type `yes` in Terminal within
+30 seconds for one request. Decline with `cancel`. Voice requests also need
+typed confirmation. Offline and private sessions make no lookup.
+
+Open-Meteo supports the built-in city list. Frankfurter supplies dated
+reference rates for selected currency pairs. Amounts stay local and these
+lookups report the unit rate. DuckDuckGo can return up to three search
+excerpts for public topics, leadership, software releases and prices.
+Search results can be incomplete or undated. They do not establish a
+current fact or a tradable quote. Terminal shows sources and retrieval time.
+Speech uses a short status message. Restate the subject of a follow-up
+explicitly. FRIDAY does not infer a search topic from memory or the screen.
+
 ## Phase 8.2 — Deterministic Reasoning
 
 The bounded arithmetic path supports precedence, powers, roots, decimals,

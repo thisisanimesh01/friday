@@ -22,6 +22,37 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.3 — Real-Time Knowledge Retrieval
+
+[Issue #276](https://github.com/thisisanimesh01/friday/issues/276) extends
+CognitiveCore and its existing review state. The verification policy identifies
+public topics. ActionRegistry dispatches a single reviewed request through
+NetworkGateway. No automatic Brave fallback, search-link visits, cache,
+report exports, model synthesis or cloud speech of excerpts. Network action
+audits omit lookup arguments. The website reader respects the configured
+destination list. It cannot add a host by receiving a URL.
+
+A five-second caller deadline covers up to two simultaneous lookups. The
+transport uses a three-second socket timeout, no retries, a 512 KiB limit
+and expected media types. DNS or blocked system calls can outlive the
+caller. Late results are discarded. Observation windows are two hours for
+weather and five days for dated reference rates. Search excludes known
+publication dates older than seven days. Undated excerpts remain unconfirmed.
+
+Run the following selection through the network-denied wrapper in a
+disposable checkout (310 passed). The full run uses pytest with branch
+coverage on friday. Both benchmark scripts enable isolation before imports.
+
+```bash
+bash .github/ci/offline-test.sh python -m pytest -q tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation}.py
+```
+
+Use the same benchmark scripts in both snapshots. Five paired runs of
+`benchmark_phase82.py` preserved 140/140 local responses and 20 model
+controls. Median routing was 0.0995 → 0.1017 ms, p95 0.5780 → 0.5905 ms.
+`benchmark_phase83.py` measures confirmed mock reader selection only.
+No live source, voice quality or network latency was measured.
+
 ## Phase 8.2 — Deterministic Reasoning
 
 [Issue #274](https://github.com/thisisanimesh01/friday/issues/274) tracks this

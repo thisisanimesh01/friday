@@ -1043,8 +1043,18 @@ conversation, tool authorization and provider boundaries. Retain the
 | 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
 
 Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
-Milestones 8.3 through 8.7 remain future work. Personal acceptance is
+Milestones 8.4 through 8.7 remain future work. Personal acceptance is
 deferred to the end of Phase 8.
+
+### Phase 8.3 — Real-Time Knowledge Retrieval
+
+[Issue #276](https://github.com/thisisanimesh01/friday/issues/276) connects
+the conversational evidence policy to reviewed DuckDuckGo, Open-Meteo and
+Frankfurter requests. Sources stay on the current turn. Missing or
+unusable evidence produces a limitation. In matched synthetic evaluation,
+confirmed reader selection improved from 4/14 to 14/14, with unnecessary
+calls falling from 2/10 to 0/10. No provider call preceded approval.
+Independent source assessment and contradiction resolution remain future work.
 
 ### Phase 8.2 — Deterministic Reasoning
 
