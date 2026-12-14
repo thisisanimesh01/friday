@@ -22,6 +22,144 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7 — Performance and Final Phase Acceptance
+
+Issue #284. Phase 8 implementation: 7/7 milestones released.
+Phase 8 personal acceptance: PENDING. Use the [supervised runbook](docs/phase8_acceptance.md).
+Consolidate and retest any corrections before requesting official closure.
+
+### Audit and corrections
+
+Profiling the shared speech pipeline found 2,436 calls per visual classifier
+for 1,236 synthetic turns. The final profile had 1,236 each. The speech bridge
+keeps raw checks for changed or uncertain input and retains its own empty
+desktop session handle. CognitiveCore still checks the selected text. Direct
+core users retain one-shot observation semantics. A word-only Hindi arithmetic
+follow-up skipped number normalization. It now enters the existing bounded
+grammar. Tests cover word and numeral inputs and the original deadline.
+
+The speech scheduler and player could repeatedly wait 50 ms after their last
+item. Completion now wakes consumers without blocking on a full queue.
+Cancellation still interrupts polling. Sentinel handling keeps task accounting
+balanced. Ordered playback, two audio slots, at most two synthesis workers and
+the 64-item Simran pending speech cap are unchanged. Grounding still checks
+bounded sentences before speech. No measured reason to change microphone
+endpointing, provider initialization, evidence assessment or memory storage.
+
+CognitiveCore retains a single expiring reference. Session histories are
+capped at six turns. Evidence reuse grants no access. The public reader
+requires typed single-use approval within 30 seconds, a five-second caller
+deadline, three-second socket timeout, zero retries and a 512 KiB cap.
+DuckDuckGo is pinned for public search. No automatic fallback or page visit.
+The optional Brave adapter lacks a default credential scope. Crossref remains
+a separate papers adapter. Private and offline restrictions still apply.
+No credentials, personal folders, live providers or physical devices were
+needed for evaluation.
+
+### Isolated verification
+
+```sh
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence,phase85_uncertainty,phase86_integration,phase87_acceptance,phase_5_3_streaming,phase_5_4_final_acceptance,phase_5_4_microphone_endpoint,streaming_tts,voice_pipeline_reliability,desktop_followup,desktop_observation,phase_10_6_audit,phase75_visual_integration,privacy_guard,privacy_boundaries_end_to_end,memory_privacy}.py
+```
+
+Focused suite 977 collected and passed with 46.12% line and 31.27% branch
+coverage and zero skips. Full isolated suite 3,944 collected,
+3,902 passed and 42 skipped with 73.08% line and 63.48% branch coverage. Both runs had zero failures, errors and
+deselections. The 62 new cases include 17 direct voice decisions, nine
+unsupported and five supported streamed responses, typed multilingual and
+dated rate chains, consent and evidence checks, four spoken-number sequences,
+four launch checks and queue, timeout, isolation and recovery controls.
+No observed false acceptance, false rejection, extra clarification, incorrect
+abstention, context misuse, unauthorized actions, unauthorized network calls
+or private disclosure in these fixtures. The CLI checks mock startup.
+The earlier 61 integrated sequences remain in the focused suite.
+
+### Matched synthetic profile
+
+Compare 9138ef2 and the candidate in disposable archives. Copy the same
+scripts/benchmark_phase87.py to the baseline. Run benchmark_phase82.py
+ten times per revision in alternating order, and benchmark_phase83.py
+through benchmark_phase87.py three times each, all under the offline wrapper.
+Use `-m cProfile -s cumulative` separately for call counts. Timing summaries
+use medians of per-run statistics. These are synthetic data only.
+
+| Median/p95 in ms | 8.6 | 8.7 |
+| --- | --- | --- |
+| Routing | 0.1146/0.6086 | 0.1178/0.6042 |
+| Ordinary routing | 0.4180/0.7398 | 0.4181/0.7194 |
+| Warm turn | 0.1960/0.7318 | 0.1485/0.6647 |
+| Reasoning | 0.0287/0.0533 | 0.0286/0.0544 |
+| Evidence | 0.08544/0.10942 | 0.08492/0.10983 |
+| Validation | 0.01479/0.03496 | 0.01475/0.03496 |
+| Composite | 0.09438/0.11588 | 0.09377/0.11263 |
+| First validated output | 0.00925/0.00979 | 0.00921/0.00992 |
+
+Per 160 turns, CPU time moved from 38.95 to 31.06 ms and maximum
+RSS across runs from 110.83 to 110.92 MiB. Both had 140/140 expected local
+answers, 20 model calls, 30 structured clarifications, zero misroutes and
+four initial stream chunks. Lookup controls retained 14/14 expected stub reads,
+zero pre-consent and 0/10 unnecessary. Each evidence run scored 600/600
+with 600 stub reads. Each validation run covered 20 distinct cases repeated
+50 times with zero false acceptances, rejections, invalid citations or false
+execution successes. Four composites repeated 50 times scored 200/200 with
+150 setup reads, no extra reviews and no model routes.
+
+The sustained harness exercises 1,200 mixed turns and 36 streamed responses
+per process. It feeds the production endpoint detector synthetic VAD decisions
+with 600 ms of speech and 1,500 ms of trailing media silence, without sleeping.
+The streaming probe uses the production lifecycle, core, grounding and
+coordinator with immediate synthetic recognition, token and audio adapters.
+Readiness denotes the lifecycle transition, not physical reopening of the mic.
+Cold is the first turn after imports. CPU percentage is process CPU time
+divided by elapsed time. Steady RSS uses the last four block samples. These
+figures exclude external model servers and actual audio devices.
+
+| Sustained median per process | 8.6 | 8.7 |
+| --- | --- | --- |
+| Cold / warm local ms | 84.33 / 0.361 | 83.55 / 0.136 |
+| Process CPU ms / utilization | 914.39 / 17.42% | 497.92 / 100.06% |
+| Elapsed ms | 5227.41 | 497.63 |
+| Maximum peak / median steady MiB | 110.12 / 92.45 | 110.48 / 110.38 |
+| Initial / final threads | 1 / 1 | 1 / 1 |
+| Peak text / audio slots / workers | 3 / 2 / 1 | 3 / 2 / 1 |
+
+Each process ran 240 stub model calls in the mixed workload. History
+stayed at six pairs. No pending review, surviving speech worker, lost
+segment or queue residue was observed. The faster process spends less
+time waiting, so it can occupy one core continuously in this unpaced loop.
+Candidate first-to-last block RSS changes were +0.02, +0.01 and 0.00 MiB.
+Baseline end samples varied from 74.80 to 109.98 MiB. Two additional
+pairs in opposite order used a 200 ms minimum per streamed turn, sleeping
+only after measuring readiness. CPU utilization ranged from 11.56–11.59%
+on baseline and 9.96–10.27% on the candidate. Final RSS ranged from
+85.84–86.94 and 78.11–83.03 MiB respectively. Both returned to one thread.
+The unpaced steady RSS difference did not persist at matched pacing.
+No inference about whole-system memory or long-term leakage follows.
+
+| Median stage ms from synthetic capture start | 8.6 | 8.7 |
+| --- | --- | --- |
+| Input finalized | 0.248 | 0.084 |
+| Recognition complete | 0.258 | 0.086 |
+| Routing complete | 1.108 | 0.282 |
+| First model token | 1.514 | 0.406 |
+| First checked speech segment | 1.620 | 0.432 |
+| TTS request | 1.920 | 0.532 |
+| First synthetic audio | 1.922 | 0.532 |
+| Playback complete | 2.099 | 0.626 |
+| Listening state | 111.022 | 0.667 |
+
+Median first-token interval after routing was 0.392 versus 0.116 ms,
+including coordinator startup. Median/p95 playback-to-listening fell from
+108.635/161.829 to 0.037/0.063 ms. The queue tests cover full handoff,
+waiting consumers, cancellation and reuse. Timeout tests shorten the lookup
+deadline only inside a fixture, release the worker and check the next request.
+
+Prior supervised Phase 7 observations averaged about 476 ms STT and 1.02 s
+from STT completion to first synthesized audio over six turns. No new live
+measurements were made. The earlier live long-generation outlier cannot be
+reproduced by a fixed token source. Check live stalls, audio gaps and memory
+pressure during personal acceptance. No general accuracy guarantee is implied.
+
 ## Phase 8.6 — Integrated Factual Intelligence
 
 Issue #282. The typed loop and speech pipeline already apply verification

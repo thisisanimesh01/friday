@@ -416,6 +416,8 @@ class Reasoner:
         # Ordinary turns avoid the numeric grammars and number-word substitutions.
         if not any(char.isdecimal() for char in lower) and not (
             _CALC_LEAD.match(lower) or _FOLLOW_CUE.search(lower)
+            or lower.startswith(("अब इसमें ", "अब इससे ", "इसमें ", "इससे ",
+                                 "ab isme ", "ab ismein ", "isme ", "ismein "))
             or " में कितने " in lower or " से गुणा " in lower or _WORD_OP.search(lower) or lower.startswith(("convert ", "average of ", "now ", "show steps", "square root ", "mean of ", "median of ", "compare "))
         ):
             return None

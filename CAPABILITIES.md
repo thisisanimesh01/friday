@@ -1,5 +1,19 @@
 # FRIDAY Capabilities
 
+## Phase 8.7 — Performance and Final Phase Acceptance
+
+Phase 8 implementation: 7/7 milestones released. Phase 8 personal acceptance: PENDING.
+
+Try “Calculate 3200 plus 15 percent”, “Ab isme 57 add karo”, “अब इसमें पाँच जोड़ो”
+and “Pakka hai?” in the same minute. Expected results are 3680, 3737, 3742
+and 3742. The speech coordinator now wakes waiting consumers on completion.
+It preserves ordering, bounded queues, cancellation and pre-speech validation.
+No microphone endpoint or approved model changed.
+
+Use the [25-request acceptance runbook](docs/phase8_acceptance.md) for live
+voice, retrieval, timing and privacy checks. Availability, quality and live
+M1 resource use still require supervised testing.
+
 ## Phase 8.6 — Integrated Factual Intelligence
 
 Try these sequences in one session, within 60 seconds.
