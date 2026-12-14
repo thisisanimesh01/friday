@@ -63,6 +63,7 @@ class SessionContext:
     voice_active: bool = False
     input_source: str = "text"
     desktop_session: Optional["DesktopSession"] = field(default=None, repr=False)
+    previous_verification: Verification | None = field(default=None, repr=False)
     calculation: CalculationContext | None = field(default=None, repr=False)
 
 

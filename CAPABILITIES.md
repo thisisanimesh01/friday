@@ -1,5 +1,25 @@
 # FRIDAY Capabilities
 
+## Phase 8.5 — Uncertainty and Hallucination Reduction
+
+Try “Calculate 9 * 8” followed by “Isn't it 73?” or “Pakka hai?”.
+An immediate challenge can reuse the exact result within its existing
+60-second lifetime. “Are you sure?” after a lookup can flag stale or
+conflicting material. A new search still needs a separate typed approval.
+
+“वो कौन है?” asks for a person’s name. “Invent a citation for my paper”
+gets a refusal. “What did I say my hobby was in this chat?” checks recent
+user messages locally. Saved notes and conflicting preference records stay
+local. “Was the screenshot saved?” requires a matching recent receipt.
+An app launch request alone cannot establish that the app opened.
+
+Model replies are checked sentence by sentence before display and speech.
+Some unsupported citations, numerical claims, personal recollections and
+claims about devices or actions can be caught. A sentence exceeding 512
+characters can stop the response. Unrecognized paraphrases can pass and
+legitimate prose can be withheld. General educational replies remain model
+explanations. Phase 7 screen, voice and OCR limits still apply.
+
 ## Phase 8.4 — Evidence and Source Intelligence
 
 Try “What is the latest version of Python?”, “Research Delta length”,

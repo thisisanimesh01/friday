@@ -22,6 +22,71 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.5 — Uncertainty and Hallucination Reduction
+
+Issue #280. The audit found that final response cleanup ran too late for
+streaming speech, some acknowledgements trusted a success flag, and follow-up
+questions lost the previous evidence assessment. CognitiveCore now reuses
+Verification, CalculationContext, the registry, memory access controls and
+the speech recognition checks. Only previous verification metadata is added
+to the session. Local chat recall uses recent user turns. The provider path
+checks bounded segments before output. It grants no execution or lookup rights.
+
+Keep the existing typed single-use lookup approval, expiry, gateway limits,
+offline and private restrictions. No additional cloud prompts, model passes,
+devices, dependencies or durable stores are required. Preserve Phase 7 limits.
+Sentence buffering can delay initial speech. The rules cover selected phrases,
+simple equations and a narrow capital-city premise. They can miss paraphrases
+and overblock examples. Live timing and personal testing remain deferred.
+
+Focused selection in the isolated checkout
+
+```sh
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence,phase85_uncertainty}.py
+```
+
+Focused suite 430 collected and passed with 34.27% line and 18.85% branch
+coverage. Full isolated suite 3,821 collected, 3,779 passed, 42 skipped,
+72.85% line and 63.04% branch coverage. Both had zero failures, errors or
+deselections. The full local run preceded import-only formatting. CI checks
+the committed tree.
+
+Run scripts/validate_phase85.py and scripts/benchmark_phase85.py through the
+same offline wrapper. In the initial 31-case voice evaluation, a two-sentence
+case exposed an unsupported identity claim before the refusal. The original
+substring check missed this. The stricter check requires the entire spoken
+fallback. All 31 cases passed on rerun, as did 15 fresh cases (10 unsupported
+and 5 supported). Combined, 0/23 unsupported outputs passed, 0/13 controls
+were rejected and 10/10 local replies matched, including eight uncertainty
+responses and two arithmetic answers. No extra model calls, unauthorized
+actions or observed private fixture disclosures. Across 20 separate synthetic
+response fixtures repeated 50 times, false acceptances fell from 650 to 0,
+invalid citations from 100 to 0 and false execution successes from 200 to 0.
+Neither revision rejected a supported control in 350 presentations.
+
+Matched synthetic baseline c07db73 and candidate, milliseconds median/p95.
+Routing figures are medians of ten runs of benchmark_phase82.py per version,
+five pairs in each order. Each run used 160 mocked voice turns. The other
+figures summarize two paired runs of the respective benchmark scripts.
+
+| Measure | Baseline | Candidate |
+| --- | --- | --- |
+| Routing | 0.1148/0.6355 | 0.1170/0.6412 |
+| Ordinary routing | 0.5170/0.7947 | 0.4710/0.8738 |
+| Warm turn | 0.1953/0.7633 | 0.1998/0.7836 |
+| Reasoning | 0.0291/0.0725 | 0.0277/0.0549 |
+| Evidence | 0.0856/0.1130 | 0.0851/0.1203 |
+| Policy including challenges | 0.0020/0.0024 | 0.0035/0.0630 |
+| Response validation | 0.0028/0.0043 | 0.0162/0.0814 |
+
+Median CPU time per run rose from 40.08 to 41.07 ms. Maximum RSS across
+runs was 111.06 and 111.41 MiB. Ordinary routing p95 rose by 0.0791 ms.
+Both had 140/140 expected local responses, 20 model calls, 30 structured
+clarifications and no misroutes per run. Lookup triggers stayed at 14/14
+with 14 stub reader calls, zero before consent and 0/10 unnecessary lookups.
+Evidence stayed at 600/600 with 600 stub reads per run. No live providers
+or devices were involved. Results apply only to these fixtures.
+
 ## Phase 8.4 — Evidence and Source Intelligence
 
 [Issue #278](https://github.com/thisisanimesh01/friday/issues/278) extends

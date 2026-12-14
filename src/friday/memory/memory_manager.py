@@ -432,7 +432,11 @@ def handle_explicit_memory(text: str) -> str | None:
         )
         label = canonical_fact_key(raw_label)
         prefs = get_user_preferences()
-        value = lookup_preference(prefs, f"fact:personal:{label}") or lookup_preference(prefs, label)
+        fact = lookup_preference(prefs, f"fact:personal:{label}")
+        legacy = lookup_preference(prefs, label)
+        if fact and legacy and fact.strip().casefold() != legacy.strip().casefold():
+            return "I found conflicting saved details. Which one is current?"
+        value = fact or legacy
         if value:
             return f"Your {label} is {value}."
         return f"I don't know your {label}."
@@ -441,7 +445,11 @@ def handle_explicit_memory(text: str) -> str | None:
         prefs = get_user_preferences()
         value = None
         for candidate in (label, f"favorite {label}"):
-            value = lookup_preference(prefs, f"fact:personal:{candidate}") or lookup_preference(prefs, candidate)
+            fact = lookup_preference(prefs, f"fact:personal:{candidate}")
+            legacy = lookup_preference(prefs, candidate)
+            if fact and legacy and fact.strip().casefold() != legacy.strip().casefold():
+                return "I found conflicting saved details. Which one is current?"
+            value = fact or legacy
             if value:
                 break
         if value:

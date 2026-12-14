@@ -1462,6 +1462,23 @@ def format_workflow_result(action_result: ActionResult, *, language: str = "en",
 
 def format_action_result(action_result: ActionResult) -> str:
     """Format an ActionResult for conversational display."""
+    if action_result.success and not action_result.dry_run and action_result.action_name in {
+        "capture_screen", "capture_screenshot", "extract_text", "ocr_image", "launch_app",
+    }:
+        from friday.cognition.verification import OperationState, operation_receipt
+
+        receipt = operation_receipt(action_result)
+        details = action_result.data if isinstance(action_result.data, dict) else {}
+        if receipt.operation == OperationState.ATTEMPTED:
+            return "I requested the app launch but can’t confirm it opened."
+        if receipt.operation == OperationState.PLANNED:
+            if not (action_result.action_name in ("capture_screen", "capture_screenshot")
+                    and (details.get("simulated") or details.get("status") == "dry_run")):
+                return "Preview only. I can’t confirm completion."
+        elif receipt.operation != OperationState.VERIFIED:
+            if details.get("status") == "no_text" and action_result.action_name in ("extract_text", "ocr_image"):
+                return "I couldn’t find any text in the image."
+            return "I couldn’t verify that operation."
     if action_result.action_name in WORKFLOW_RESULT_ACTIONS:
         return format_workflow_result(action_result)
 

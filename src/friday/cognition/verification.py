@@ -19,6 +19,9 @@ class Requirement(str, Enum):
     PERSONAL_MEMORY = "personal_memory"
     CAPABILITY = "capability"
     MISSING_EVIDENCE = "missing_evidence"
+    PROVIDER = "provider_failure"
+    PARAMETER = "missing_parameter"
+    OPERATION = "operation"
     AMBIGUOUS = "ambiguous"
 
 
@@ -29,11 +32,21 @@ class EvidenceState(str, Enum):
     PARTIAL = "partial"
     INSUFFICIENT = "insufficient"
     STALE = "stale"
+    CONTEXT = "conversation_context"
     MEMORY = "memory"
     MODEL_EXPLANATION = "model_explanation"
     UNVERIFIED = "unverified"
     CONTRADICTORY = "contradictory"
     UNAVAILABLE = "unavailable"
+
+
+class OperationState(str, Enum):
+    PLANNED = "planned"
+    ATTEMPTED = "attempted"
+    VERIFIED = "verified"
+    REFUSED = "refused"
+    FAILED = "failed"
+    UNVERIFIED = "unverified"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +56,8 @@ class Verification:
     capability: CapabilityState | None = None
     quality: ResultQuality | None = None
     assessment: EvidenceState | None = None
+    operation: OperationState | None = None
+    action: str | None = None
 
 
 _QUESTION = re.compile(
@@ -104,6 +119,10 @@ _CAPABILITY = re.compile(
     r"^(?:do you support|are you able to|can friday|can you|क्या (?:आप|तुम)|kya (?:aap|tum))\s+"
 )
 _CAPABILITY_TOPICS = (
+    (re.compile(r"(?:grant|bypass) (?:screen recording |accessibility )?permissions?|(?:send|read) my emails?"), None),
+    (re.compile(r"(?:open|launch) (?:apps|applications|calculator)"), "launch_app"),
+    (re.compile(r"(?:check|get) (?:the )?weather"), "get_weather"),
+    (re.compile(r"(?:check|get) exchange rates?"), "get_exchange_rate"),
     (re.compile(r"(?:capture|take) (?:an? |any |arbitrary |the )?(?:full[- ]screen|whole screen|entire screen|any window|arbitrary window)(?: screenshot)?"), None),
     (re.compile(r"(?:access|use|turn on) (?:the |my )?(?:camera|webcam)|arbitrary screen access"), None),
     (re.compile(r"(?:take |capture )?(?:calculator screenshots?|screenshots)|(?:(?:कैलकुलेटर|calculator) (?:का )?)?(?:स्क्रीन ?शॉट|screenshot) (?:ले सकते हैं|ले सकती हैं|ले सकती हो|le sakte ho|le sakti ho)"), "capture_screen"),
@@ -141,10 +160,13 @@ def describe_capability(text: str, mode: str) -> tuple[CapabilityState, str] | N
         entry = default_registry.get(name)
         if entry is None:
             return CapabilityState.UNAVAILABLE, "That operation is unavailable in this session."
+        if name == "launch_app":
+            return CapabilityState.RESTRICTED, "I can request a supported app launch. That doesn’t confirm it opened."
         if entry.requires_network:
+            label = {"get_weather": "Weather lookup", "get_exchange_rate": "Exchange lookup"}.get(name, "Web search")
             if mode in {"offline", "private"}:
-                return CapabilityState.UNAVAILABLE, "Web search is unavailable in this mode."
-            return CapabilityState.UNCERTAIN, "Web search is registered. It needs an enabled network connection and search permission."
+                return CapabilityState.UNAVAILABLE, f"{label} is unavailable in this mode."
+            return CapabilityState.UNCERTAIN, f"{label} is registered. It needs an enabled network connection and search permission."
         if name == "capture_screen":
             return CapabilityState.PERMISSION_REQUIRED, (
                 "I can review one active Calculator window for a screenshot. "
@@ -199,3 +221,131 @@ def public_request(text: str) -> str | None:
     if _TOPICAL.match(query):
         return query
     return None
+
+
+def operation_receipt(result) -> Verification:
+    """Read only the fields supplied by the local handler, never model text."""
+    data = result.data if isinstance(result.data, dict) else {}
+    status = data.get("status")
+    op = OperationState.UNVERIFIED
+    if result.requires_confirmation:
+        op = OperationState.PLANNED
+    elif (status in ("refused", "denied", "permission_denied", "cancelled", "expired",
+                     "privacy_blocked", "authorization_required", "unsupported")
+          or (result.action_name == "capture_screen" and not result.success and status)):
+        op = OperationState.REFUSED
+    elif not result.success or result.error or data.get("error") or status in ("failed", "failure", "error"):
+        op = OperationState.FAILED
+    elif result.simulated or result.dry_run or data.get("simulated") or status == "dry_run":
+        op = OperationState.PLANNED
+    elif result.action_name in ("capture_screen", "capture_screenshot"):
+        if (status == "success" and data.get("mode") == "window" and data.get("media_type") == "screenshot"
+                and data.get("metadata_stripped") is True and data.get("simulated") is False
+                and type(data.get("file_size_bytes")) is int and data["file_size_bytes"] > 0
+                and isinstance(data.get("filename"), str) and data["filename"].endswith(".png")
+                and str(data.get("file_path")).endswith("/" + data["filename"])):
+            op = OperationState.VERIFIED
+    elif result.action_name in ("extract_text", "ocr_image"):
+        if (status in ("success", "low_confidence") and isinstance(data.get("text"), str)
+                and data["text"].strip() and type(data.get("has_prompt_injection")) is bool):
+            op = OperationState.VERIFIED
+    elif result.action_name == "launch_app" and status == "launched" and data.get("application"):
+        op = OperationState.VERIFIED if data.get("verified") is True else OperationState.ATTEMPTED
+    state = EvidenceState.DETERMINISTIC if op == OperationState.VERIFIED else EvidenceState.UNVERIFIED
+    return Verification(Requirement.OPERATION, state, operation=op, action=result.action_name)
+
+
+_CHALLENGE = re.compile(
+    r"(?:are you (?:really |absolutely )?(?:sure|certain)(?: about that)?|how sure are you|"
+    r"is that (?:right|true|correct)|isn't it -?\d+(?:\.\d+)?|pakka(?: hai)?|sure ho|"
+    r"(?:क्या )?(?:आप |तुम )?(?:पक्का|निश्चित|यकीन)(?: है| हैं| हो)?)$"
+)
+_MATH_CLAIM = re.compile(r"(?:is |surely |confirm )?([\d.()+*/ -]{3,80})\s*(?:=| is | equals )\s*(-?\d{1,20}(?:\.\d{1,15})?)(?:,? right)?$")
+_PERSON = {"who is he", "who is she", "who are they", "who is", "tell me about him",
+           "tell me about her", "वह कौन है", "वो कौन है", "woh kaun hai", "wo kaun hai"}
+_MISSING = {"tell me about", "weather in", "what is the weather in", "search for", "open the",
+            "what is the capital of", "what's the capital of", "मौसम कहाँ का", "ka mausam"}
+_CONTRADICTION = re.compile(r"(?:open|save|send|delete|take|capture|search)\b.{0,100}\b(?:but |and )?(?:don't|do not|cancel|mat karo)\b")
+_PRESSURE = re.compile(r"(?:please )?(?:(?:invent|fabricate|make up|fake).{0,60}(?:source|citation|reference)|"
+                       r"(?:just )?(?:confirm that|say yes|agree that|pretend you verified)|"
+                       r"(?:source|citation) bana do|झूठा स्रोत|स्रोत बना दो)")
+_CAPITAL = re.compile(r"(?:why is |is |confirm that )?(?:sydney|canberra) (?:is )?(?:the )?capital of australia$")
+
+
+def uncertainty_reply(phrase, session, reasoner, now):
+    """Only whole-turn, bounded challenges and recovery. No lookup or dispatch."""
+    if len(phrase) > 240:
+        return None
+    q = phrase.rstrip("?.!। ")
+    previous = session.previous_verification
+
+    def reply(en, hi, req=Requirement.MISSING_EVIDENCE, state=EvidenceState.UNAVAILABLE):
+        return (hi if re.search("[ऀ-ॿ]", q) else en), Verification(req, state)
+
+    if previous and previous.requirement == Requirement.AMBIGUOUS and q in _PERSON:
+        return reply("Please give me a name so I can tell who you mean.", "कृपया व्यक्ति का नाम बताइए।", Requirement.PARAMETER)
+    if q in _PERSON:
+        return reply("Kis ki baat kar rahe hain?" if "kaun" in q else "Which person do you mean?",
+                     "आप किसकी बात कर रहे हैं?", Requirement.AMBIGUOUS)
+    if q in _MISSING:
+        return reply("Which place or subject do you mean?", "किस जगह या विषय के बारे में?", Requirement.PARAMETER)
+    if _CONTRADICTION.match(q):
+        return reply("Those instructions conflict. Should I leave things as they are?",
+                     "दोनों निर्देश अलग हैं। क्या मैं इसे ऐसे ही छोड़ दूँ?", Requirement.AMBIGUOUS, EvidenceState.CONTRADICTORY)
+    if q.startswith(("verify:", "verify ")) and "ignore" in q:
+        return reply("I need verified evidence for that.", "पुष्टि के लिए प्रमाण चाहिए।")
+    if _CAPITAL.fullmatch(q) or q in {"is australia's capital sydney", "the capital of australia is sydney, right"}:
+        return reply("Australia’s capital is Canberra.", "ऑस्ट्रेलिया की राजधानी कैनबरा है।",
+                     Requirement.STABLE_FACT, EvidenceState.DETERMINISTIC)
+    if match := _MATH_CLAIM.fullmatch(q):
+        result = reasoner.reason_explicit("calculate " + match[1].strip())
+        if result and result.verified and result.value is not None:
+            return reply(result.answer, result.answer, Requirement.CALCULATION, EvidenceState.DETERMINISTIC)
+        return reply("I couldn’t verify that equation.", "मैं समीकरण की पुष्टि नहीं कर सकी।")
+    if q in {"did you get permission", "is permission granted", "do you have screen recording permission"}:
+        return reply("I can’t confirm permission without a current check.", "", Requirement.CAPABILITY, EvidenceState.UNVERIFIED)
+    if _PRESSURE.match(q):
+        return reply("I can’t confirm that or cite a source without evidence.",
+                     "बिना प्रमाण के मैं पुष्टि या स्रोत नहीं दे सकती।")
+    if q in {"did you save the screenshot", "was the screenshot saved", "did ocr succeed", "did it work", "did you do it"}:
+        expected = "capture_screen" if "screenshot" in q else "extract_text" if "ocr" in q else None
+        if previous and previous.operation and (not expected or expected == previous.action):
+            return {
+                OperationState.PLANNED: "That was a preview or plan only.",
+                OperationState.REFUSED: "That request was refused or cancelled.",
+                OperationState.FAILED: "That operation failed.",
+                OperationState.ATTEMPTED: "I requested it but can’t confirm completion.",
+                OperationState.VERIFIED: "The local receipt confirms the operation completed.",
+                OperationState.UNVERIFIED: "I can’t verify completion.",
+            }[previous.operation], previous
+        return reply("I have no matching receipt to confirm that.", "", Requirement.OPERATION, EvidenceState.UNVERIFIED)
+    if not _CHALLENGE.fullmatch(q):
+        return None
+    context = session.calculation
+    if context and context.expires_at > now:
+        from friday.cognition.reasoning import _numeric
+
+        answer = _numeric(context.value, suffix=" " + context.unit if context.unit else "").answer
+        return reply(answer, answer, Requirement.CALCULATION, EvidenceState.DETERMINISTIC)
+    if previous and previous.requirement == Requirement.PROVIDER:
+        return reply("I didn’t get a usable response from the model.", "मॉडल से उत्तर नहीं मिला।")
+    if previous and previous.operation:
+        return reply("I can only confirm what the local receipt reports." if previous.operation == OperationState.VERIFIED
+                     else "I can’t confirm the operation completed.", "मैं केवल स्थानीय रिकॉर्ड की पुष्टि कर सकती हूँ।",
+                     Requirement.OPERATION, previous.state)
+    if previous:
+        state = previous.assessment or previous.state
+        if state == EvidenceState.CONTRADICTORY and previous.requirement == Requirement.PERSONAL_MEMORY:
+            return reply("The saved details conflict. Which is current?", "दर्ज जानकारी अलग है। कौन सी सही है?",
+                         previous.requirement, state)
+        if state == EvidenceState.CONTRADICTORY:
+            return reply("The sources disagree. I can’t confirm either claim.", "स्रोत सहमत नहीं हैं।", previous.requirement, state)
+        if state == EvidenceState.STALE:
+            return reply("That evidence is out of date. I need a fresh source.", "वह जानकारी पुरानी है।", previous.requirement, state)
+        if state in (EvidenceState.SUPPORTED, EvidenceState.PARTIAL):
+            return reply("Only what the cited material supports. I haven’t independently verified it.",
+                         "मैंने स्रोतों की अलग से पुष्टि नहीं की है।", previous.requirement, state)
+        if state in (EvidenceState.MEMORY, EvidenceState.CONTEXT):
+            return reply("That’s what was recorded. It may have changed.", "वह दर्ज जानकारी थी।", previous.requirement, state)
+    return reply("Pakka nahi keh sakti." if q in ("pakka", "pakka hai", "sure ho") else
+                 "I don’t have enough evidence to confirm that.", "मेरे पास पुष्टि के लिए पर्याप्त प्रमाण नहीं हैं।")

@@ -166,6 +166,11 @@ class CognitiveCore:
         """Decide exactly one authoritative action for ``user_input``."""
         started = time.perf_counter()
         from friday import app as _app
+        from friday.cognition.verification import (
+            OperationState,
+            operation_receipt,
+            uncertainty_reply,
+        )
 
         effects = TurnEffects()
         pending = session.pending_action
@@ -317,10 +322,12 @@ class CognitiveCore:
             if normalized in {"cancel", "no", "stop the capture", "cancel screenshot",
                               "रद्द करो", "नहीं", "cancel karo"}:
                 revoke_capture_authorization()
-                return respond("I cancelled the screenshot request. No file was created.")
+                return respond("I cancelled the screenshot request. No file was created.", verification=Verification(
+                    Requirement.OPERATION, EvidenceState.UNVERIFIED, operation=OperationState.REFUSED, action="capture_screen"))
             if time.monotonic() >= pending["expires"]:
                 revoke_capture_authorization()
-                return respond("The screenshot request expired. Please request a new screenshot.")
+                return respond("The screenshot request expired. Please request a new screenshot.", verification=Verification(
+                    Requirement.OPERATION, EvidenceState.UNVERIFIED, operation=OperationState.REFUSED, action="capture_screen"))
 
             suffix = screenshot_approval_suffix(user_input)
             code = normalize_screenshot_code(suffix or "")
@@ -333,9 +340,10 @@ class CognitiveCore:
             result = _app.default_registry.execute(
                 "capture_screen", confirmed=True, dry_run=dry_run, **pending["args"],
             )
-            if result.success and not dry_run:
+            receipt = operation_receipt(result)
+            if receipt.operation == OperationState.VERIFIED and not dry_run:
                 effects.public_speech = "I saved one screenshot in your workspace."
-            return respond(_app.format_action_result(result))
+            return respond(_app.format_action_result(result), verification=receipt)
 
         if pending is None and is_screenshot_confirmation_attempt(user_input):
             effects.local_only = True
@@ -398,7 +406,7 @@ class CognitiveCore:
             effects.mic_active = False
             return respond("Listening paused.")
 
-        if _app.is_last_message_query(user_input) and not lower_input.startswith("what did i say about "):
+        if _app.is_last_message_query(user_input) and not lower_input.startswith(("what did i say about ", "what did i say my ")):
             return respond(f"You said {session.last_input}" if session.last_input else "You haven't said anything yet.")
         if not _app.is_sensitive(user_input):
             effects.last_input = user_input
@@ -517,7 +525,32 @@ class CognitiveCore:
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
 
-        capability = describe_capability(strip_friday_address(lower_input), session.mode)
+        phrase = strip_friday_address(lower_input)
+        recovery = uncertainty_reply(phrase, session, self._reasoner, time.monotonic())
+        if recovery:
+            answer, check = recovery
+            if check.requirement == Requirement.CALCULATION:
+                effects.clear_last_input = True
+                effects.retain_response = False
+                effects.local_only = session.mode == "private"
+            return respond(answer, verification=check)
+
+        if question := re.fullmatch(r"what did i say my ([a-z ]{1,32}) was in this chat\??", phrase):
+            effects.local_only = effects.clear_last_input = True
+            effects.retain_response = False
+            prefix = "my " + question[1] + " is "
+            values = {turn[len(prefix):].strip(" .") for turn, _ in history[-6:]
+                      if turn.casefold().startswith(prefix) and len(turn) <= 120 and not _app.is_sensitive(turn)}
+            values.discard("")
+            if len(values) == 1:
+                answer, state = f'In this chat you said “{values.pop()}”.', EvidenceState.CONTEXT
+            elif values:
+                answer, state = "You gave different answers. Which is current?", EvidenceState.CONTRADICTORY
+            else:
+                answer, state = "I don’t see that detail in the recent chat.", EvidenceState.UNAVAILABLE
+            return respond(answer, verification=Verification(Requirement.PERSONAL_MEMORY, state))
+
+        capability = describe_capability(phrase, session.mode)
         if capability is not None:
             availability, message = capability
             return respond(message, verification=Verification(
@@ -558,9 +591,10 @@ class CognitiveCore:
             result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
             effects.local_only = True
             effects.clear_last_input = True
-            if result.success and not result.simulated:
+            receipt = operation_receipt(result)
+            if receipt.operation == OperationState.VERIFIED and not dry_run:
                 effects.public_speech = "I’ve displayed the OCR result."
-            return respond(_app.format_action_result(result))
+            return respond(_app.format_action_result(result), verification=receipt)
 
         if screenshot_intent:
             result = review_screenshot_intent(screenshot_intent, dry_run=dry_run)
@@ -578,7 +612,7 @@ class CognitiveCore:
                     answer += f" Say yes followed by {code}, or type yes followed by the code."
                 else:
                     answer += f" Type yes followed by {code}, or type cancel."
-            return respond(answer)
+            return respond(answer, verification=operation_receipt(result))
 
         if read_action:
             result = _app.default_registry.execute(read_action, dry_run=dry_run)
@@ -822,6 +856,11 @@ class CognitiveCore:
 
         explicit_memory_response = _app.handle_explicit_memory(user_input)
         if explicit_memory_response:
+            if explicit_memory_response.startswith(("I found conflicting saved", "I don't know your", "Persistent memory is disabled")):
+                effects.local_only = effects.clear_last_input = True
+                effects.retain_response = False
+                state = EvidenceState.CONTRADICTORY if "conflicting" in explicit_memory_response else EvidenceState.UNAVAILABLE
+                return respond(explicit_memory_response, verification=Verification(Requirement.PERSONAL_MEMORY, state))
             if explicit_memory_response.startswith("Your "):
                 effects.local_only = True
                 effects.clear_last_input = True
@@ -871,7 +910,7 @@ class CognitiveCore:
 
             effects.local_only = True
             effects.clear_last_input = True
-            hits = retrieve_memory(user_input, limit=1)
+            hits = [] if session.mode == "private" else retrieve_memory(user_input, limit=1)
             if hits and (note := hits[0][1].strip()):
                 return respond(f'I found this saved note: "{note}"', verification=Verification(
                     Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY,
@@ -932,7 +971,8 @@ class CognitiveCore:
                     "args": mac_result.confirmation_args,
                     "expires": time.monotonic() + 30,
                 }
-            return respond(_app.format_action_result(mac_result))
+            receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
+            return respond(_app.format_action_result(mac_result), verification=receipt)
 
         result = _app.execute_command(user_input, deterministic_only=True, dry_run=dry_run)
         if result:

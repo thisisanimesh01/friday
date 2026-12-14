@@ -103,6 +103,9 @@ def is_incomplete_transcription(text: str) -> bool:
             r"|(?:how|where|who|which|what) (?:do|does|did|can|could) (?:i|we|you|it|they)",
             phrase,
         ))
+        or bool(re.search(r"\[(?:inaudible|noise|unclear|unintelligible)\]|<unk>|�", phrase))
+        or phrase in {"tell me about", "weather in", "open the", "what is the capital of",
+                      "किसके बारे में बताओ", "mujhe batao about"}
         or (len(words) >= 4 and len(set(words)) == 1)
     )
 
