@@ -1038,13 +1038,21 @@ conversation, tool authorization and provider boundaries. Retain the
 | 8.2 Deterministic Reasoning | Extend coverage and evaluation of the released calculator, conversions, calendar and bounded reasoner. |
 | 8.3 Real-Time Knowledge Retrieval | Integrate eligible factual queries with the existing NetworkGateway and consented research tools. |
 | 8.4 Evidence and Source Intelligence | Evaluate provenance, freshness, relevance and conflicts using the existing research report boundary. |
-| 8.5 Uncertainty and Hallucination Reduction | Evaluate abstention and grounding across languages and request types. |
+| 8.5 Uncertainty and Hallucination Reduction | Check claims before speech and ground challenges in existing evidence and receipts. See #280. |
 | 8.6 Integrated Factual Intelligence | Exercise end-to-end routing across local reasoning, memory, providers and evidence. |
 | 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
 
 Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
-Milestones 8.5 through 8.7 remain future work. Personal acceptance is
+Milestones 8.6 and 8.7 remain future work. Personal acceptance is
 deferred to the end of Phase 8.
+
+### Phase 8.5 — Uncertainty and Hallucination Reduction
+
+Issue #280 adds bounded recovery to the shared cognitive core, checks model
+sentences before speech and uses local receipts for visual acknowledgements.
+The milestone retains the Phase 8.3 lookup controls, Phase 8.4 source assessment,
+approved providers and Phase 7 limitations. Synthetic evaluation is recorded
+in AGENT_HANDOFF.md. Personal acceptance remains deferred to the end of Phase 8.
 
 ### Phase 8.4 — Evidence and Source Intelligence
 
