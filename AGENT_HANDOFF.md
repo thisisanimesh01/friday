@@ -22,6 +22,47 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.4 — Evidence and Source Intelligence
+
+[Issue #278](https://github.com/thisisanimesh01/friday/issues/278) extends
+the turn-local lookup report. Verification.state preserves the prior
+retrieval outcome. Verification.assessment describes support separately.
+A source can be retrieved and still be unverified. Keep external material
+outside prompts, memory, speech and action authorization in this route.
+
+The assessment uses at most three results, each with at most 320 characters
+of excerpt plus a truncation mark. It compares complete bounded statements,
+normalizes units through the reasoner, and checks compatible subjects and
+periods before flagging conflicts. Explicit observation dates take precedence.
+For undated observations a matching publication date is a limited proxy.
+Shared publishers, canonical URLs, attribution and similar wording indicate
+possible overlap. No source count establishes independence.
+
+Review windows are engineering defaults. Current leadership uses 30 days,
+software releases 14 days, news three days and general searches seven days.
+Market searches need a timestamp within one hour for even partial support.
+Historical searches have no blanket age cutoff. Weather retains two hours
+and reference rates five days. An official release match requires a supported
+project, specific release path, title, version, direct statement and date.
+Only Python and Node release patterns are recognized. Search snippets
+frequently lack publication metadata. Article reports use attributed
+excerpts and omit guessed confidence and freshness.
+
+Reproduce the focused run in a disposable checkout with the offline wrapper.
+
+```bash
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence}.py
+```
+
+Run full regression with the same wrapper and `python -m pytest -q --cov=friday
+--cov-branch --cov-report=json:coverage.json`. Use the same isolated scripts
+in both snapshots. The Phase 8.2 benchmark measures 160 synthetic turns per
+run and the Phase 8.3 benchmark checks confirmed reader selection. The
+Phase 8.4 benchmark measures normalization and assessment with a fixed clock,
+12 synthetic examples and 50 measured repetitions. Its baseline maps 8.3
+results to unverified or unavailable because detailed labels did not exist.
+It cannot measure general factual accuracy or network latency.
+
 ## Phase 8.3 — Real-Time Knowledge Retrieval
 
 [Issue #276](https://github.com/thisisanimesh01/friday/issues/276) extends

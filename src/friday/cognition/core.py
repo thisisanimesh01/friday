@@ -343,7 +343,7 @@ class CognitiveCore:
             return respond("There's no screenshot request waiting for confirmation. Please request a new screenshot.")
 
         if pending and pending["type"] == "public_lookup":
-            from friday.network.lookup import available, render, retrieve
+            from friday.network.lookup import available, render, retrieve, spoken
 
             effects.clear_pending = effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
@@ -355,14 +355,14 @@ class CognitiveCore:
             if (dry_run or session.input_source != "text" or lower_input != "yes"
                     or time.monotonic() >= pending["expires"] or not available(session.mode)):
                 return respond("खोज रद्द हुई।" if plan.hindi else "Lookup cancelled or expired.", verification=missing)
-            report = retrieve(plan, _app.default_registry)
-            message = render(report, plan.hindi)
+            report = retrieve(plan, _app.default_registry, clock=self._clock)
+            message = render(report, plan.hindi, plan.topic)
             if report.sources:
-                effects.public_speech = "स्रोत टर्मिनल में हैं।" if plan.hindi else "I’ve shown the sources in Terminal."
+                effects.public_speech = spoken(report, plan.hindi, plan.topic)
             else:
                 effects.public_speech = message
-            state = EvidenceState.RETRIEVED if report.sources else EvidenceState.UNAVAILABLE
-            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state))
+            state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
+            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment))
             outcome.retrieval = report
             return outcome
 

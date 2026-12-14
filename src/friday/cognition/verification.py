@@ -25,6 +25,10 @@ class Requirement(str, Enum):
 class EvidenceState(str, Enum):
     DETERMINISTIC = "deterministic"
     RETRIEVED = "retrieved"
+    SUPPORTED = "supported"
+    PARTIAL = "partial"
+    INSUFFICIENT = "insufficient"
+    STALE = "stale"
     MEMORY = "memory"
     MODEL_EXPLANATION = "model_explanation"
     UNVERIFIED = "unverified"
@@ -38,6 +42,7 @@ class Verification:
     state: EvidenceState
     capability: CapabilityState | None = None
     quality: ResultQuality | None = None
+    assessment: EvidenceState | None = None
 
 
 _QUESTION = re.compile(

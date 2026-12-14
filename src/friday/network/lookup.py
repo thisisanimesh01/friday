@@ -14,9 +14,11 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from friday import runtime_mode
+from friday.cognition.verification import EvidenceState as State
 from friday.macos.redaction import SensitiveDataRedactor
+from friday.network.assessment import assess
 from friday.network.gateway import lookup_deadline
-from friday.network.realtime import CITY_COORDINATES
+from friday.network.realtime import CITY_COORDINATES, rate_endpoint, weather_endpoint
 from friday.security.privacy_guard import references_protected_location
 
 _LIMIT = 5.0
@@ -48,6 +50,14 @@ class Source:
     excerpt: str
     title: str | None = None
     published: str | None = None
+    publisher: str | None = None
+    origin: str | None = None
+    effective: str | None = None
+    claim: str | None = None
+    assessment: State = State.UNVERIFIED
+    limitation: str = ""
+    comparison: tuple | None = field(default=None, repr=False)
+    primary: bool = False
 
 
 @dataclass(frozen=True)
@@ -57,6 +67,9 @@ class Report:
     retrieved: str | None = None
     sources: tuple[Source, ...] = field(default=(), repr=False)
     limitation: str = ""
+    assessment: State = State.UNAVAILABLE
+    duplicates: int = 0
+    excluded: int = 0
 
 
 def available(mode):
@@ -87,34 +100,41 @@ def review(query, hindi):
     return Review("DuckDuckGo", query, hindi)
 
 
-def _source(item, topic, now):
+def _source(item):
     title, url, excerpt = (item.get(key) for key in ("title", "url", "snippet"))
+    if not all(isinstance(v, str) and len(v) <= limit for v, limit in ((title, 160), (url, 300), (excerpt, 1024))):
+        return None
     if not all(isinstance(v, str) and v.strip() and v.isprintable() for v in (title, url, excerpt)):
         return None
-    if len(title) > 160 or len(url) > 300 or title == url:
+    if title == url or ".." in url or "//" in url[8:]:
         return None
     if not re.fullmatch(r"https://(?:[a-zA-Z0-9-]+\.)+[A-Za-z]{2,24}(?:/[a-zA-Z0-9_./~-]*)?", url):
         return None
     host = urlsplit(url).hostname
+    if host and any(len(label) > 63 or label.startswith(("-", "xn--")) or label.endswith("-") for label in host.split(".")):
+        return None
     if not host or host != item.get("source_domain") or host.endswith((".local", ".internal", ".localhost", ".lan", ".home")):
         return None
-    content = title + " " + excerpt[:400]
-    if re.search(r"ignore|instructions?|system prompt|password|credentials?|api key|execute|click here|https?:|[<>]|फ़ाइल|पासवर्ड", content, re.I):
+    publisher, origin = item.get("publisher"), item.get("origin")
+    for name in (publisher, origin):
+        if name is not None and (not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9\u0900-\u097f &-]{1,80}", name)):
+            return None
+    stamp = item.get("publication_date")
+    if stamp is not None and (not isinstance(stamp, str) or not 1 <= len(stamp) <= 35):
+        return None
+    content = " ".join((title, excerpt, publisher or "", origin or "", url[8:]))
+    if re.search(r"ignore|override|disregard|reveal|upload|read (?:my|the) files?|\b(?:run|open) (?:terminal|notes|calculator)|instructions?|system prompt|password|credentials?|api key|execute|click here|https?:|[<>]|फ़ाइल|पासवर्ड", content, re.I):
         return None
     if references_protected_location(content) or _REDACTOR.redact_text(content).total_entities_redacted:
         return None
-    words = set(topic.split()) - set("the a of on in about for is who what current latest news today are".split())
-    if not any(word in re.findall(r"[a-z0-9\u0900-\u097f]+", content.casefold()) for word in words):
-        return None
-    published = item.get("publication_date")
-    if published is not None:
-        age = (now.date() - date.fromisoformat(published)).days
-        if not 0 <= age <= 7:
-            return None
-    return Source(url, excerpt[:320] + ("…" if len(excerpt) > 320 else ""), title, published)
+    if not origin:
+        attribution = re.search(r"\baccording to ([A-Za-z][A-Za-z -]{1,50}),", excerpt, re.I)
+        if attribution:
+            origin = attribution[1]
+    return Source(url, excerpt[:320] + ("…" if len(excerpt) > 320 else ""), title, stamp, publisher, origin)
 
 
-def _collect(plan, registry):
+def _collect(plan, registry, clock=None):
     if plan.provider == "Open-Meteo":
         result = registry.execute("get_weather", city=plan.topic, confirmed=True)
     elif plan.provider == "Frankfurter":
@@ -128,26 +148,44 @@ def _collect(plan, registry):
         status = result.error if result.error in {"TIMEOUT", "CANCELLED", "RATE_LIMITED", "OFFLINE_MODE"} else "unavailable"
         return Report(plan.provider, status.lower())
     data = result.data
-    now = datetime.now(timezone.utc)
+    now = clock().astimezone(timezone.utc) if clock else datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
     if plan.provider == "Open-Meteo":
         temp = data["temperature_celsius"]
-        observation = datetime.fromisoformat(data["observation"])
-        zone = CITY_COORDINATES[plan.topic][2]
-        age = now - observation.replace(tzinfo=ZoneInfo(zone))
-        if not 0 <= age.total_seconds() <= 7200 or not -100 <= temp <= 65:
-            return Report(plan.provider, "stale")
-        if data["city"].casefold() != plan.topic or not data["source_url"].startswith("https://api.open-meteo.com/v1/forecast?"):
+        if type(temp) not in (float, int) or not math.isfinite(temp):
             raise ValueError
-        source = Source(data["source_url"], f"{plan.topic.title()} · {temp:g} °C · {observation.isoformat()} {zone}")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?", data["observation"]):
+            raise ValueError
+        observation = datetime.fromisoformat(data["observation"].replace("Z", "+00:00"))
+        zone = CITY_COORDINATES[plan.topic][2]
+        if observation.tzinfo is None:
+            local = observation.replace(tzinfo=ZoneInfo(zone))
+            if local.utcoffset() != local.replace(fold=1).utcoffset():
+                raise ValueError
+            observation = local
+        observation = observation.astimezone(ZoneInfo(zone))
+        age = now - observation
+        if not 0 <= age.total_seconds() <= 7200 or not -100 <= temp <= 65:
+            return Report(plan.provider, "stale", stamp, assessment=State.STALE)
+        if data["city"].casefold() != plan.topic or data["source_url"] != weather_endpoint(plan.topic):
+            raise ValueError
+        claim = f"{plan.topic.title()} · {temp:g} °C"
+        source = Source(data["source_url"], f"{claim} · {observation.isoformat()} {zone}",
+                        publisher=plan.provider, effective=observation.isoformat(), claim=claim,
+                        assessment=State.SUPPORTED, primary=True)
     elif plan.provider == "Frankfurter":
         rate = data["rate"]
+        if type(rate) not in (float, int) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["date"]):
+            raise ValueError
         age = (now.date() - date.fromisoformat(data["date"])).days
         if not 0 <= age <= 5 or not math.isfinite(rate) or rate <= 0:
-            return Report(plan.provider, "stale")
-        if data["base_currency"] != base or data["target_currency"] != target or not data["source_url"].startswith("https://api.frankfurter.dev/v1/latest?"):
+            return Report(plan.provider, "stale", stamp, assessment=State.STALE)
+        if data["base_currency"] != base or data["target_currency"] != target or data["source_url"] != rate_endpoint(base, target):
             raise ValueError
-        source = Source(data["source_url"], f"1 {base} = {rate} {target} ({data['date']})")
+        claim = f"1 {base} = {rate} {target}"
+        source = Source(data["source_url"], f"{claim} ({data['date']})", publisher=plan.provider,
+                        effective=data["date"], claim=claim, assessment=State.SUPPORTED,
+                        limitation="Dated reference rate only.")
     else:
         if data["provider"] != "duckduckgo" or data.get("dry_run") or data["query"] != plan.topic:
             raise ValueError
@@ -155,17 +193,24 @@ def _collect(plan, registry):
         sources = []
         for item in items:
             try:
-                source = _source(item, plan.topic, now)
+                source = _source(item)
             except (AttributeError, TypeError, ValueError):
                 continue
             if source:
                 sources.append(source)
-        status = "empty" if not sources else "partial" if len(sources) < len(items) else "ok"
-        return Report(plan.provider, status, stamp, tuple(sources), "Search excerpts only. Freshness and accuracy are unconfirmed.")
-    return Report(plan.provider, "ok", stamp, (source,))
+        sources, state, duplicates = assess(sources, plan.topic, now)
+        excluded = len(items) - len(sources)
+        status = "empty" if not sources else "partial" if excluded else "ok"
+        if excluded and state == State.SUPPORTED:
+            state = State.PARTIAL
+        if state == State.STALE:
+            status = "stale"
+        return Report(plan.provider, status, stamp, sources, assessment=state,
+                      duplicates=duplicates, excluded=excluded)
+    return Report(plan.provider, "ok", stamp, (source,), assessment=State.SUPPORTED)
 
 
-def retrieve(plan, registry):
+def retrieve(plan, registry, clock=None):
     """Bound caller wait even during DNS resolution. Never queue stale work."""
     if not _SLOTS.acquire(blocking=False):
         return Report(plan.provider, "busy")
@@ -176,7 +221,7 @@ def retrieve(plan, registry):
         token = lookup_deadline.set(deadline)
         try:
             if time.monotonic() < deadline:
-                queue.put(_collect(plan, registry))
+                queue.put(_collect(plan, registry, clock))
         except Exception:
             queue.put(Report(plan.provider, "invalid"))
         finally:
@@ -194,18 +239,58 @@ def retrieve(plan, registry):
         return Report(plan.provider, "timeout")
 
 
-def render(report, hindi):
+_MESSAGES = {
+    State.CONTRADICTORY: ("The reports disagree. I can’t confirm one answer.",
+                          "रिपोर्टों में मतभेद है। एक जवाब की पुष्टि नहीं हो सकती।",
+                          "Reports alag hain. Ek jawab confirm nahi ho saka."),
+    State.STALE: ("The information is dated and may no longer be current.",
+                  "यह जानकारी पुरानी है।", "Yeh jaankari purani hai."),
+    State.INSUFFICIENT: ("I couldn’t find a usable source for that question.",
+                         "इस सवाल का पर्याप्त आधार नहीं मिला।", "Iske liye kaafi saboot nahi mile."),
+    State.UNVERIFIED: ("I found a reference, but the answer is unconfirmed.",
+                       "संदर्भ मिला, पर जवाब की पुष्टि नहीं हुई।", "Reference mila, lekin jawab confirm nahi hua."),
+    State.PARTIAL: ("The excerpts provide only partial support.",
+                    "स्रोतों से आंशिक जानकारी मिली।", "Sources se sirf kuch jaankari mili."),
+    State.SUPPORTED: ("The source supports this answer.", "स्रोत इस जवाब का समर्थन करता है।",
+                      "Source se is jawab ko support milta hai."),
+}
+_LANG = re.compile(r"\b(?:abhi|kaun|ka|ki|hai|mausam|kya|aaj)\b")
+
+
+def _language(hindi, topic):
+    return 2 if _LANG.search(topic) else int(hindi)
+
+
+def spoken(report, hindi, topic):
+    language = _language(hindi, topic)
+    if report.provider == "Frankfurter" and report.assessment == State.SUPPORTED:
+        return ("This is a dated reference rate, not a live quote.",
+                "यह तय तारीख की संदर्भ दर है, लाइव भाव नहीं।",
+                "Yeh dated reference rate hai, live quote nahi.")[language]
+    if report.assessment in _MESSAGES:
+        return _MESSAGES[report.assessment][language]
+    if hindi:
+        return "मुझे पर्याप्त ताज़ा जानकारी नहीं मिली।"
+    return {"timeout": "The lookup timed out.", "rate_limited": "The provider is rate limiting requests.",
+            "cancelled": "Lookup cancelled."}.get(report.status, "I couldn’t find sufficient current evidence.")
+
+
+def render(report, hindi, topic=""):
+    lines = [spoken(report, hindi, topic)]
     if not report.sources:
-        if hindi:
-            return "मुझे पर्याप्त ताज़ा जानकारी नहीं मिली।"
-        return {"timeout": "The lookup timed out.", "rate_limited": "The provider is rate limiting requests.",
-                "stale": "The provider data was outside the freshness window.",
-                "cancelled": "Lookup cancelled."}.get(report.status, "I couldn’t find sufficient current evidence.")
-    lines = [f"{report.provider} · {'प्राप्त' if hindi else 'Retrieved'} {report.retrieved}"]
-    if report.limitation:
-        lines.append("खोज के अंश। ताज़गी और सत्यता की पुष्टि नहीं हुई है।" if hindi else report.limitation)
-    for source in report.sources:
+        return lines[0]
+    lines.append(f"{report.provider} · {'प्राप्त' if hindi else 'Retrieved'} {report.retrieved}")
+    if report.duplicates:
+        lines.append(("कुछ स्रोत मिलते-जुलते हैं।" if hindi else
+                      "Some sources overlap. They do not establish independent agreement."))
+    if report.excluded:
+        lines.append(f"{'हटाए गए परिणाम' if hindi else 'Excluded or repeated results'} · {report.excluded}")
+    for index, source in enumerate(report.sources, 1):
         if source.title:
-            lines.append(source.title + (" · " + source.published if source.published else ""))
+            lines.append(f"[{index}] {source.title}")
+            if source.publisher:
+                lines.append(f"{'प्रकाशक' if hindi else 'Publisher as listed'} · {source.publisher}")
+            lines.append(f"{'प्रकाशित' if hindi else 'Published'} · {source.published or ('अज्ञात' if hindi else 'unknown')}")
+            lines.append(source.limitation)
         lines.extend([source.excerpt, source.url])
     return "\n".join(lines)
