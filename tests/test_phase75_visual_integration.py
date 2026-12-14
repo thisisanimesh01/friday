@@ -130,7 +130,11 @@ def test_uncertain_speech_clarifies_before_core_and_tts(text, confidence, final,
 def test_voice_bridge_cannot_confirm_capture_as_typed_input(monkeypatch):
     review = {"type": "screen_capture", "args": {}, "code": "31415926", "expires": float("inf")}
     session = SessionContext(pending_action=review)
-    observed = Mock(return_value=ActionResult(success=True, action_name="capture_screen"))
+    observed = Mock(return_value=ActionResult(success=True, action_name="capture_screen", data={
+        "status": "success", "media_type": "screenshot", "mode": "window", "simulated": False,
+        "filename": "fixture.png", "file_path": "screenshots/fixture.png",
+        "file_size_bytes": 42, "metadata_stripped": True,
+    }))
     monkeypatch.setattr(default_registry, "execute", observed)
     engine, tts = Mock(), Mock()
     engine.transcribe_pcm16.side_effect = [
