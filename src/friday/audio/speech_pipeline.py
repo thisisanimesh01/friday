@@ -224,6 +224,7 @@ class MultilingualSpeechPipeline:
             if own_session and session.desktop_session is not None:
                 session.desktop_session.close()
         _apply_effects(session, outcome.effects)
+        session.previous_verification = outcome.verification
         model_calls = 0
         ttft = None
         if outcome.kind == TurnKind.MODEL and outcome.model_request is not None:
@@ -238,7 +239,9 @@ class MultilingualSpeechPipeline:
                 model=get_residency_manager().resident_model,
                 language=outcome.model_request.language,
             )
-            for piece in gen:
+            from friday.conversation.truthfulness import grounded_stream
+
+            for piece in grounded_stream(gen, outcome.model_request.prompt):
                 if piece and ttft is None:
                     ttft = (time.perf_counter() - t0) * 1000.0
                 if piece:
@@ -247,7 +250,13 @@ class MultilingualSpeechPipeline:
         else:
             response_text = outcome.response or ""
         llm_ms = (time.perf_counter() - t0) * 1000.0
-        if not outcome.effects.local_only and outcome.effects.retain_response:
+        from friday.brain import PROVIDER_UNAVAILABLE
+
+        if PROVIDER_UNAVAILABLE in response_text and outcome.kind == TurnKind.MODEL:
+            from friday.cognition.verification import EvidenceState, Requirement, Verification
+
+            session.previous_verification = Verification(Requirement.PROVIDER, EvidenceState.UNAVAILABLE)
+        elif not outcome.effects.local_only and outcome.effects.retain_response:
             _record(session, transcript, response_text)
         speech_text = outcome.effects.public_speech if outcome.effects.local_only else response_text
 

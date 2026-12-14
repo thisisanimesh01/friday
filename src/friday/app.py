@@ -684,6 +684,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     )
     turn_allows_cloud = False
     user_input = ""
+    previous_verification = None
     calculation = None
     stt_result_dict = None
 
@@ -1370,7 +1371,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             mode=runtime_mode.get_mode(),
             mic_active=mic_active,
             voice_active=voice_active,
-            calculation=calculation,
+            previous_verification=previous_verification, calculation=calculation,
         )
         outcome = get_core().process_turn(
             user_input, session, mic_active=mic_active, voice_active=voice_active,
@@ -1380,6 +1381,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         # Apply the core's requested state effects (single authoritative route).
         fx = outcome.effects
+        previous_verification = outcome.verification
         calculation = fx.calculation
         if fx.voice_active is not None:
             voice_active = fx.voice_active
@@ -1436,6 +1438,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 prefer_cloud=prefer_cloud,
                 allow_cloud=prefer_cloud,
             )
+            from friday.conversation.truthfulness import grounded_stream
+
+            stream_gen = grounded_stream(stream_gen, outcome.model_request.prompt)
             # Language-aware TTS for multilingual non-English responses: buffer the
             # stream, then synthesize with the validated Hindi phonemization path
             # (same approved embedding). English keeps the streaming path unchanged.
@@ -1559,6 +1564,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             response = PROVIDER_UNAVAILABLE
             display_response(response)
 
+        if PROVIDER_UNAVAILABLE in response:
+            from friday.cognition.verification import EvidenceState, Requirement, Verification
+
+            previous_verification = Verification(Requirement.PROVIDER, EvidenceState.UNAVAILABLE)
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
             record_turn(postprocess_model_response(response))
 

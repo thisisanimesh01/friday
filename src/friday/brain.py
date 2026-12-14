@@ -845,7 +845,9 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
                 content = fix_honorific_expressions(correct_unsupported_claims(content))
                 if _suppress:
                     content = suppress_honorifics(content)
-                return content
+                from friday.conversation.truthfulness import grounded_stream
+
+                return "".join(grounded_stream((content,), prompt)).strip()
         except Exception as exc:
             logger.warning("Local inference failed (%s).", type(exc).__name__)
     return PROVIDER_UNAVAILABLE
