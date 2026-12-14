@@ -1,9 +1,9 @@
-"""Bounded, turn-local factual requirements. This module grants no authority."""
+"""Bounded factual requirements and session references. This module grants no authority."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 from friday.cognition.nlu_contracts import IntentCategory
@@ -21,6 +21,7 @@ class Requirement(str, Enum):
     MISSING_EVIDENCE = "missing_evidence"
     PROVIDER = "provider_failure"
     PARAMETER = "missing_parameter"
+    OBSERVATION = "local_observation"
     OPERATION = "operation"
     AMBIGUOUS = "ambiguous"
 
@@ -58,6 +59,8 @@ class Verification:
     assessment: EvidenceState | None = None
     operation: OperationState | None = None
     action: str | None = None
+    reference: FactualReference | None = field(default=None, repr=False, compare=False)
+    expires_at: float | None = field(default=None, repr=False, compare=False)
 
 
 _QUESTION = re.compile(
@@ -210,6 +213,8 @@ def public_request(text: str) -> str | None:
         return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
     query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
     query = re.sub(r"^(?:(?:can|could|would) you (?:please )?|what about )", "", query)
+    if match := re.fullmatch(r"find (?:the )?latest (python|node) release", query):
+        return "latest version of " + match[1]
     if query.startswith(("news about ", "khabrein kya hain about ", "exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
         return query
     if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "latest news", "weather", "exchange rate"}:
@@ -278,6 +283,8 @@ def uncertainty_reply(phrase, session, reasoner, now):
         return None
     q = phrase.rstrip("?.!। ")
     previous = session.previous_verification
+    if previous and previous.expires_at is not None and now >= previous.expires_at:
+        previous = None
 
     def reply(en, hi, req=Requirement.MISSING_EVIDENCE, state=EvidenceState.UNAVAILABLE):
         return (hi if re.search("[ऀ-ॿ]", q) else en), Verification(req, state)
@@ -326,7 +333,27 @@ def uncertainty_reply(phrase, session, reasoner, now):
         from friday.cognition.reasoning import _numeric
 
         answer = _numeric(context.value, suffix=" " + context.unit if context.unit else "").answer
+        if previous and previous.requirement == Requirement.CALCULATION:
+            return answer, previous
         return reply(answer, answer, Requirement.CALCULATION, EvidenceState.DETERMINISTIC)
+    if previous and previous.reference:
+        reference = previous.reference
+        if reference.mode != session.mode or session.mode == "private":
+            return reply("I need a fresh reference in this mode.", "इस मोड में नया संदर्भ चाहिए।")
+        if reference.derived:
+            if reference.memory_label:
+                return reply("The arithmetic used a saved amount. I can’t confirm it is still current.",
+                             "गणना दर्ज राशि पर आधारित थी।", Requirement.PERSONAL_MEMORY, EvidenceState.MEMORY)
+            return ("The calculation depends on the cited input. I can’t independently verify that input.", previous)
+        if previous.assessment == EvidenceState.CONTRADICTORY:
+            return ("स्रोत सहमत नहीं हैं।" if re.search("[ऀ-ॿ]", q) else
+                    "The sources disagree. I can’t confirm either claim."), previous
+        if previous.assessment in (EvidenceState.SUPPORTED, EvidenceState.PARTIAL):
+            return ("मैंने स्रोतों की अलग से पुष्टि नहीं की है।" if re.search("[ऀ-ॿ]", q) else
+                    "Only what the cited material supports. I haven’t independently verified it."), previous
+    if previous and previous.requirement == Requirement.OBSERVATION:
+        return reply("That was a local check. I need a new observation to confirm current state.",
+                     "वर्तमान स्थिति जानने के लिए दोबारा जाँच ज़रूरी है।", Requirement.OBSERVATION)
     if previous and previous.requirement == Requirement.PROVIDER:
         return reply("I didn’t get a usable response from the model.", "मॉडल से उत्तर नहीं मिला।")
     if previous and previous.operation:
@@ -349,3 +376,212 @@ def uncertainty_reply(phrase, session, reasoner, now):
             return reply("That’s what was recorded. It may have changed.", "वह दर्ज जानकारी थी।", previous.requirement, state)
     return reply("Pakka nahi keh sakti." if q in ("pakka", "pakka hai", "sure ho") else
                  "I don’t have enough evidence to confirm that.", "मेरे पास पुष्टि के लिए पर्याप्त प्रमाण नहीं हैं।")
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class FactualReference:
+    """Projection of an assessed result. No excerpts, history, grants or paths."""
+
+    mode: str
+    urls: tuple[str, ...] = ()
+    retrieved: str | None = None
+    effective: str | None = None
+    published: str | None = None
+    rate: tuple[str, str, str] | None = None
+    comparison: tuple | None = None
+    memory_label: str | None = None
+    derived: bool = False
+    awaiting_amount: bool = False
+
+    @classmethod
+    def from_report(cls, mode, report):
+        items = report.sources
+        urls = tuple(s.url for s in items)
+        if not items:
+            return None
+        first = items[0]
+        # Different periods, incomplete results and duplicate syndication do
+        # not establish agreement. Keep citations only for ambiguous sets.
+        if (report.status != "ok" or report.duplicates or
+                any((s.comparison, s.effective, s.published, s.assessment) !=
+                    (first.comparison, first.effective, first.published, first.assessment) for s in items)):
+            return cls(mode, urls, report.retrieved)
+        return cls(mode, urls, report.retrieved, first.effective, first.published,
+                   first.rate_pair, first.comparison)
+
+
+_SOURCE_QUERY = {"what is the source", "what's the source", "what is your source", "source",
+                 "where did you get that", "iska source kya hai", "इसका स्रोत क्या है"}
+_FRESHNESS = {"how recent is that", "when was that published", "when was it published",
+              "यह जानकारी कब की है", "yeh jankari kab ki hai", "how old is that rate"}
+_RELEASE = {"when was it released", "when was that released", "ye kab release hua", "यह कब जारी हुआ"}
+_EXPLAIN = {"explain that calculation", "how did you calculate that", "explain that result"}
+_RATE_USE = re.compile(
+    r"convert (\d{1,12}(?:\.\d{1,8})?) ([a-z]{3}|dollars?|rupees?|euros?)"
+    r"(?: (?:to|into) ([a-z]{3}))? using (?:that|the previous|this) rate"
+)
+_SHIFT_DATE = re.compile(r"(?:add )?(\d{1,5}) (days?|weeks?|months?|years?) (?:after|to) (?:that date|that release|it)")
+_UNIT_USE = re.compile(r"convert (?:that|it|the result) (?:into|to) ([a-z]+)")
+_MEMORY_USE = re.compile(r"(?:what is )?(\d{1,3}(?:\.\d{1,4})?) ?(?:%|percent) of (?:that|it|the saved amount)")
+_REFERENCE_WORDS = _SOURCE_QUERY | _FRESHNESS | _RELEASE | _EXPLAIN | {
+    "use the previous rate", "use that rate", "convert that", "compare those sources",
+}
+
+
+def resolve_reference(q, previous, calculation, mode, now, clock):
+    """Resolve explicit references only. This path cannot call a provider or tool."""
+    if len(q) > 200:
+        return None
+    q = q.rstrip("?.!। ")
+    ref = previous.reference if previous else None
+    if ref and ref.awaiting_amount and ref.rate and (amount := re.fullmatch(
+        r"(\d{1,12}(?:\.\d{1,8})?)(?: ([a-z]{3}|dollars?|rupees?|euros?))?", q
+    )):
+        q = f"convert {amount[1]} {amount[2] or ref.rate[0].lower()} using that rate"
+    if q not in _REFERENCE_WORDS and not (
+        q.startswith(("convert ", "add ", "how many days ")) or q[:1].isdigit()
+        or q.startswith("what is ") and ("%" in q or "percent" in q)
+    ):
+        return None
+    converting = q.startswith("convert ")
+    rate = _RATE_USE.fullmatch(q) if converting else None
+    shift = _SHIFT_DATE.fullmatch(q) if " date" in q or " after " in q or " to it" in q or " release" in q else None
+    unit = _UNIT_USE.fullmatch(q) if converting else None
+    percent = _MEMORY_USE.fullmatch(q) if " of " in q else None
+    elapsed = re.fullmatch(r"how many days between that date and (\d{4}-\d{2}-\d{2})", q) if "between" in q else None
+    uses_rate = converting and (" using " in q and q.endswith(" rate") or " using that rate " in q)
+    if calculation and (unit or percent and not q.endswith("saved amount")):
+        return None
+    if not (q in _REFERENCE_WORDS or rate or shift or unit or elapsed or uses_rate
+            or percent and (ref or q.endswith("saved amount"))):
+        return None
+
+    from dataclasses import replace
+    from datetime import date, datetime, timezone
+    from fractions import Fraction
+
+    from friday.cognition.reasoning import _conversion, _numeric
+
+    def unclear(answer):
+        return answer, Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE)
+
+    if calculation and now >= calculation.expires_at:
+        return unclear("That calculation expired. Please repeat it.")
+    if q in _EXPLAIN and calculation and now < calculation.expires_at:
+        value = _numeric(calculation.value, suffix=" " + calculation.unit if calculation.unit else "").answer
+        if calculation.expression:
+            return f"I evaluated {calculation.expression} = {value} locally.", previous
+        if calculation.original is not None and not calculation.unit:
+            delta = calculation.value - calculation.original
+            return (f"The original amount was {calculation.original}. The difference is {delta}, giving {value}.",
+                    previous or Verification(Requirement.CALCULATION, EvidenceState.DETERMINISTIC))
+        return f"The exact calculation gives {value}. I don’t have a separate source for it.", previous
+
+    if previous and previous.expires_at is not None and now >= previous.expires_at:
+        return unclear("That reference expired. Please repeat the original request.")
+    if not ref or ref.mode != mode or mode == "private":
+        if q in _SOURCE_QUERY and calculation and previous and previous.requirement == Requirement.CALCULATION:
+            return "That was calculated locally, without an external source.", previous
+        if previous and previous.assessment == EvidenceState.STALE:
+            return "That evidence is stale. Please request a fresh lookup.", previous
+        return unclear("कृपया विषय बताइए।" if re.search("[ऀ-ॿ]", q) else
+                       "Which result do you mean? I don’t have a matching recent reference.")
+
+    if ref.memory_label:
+        from friday.memory.memory_manager import handle_explicit_memory, is_memory_enabled
+
+        if not is_memory_enabled():
+            return unclear("Saved memory is unavailable.")
+        if q in _SOURCE_QUERY:
+            return "That came from a saved personal fact.", previous
+        if q in _EXPLAIN and ref.derived:
+            return "I multiplied the saved amount by the percentage and divided by 100.", previous
+        if percent and ref.derived and not q.endswith("saved amount"):
+            return unclear("Do you mean the saved amount or the calculated portion?")
+        if percent:
+            # Re-read only the fixed, authorized label. Never retain the value.
+            answer = handle_explicit_memory(f"What is my {ref.memory_label}?") or ""
+            number = re.fullmatch(rf"Your {ref.memory_label} is (\d{{1,12}}(?:\.\d{{1,6}})?)\.", answer)
+            if number:
+                result = _numeric(Fraction(number[1]) * Fraction(percent[1]) / 100)
+                return (f"{result.answer}, using your currently saved {ref.memory_label}.",
+                        replace(previous, reference=replace(ref, derived=True)))
+        return unclear("I need one saved numeric amount for that calculation.")
+
+    state = previous.assessment
+    if q in _SOURCE_QUERY:
+        label = "स्रोत" if "स्रोत" in q else "Source"
+        warning = "The sources disagree. " if state == EvidenceState.CONTRADICTORY else ""
+        return warning + label + " · " + "\n".join(ref.urls), previous
+    if state == EvidenceState.STALE:
+        return "That evidence is stale. Please request a fresh lookup.", previous
+    if state == EvidenceState.CONTRADICTORY:
+        return "The sources disagree. I can’t use either value for that.", previous
+    if q in _FRESHNESS:
+        if "rate" in q and not ref.rate:
+            return unclear("Which exchange rate do you mean?")
+        if "published" in q:
+            return (f"Published {ref.published}." if ref.published else "I don’t have one publication date."), previous
+        if "जानकारी" in q:
+            return (f"प्रभावी तारीख {ref.effective}।" if ref.effective else
+                    f"प्रकाशन {ref.published}।" if ref.published else f"खोज का समय {ref.retrieved}।"), previous
+        return (f"Effective {ref.effective}." if ref.effective else f"Published {ref.published}."
+                if ref.published else f"Retrieved {ref.retrieved}. The observation date is unclear."), previous
+
+    utc = clock().astimezone(timezone.utc) if clock else datetime.now(timezone.utc)
+    if not ref.retrieved or utc.date() != datetime.fromisoformat(ref.retrieved).date():
+        return unclear("Please request a fresh lookup for that date.")
+    if state not in (EvidenceState.SUPPORTED, EvidenceState.PARTIAL):
+        return "I don’t have sufficiently reliable evidence for that.", previous
+
+    if q in _EXPLAIN and ref.derived:
+        return "I used the reported input for the calculation. I haven’t independently verified that input.", previous
+    derived = replace(previous, reference=replace(ref, derived=True, awaiting_amount=False))
+    if rate or uses_rate or q in {"use the previous rate", "use that rate"}:
+        if not ref.rate or state != EvidenceState.SUPPORTED or not ref.effective:
+            return unclear("Please request a fresh exchange rate for the currency pair.")
+        base, target, factor = ref.rate
+        if not rate and uses_rate:
+            return unclear("Please give only the amount and currency to convert using that rate.")
+        if not rate:
+            return (f"What amount in {base} should I convert using that rate?",
+                    replace(previous, reference=replace(ref, awaiting_amount=True)))
+        currency = {"dollar": "USD", "rupee": "INR", "euro": "EUR"}.get(rate[2].rstrip("s"), rate[2].upper())
+        if currency != base or rate[3] and rate[3].upper() != target:
+            return unclear(f"That rate is only for {base} to {target}. Which pair do you need?")
+        value = _numeric(Fraction(rate[1]) * Fraction(factor), suffix=f" {target}").answer
+        return (f"{rate[1]} {base} × {factor} = {value}. Derived from the {ref.effective} "
+                "Frankfurter reference rate, not a live quote."), derived
+
+    key, value = ref.comparison or (None, None)
+    if q in _RELEASE:
+        if key and key[1] == "was released" and isinstance(value, date) and value <= utc.date() and ref.published:
+            return f"The source reports a release on {value}. I haven’t independently confirmed it.", previous
+        return "The evidence doesn’t establish a release date. Publication alone doesn’t confirm it.", previous
+    if shift or elapsed:
+        from friday.time_date import calculate_calendar
+
+        day = value if isinstance(value, date) else ref.effective if ref.rate else None
+        if ref.derived and "that release" not in q:
+            return unclear("Which date do you mean? Please give YYYY-MM-DD.")
+        if not day or isinstance(day, date) and (day > utc.date() or not ref.published):
+            return unclear("Which event date should I use? Please give YYYY-MM-DD.")
+        if "release" in q and (not key or key[1] != "was released"):
+            return unclear("I need a specific release date.")
+        task = f"add {shift[1]} {shift[2]} to {day}" if shift else f"days between {day} and {elapsed[1]}"
+        status, answer = calculate_calendar(task)
+        if status != "exact":
+            return unclear(answer)
+        return f"{answer} Calculated from the reported date {day}, assuming it is correct.", derived
+    if unit or q == "compare those sources":
+        if not key or key[1] != "length" or not isinstance(value, Fraction) or not ref.published:
+            return unclear("I need one dated, compatible measurement. Which value and unit should I use?")
+        if not unit:
+            if len(ref.urls) < 2:
+                return unclear("I need two comparable sources.")
+            return "The reported lengths agree after unit conversion. That doesn’t establish independence.", previous
+        result = _conversion("", value, "m", unit[1])
+        if result and result.value is not None:
+            return f"{result.answer}, assuming the reported length is correct (published {ref.published}).", derived
+        return unclear("Please use compatible length units.")
+    return unclear("Please specify the value and operation.")

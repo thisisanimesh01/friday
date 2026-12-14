@@ -51,6 +51,8 @@ class CalculationContext:
     original: Fraction | None
     expires_at: float
     unit: str = ''
+    mode: str | None = None
+    expression: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,8 @@ class ReasoningResult:
     value: Fraction | None = None
     original: Fraction | None = None
     unit: str = ''
+    context_deadline: float | None = None
+    expression: str | None = field(default=None, repr=False)
     provenance: str = "deterministic"  # deterministic | model
 
     @property

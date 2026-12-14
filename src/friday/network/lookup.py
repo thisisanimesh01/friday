@@ -58,6 +58,7 @@ class Source:
     limitation: str = ""
     comparison: tuple | None = field(default=None, repr=False)
     primary: bool = False
+    rate_pair: tuple[str, str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,7 @@ def _collect(plan, registry, clock=None):
         claim = f"1 {base} = {rate} {target}"
         source = Source(data["source_url"], f"{claim} ({data['date']})", publisher=plan.provider,
                         effective=data["date"], claim=claim, assessment=State.SUPPORTED,
-                        limitation="Dated reference rate only.")
+                        limitation="Dated reference rate only.", rate_pair=(base, target, str(rate)))
     else:
         if data["provider"] != "duckduckgo" or data.get("dry_run") or data["query"] != plan.topic:
             raise ValueError
