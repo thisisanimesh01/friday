@@ -1,5 +1,23 @@
 # FRIDAY Capabilities
 
+## Phase 8.4 — Evidence and Source Intelligence
+
+Try “What is the latest version of Python?”, “Research Delta length”,
+“भारत के प्रधानमंत्री कौन हैं?” or “Exchange rate from USD to INR”.
+Review the proposed lookup and type `yes` within 30 seconds to send it once.
+
+Terminal pairs each retained excerpt with its actual URL, title when supplied
+and publication date when known. Retrieval time describes when FRIDAY received
+the results. Weather uses the observation time and exchange rates use the
+effective date. Reference rates are unsuitable for live transaction quotes.
+
+FRIDAY can flag disagreements between comparable figures, named officeholders,
+versions, event dates and simple status statements. For example, 2 km and
+2,000 m agree. Reports for different observation dates may describe a change.
+Repeated or syndicated wording does not establish independent corroboration.
+A search result may be undated, stale or too brief to support an answer.
+Spoken feedback gives the assessment and leaves links in Terminal.
+
 ## Phase 8.3 — Real-Time Knowledge Retrieval
 
 Ask “Weather in Tokyo”, “Exchange rate from EUR to INR”, “Latest news on

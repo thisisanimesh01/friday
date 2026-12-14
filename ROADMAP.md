@@ -1043,8 +1043,19 @@ conversation, tool authorization and provider boundaries. Retain the
 | 8.7 Performance and Phase Acceptance | Verify M1 resource and latency budgets, privacy and supervised Phase 8 acceptance. |
 
 Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
-Milestones 8.4 through 8.7 remain future work. Personal acceptance is
+Milestones 8.5 through 8.7 remain future work. Personal acceptance is
 deferred to the end of Phase 8.
+
+### Phase 8.4 — Evidence and Source Intelligence
+
+[Issue #278](https://github.com/thisisanimesh01/friday/issues/278) adds
+local source assessment after approved retrieval. The existing lookup
+now tracks publication, observation and retrieval times separately,
+preserves competing claims, and marks overlapping sources. No second
+lookup is implied. All 369 focused tests passed. The 12 synthetic
+assessment cases matched their expected states, including three disputes.
+The reader still triggered on 14/14 public requests and 0/10 controls.
+Live evaluation and personal acceptance remain deferred.
 
 ### Phase 8.3 — Real-Time Knowledge Retrieval
 
@@ -1054,7 +1065,7 @@ Frankfurter requests. Sources stay on the current turn. Missing or
 unusable evidence produces a limitation. In matched synthetic evaluation,
 confirmed reader selection improved from 4/14 to 14/14, with unnecessary
 calls falling from 2/10 to 0/10. No provider call preceded approval.
-Independent source assessment and contradiction resolution remain future work.
+Phase 8.4 adds bounded assessment of this evidence.
 
 ### Phase 8.2 — Deterministic Reasoning
 
