@@ -38,7 +38,8 @@ def set_results(transport, rows):
 
 
 def turn(core, session, text, *, direct=True):
-    result = core.process_turn(text, session, user_initiated=direct)
+    session.user_initiated = direct
+    result = core.process_turn(text, session)
     _apply_effects(session, result.effects)
     session.previous_verification = result.verification
     return result

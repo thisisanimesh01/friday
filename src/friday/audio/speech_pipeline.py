@@ -225,13 +225,14 @@ class MultilingualSpeechPipeline:
         if session.desktop_session is None:
             session.desktop_session = DesktopSession()
         session.input_source = "voice"
+        prior_origin = session.user_initiated
+        session.user_initiated = not (visual_request or capture_code) and (
+            confidence is None or confidence >= self.uncertain_threshold
+        )
         try:
-            user_initiated = not (visual_request or capture_code) and (
-                confidence is None or confidence >= self.uncertain_threshold
-            )
-            outcome = self.core.process_turn(raw if visual_request or capture_code else transcript, session,
-                                             user_initiated=user_initiated)
+            outcome = self.core.process_turn(raw if visual_request or capture_code else transcript, session)
         finally:
+            session.user_initiated = prior_origin
             if own_session and session.desktop_session is not None:
                 session.desktop_session.close()
         _apply_effects(session, outcome.effects)

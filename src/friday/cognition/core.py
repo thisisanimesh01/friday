@@ -163,7 +163,6 @@ class CognitiveCore:
         voice_active: bool = False,
         dry_run: bool = False,
         conversation_test: bool = False,
-        user_initiated: bool = False,
     ) -> TurnOutcome:
         """Decide exactly one authoritative action for ``user_input``."""
         started = time.perf_counter()
@@ -236,7 +235,7 @@ class CognitiveCore:
                 return respond(message, verification=assessment)
             from friday.network.lookup import automatic_allowed
 
-            if (explicit and user_initiated and session.input_source in {"text", "voice"}
+            if (explicit and session.user_initiated and session.input_source in {"text", "voice"}
                     and automatic_allowed(plan, strip_friday_address(user_input))):
                 return perform_lookup(plan, automatic=True)
             effects.set_pending = {"type": "public_lookup", "plan": plan, "expires": time.monotonic() + 30}
