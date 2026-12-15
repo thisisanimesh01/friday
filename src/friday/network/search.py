@@ -20,11 +20,8 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
-from friday.logger import get_logger
 from friday.network.credentials import get_credential_provider
 from friday.network.gateway import NetworkGateway, NetworkRequest, get_network_gateway
-
-logger = get_logger("WebSearchEngine")
 
 
 @dataclass(frozen=True)
@@ -82,7 +79,7 @@ class SearchProvider(ABC):
 
 
 class DuckDuckGoSearchProvider(SearchProvider):
-    """DuckDuckGo HTML-based search provider (No API key, free, privacy-friendly)."""
+    """Keyless HTML search page. No API availability guarantee."""
 
     ENDPOINT = "https://html.duckduckgo.com/html/"
     DOMAIN = "html.duckduckgo.com"
@@ -134,7 +131,6 @@ class DuckDuckGoSearchProvider(SearchProvider):
         results = []
         warning = None
         if "\ufffd" in page:
-            results = []
             warning = "parse_failure"
         elif re.search(r'anomaly-modal|challenge-form|id=["\']captcha|<title>access denied', page, re.I):
             warning = "provider_blocked"
@@ -251,7 +247,8 @@ class BraveSearchProvider(SearchProvider):
                 warning="Brave Search API key not configured.",
             )
 
-        url = f"{self.ENDPOINT}?q={urllib.parse.quote_plus(query)}&count={limit}"
+        # The evidence boundary accepts plain text, not highlighted HTML.
+        url = f"{self.ENDPOINT}?q={urllib.parse.quote_plus(query)}&count={limit}&text_decorations=false"
         req = NetworkRequest(
             url=url,
             capability="web_search",
@@ -270,7 +267,11 @@ class BraveSearchProvider(SearchProvider):
         import json
 
         data = json.loads(resp.untrusted_data.content)
-        web_res = data.get("web", {}).get("results", [])
+        if not isinstance(data, dict) or "error" in data or not isinstance(data.get("web"), dict):
+            raise ValueError("Unexpected search response")
+        web_res = data["web"].get("results")
+        if not isinstance(web_res, list):
+            raise ValueError("Invalid result list")
         results: list[SearchResult] = []
         for idx, item in enumerate(web_res[:limit], 1):
             results.append(
@@ -293,7 +294,7 @@ class BraveSearchProvider(SearchProvider):
 
 
 class WebSearchEngine:
-    """Unified Web Search Engine coordinating providers and fallback."""
+    """Select one provider. A new provider requires its own reviewed grant."""
 
     def __init__(self, primary_provider: SearchProvider | None = None) -> None:
         self.primary = primary_provider or DuckDuckGoSearchProvider()
@@ -310,18 +311,7 @@ class WebSearchEngine:
         if provider == "brave":
             active = self.fallback
 
-        try:
-            res = active.search(query=query, limit=limit, dry_run=dry_run)
-            if not res.results and not res.dry_run and provider == "auto":
-                fb_res = self.fallback.search(query=query, limit=limit, dry_run=dry_run)
-                if fb_res.results:
-                    return fb_res
-            return res
-        except Exception as exc:
-            logger.warning(f"Search provider '{active.name}' failed: {exc}")
-            if provider == "auto" and active.name != "brave":
-                return self.fallback.search(query=query, limit=limit, dry_run=dry_run)
-            raise
+        return active.search(query=query, limit=limit, dry_run=dry_run)
 
 
 _default_search_engine = WebSearchEngine()

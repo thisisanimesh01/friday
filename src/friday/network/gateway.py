@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import re
 import secrets
 import socket
 import threading
@@ -23,6 +24,7 @@ import time
 from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from email.utils import format_datetime, parsedate_to_datetime
 from enum import Enum
 from typing import Any
 from urllib.parse import parse_qsl, unquote_plus, urldefrag, urlparse
@@ -94,6 +96,7 @@ class NetworkErrorCode(str, Enum):
     SIZE_EXCEEDED = "SIZE_EXCEEDED"
     SSL_ERROR = "SSL_ERROR"
     HTTP_ERROR = "HTTP_ERROR"
+    TRANSPORT_ERROR = "TRANSPORT_ERROR"
     CONNECTION_ERROR = "CONNECTION_ERROR"
     INVALID_RESPONSE = "INVALID_RESPONSE"
     PROVIDER_BLOCKED = "PROVIDER_BLOCKED"
@@ -229,6 +232,43 @@ def _is_ip_blocked(ip_str: str) -> bool:
 
 
 # Set only for a confirmed conversational lookup. The worker owns its deadline.
+def _retry_after(raw):
+    """Return only bounded seconds or a canonical HTTP date. Never echo arbitrary text."""
+    if raw is None:
+        return "absent"
+    if not isinstance(raw, str) or len(raw) > 64:
+        return "invalid"
+    value = raw.strip()
+    if re.fullmatch(r"[0-9]{1,9}", value):
+        return f"{int(value)} s"
+    if re.fullmatch(r"[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT", value):
+        try:
+            stamp = format_datetime(parsedate_to_datetime(value), usegmt=True)
+            if stamp == value:
+                return stamp
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return "invalid"
+
+
+@dataclass
+class SearchTrace:
+    """One lookup worker only. No request, response object, raw header, or URL."""
+    started: float | None = None
+    finished: float | None = None
+    metadata: tuple[int | None, str, str] = (None, "absent", "absent")
+
+    def observe(self, status, headers):
+        raw = headers.get("Content-Type")
+        mime = raw.split(";", 1)[0].strip().lower() if isinstance(raw, str) else ""
+        allowed = {"application/json", "application/xhtml+xml", "text/html", "text/plain",
+                   "application/octet-stream", "application/problem+json", "application/xml", "text/xml"}
+        self.metadata = (status if type(status) is int and 100 <= status <= 599 else None,
+                         mime if mime in allowed else "other" if raw else "absent",
+                         _retry_after(headers.get("Retry-After")))
+
+
+search_trace: ContextVar[SearchTrace | None] = ContextVar("search_trace", default=None)
 lookup_deadline: ContextVar[float | None] = ContextVar("lookup_deadline", default=None)
 
 
@@ -517,6 +557,9 @@ class NetworkGateway:
             authorization.consume()
             del self._authorizations[authorization.nonce]
 
+        trace = search_trace.get() if request.capability == "web_search" else None
+        if trace is not None:
+            trace.started = time.monotonic()
         check_lookup_deadline()
         host, _port, _ips = self.validate_destination(request.url)
         self._check_rate_limit(host)
@@ -544,6 +587,9 @@ class NetworkGateway:
                     allow_redirects=False,
                     stream=True,
                 )
+
+                if trace is not None:
+                    trace.observe(resp.status_code, resp.headers)
 
                 # Validate redirects manually before following
                 if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
@@ -617,16 +663,20 @@ class NetworkGateway:
                     time.sleep(0.1 * (2**attempt))
                     continue
                 raise NetworkError(NetworkErrorCode.TIMEOUT, f"Request timed out: {exc}") from exc
+            except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError) as exc:
+                raise NetworkError(NetworkErrorCode.INVALID_RESPONSE, "Incomplete or undecodable response.") from exc
             except requests.exceptions.RequestException as exc:
                 last_exc = exc
                 if attempt < request.max_retries:
                     time.sleep(0.1 * (2**attempt))
                     continue
                 code = (NetworkErrorCode.CONNECTION_ERROR if isinstance(exc, requests.ConnectionError)
-                        else NetworkErrorCode.HTTP_ERROR)
+                        else NetworkErrorCode.TRANSPORT_ERROR)
                 raise NetworkError(code, "Network request failed.") from exc
 
             finally:
+                if trace is not None:
+                    trace.finished = time.monotonic()
                 session.close()
 
         raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Request failed: {last_exc}")
