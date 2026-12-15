@@ -22,6 +22,98 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.2 — Research reliability and context
+
+Issue #288. Implementation remains 7/7. Personal acceptance is PENDING.
+Use the [supervised typed retest](docs/phase8_acceptance.md) before closure.
+
+### Findings
+
+- Unknown publication dates previously prevented any direct summary.
+  A matching CEO assertion or role card now requires an organization match
+  across the host, leadership path, title and role context for qualified
+  undated attribution. This heuristic is deliberately narrow and cannot
+  authenticate a site. Never present retrieval time as a publication date.
+  Stale evidence and comparable conflicts remain separate. News selects
+  a dated item with its original citation index. Long public excerpts
+  can be expanded locally via `show excerpts`. The reference holds at
+  most three checked excerpts, each capped at 320 characters plus ellipsis.
+  They stay out of model history and speech.
+- The HTML adapter submits one form POST to html.duckduckgo.com/html/.
+  DNS and connection exceptions previously converged with HTTP failures
+  in the displayed status. The gateway now separates connectivity, TLS,
+  HTTP rejection, denial, invalid responses and rate limits. Known HTML
+  challenge markers are distinguished from empty or unrecognized results.
+  The original live failure remains unexplained. No alternate endpoint,
+  automatic retry or source visit was added. Existing deadlines and size
+  limits apply to both providers. Brave needs an existing explicitly
+  approved environment scope for api.search.brave.com and a fresh typed
+  `yes brave` within 30 seconds. No such default scope exists. No user
+  credentials were inspected. Crossref, weather and rates are dedicated
+  readers and cannot replace general web search.
+- The conversion grammar previously required an exact ending, accepted
+  only the forward direction and returned an empty verification on
+  clarification. The updated parser tolerates a single detached letter
+  after sentence punctuation, recognizes aliases, and retains the dated
+  pair through related clarifications without renewing its 60 seconds.
+  Other currencies need clarification. Decimal input is retained from
+  provider JSON. Rounded amounts are labeled approximate. Topic changes,
+  expiry, cancellation, failed lookup and mode boundaries prevent reuse.
+
+### Verification
+
+Run from an isolated tracked checkout with the existing virtual environment on PATH.
+
+```sh
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence,phase85_uncertainty,phase86_integration,phase87_acceptance,phase871_live,phase872_research,h5_production_validation,phase_2_1_personality,phase_5_3_streaming,phase_5_4_final_acceptance,phase_5_4_microphone_endpoint,streaming_tts,voice_pipeline_reliability,desktop_followup,desktop_observation,phase_10_6_audit,phase75_visual_integration,privacy_guard,privacy_boundaries_end_to_end,memory_privacy}.py
+```
+
+Focused 1,104 collected and passed with no skips, 47.04% line and 32.59%
+branch coverage. Full local regression collected 4,057, passed 4,015 and
+skipped 42 with 73.74% line and 64.33% branch coverage. Both runs had zero failures, errors and deselections.
+
+Fifty new synthetic cases cover five qualifying leadership examples, ten
+misleading or unsafe variants, a stale listing, a conflict, ten transport
+and result categories, seven alternate review and gateway cases, eight
+spoken rate chains, five isolation cases, one typed decimal chain, local
+expansion and news citation order. No observed false acceptance or rejection
+of the expected outcomes, incorrect reuse, unnecessary retrieval, unauthorized
+execution or private fixture disclosure. No live provider or device was used.
+
+### Matched synthetic performance
+
+Four alternating pairs compared 3eed049 with this correction. Use the
+offline wrapper above with python scripts/benchmark_phaseNN.py for NN
+82, 83, 84, 86 and 871. The table reports medians of per-run median and
+p95 milliseconds. Peak memory refers to the isolated process only.
+
+| Workload | 8.7.1 | 8.7.2 |
+| --- | --- | --- |
+| Routing | 0.11390 / 0.59695 | 0.11460 / 0.60035 |
+| Ordinary routing | 0.41175 / 0.65435 | 0.45670 / 0.67230 |
+| Warm turn | 0.14370 / 0.65845 | 0.14470 / 0.66110 |
+| Contextual addition | 0.01777 / 0.01911 | 0.01777 / 0.02086 |
+| Composite calculation | 0.09198 / 0.10834 | 0.09201 / 0.10429 |
+| Evidence | 0.08592 / 0.10706 | 0.08632 / 0.10938 |
+| HTML parser | 0.15084 / 0.22011 | 0.15772 / 0.24427 |
+
+Across 160 turns per run, process CPU was 30.48 versus 30.55 ms and maximum
+peak RSS 111.56 versus 111.30 MiB. Both retained 20 model calls, 140 expected
+local results and zero misroutes. Each lookup run had 14/14 expected reads,
+zero before consent and 0/10 unnecessary. Each evidence run had 600/600
+correct with 600 simulated reads. Four repeated composite cases gave 200/200
+correct, 150 setup reads and no extra review or model calls. The parser and
+addition probes each repeat one fixture 500 times. These counts are repetitions,
+not additional held-out cases.
+
+Candidate run four took 61.68 ms CPU and reached 4.0344 ms ordinary routing p95.
+Four additional alternating 82 and 871 pairs after regression did not
+reproduce the spike. Baseline CPU ranged from 30.28 to 31.58 ms and
+candidate CPU from 30.21 to 32.47 ms. Ordinary routing median/p95 across
+those pairs was 0.41225/0.71325 versus 0.42420/0.71560 ms. HTML parser
+medians were 0.15109 and 0.15140 ms. The cause of the outlier is unknown.
+These synthetic timings cannot predict live provider latency.
+
 ## Phase 8.7.1 — Live integration and research corrections
 
 Issue #286 follows partial supervised testing that called for major corrections.

@@ -1,5 +1,19 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.2 — Research reliability and context
+
+Matching organization leadership listings can support an attributed CEO
+answer even when undated. Current status remains uncertain. News prioritizes
+dated developments. Use `Show excerpts` within the same minute to see
+bounded public details in Terminal. Eligible DuckDuckGo failures can offer
+a separately configured Brave search with a new typed `yes brave` review.
+No automatic provider change occurs.
+
+After a dated Frankfurter lookup, use either side of the pair for a
+conversion. An incompatible amount or direction prompts clarification.
+Source and date questions remain available until the original deadline.
+See the [supervised typed retest](docs/phase8_acceptance.md).
+
 ## Phase 8.7.1 — Live integration and research corrections
 
 A verified result can be adjusted with bounded Hindi and Hinglish operator
