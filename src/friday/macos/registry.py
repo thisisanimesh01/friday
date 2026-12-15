@@ -2326,10 +2326,10 @@ def create_default_registry() -> ActionRegistry:
         report = engine.conduct_research(topic=topic, depth=d_enum, dry_run=dry_run)
         return report.to_dict()
 
-    def _get_weather_handler(city: str, dry_run: bool = False) -> dict[str, Any]:
+    def _get_weather_handler(city: str, dry_run: bool = False, detail: str = "current") -> dict[str, Any]:
         from friday.network.realtime import get_realtime_engine
         engine = get_realtime_engine()
-        w = engine.get_weather(city=city, dry_run=dry_run)
+        w = engine.get_weather(city=city, dry_run=dry_run, detail=detail)
         return w.to_dict()
 
     def _get_news_handler(topic: str, limit: int = 5, dry_run: bool = False) -> dict[str, Any]:
@@ -2384,7 +2384,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.READ_ONLY,
             handler=_get_weather_handler,
             required_args=frozenset({"city"}),
-            arg_schema={"city": str, "dry_run": bool},
+            arg_schema={"city": str, "dry_run": bool, "detail": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"web_browse"}),

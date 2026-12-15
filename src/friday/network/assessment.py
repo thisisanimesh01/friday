@@ -127,6 +127,7 @@ def _listing(source, topic, text):
     if re.search(r"\b(?:former|acting|interim|retired|past|previous|archive|departing|alleged|not|rumor|ex|vacant|unknown|unconfirmed|no longer|designate|will|expected|next|was|could|might|resigned|stepped down)\b",
                  f"{title} {text} {path}", re.I):
         return None
+    title_name = re.split(r" (?:\||-|–|—) ", title, maxsplit=1)[0].strip()
     # Only a complete leading assertion or a single role card, never an isolated name.
     if len(re.findall(r"\b(?:ceo|chief executive officer)\b", text, re.I)) != 1:
         return None
@@ -135,12 +136,12 @@ def _listing(source, topic, text):
         text = first
     if match := re.fullmatch(rf"(?i:(?:the )?{_ROLE} of {re.escape(org)} is )({_NAME})\.?", text):
         name = match[1]
-        return name if org_title or title.split(" | ", 1)[0].strip() == name.casefold() else None
+        return name if org_title or title_name == name.casefold() else None
     match = _LISTING.fullmatch(text)
     if not match or (match[2] and match[2].strip().casefold() != org):
         return None
     name = match[1]
-    return name if org_title or title.split(" | ", 1)[0].strip() == name.casefold() else None
+    return name if org_title or title_name == name.casefold() else None
 
 
 def _news_development(text):
@@ -167,7 +168,12 @@ def _assess(source, topic, kind, now):
                 text = sentence
                 source = replace(source, excerpt=sentence)
                 break
-    if not listing and not relevant(topic, text):
+    matched = relevant(topic, text)
+    if not matched and kind == "news" and published and _news_development(text):
+        terms = set(_TOKEN.findall(topic)) - _STOP
+        in_excerpt = set(_TOKEN.findall(text.casefold()))
+        matched = bool(terms & in_excerpt) and relevant(topic, f"{source.title or ''} {text}")
+    if not listing and not matched:
         return None, "irrelevant"
     parsed = ((_CEO_QUERY.fullmatch(topic)[1], "ceo"), listing.casefold()) if listing else _claim(text)
     key, value = parsed or (None, None)

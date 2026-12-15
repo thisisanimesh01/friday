@@ -51,6 +51,7 @@ class WeatherReport:
     retrieval_timestamp: str
     source_url: str
     observation: str | None = None
+    details: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -82,8 +83,15 @@ class ExchangeRateReport:
         return asdict(self)
 
 
-def weather_endpoint(city: str) -> str:
+def weather_endpoint(city: str, detail: str = "current") -> str:
     lat, lon, tz = CITY_COORDINATES[city]
+    url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone={urllib.parse.quote(tz)}"
+    if detail == "forecast":
+        return url + "&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max&forecast_days=1"
+    if detail == "humidity":
+        return url + "&current=relative_humidity_2m"
+    if detail != "current":
+        raise ValueError("Unsupported weather detail.")
     return f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone={urllib.parse.quote(tz)}"
 
 
@@ -97,12 +105,12 @@ class RealTimeInfoEngine:
     def __init__(self, gateway: NetworkGateway | None = None) -> None:
         self.gateway = gateway or get_network_gateway()
 
-    def get_weather(self, city: str, dry_run: bool = False) -> WeatherReport:
+    def get_weather(self, city: str, dry_run: bool = False, detail: str = "current") -> WeatherReport:
         norm_city = " ".join(city.strip().casefold().split())
         if norm_city not in CITY_COORDINATES:
             raise ValueError(f"Couldn't resolve weather location {city!r}. Specify a supported city.")
         tz = CITY_COORDINATES[norm_city][2]
-        url = weather_endpoint(norm_city)
+        url = weather_endpoint(norm_city, detail)
         req = NetworkRequest(url=url, capability="weather", method="GET", dry_run=dry_run)
 
         now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -123,6 +131,13 @@ class RealTimeInfoEngine:
         resp = self.gateway.execute(req, authorization=auth)
 
         data = json.loads(resp.untrusted_data.content)
+        if detail != "current":
+            details = data.get("daily" if detail == "forecast" else "current")
+            units = data.get("daily_units" if detail == "forecast" else "current_units")
+            if not isinstance(details, dict) or not isinstance(units, dict) or data.get("timezone") != tz:
+                raise ValueError("Invalid weather response.")
+            return WeatherReport(city.title(), 0, 0, 0, "", tz, now_str, url,
+                                 details={"values": details, "units": units})
         current = data.get("current_weather")
         if not isinstance(current, dict) or not {"weathercode", "temperature", "windspeed"} <= current.keys():
             raise ValueError("The provider did not return current weather observations.")
