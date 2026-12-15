@@ -33,6 +33,7 @@ class ApprovedCredentialScope:
 
 
 DEFAULT_APPROVED_SCOPES: dict[str, ApprovedCredentialScope] = {
+    "tavily": ApprovedCredentialScope("tavily", "TAVILY_API_KEY", ("api.tavily.com",)),
     "github": ApprovedCredentialScope(
         service_name="github",
         env_var="GITHUB_TOKEN",

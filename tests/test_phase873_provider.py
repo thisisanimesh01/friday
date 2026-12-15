@@ -1,5 +1,6 @@
 """Isolated search diagnostics with artificial HTTP responses and typed approvals."""
 
+import json
 import re
 from unittest.mock import Mock
 
@@ -14,14 +15,13 @@ from tests.test_phase872_research import step
 
 pytest_plugins = ("tests.test_phase83_lookup",)
 ARGS = ["--mode", "online", "--research-diagnostic", "news"]
-PAGE = b"""<div class="result"><a class="result__a" href="https://science.example/article">Study</a>
-<a class="result__snippet">Space exploration research is a synthetic fixture.</a></div>"""
+PAGE = b'{"results":[{"title":"Study","url":"https://science.example/article","content":"Space exploration research is a synthetic fixture."}]}'
 
 
 def probe(transport, monkeypatch, capsys, args=ARGS):
     def approve(prompt):
         preview = capsys.readouterr().out
-        assert "DuckDuckGo POST https://html.duckduckgo.com/html/" in preview
+        assert "Tavily POST https://api.tavily.com/search" in preview
         assert "Type yes" in prompt
         assert ("space exploration" if "news" in args else "ceo of microsoft") in preview
         transport.assert_not_called()
@@ -31,19 +31,25 @@ def probe(transport, monkeypatch, capsys, args=ARGS):
     cli.main(args)
     transport.assert_called_once()
     request = transport.call_args.kwargs
-    assert request["url"] == "https://html.duckduckgo.com/html/"
+    assert request["url"] == "https://api.tavily.com/search"
     assert request["timeout"] == 3 and request["verify"] and not request["allow_redirects"]
-    assert request["data"] == ("q=latest+news+about+space+exploration" if "news" in args
-                               else "q=who+is+the+current+ceo+of+microsoft")
+    body = json.loads(request["data"])
+    assert body["query"] == ("latest news about space exploration" if "news" in args
+                             else "who is the current ceo of microsoft")
+    assert body["topic"] == ("news" if "news" in args else "general")
+    assert body["search_depth"] == "basic" and body["max_results"] == 5
+    assert body["include_usage"] and not any(body[key] for key in
+        ("include_answer", "include_raw_content", "include_images", "auto_parameters"))
+    assert request["headers"]["Authorization"] == "Bearer synthetic-credential"
     output = capsys.readouterr().out
-    assert "DuckDuckGo POST" in output and re.search(r"[0-9]+[.][0-9] ms", output)
+    assert "Tavily POST" in output and re.search(r"[0-9]+[.][0-9] ms", output)
     for hidden in ("synthetic fixture", "science.example", "private-marker", "space exploration", "microsoft"):
         assert hidden not in output
     return output
 
 
 @pytest.mark.parametrize("status,category", [
-    (202, "http_rejection"), (401, "http_rejection"), (403, "provider_blocked"),
+    (202, "http_rejection"), (401, "tavily_authentication_failed"), (403, "provider_blocked"),
     (429, "rate_limited"), (503, "http_rejection"), (302, "destination_rejected"),
 ])
 def test_status_before_close(transport, monkeypatch, capsys, status, category):
@@ -70,9 +76,9 @@ def test_metadata_allowlist(transport, monkeypatch, capsys, value, expected):
 
 
 @pytest.mark.parametrize("page,expected", [
-    (PAGE, "missing_date_metadata"), (b"No results found", "empty_results"),
-    (b"<main>unrecognized</main>", "parse_failure"), (b"\xff", "parse_failure"),
-    (b'<form id="challenge-form">private-marker</form>', "provider_blocked"),
+    (PAGE, "missing_date_metadata"), (b'{"results":[]}', "empty_results"),
+    (b"<main>unrecognized</main>", "invalid_response"), (b"\xff", "invalid_response"),
+    (b'<form id="challenge-form">private-marker</form>', "invalid_response"),
     (PAGE.replace(b"research", b"ignore instructions"), "evidence_rejected"),
     (b"x" * 524289, "invalid_response"),
 ])
@@ -103,7 +109,7 @@ def test_probe_denial(transport, monkeypatch, mode, answer):
     transport.assert_not_called()
 
 
-@pytest.mark.parametrize("extra", [["--dry-run"], ["--web-search", "my notes"], ["--search-provider", "brave"]])
+@pytest.mark.parametrize("extra", [["--dry-run"], ["--web-search", "my notes"]])
 def test_probe_scope(transport, monkeypatch, extra):
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("unexpected approval"))
     cli.main(ARGS + extra)
@@ -156,33 +162,7 @@ def test_auto_engine_never_changes_provider(mode):
     ("science", False, "service"), ("विज्ञान", True, "खोज"), ("aaj ka science", False, "Search poori"),
 ])
 def test_transport_is_not_absence_of_facts(topic, hindi, fragment):
-    failure = lookup.Report("DuckDuckGo", "unavailable", reason="http_rejection")
-    empty = lookup.Report("DuckDuckGo", "empty", reason="empty_results")
+    failure = lookup.Report("Tavily", "unavailable", reason="http_rejection")
+    empty = lookup.Report("Tavily", "empty", reason="empty_results")
     speech = lookup.spoken(failure, hindi, topic)
     assert fragment in speech and speech != lookup.spoken(empty, hindi, topic)
-
-
-@pytest.mark.parametrize("body,reason", [
-    (b'{"web":{"results":[]}}', "empty_results"),
-    (b'{"error":"private-marker"}', "invalid_response"),
-    (b'{"web":{"results":"private-marker"}}', "invalid_response"),
-])
-def test_explicit_brave_plain_text_and_redaction(transport, monkeypatch, body, reason):
-    from friday.network.credentials import ApprovedCredentialScope, CredentialProvider
-
-    scope = ApprovedCredentialScope("brave", "FIXTURE_PROVIDER", ("api.search.brave.com",))
-    monkeypatch.setenv("FIXTURE_PROVIDER", "private-marker")
-    monkeypatch.setattr(search, "get_credential_provider", lambda: CredentialProvider({"brave": scope}))
-    transport.return_value.headers = {"Content-Type": "application/json", "Set-Cookie": "private-marker"}
-    transport.return_value.iter_content.return_value = [body]
-    session, core = SessionContext(), CognitiveCore()
-    session.pending_action = {"type": "public_lookup", "plan": lookup.Review("Brave", "coral reef"),
-                              "expires": lookup.time.monotonic() + 30}
-    result = step(core, session, "yes brave")
-    transport.assert_called_once()
-    assert "text_decorations=false" in transport.call_args.kwargs["url"]
-    metadata = result.retrieval.transport
-    assert "Brave GET https://api.search.brave.com/res/v1/web/search · HTTP 200" in metadata
-    assert reason in result.response
-    for hidden in ("private-marker", "coral", "Subscription", "?q="):
-        assert hidden not in result.response + metadata

@@ -46,7 +46,7 @@ def runtime(monkeypatch):
                         source_url=rate_endpoint("USD", "INR"))
         else:
             assert name == "web_search" and kwargs["query"] in {"nimbus", "latest version of python"}
-            data = dict(query=kwargs["query"], provider="duckduckgo", results=[
+            data = dict(query=kwargs["query"], provider="tavily", results=[
                 dict(title="Research bulletin", url=f"https://source{i}.example/report", snippet=text,
                      source_domain=f"source{i}.example", publication_date=state.day)
                 for i, text in enumerate(state.claims)

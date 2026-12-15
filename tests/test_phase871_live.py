@@ -1,5 +1,6 @@
 """Held-out multilingual turns and single-request research with simulated I/O."""
 
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -10,12 +11,14 @@ from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.language_detection import Language
 from friday.macos.registry import default_registry
+from tests.test_phase83_lookup import tavily_fixture
 
 pytest_plugins = ('tests.test_phase83_lookup', 'tests.test_phase87_acceptance')
 
 NOW = datetime(2026, 4, 15, 12, tzinfo=timezone.utc)
 NEWS = "Find the latest news about lunar science"
 ROLE = "Who is the current CEO of Aster?"
+
 HTML = """<div class="result">
 <a class="result__a" href="/l/?uddg=https%3A%2F%2Fjournal.example%2Fflight-7">Flight report</a>
 <meta itemprop="datePublished" content="2026-04-14">
@@ -65,11 +68,11 @@ def test_explanation_guidance(rig, prompt, lang):
 
 
 def lookup(transport, page, prompt=NEWS):
-    transport.return_value.iter_content.return_value = [page.encode()]
+    transport.return_value.iter_content.return_value = [tavily_fixture(page)]
     core, session = CognitiveCore(clock=lambda: NOW), SessionContext()
     first = core.process_turn(prompt, session)
     session.pending_action = first.effects.set_pending
-    assert session.pending_action["type"] == "public_lookup" and "DuckDuckGo" in first.response
+    assert session.pending_action["type"] == "public_lookup" and "Tavily" in first.response
     transport.assert_not_called()
     result = core.process_turn("yes", session)
     assert transport.call_count == 1 and transport.call_args.kwargs["timeout"] == 3
@@ -83,7 +86,7 @@ def test_dated_news(transport):
     assert "lunar science team launched a probe" in result.response
     assert "https://journal.example/flight-7" in result.response
     assert "probe" not in result.effects.public_speech
-    assert transport.call_args.kwargs["data"] == "q=latest+news+about+lunar+science"
+    assert json.loads(transport.call_args.kwargs["data"])["query"] == "latest news about lunar science"
 
 
 def test_office_excerpt(transport):
@@ -94,7 +97,7 @@ def test_office_excerpt(transport):
 
 
 @pytest.mark.parametrize("page,reason", [
-    ("", "empty_results"), ("<p>Unknown layout</p>", "parse_failure"),
+    ("", "empty_results"),
     (HTML.replace("flight-7", ""), "evidence_rejected"),
     (HTML.replace("lunar science", "botany"), "irrelevant_evidence"),
     (HTML.replace("datePublished", "modified"), "missing_date_metadata"),
@@ -151,7 +154,7 @@ def test_cli_confirmation(transport, monkeypatch, capsys, flag):
     monkeypatch.setattr("builtins.input", lambda _: "no")
     assert cli.main([flag, "lunar science", "--yes"]) == 1
     text = capsys.readouterr().out
-    assert "lunar science" in text and ("Crossref" if flag == "--find-papers" else "DuckDuckGo") in text
+    assert "lunar science" in text and ("Crossref" if flag == "--find-papers" else "Tavily") in text
     transport.assert_not_called()
 
 
@@ -195,10 +198,10 @@ def test_typed_news_session(transport, monkeypatch, capsys):
     answers = iter([NEWS, "yes", "yes", "exit"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(app, "get_core", lambda: CognitiveCore(clock=lambda: NOW))
-    transport.return_value.iter_content.return_value = [HTML.encode()]
+    transport.return_value.iter_content.return_value = [tavily_fixture(HTML)]
     app.run_friday()
     text = capsys.readouterr().out
-    assert "DuckDuckGo" in text and "Article excerpt [1]" in text
+    assert "Tavily" in text and "Article excerpt [1]" in text
     assert transport.call_count == 1
 
 
@@ -251,7 +254,7 @@ def test_paper_lookup(monkeypatch, tmp_path, capsys):
 
 def test_cli_direct_news(transport, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _: "yes")
-    transport.return_value.iter_content.return_value = [HTML.replace("2026-04-14", datetime.now(timezone.utc).date().isoformat()).encode()]
+    transport.return_value.iter_content.return_value = [tavily_fixture(HTML.replace("2026-04-14", datetime.now(timezone.utc).date().isoformat()))]
     assert cli.main(["--news", "lunar science"]) == 0
     assert "journal.example/flight-7" in capsys.readouterr().out
-    assert transport.call_count == 1 and transport.call_args.kwargs["data"] == "q=latest+news+about+lunar+science"
+    assert transport.call_count == 1 and json.loads(transport.call_args.kwargs["data"])["query"] == "latest news about lunar science"
