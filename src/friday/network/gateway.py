@@ -94,6 +94,9 @@ class NetworkErrorCode(str, Enum):
     SIZE_EXCEEDED = "SIZE_EXCEEDED"
     SSL_ERROR = "SSL_ERROR"
     HTTP_ERROR = "HTTP_ERROR"
+    CONNECTION_ERROR = "CONNECTION_ERROR"
+    INVALID_RESPONSE = "INVALID_RESPONSE"
+    PROVIDER_BLOCKED = "PROVIDER_BLOCKED"
     PRIVACY_VIOLATION = "PRIVACY_VIOLATION"
 
 
@@ -559,7 +562,11 @@ class NetworkGateway:
                     mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                     if resp.status_code != 200 or mime not in expected:
                         resp.close()
-                        code = NetworkErrorCode.RATE_LIMITED if resp.status_code == 429 else NetworkErrorCode.HTTP_ERROR
+                        code = {
+                            200: NetworkErrorCode.INVALID_RESPONSE,
+                            403: NetworkErrorCode.PROVIDER_BLOCKED,
+                            429: NetworkErrorCode.RATE_LIMITED,
+                        }.get(resp.status_code, NetworkErrorCode.HTTP_ERROR)
                         raise NetworkError(code, "Unexpected provider response.")
                 chunks: list[bytes] = []
                 total_bytes = 0
@@ -615,7 +622,9 @@ class NetworkGateway:
                 if attempt < request.max_retries:
                     time.sleep(0.1 * (2**attempt))
                     continue
-                raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Network request failed: {exc}") from exc
+                code = (NetworkErrorCode.CONNECTION_ERROR if isinstance(exc, requests.ConnectionError)
+                        else NetworkErrorCode.HTTP_ERROR)
+                raise NetworkError(code, "Network request failed.") from exc
 
             finally:
                 session.close()

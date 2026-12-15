@@ -43,6 +43,10 @@ class Review:
     topic: str = field(repr=False)
     hindi: bool = False
 
+    @property
+    def confirmation(self):
+        return "yes brave" if self.provider == "Brave" else "yes"
+
 
 @dataclass(frozen=True)
 class Source:
@@ -58,6 +62,7 @@ class Source:
     limitation: str = ""
     comparison: tuple | None = field(default=None, repr=False)
     primary: bool = False
+    listed_name: str | None = None
     rate_pair: tuple[str, str, str] | None = None
 
 
@@ -153,7 +158,13 @@ def _collect(plan, registry, clock=None):
         return Report(plan.provider, "invalid")
     if not result.success:
         status = result.error if result.error in {"TIMEOUT", "CANCELLED", "RATE_LIMITED", "OFFLINE_MODE"} else "unavailable"
-        return Report(plan.provider, status.lower(), reason="parse_failure" if result.error == "INVALID_RESPONSE" else "")
+        reason = {
+            "DNS_ERROR": "connectivity_failure", "CONNECTION_ERROR": "connectivity_failure",
+            "SSL_ERROR": "tls_failure", "HTTP_ERROR": "http_rejection",
+            "INVALID_RESPONSE": "invalid_response", "SIZE_EXCEEDED": "invalid_response",
+            "PROVIDER_BLOCKED": "provider_blocked", "SSRF_BLOCKED": "destination_rejected",
+        }.get(result.error, "")
+        return Report(plan.provider, status.lower(), reason=reason)
     data = result.data
     now = clock().astimezone(timezone.utc) if clock else datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
@@ -189,10 +200,13 @@ def _collect(plan, registry, clock=None):
             return Report(plan.provider, "stale", stamp, assessment=State.STALE)
         if data["base_currency"] != base or data["target_currency"] != target or data["source_url"] != rate_endpoint(base, target):
             raise ValueError
-        claim = f"1 {base} = {rate} {target}"
+        factor = data.get("decimal_rate") or str(rate)
+        if not re.fullmatch(r"[0-9]{1,24}(?:[.][0-9]{1,18})?", factor) or float(factor) != rate:
+            raise ValueError
+        claim = f"1 {base} = {factor} {target}"
         source = Source(data["source_url"], f"{claim} ({data['date']})", publisher=plan.provider,
                         effective=data["date"], claim=claim, assessment=State.SUPPORTED,
-                        limitation="Dated reference rate only.", rate_pair=(base, target, str(rate)))
+                        limitation="Dated reference rate only.", rate_pair=(base, target, factor))
     else:
         if plan.provider == "Crossref":
             # Bibliographic results only. Never fetch the DOI or infer a paper's findings.
@@ -224,7 +238,7 @@ def _collect(plan, registry, clock=None):
         reason = ""
         if not items:
             warning = data.get("warning")
-            reason = ("parse_failure" if warning == "parse_failure" else
+            reason = (warning if warning in ("parse_failure", "provider_blocked") else
                       "provider_unavailable" if warning else "empty_results")
         elif not sources:
             if valid and not any(relevant(plan.topic, s.excerpt) for s in valid):
@@ -306,6 +320,10 @@ def spoken(report, hindi, topic):
         return ("This is a dated reference rate, not a live quote.",
                 "यह तय तारीख की संदर्भ दर है, लाइव भाव नहीं।",
                 "Yeh dated reference rate hai, live quote nahi.")[language]
+    if report.assessment == State.PARTIAL and any(s.listed_name and not s.published for s in report.sources):
+        return ("An undated leadership listing is shown in Terminal. I can’t confirm it’s current.",
+                "सूची की तारीख नहीं मिली। ताज़ा स्थिति की पुष्टि नहीं हुई।",
+                "Listing ki date nahi mili. Current status confirm nahi hua.")[language]
     if report.assessment in _MESSAGES:
         return _MESSAGES[report.assessment][language]
     if hindi:
@@ -323,18 +341,40 @@ def diagnostic(report):
     }.get(report.status, "")
 
 
+def alternative(plan, report):
+    """Offer a fresh review only for a configured, separately scoped web search."""
+    if plan.provider != "DuckDuckGo" or report.sources or diagnostic(report) not in {
+        "provider_unavailable", "timeout", "rate_limited", "http_rejection", "invalid_response",
+        "provider_blocked", "empty_results", "parse_failure", "irrelevant_evidence",
+    }:
+        return None
+    from friday.network.search import BraveSearchProvider, get_credential_provider
+
+    if get_credential_provider().configured_for("brave", BraveSearchProvider.DOMAIN):
+        return Review("Brave", plan.topic, plan.hindi)
+    return None
+
+
 def _summary(report, topic):
     # Only quote complete checked excerpts. Keep all provider prose out of speech.
     news = category(topic) == "news"
     if report.assessment != State.CONTRADICTORY:
-        for i, source in enumerate(report.sources, 1):
+        indexed = list(enumerate(report.sources, 1))
+        if news:
+            indexed.sort(key=lambda pair: pair[1].published or "", reverse=True)
+        for i, source in indexed:
+            if source.listed_name and source.limitation == "undated leadership listing":
+                return (f"{urlsplit(source.url).hostname} lists {source.listed_name} as CEO ["
+                        f"{i}]. Undated listing. Current status is not independently verified.")
             if (not source.title or not source.published or source.assessment == State.STALE
                     or report.provider == "Crossref"):
                 continue
-            if source.claim and source.assessment in {State.SUPPORTED, State.PARTIAL}:
+            if source.claim and source.assessment in {State.SUPPORTED, State.PARTIAL} and len(source.excerpt) <= 160:
                 return f"Reported [{i}] ({source.published}) · {source.excerpt}"
             if news and source.limitation == "dated article excerpt only":
-                return f"Article excerpt [{i}] ({source.published}) · {source.excerpt}"
+                if len(source.excerpt) <= 160:
+                    return f"Article excerpt [{i}] ({source.published}) · {source.excerpt}"
+                return f"Dated article [{i}] ({source.published}) · {source.title}"
     if report.provider == "Crossref" and report.sources:
         return "Matching publication metadata only. Paper contents were not reviewed."
     if news:
@@ -348,6 +388,8 @@ def render(report, hindi, topic=""):
         lines.insert(0, summary)
     if reason := diagnostic(report):
         lines.append(f"Lookup · {reason}")
+        if reason == "connectivity_failure":
+            lines.append("provider_unavailable · Could not connect to the provider.")
     if not report.sources:
         return "\n".join(lines)
     lines.append(f"{report.provider} · {'प्राप्त' if hindi else 'Retrieved'} {report.retrieved}")
@@ -356,6 +398,9 @@ def render(report, hindi, topic=""):
                       "Some sources overlap. They do not establish independent agreement."))
     if report.excluded:
         lines.append(f"{'हटाए गए परिणाम' if hindi else 'Excluded or repeated results'} · {report.excluded}")
+    compact = any(s.title and len(s.excerpt) > 160 for s in report.sources)
+    if compact:
+        lines.append("Type show excerpts for the available source text.")
     for index, source in enumerate(report.sources, 1):
         if source.title:
             lines.append(f"[{index}] {source.title}")
@@ -363,5 +408,7 @@ def render(report, hindi, topic=""):
                 lines.append(f"{'प्रकाशक' if hindi else 'Publisher as listed'} · {source.publisher}")
             lines.append(f"{'प्रकाशित' if hindi else 'Published'} · {source.published or ('अज्ञात' if hindi else 'unknown')}")
             lines.append(source.limitation)
-        lines.extend([source.excerpt, source.url])
+        if not compact or len(source.excerpt) <= 160:
+            lines.append(source.excerpt)
+        lines.append(source.url)
     return "\n".join(lines)

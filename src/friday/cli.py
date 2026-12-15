@@ -1012,7 +1012,7 @@ def _public_lookup(args):
     from dataclasses import replace
 
     from friday.macos.registry import default_registry
-    from friday.network.lookup import available, render, retrieve, review
+    from friday.network.lookup import alternative, available, render, retrieve, review
     from friday.runtime_mode import get_mode
 
     topics = [prefix + value.strip() for prefix, value in (
@@ -1030,24 +1030,28 @@ def _public_lookup(args):
             print("This request requires a different provider.")
             return 1
         plan = replace(plan, provider="Brave")
-    print(f"Send “{plan.topic}” to {plan.provider} once?")
-    if args.dry_run:
-        print("[DRY-RUN] Nothing was sent.")
-        return 0
-    if not available(get_mode()):
-        print("Lookup unavailable in this mode or connection.")
-        return 1
-    expires = time.monotonic() + 30
-    try:
-        approved = input("Type yes within 30 seconds to approve: ").strip().casefold() == "yes"
-    except (EOFError, KeyboardInterrupt):
-        approved = False
-    if not approved or time.monotonic() >= expires or not available(get_mode()):
-        print("Lookup cancelled or expired.")
-        return 1
-    report = retrieve(plan, default_registry)
-    print(render(report, False, plan.topic))
-    return 0 if report.sources else 1
+    while plan:
+        print(f"Send “{plan.topic}” to {plan.provider} once?")
+        if args.dry_run:
+            print("[DRY-RUN] Nothing was sent.")
+            return 0
+        if not available(get_mode()):
+            print("Lookup unavailable in this mode or connection.")
+            return 1
+        expires = time.monotonic() + 30
+        try:
+            answer = input(f"Type {plan.confirmation} within 30 seconds to approve: ").strip().casefold()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer != plan.confirmation or time.monotonic() >= expires or not available(get_mode()):
+            print("Lookup cancelled or expired.")
+            return 1
+        report = retrieve(plan, default_registry)
+        print(render(report, False, plan.topic))
+        if report.sources:
+            return 0
+        plan = alternative(plan, report)
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:

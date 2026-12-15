@@ -93,6 +93,11 @@ class CredentialProvider:
             pass
         return None
 
+    def configured_for(self, service: str, domain: str) -> bool:
+        """Check the existing environment scope without loading a credential into a request."""
+        scope = self._scopes.get(service)
+        return bool(scope and domain in scope.allowed_domains and self.has_credential(service))
+
     def has_credential(self, service: str, use_keychain: bool = False) -> bool:
         """Check whether a credential is available without revealing its value."""
         scope = self._scopes.get(service)

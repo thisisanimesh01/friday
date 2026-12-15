@@ -131,13 +131,17 @@ class DuckDuckGoSearchProvider(SearchProvider):
         resp = gw.execute(req, authorization=auth)
 
         page = resp.untrusted_data.content
-        results = self.parse_html_results(page, limit=limit)
+        results = []
         warning = None
         if "\ufffd" in page:
             results = []
             warning = "parse_failure"
-        elif not results and page.strip() and not re.search(r"no-results|no results found", page, re.I):
-            warning = "parse_failure"
+        elif re.search(r'anomaly-modal|challenge-form|id=["\']captcha|<title>access denied', page, re.I):
+            warning = "provider_blocked"
+        else:
+            results = self.parse_html_results(page, limit=limit)
+            if not results and page.strip() and not re.search(r"no-results|no results found", page, re.I):
+                warning = "parse_failure"
         return SearchResponse(
             query=q_clean,
             provider=self.name,

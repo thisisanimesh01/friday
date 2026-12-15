@@ -100,17 +100,60 @@ def _canonical(url):
     return parsed.hostname.removeprefix("www."), parsed.path.rstrip("/")
 
 
+_CEO_QUERY = re.compile(r"(?:who is |who's )?(?:the )?(?:current )?(?:ceo|chief executive(?: officer)?) of ([a-z][a-z0-9 -]{1,50})")
+_NAME = r"[A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+){1,3}"
+_ROLE = r"(?i:(?:current )?(?:(?:chairman|chairwoman|chair|president) (?:and|&) )?(?:CEO|chief executive officer))"
+_LISTING = re.compile(rf"({_NAME})(?: is (?:the )?|[,.: –—|-]+){_ROLE}(?: of |, | at )?([a-zA-Z0-9 -]*)\.?")
+_LEADERSHIP = re.compile(r"(?:^|[/_-])(?:exec|executives?|leadership|leaders|management|team|ceo)(?:[/_.-]|$)")
+
+
+def _listing(source, topic, text):
+    """An organization-matched listing is attribution, never proof of currency."""
+    request = _CEO_QUERY.fullmatch(topic)
+    if not request or source.origin:
+        return None
+    org = request[1].strip()
+    host, path = _canonical(source.url)
+    labels = host.split(".")
+    if len(labels) == 3 and labels[0] in {"news", "about", "corporate", "investor", "investors"}:
+        labels = labels[1:]
+    if (len(labels) != 2 or labels[0] != org.replace(" ", "") or labels[1] not in {"com", "org", "net", "example"}
+            or not _LEADERSHIP.search(path.lower()) or source.publisher and source.publisher.casefold() != org):
+        return None
+    title = source.title.casefold()
+    if not re.search(rf"(?<!\w){re.escape(org)}(?!\w)", title) or not re.search(
+        r"\b(?:leadership|executives?|management|leaders|team|ceo)\b", title
+    ):
+        return None
+    if re.search(r"\b(?:former|acting|interim|retired|past|previous|archive|departing|alleged|not|rumor|ex|vacant|unknown|unconfirmed|no longer|designate|will|expected|next|was|could|might|resigned|stepped down)\b",
+                 f"{title} {text} {path}", re.I):
+        return None
+    # Only a complete leading assertion or a single role card, never an isolated name.
+    if len(re.findall(r"\b(?:ceo|chief executive officer)\b", text, re.I)) != 1:
+        return None
+    first = re.split(r"\. (?=[A-Z])", text, maxsplit=1)[0]
+    if re.search(r"\b(?:ceo|chief executive officer)\b", first, re.I):
+        text = first
+    if match := re.fullmatch(rf"(?i:(?:the )?{_ROLE} of {re.escape(org)} is )({_NAME})\.?", text):
+        return match[1]
+    match = _LISTING.fullmatch(text)
+    if not match or (match[2] and match[2].strip().casefold() != org):
+        return None
+    return match[1]
+
+
 def _assess(source, topic, kind, now):
     published = _stamp(source.published, now) if source.published else None
     text = source.excerpt
-    if not relevant(topic, text):
-        return None
     period = None
     if match := re.fullmatch(rf"(.+?) as of ({_DATE})\.?", text, re.I):
         text, period = match.groups()
         if date.fromisoformat(period) > now.date():
             return None
-    parsed = _claim(text)
+    listing = _listing(source, topic, text) if kind == "office" else None
+    if not listing and not relevant(topic, text):
+        return None
+    parsed = ((_CEO_QUERY.fullmatch(topic)[1], "ceo"), listing.casefold()) if listing else _claim(text)
     key, value = parsed or (None, None)
     day = published.date() if isinstance(published, datetime) else published
     if day and day > now.date():
@@ -145,6 +188,8 @@ def _assess(source, topic, kind, now):
         )
     if stale:
         state, reason = State.STALE, "outside review window"
+    elif listing and not published:
+        state, reason = State.PARTIAL, "undated leadership listing"
     elif (not published and window) or (kind == "market" and not isinstance(published, datetime)):
         state, reason = State.UNVERIFIED, "freshness unknown"
     elif (kind == "news" and not parsed and text.endswith((".", "।")) and not text.endswith("...")
@@ -160,7 +205,7 @@ def _assess(source, topic, kind, now):
         state, reason = State.PARTIAL, "attributed claim only"
     else:
         state, reason = State.UNVERIFIED, "limited context"
-    return replace(source, effective=period, claim=text if key else None, assessment=state,
+    return replace(source, effective=period, claim=text if key else None, assessment=state, listed_name=listing,
                    limitation=reason, comparison=(key, value) if key else None, primary=primary)
 
 
@@ -207,7 +252,10 @@ def assess(sources, topic, now):
     hidden = set()
     for (_, a), (j, b) in combinations(enumerate(items), 2):
         if a.comparison and b.comparison and a.comparison[0] == b.comparison[0]:
-            if _period(a) and _period(a) == _period(b) and a.comparison[1] != b.comparison[1]:
+            same_period = _period(a) and _period(a) == _period(b)
+            competing_office = (kind == "office" and State.STALE not in {a.assessment, b.assessment}
+                                and (not a.published or not b.published))
+            if (same_period or competing_office) and a.comparison[1] != b.comparison[1]:
                 conflict = True
         if _related(a, b):
             duplicates.add(j)

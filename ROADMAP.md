@@ -1047,6 +1047,13 @@ Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
 
 **Phase 8 personal acceptance: PENDING.**
 
+### Phase 8.7.2 — Research reliability and context
+
+Issue #288 improves qualified leadership answers, lookup failure
+diagnostics, alternative-provider review and dated currency follow-ups.
+The [typed retest](docs/phase8_acceptance.md) is pending. Phase 8 remains
+at 7/7 implementation milestones. Personal acceptance is still pending.
+
 ### Phase 8.7.1 — Live integration and research corrections
 
 Issue #286 addresses major corrections from partial supervised testing.

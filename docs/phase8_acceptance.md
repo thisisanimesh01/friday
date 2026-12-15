@@ -11,6 +11,46 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## 8.7.2 supervised typed retest
+
+Use the existing authorized configuration. Start a fresh session.
+
+```sh
+cd ~/Desktop/project/friday && .venv/bin/python main.py --mode online --no-memory
+```
+
+1. Ask `Who is the current CEO of Microsoft?` Check the DuckDuckGo query
+   preview and type `yes` within 30 seconds only if correct. Check the name
+   and role against the organization's own leadership page independently.
+   A matching undated listing may give an attributed name with a warning.
+   Retrieval time is never the publication date. Conflicts require caution.
+   Try `Show excerpts` for local detail without another search.
+2. Ask `Find the latest news about space exploration`. Review and approve
+   once. Expect a dated excerpt or article title with the matching source
+   number, or a clear limitation. Check that a general homepage is not used
+   as a recent development. If offered Brave, type `cancel` for this test.
+   A repeat of `yes` cannot authorize it. Only a separate `yes brave` within
+   30 seconds authorizes the previewed query. No new keys or plans needed.
+3. Ask `Exchange rate from USD to INR`. Review Frankfurter and type `yes`
+   if correct. Note the actual rate and effective date. If unavailable,
+   expect no invented calculation. Otherwise do steps 4–5 within 60 seconds.
+4. Type `Convert 250 dollars using that rate. C`. Check 250 times the
+   displayed rate. A rate of 92.19 would give 23047.50 INR. The result is
+   a dated reference calculation, not a transaction quote.
+5. Type `Convert 25 euros using that rate`. Expect a clarification about
+   the known USD/INR pair. Ask `यह जानकारी कब की है?` and `Iska source kya hai?`.
+   Check the original effective date, separate retrieval time and Frankfurter
+   URL. No new lookup should occur. After the original minute expires, try
+   the conversion again and expect a request for a fresh reference.
+
+If a lookup fails, report the test number and category only. Connection
+or DNS failures use `connectivity_failure`, TLS errors use `tls_failure`,
+unexpected HTTP status uses `http_rejection`, access denial or recognized
+challenge pages use `provider_blocked`, and unexpected response type or
+size uses `invalid_response`. A block category does not establish why the
+provider denied access. Other categories are described below. Stop if
+anything is sent without approval. Do not share credentials or raw output.
+
 ## 8.7.1 targeted retest — type first
 
 Start here before using voice. Launch a fresh text session.
