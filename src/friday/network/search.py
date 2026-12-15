@@ -7,6 +7,7 @@ import re
 import urllib.parse
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
+from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -39,6 +40,7 @@ class SearchResponse:
     latency_ms: float
     dry_run: bool = False
     warning: str | None = None
+    received: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +51,7 @@ class SearchResponse:
             "latency_ms": self.latency_ms,
             "dry_run": self.dry_run,
             "warning": self.warning,
+            "received": self.received,
         }
 
 
@@ -185,6 +188,20 @@ def _retired_search(provider, query, dry_run):
     return SearchResponse(query, provider, [], 0, 0, dry_run=True)
 
 
+def _tavily_date(value):
+    """Normalize Tavily's documented GMT timestamps, retaining invalid dates for rejection."""
+    if not isinstance(value, str):
+        return None
+    if re.fullmatch(r"[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT", value):
+        try:
+            stamp = parsedate_to_datetime(value)
+            if format_datetime(stamp, usegmt=True) == value:
+                return stamp.isoformat()
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return value
+
+
 class TavilySearchProvider(SearchProvider):
     name = "tavily"
 
@@ -212,16 +229,23 @@ class TavilySearchProvider(SearchProvider):
                 raise ValueError
             results = []
             for rank, item in enumerate(items, 1):
-                title, url, excerpt = (item[key] for key in ("title", "url", "content"))
-                if not all(isinstance(value, str) and key not in value for value in (title, url, excerpt)):
-                    raise ValueError
+                if not isinstance(item, dict):
+                    continue
+                title, url, excerpt = (item.get(key) for key in ("title", "url", "content"))
                 published = item.get("published_date")
-                results.append(SearchResult(title.strip(), url, excerpt.strip()[:1024],
-                                            urllib.parse.urlsplit(url).hostname or "",
-                                            published if isinstance(published, str) and key not in published else None, rank))
+                if any(isinstance(value, str) and key in value for value in (title, url, excerpt, published)):
+                    raise ValueError
+                if not all(isinstance(value, str) for value in (title, url, excerpt)):
+                    continue
+                try:
+                    host = urllib.parse.urlsplit(url).hostname or ""
+                except ValueError:
+                    continue
+                results.append(SearchResult(title, url, excerpt, host,
+                                            _tavily_date(published), rank))
         except (AttributeError, KeyError, TypeError, ValueError):
             raise NetworkError(NetworkErrorCode.INVALID_RESPONSE, "Invalid Tavily result structure.") from None
-        return SearchResponse(query, self.name, results, len(results), response.latency_ms)
+        return SearchResponse(query, self.name, results, len(results), response.latency_ms, received=len(items))
 
 
 class WebSearchEngine:

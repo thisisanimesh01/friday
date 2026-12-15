@@ -1379,6 +1379,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         outcome = get_core().process_turn(
             user_input, session, mic_active=mic_active, voice_active=voice_active,
             dry_run=dry_run,
+            user_initiated=True,
             **({"conversation_test": True} if conversation_test else {}),
         )
 

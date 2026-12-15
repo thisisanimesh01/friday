@@ -163,6 +163,7 @@ class CognitiveCore:
         voice_active: bool = False,
         dry_run: bool = False,
         conversation_test: bool = False,
+        user_initiated: bool = False,
     ) -> TurnOutcome:
         """Decide exactly one authoritative action for ``user_input``."""
         started = time.perf_counter()
@@ -196,7 +197,19 @@ class CognitiveCore:
                 timing_ms=round((time.perf_counter() - started) * 1000, 2),
             )
 
-        def offer_lookup(topic, assessment, fallback=None):
+        def perform_lookup(plan, *, automatic=False):
+            from friday.network.lookup import render, retrieve, spoken
+
+            report = retrieve(plan, _app.default_registry, clock=self._clock)
+            message = render(report, plan.hindi, plan.topic)
+            effects.public_speech = spoken(report, plan.hindi, plan.topic, direct=automatic)
+            state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
+            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment,
+                reference=FactualReference.from_report(session.mode, report)))
+            outcome.retrieval = report
+            return outcome
+
+        def offer_lookup(topic, assessment, fallback=None, *, explicit=False):
             from friday import runtime_mode
             from friday.network.lookup import available, review, search_destination
 
@@ -221,6 +234,11 @@ class CognitiveCore:
             if plan is None:
                 message = "कृपया केवल सार्वजनिक विषय और स्पष्ट तारीख दें।" if hindi else "Please specify a public topic without personal details or ambiguous dates."
                 return respond(message, verification=assessment)
+            from friday.network.lookup import automatic_allowed
+
+            if (explicit and user_initiated and session.input_source in {"text", "voice"}
+                    and automatic_allowed(plan, strip_friday_address(user_input))):
+                return perform_lookup(plan, automatic=True)
             effects.set_pending = {"type": "public_lookup", "plan": plan, "expires": time.monotonic() + 30}
             notice = "खोज के लिए टर्मिनल में yes लिखें।" if hindi else "Type yes in Terminal to approve this lookup."
             effects.public_speech = notice
@@ -370,7 +388,7 @@ class CognitiveCore:
             return respond("No lookup is pending. Nothing was sent.", verification=session.previous_verification)
 
         if pending and pending["type"] == "public_lookup":
-            from friday.network.lookup import available, render, retrieve, spoken
+            from friday.network.lookup import available
 
             effects.clear_pending = effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
@@ -383,14 +401,7 @@ class CognitiveCore:
             if (dry_run or session.input_source != "text" or lower_input != confirmation
                     or time.monotonic() >= pending["expires"] or not available(session.mode)):
                 return respond("खोज रद्द हुई।" if plan.hindi else "Lookup cancelled or expired.", verification=missing)
-            report = retrieve(plan, _app.default_registry, clock=self._clock)
-            message = render(report, plan.hindi, plan.topic)
-            effects.public_speech = spoken(report, plan.hindi, plan.topic)
-            state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
-            outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment,
-                reference=FactualReference.from_report(session.mode, report)))
-            outcome.retrieval = report
-            return outcome
+            return perform_lookup(plan)
 
         # Deterministic voice-mode commands.
         if lower_input in ("voice mode", "enable voice", "turn on voice", "voice on"):
@@ -597,7 +608,7 @@ class CognitiveCore:
 
         topic = public_request(strip_friday_address(user_input))
         if topic is not None:
-            return offer_lookup(topic, Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE))
+            return offer_lookup(topic, Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE), explicit=True)
 
         if context_query:
             result = dispatch_context_query(
