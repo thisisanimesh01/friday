@@ -34,6 +34,8 @@ _PRIMARY_RELEASE = {
 def category(topic):
     if re.search(r"\b(price|market|stock|share)\b|कीमत", topic):
         return "market"
+    if "news" in topic.split() or "headlines" in topic.split():
+        return "news"
     if re.search(rf"\b(?:{_ROLES})\b|राष्ट्रपति|प्रधानमंत्री|सीईओ", topic):
         return "office"
     if re.search(r"\b(version|release)\b|संस्करण", topic):
@@ -63,6 +65,7 @@ def _claim(text):
     text = text.casefold().strip().removesuffix(".")
     if re.search(r"\b(?:unknown|vacant|not|former|interim|acting|unconfirmed|reportedly|alleged|pending)\b", text):
         return None
+    text = re.sub(r"\b(?:current )?chief executive officer\b|\bcurrent ceo\b", "ceo", text)
     if m := re.fullmatch(rf"(?:the )?({_ROLES}) of ({_SUBJECT}) is ([a-z-]+(?: [a-z-]+){{0,3}})", text):
         return (m[2], m[1]), m[3]
     if m := re.fullmatch(rf"([a-z-]+(?: [a-z-]+){{0,3}}) is (?:the )?({_ROLES}) of ({_SUBJECT})", text):
@@ -81,12 +84,14 @@ def _claim(text):
     return None
 
 
-def _relevant(topic, excerpt):
+def relevant(topic, excerpt):
     terms = set(_TOKEN.findall(topic)) - _STOP
     tokens = set(_TOKEN.findall(excerpt.casefold()))
     if not terms or not terms <= tokens:
         return False
     role = re.search(rf"\b({_ROLES})\b", topic)
+    if role and role[1] in {"ceo", "chief executive"}:
+        return bool(re.search(r"\b(?:ceo|chief executive)\b", excerpt, re.I))
     return not role or role[1] in excerpt.casefold()
 
 
@@ -98,7 +103,7 @@ def _canonical(url):
 def _assess(source, topic, kind, now):
     published = _stamp(source.published, now) if source.published else None
     text = source.excerpt
-    if not _relevant(topic, text):
+    if not relevant(topic, text):
         return None
     period = None
     if match := re.fullmatch(rf"(.+?) as of ({_DATE})\.?", text, re.I):
@@ -122,6 +127,11 @@ def _assess(source, topic, kind, now):
         if period and now.date() - date.fromisoformat(period) > window:
             stale = True
     host, path = _canonical(source.url)
+    if kind == "news" and (
+        path.lower() in {"", "/index.html", "/home", "/news", "/latest", "/headlines"}
+        or path.lower().startswith(("/category/", "/topics/", "/tag/", "/search/"))
+    ):
+        return None
     primary = False
     if kind == "release" and key and key[1] == "version" and key[0] in _PRIMARY_RELEASE:
         domain, prefix, publishers = _PRIMARY_RELEASE[key[0]]
@@ -137,6 +147,13 @@ def _assess(source, topic, kind, now):
         state, reason = State.STALE, "outside review window"
     elif (not published and window) or (kind == "market" and not isinstance(published, datetime)):
         state, reason = State.UNVERIFIED, "freshness unknown"
+    elif (kind == "news" and not parsed and text.endswith((".", "।")) and not text.endswith("...")
+          and len(text.split()) >= 5 and not re.search(
+              r"latest news|breaking news|subscribe|sign up|read more|coverage of|headlines", text, re.I
+          ) and re.search(r"\b(?:launched|landed|discovered|reported|released|announced|published|"
+                          r"completed|confirmed|detected|opened|began|approved|reached|found|returned|"
+                          r"tested|sent|arrived|revealed|deployed|unveiled|won|lost)\b", text, re.I)):
+        state, reason = State.UNVERIFIED, "dated article excerpt only"
     elif primary:
         state, reason = State.SUPPORTED, "dated project release excerpt"
     elif key:

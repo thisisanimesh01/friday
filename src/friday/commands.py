@@ -13,7 +13,6 @@ from friday.browser_manager import (
 from friday.contacts import get_chat_id
 from friday.logger import get_logger
 from friday.maps import get_distance, get_location
-from friday.news import get_news
 from friday.reminder import send_telegram_to, set_reminder
 from friday.sandbox.file_manager import (
     create_file,
@@ -27,7 +26,6 @@ from friday.sandbox.file_manager import (
 from friday.security.action_guard import is_dangerous
 from friday.security.permission_manager import get_browser_for_url
 from friday.time_date import get_date, get_day, get_time
-from friday.weather import get_weather
 
 logger = get_logger("Browser")
 from friday.llm_router import route_command
@@ -168,8 +166,13 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
             return f"[DRY-RUN] Simulated execution of '{intent}' with args {args}"
         return None
 
+    if intent in {"get_weather", "get_news"}:
+        if not external_network_available():
+            return "This lookup is unavailable in offline mode or the current network state."
+        return "Please specify a public topic with ‘latest news about’ or a city with ‘weather in’ for typed review."
+
     if intent in {
-        "get_weather", "get_news", "get_location", "get_distance", "play_youtube",
+        "get_location", "get_distance", "play_youtube",
         "play_spotify", "open_website", "send_telegram",
     }:
         if not external_network_available():
@@ -326,19 +329,8 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
     elif intent == "get_day":
         return get_day()
 
-    elif intent == "get_news":
-        query = args.get("query", "latest")
-        if not query:
-            query = "latest"
-        news = get_news(query)
-        return f"Here’s what’s happening right now\n{news}"
-
     elif intent == "get_location":
         return get_location()
-
-    elif intent == "get_weather":
-        location = args.get("location")
-        return get_weather(location if location else command)
 
     elif intent == "get_distance":
         from_loc = args.get("from_loc")

@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from friday import runtime_mode
 from friday.cognition.verification import EvidenceState as State
 from friday.macos.redaction import SensitiveDataRedactor
-from friday.network.assessment import assess
+from friday.network.assessment import assess, category, relevant
 from friday.network.gateway import lookup_deadline
 from friday.network.realtime import CITY_COORDINATES, rate_endpoint, weather_endpoint
 from friday.security.privacy_guard import references_protected_location
@@ -71,6 +71,7 @@ class Report:
     assessment: State = State.UNAVAILABLE
     duplicates: int = 0
     excluded: int = 0
+    reason: str = ""
 
 
 def available(mode):
@@ -87,6 +88,9 @@ def review(query, hindi):
         return None
     if references_protected_location(query) or _REDACTOR.redact_text(query).total_entities_redacted:
         return None
+    if query.startswith("papers on "):
+        subject = query.removeprefix("papers on ").strip()
+        return Review("Crossref", subject, hindi) if len(subject) >= 2 and any(c.isalpha() for c in subject) else None
     if pair := _PAIR.fullmatch(query):
         if set(pair.groups()) <= _CODES and pair[1] != pair[2]:
             return Review("Frankfurter", f"{pair[1]} to {pair[2]}", hindi)
@@ -141,13 +145,15 @@ def _collect(plan, registry, clock=None):
     elif plan.provider == "Frankfurter":
         base, target = plan.topic.upper().split(" TO ")
         result = registry.execute("get_exchange_rate", base=base, target=target, confirmed=True)
-    elif plan.provider == "DuckDuckGo":
-        result = registry.execute("web_search", query=plan.topic, limit=3, provider="duckduckgo", confirmed=True)
+    elif plan.provider == "Crossref":
+        result = registry.execute("find_papers", query=plan.topic, limit=3, confirmed=True)
+    elif plan.provider in {"DuckDuckGo", "Brave"}:
+        result = registry.execute("web_search", query=plan.topic, limit=3, provider=plan.provider.lower(), confirmed=True)
     else:
         return Report(plan.provider, "invalid")
     if not result.success:
         status = result.error if result.error in {"TIMEOUT", "CANCELLED", "RATE_LIMITED", "OFFLINE_MODE"} else "unavailable"
-        return Report(plan.provider, status.lower())
+        return Report(plan.provider, status.lower(), reason="parse_failure" if result.error == "INVALID_RESPONSE" else "")
     data = result.data
     now = clock().astimezone(timezone.utc) if clock else datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
@@ -188,7 +194,21 @@ def _collect(plan, registry, clock=None):
                         effective=data["date"], claim=claim, assessment=State.SUPPORTED,
                         limitation="Dated reference rate only.", rate_pair=(base, target, str(rate)))
     else:
-        if data["provider"] != "duckduckgo" or data.get("dry_run") or data["query"] != plan.topic:
+        if plan.provider == "Crossref":
+            # Bibliographic results only. Never fetch the DOI or infer a paper's findings.
+            items = []
+            for paper in data["papers"][:3]:
+                url = paper["doi_or_url"]
+                if re.fullmatch(r"https://doi[.]org/10[.][0-9]{4,9}/[A-Za-z0-9._/-]+", url):
+                    published = paper["published_date"]
+                    if published and re.fullmatch(r"[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}", published):
+                        published = date(*map(int, published.split("-"))).isoformat()
+                    elif published and re.fullmatch(r"[0-9]{4}(?:-[0-9]{1,2})?", published):
+                        published = None
+                    items.append(dict(title=paper["title"], snippet=paper["title"], url=url,
+                                      source_domain="doi.org", publication_date=published))
+            data = {"provider": "crossref", "query": data["query"], "results": items}
+        if data["provider"] != plan.provider.lower() or data.get("dry_run") or data["query"] != plan.topic:
             raise ValueError
         items = data["results"][:3]
         sources = []
@@ -199,7 +219,25 @@ def _collect(plan, registry, clock=None):
                 continue
             if source:
                 sources.append(source)
-        sources, state, duplicates = assess(sources, plan.topic, now)
+        valid = sources
+        sources, state, duplicates = assess(valid, plan.topic, now)
+        reason = ""
+        if not items:
+            warning = data.get("warning")
+            reason = ("parse_failure" if warning == "parse_failure" else
+                      "provider_unavailable" if warning else "empty_results")
+        elif not sources:
+            if valid and not any(relevant(plan.topic, s.excerpt) for s in valid):
+                reason = "irrelevant_evidence"
+            else:
+                reason = "evidence_rejected"
+        elif state == State.UNVERIFIED and not any(s.limitation == "dated article excerpt only" for s in sources):
+            reason = ("missing_date_metadata" if all(not s.published for s in sources)
+                      else "insufficient_evidence")
+        elif state == State.STALE:
+            reason = "stale_evidence"
+        elif state == State.CONTRADICTORY:
+            reason = "conflicting_evidence"
         excluded = len(items) - len(sources)
         status = "empty" if not sources else "partial" if excluded else "ok"
         if excluded and state == State.SUPPORTED:
@@ -207,7 +245,7 @@ def _collect(plan, registry, clock=None):
         if state == State.STALE:
             status = "stale"
         return Report(plan.provider, status, stamp, sources, assessment=state,
-                      duplicates=duplicates, excluded=excluded)
+                      duplicates=duplicates, excluded=excluded, reason=reason)
     return Report(plan.provider, "ok", stamp, (source,), assessment=State.SUPPORTED)
 
 
@@ -276,10 +314,42 @@ def spoken(report, hindi, topic):
             "cancelled": "Lookup cancelled."}.get(report.status, "I couldn’t find sufficient current evidence.")
 
 
+def diagnostic(report):
+    """Only bounded categories may reach the terminal. No raw provider errors."""
+    return report.reason or {
+        "timeout": "timeout", "rate_limited": "rate_limited", "invalid": "parse_failure",
+        "busy": "provider_unavailable", "unavailable": "provider_unavailable",
+        "offline_mode": "provider_unavailable", "stale": "stale_evidence",
+    }.get(report.status, "")
+
+
+def _summary(report, topic):
+    # Only quote complete checked excerpts. Keep all provider prose out of speech.
+    news = category(topic) == "news"
+    if report.assessment != State.CONTRADICTORY:
+        for i, source in enumerate(report.sources, 1):
+            if (not source.title or not source.published or source.assessment == State.STALE
+                    or report.provider == "Crossref"):
+                continue
+            if source.claim and source.assessment in {State.SUPPORTED, State.PARTIAL}:
+                return f"Reported [{i}] ({source.published}) · {source.excerpt}"
+            if news and source.limitation == "dated article excerpt only":
+                return f"Article excerpt [{i}] ({source.published}) · {source.excerpt}"
+    if report.provider == "Crossref" and report.sources:
+        return "Matching publication metadata only. Paper contents were not reviewed."
+    if news:
+        return "I couldn’t establish recent developments from the available results."
+    return ""
+
+
 def render(report, hindi, topic=""):
     lines = [spoken(report, hindi, topic)]
+    if summary := _summary(report, topic):
+        lines.insert(0, summary)
+    if reason := diagnostic(report):
+        lines.append(f"Lookup · {reason}")
     if not report.sources:
-        return lines[0]
+        return "\n".join(lines)
     lines.append(f"{report.provider} · {'प्राप्त' if hindi else 'Retrieved'} {report.retrieved}")
     if report.duplicates:
         lines.append(("कुछ स्रोत मिलते-जुलते हैं।" if hindi else

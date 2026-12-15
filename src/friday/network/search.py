@@ -130,13 +130,21 @@ class DuckDuckGoSearchProvider(SearchProvider):
         auth = gw.authorize_request(req)
         resp = gw.execute(req, authorization=auth)
 
-        results = self.parse_html_results(resp.untrusted_data.content, limit=limit)
+        page = resp.untrusted_data.content
+        results = self.parse_html_results(page, limit=limit)
+        warning = None
+        if "\ufffd" in page:
+            results = []
+            warning = "parse_failure"
+        elif not results and page.strip() and not re.search(r"no-results|no results found", page, re.I):
+            warning = "parse_failure"
         return SearchResponse(
             query=q_clean,
             provider=self.name,
             results=results,
             total_results=len(results),
             latency_ms=resp.latency_ms,
+            warning=warning,
         )
 
     @classmethod
@@ -146,16 +154,11 @@ class DuckDuckGoSearchProvider(SearchProvider):
         seen_urls: set[tuple[str, str, str | None]] = set()
 
         for res in soup.find_all("div", class_=re.compile(r"result\b")):
-            title_tag = res.find("a", class_=re.compile(r"result__snippet|result__url|result__a\b"))
-            snippet_tag = res.find("a", class_=re.compile(r"result__snippet\b")) or res.find(
-                class_=re.compile(r"result__snippet\b")
-            )
-            link_tag = res.find("a", class_=re.compile(r"result__url|result__a\b"))
-
-            if not title_tag and not link_tag:
+            target_tag = res.find("a", class_="result__a", href=True) or res.find("a", class_="result__url", href=True)
+            snippet_tag = res.find(class_="result__snippet")
+            if not target_tag:
                 continue
 
-            target_tag = link_tag or title_tag
             raw_url = target_tag.get("href", "")
             if not raw_url:
                 continue
@@ -166,24 +169,29 @@ class DuckDuckGoSearchProvider(SearchProvider):
                     redirect = urllib.parse.urlparse(raw_url)
                 except ValueError:
                     continue
-                if redirect.hostname not in {"duckduckgo.com", "html.duckduckgo.com"} or redirect.path != "/l/":
+                if redirect.path != "/l/" or not (
+                    redirect.hostname in {"duckduckgo.com", "html.duckduckgo.com"}
+                    or (not redirect.netloc and not redirect.scheme and raw_url.startswith("/l/?"))
+                ):
                     continue
                 parsed = urllib.parse.parse_qs(redirect.query)
-                real_url = parsed.get("uddg", [raw_url])[0]
+                if len(parsed.get("uddg", [])) != 1:
+                    continue
+                real_url = parsed["uddg"][0]
             else:
                 real_url = raw_url
 
             if not real_url.startswith("http"):
                 continue
 
-            title_text = target_tag.get_text(strip=True) or real_url
-            snippet_text = snippet_tag.get_text(strip=True) if snippet_tag else ""
+            title_text = " ".join(target_tag.get_text().split()) or real_url
+            snippet_text = " ".join(snippet_tag.get_text().split()) if snippet_tag else ""
 
-            published = res.find("time", itemprop="datePublished")
-            stamp = published.get("datetime") if published else None
+            published = res.find(itemprop="datePublished")
+            stamp = (published.get("datetime") or published.get("content") or published.get_text(strip=True)) if published else None
             publisher = res.find(itemprop="publisher")
             identity = (real_url, snippet_text, stamp)
-            if identity in seen_urls:
+            if not isinstance(stamp, (str, type(None))) or identity in seen_urls:
                 continue
             seen_urls.add(identity)
             try:

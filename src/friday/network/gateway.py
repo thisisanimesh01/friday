@@ -552,7 +552,10 @@ class NetworkGateway:
                     )
 
                 if lookup_deadline.get() is not None or request.capability == "read_url":
-                    expected = {"text/html", "application/xhtml+xml"} if request.capability in {"web_search", "read_url"} else {"application/json"}
+                    html = request.capability == "read_url" or (
+                        request.capability == "web_search" and host != "api.search.brave.com"
+                    )
+                    expected = {"text/html", "application/xhtml+xml"} if html else {"application/json"}
                     mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                     if resp.status_code != 200 or mime not in expected:
                         resp.close()
