@@ -11,6 +11,39 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## Phase 8.7.5 — Seamless research and evidence intelligence (#294)
+
+The last supervised Tavily probe returned HTTP 200 and JSON in 2086.7 ms.
+It reported insufficient evidence. The new diagnostic reports sanitized
+counts and reasons for accepted and rejected results.
+
+```bash
+cd ~/Desktop/project/friday
+.venv/bin/python main.py --no-memory --public-research-permission status
+.venv/bin/python main.py --no-memory --public-research-permission enable
+.venv/bin/python main.py --no-memory --public-research-permission revoke
+```
+
+To enable automatic research, type `enable` when prompted in Terminal.
+Run `status` to confirm it before testing. Revoke after testing if you
+prefer typed review. Keep Tavily on the free Researcher plan with
+pay-as-you-go off and the key capped at 900 credits.
+
+1. Launch `.venv/bin/python main.py --mode online --no-memory`. Ask who
+   the current CEO of Microsoft is, then ask for the latest space
+   exploration news. Check attribution, dates and citations.
+2. Ask `Iska source kya hai?` and `यह जानकारी कब की है?` within 60 seconds.
+   These should refer to the same evidence. Try a private clipboard
+   request and check that no search is sent.
+3. Use the multilingual voice launch block below and speak one fresh
+   public research request. With automatic mode enabled, expect an
+   attributed answer or a short explanation of insufficient evidence.
+   Check citations in Terminal and that listening resumes after speech.
+4. For an evidence diagnosis, run `.venv/bin/python main.py --mode online --no-memory --research-diagnostic news`.
+   Verify the proposed query and type `yes` once. Share only the transport,
+   Lookup and Evidence results lines. Revoke permission and verify a
+   later search prompts for typed consent. Personal acceptance is pending.
+
 ## Phase 8.7.4 — Tavily-only web research (#292)
 
 ### Supervised local setup
