@@ -22,6 +22,42 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.6 — Intelligent API orchestration (#296)
+
+See the [provider inventory](docs/api_inventory.md) for credential
+presence, endpoint scope, usage terms and prior routes. NewsAPI.org’s
+Developer tier is development only. NewsData.io requires account
+verification and destination approval before reactivation. OpenWeather’s
+legacy direct helper is disabled. The approved Open-Meteo endpoint provides
+structured humidity and same-day forecast information.
+
+Live Phase 8.7.5 automatic research worked. A leadership lookup returned
+four references with insufficient support, and a topical news lookup was
+irrelevant. No raw live payload was inspected. Local synthetic tests
+exercise topic normalization, dated article headline context, first-party
+leadership profile titles, weather
+units and timestamps, and browser launch receipts. The Tavily evidence and
+900-credit boundaries still apply. Browser navigation does not invoke web search.
+
+A matched synthetic routing matrix improved from 10/15 to 15/15 correct
+provider choices. Two forecast or humidity selections moved from Tavily to
+Open-Meteo in the matrix. The timed research workload used 80 identical
+Tavily searches per revision with 2 ms simulated latency and made one
+retrieval and zero model calls per turn. The playback probe ran 36 streams.
+
+| Local synthetic measurement | 8.7.5 | 8.7.6 |
+|---|---:|---:|
+| Routing median / p95 (ms) | .163 / .205 | .202 / .282 |
+| JSON decoding median / p95 (ms) | .0044 / .0057 | .0052 / .0066 |
+| Evidence median / p95 (ms) | .0367 / .0449 | .0460 / .0572 |
+| Validated answer median / p95 (ms) | 4.088 / 4.535 | 4.300 / 5.695 |
+| Research CPU time (ms) | 461.77 | 600.91 |
+| Peak RSS (MiB) | 109.25 | 89.53 |
+| Playback to listening p95 (ms) | .192 | .057 |
+
+These are individual synthetic workload observations. The live baseline
+does not include measured provider latencies for the 8.7.6 changes.
+
 ## Phase 8.7.5 — Seamless research and evidence intelligence (#294)
 
 The supervised Tavily probe returned HTTP 200 with JSON in 2086.7 ms

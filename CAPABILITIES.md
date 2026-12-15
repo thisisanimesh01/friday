@@ -1,5 +1,14 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.6 — Intelligent API orchestration (#296)
+
+Use a supported public city for current conditions, relative humidity or
+the same-day forecast. The forecast is labelled separately from current
+conditions. Ask for a public news topic in English, Hindi or Hinglish.
+A broad headlines request asks for a topic while dedicated feeds are
+unavailable within current approval. Brave Browser navigation and verified
+YouTube playback use their existing separate authorization.
+
 ## Phase 8.7.5 — Seamless research and evidence intelligence (#294)
 
 Public web, news, weather, exchange rates and paper searches support a

@@ -11,6 +11,30 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## Phase 8.7.6 — Intelligent API orchestration (#296)
+
+Keep the existing public research setting and launch
+`.venv/bin/python main.py --mode online --no-memory` from the project.
+Use one request at a time. Existing always-ask and desktop approvals
+still apply.
+
+1. Ask for current weather in Chennai, humidity in Chennai and the forecast
+   in Chennai. Check that the forecast is labelled, units are shown, and
+   Terminal cites Open-Meteo.
+2. Ask `Latest AI news` and `Space exploration ki latest news batao`. Verify
+   dated article citations or the stated evidence limitation. For a broad
+   headlines request expect a topic prompt. Dedicated news remains pending.
+3. Ask for the current CEO of a public organization, a reference exchange
+   rate and papers on a public academic topic. Check that Terminal names
+   Tavily, Frankfurter and Crossref for the appropriate requests.
+4. Open YouTube, LeetCode and GitHub separately. Ask for a public song
+   on YouTube and compare the response with actual playback. These actions
+   use their own approval and browser path. Use the multilingual voice
+   launch block below to repeat a public weather request.
+
+Automated tests simulated providers, navigation, media and physical devices.
+Record live observations from supervised runs only.
+
 ## Phase 8.7.5 — Seamless research and evidence intelligence (#294)
 
 The last supervised Tavily probe returned HTTP 200 and JSON in 2086.7 ms.

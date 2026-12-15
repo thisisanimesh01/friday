@@ -1047,6 +1047,13 @@ Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
 
 **Phase 8 personal acceptance: PENDING.**
 
+### Phase 8.7.6 — Intelligent API orchestration (#296)
+
+Personal acceptance is pending. The provider inventory identified disabled
+news and weather integrations. Approved Open-Meteo now handles supported
+humidity and forecast requests. General research and topical news continue
+through Tavily. See [the provider inventory](docs/api_inventory.md).
+
 ### Phase 8.7.5 — Seamless research and evidence intelligence (#294)
 
 Phase 8 implementation remains 7/7. Personal acceptance is pending.
