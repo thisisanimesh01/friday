@@ -76,6 +76,7 @@ class ExchangeRateReport:
     rate: float
     date: str
     source_url: str
+    decimal_rate: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -254,10 +255,15 @@ class RealTimeInfoEngine:
         auth = self.gateway.authorize_request(req)
         resp = self.gateway.execute(req, authorization=auth)
 
-        data = json.loads(resp.untrusted_data.content)
-        if data.get("base") != b or type(data.get("rates", {}).get(t)) not in (int, float):
+        from decimal import Decimal
+
+        data = json.loads(resp.untrusted_data.content, parse_float=Decimal)
+        if data.get("base") != b or type(data.get("rates", {}).get(t)) not in (int, Decimal):
             raise ValueError("Unexpected currency pair")
-        rate = float(data["rates"][t])
+        exact = Decimal(data["rates"][t])
+        if not exact.is_finite() or not -18 <= exact.as_tuple().exponent <= 12 or len(exact.as_tuple().digits) > 24:
+            raise ValueError("Invalid reference rate")
+        rate = float(exact)
         date_str = str(data.get("date", ""))
 
         return ExchangeRateReport(
@@ -265,6 +271,7 @@ class RealTimeInfoEngine:
             target_currency=t,
             rate=rate,
             date=date_str,
+            decimal_rate=format(exact, "f"),
             source_url=url,
         )
 

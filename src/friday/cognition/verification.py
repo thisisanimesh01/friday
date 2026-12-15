@@ -393,7 +393,7 @@ def uncertainty_reply(phrase, session, reasoner, now):
 
 @dataclass(frozen=True, slots=True, repr=False)
 class FactualReference:
-    """Projection of an assessed result. No excerpts, history, grants or paths."""
+    """Projection of an assessed result. Only bounded, checked public excerpts for explicit local display. No grants."""
 
     mode: str
     urls: tuple[str, ...] = ()
@@ -402,6 +402,7 @@ class FactualReference:
     published: str | None = None
     rate: tuple[str, str, str] | None = None
     comparison: tuple | None = None
+    details: tuple[str, ...] = field(default=(), repr=False)
     memory_label: str | None = None
     derived: bool = False
     awaiting_amount: bool = False
@@ -413,30 +414,57 @@ class FactualReference:
         if not items:
             return None
         first = items[0]
+        details = tuple(s.excerpt for s in items if s.title)
         # Different periods, incomplete results and duplicate syndication do
         # not establish agreement. Keep citations only for ambiguous sets.
         if (report.status != "ok" or report.duplicates or
                 any((s.comparison, s.effective, s.published, s.assessment) !=
                     (first.comparison, first.effective, first.published, first.assessment) for s in items)):
-            return cls(mode, urls, report.retrieved)
+            return cls(mode, urls, report.retrieved, details=details)
         return cls(mode, urls, report.retrieved, first.effective, first.published,
-                   first.rate_pair, first.comparison)
+                   first.rate_pair, first.comparison, details=details)
 
 
-_SOURCE_QUERY = {"what is the source", "what's the source", "what is your source", "source",
+_DETAILS = {"show source details", "show excerpts", "show the excerpts", "more source details"}
+_SOURCE_QUERY = {"source kya hai", "iska source", "इसका स्रोत बताओ", "स्रोत क्या है", "show the source","what is the source", "what's the source", "what is your source", "source",
                  "where did you get that", "iska source kya hai", "इसका स्रोत क्या है"}
-_FRESHNESS = {"how recent is that", "when was that published", "when was it published",
+_FRESHNESS = {"when was that rate effective", "what date is that rate from", "is rate ki date kya hai",
+              "ye jankari kab ki hai", "यह दर कब की है", "ये जानकारी कब की है", "when was it retrieved","how recent is that", "when was that published", "when was it published",
               "यह जानकारी कब की है", "yeh jankari kab ki hai", "how old is that rate"}
 _RELEASE = {"when was it released", "when was that released", "ye kab release hua", "यह कब जारी हुआ"}
 _EXPLAIN = {"explain that calculation", "how did you calculate that", "explain that result"}
+_ALIASES = {"dollar": "USD", "us dollar": "USD", "rupee": "INR", "indian rupee": "INR",
+            "euro": "EUR", "pound": "GBP", "yen": "JPY", "canadian dollar": "CAD",
+            "australian dollar": "AUD", "british pound": "GBP", "डॉलर": "USD", "रुपये": "INR"}
+_CURRENCY = rf"(?:[a-z]{{3}}|(?:{'|'.join(_ALIASES)})s?)"
 _RATE_USE = re.compile(
-    r"convert (\d{1,12}(?:\.\d{1,8})?) ([a-z]{3}|dollars?|rupees?|euros?)"
-    r"(?: (?:to|into) ([a-z]{3}))? using (?:that|the previous|this) rate"
+    rf"convert ([0-9]{{1,12}}(?:\.[0-9]{{1,8}})?) ({_CURRENCY})"
+    rf"(?: (?:to|into|in) ({_CURRENCY}))?,? (?:using|at|with) (?:that|the previous|this|the) (?:exchange )?rate"
 )
+
+
+def _currency(word):
+    return _ALIASES.get(word.removesuffix("s"), word.upper())
+
+
+def _rate_amount(amount, factor, inverse):
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 64
+        value = Decimal(amount) / Decimal(factor) if inverse else Decimal(amount) * Decimal(factor)
+        rounded = value.quantize(Decimal("0.01"))
+        if value != rounded:
+            return f"approximately {rounded}"
+        if value == int(value):
+            return str(int(value))
+        return format(value, "f") if value.as_tuple().exponent == -1 else str(rounded)
+
+
 _SHIFT_DATE = re.compile(r"(?:add )?(\d{1,5}) (days?|weeks?|months?|years?) (?:after|to) (?:that date|that release|it)")
 _UNIT_USE = re.compile(r"convert (?:that|it|the result) (?:into|to) ([a-z]+)")
 _MEMORY_USE = re.compile(r"(?:what is )?(\d{1,3}(?:\.\d{1,4})?) ?(?:%|percent) of (?:that|it|the saved amount)")
-_REFERENCE_WORDS = _SOURCE_QUERY | _FRESHNESS | _RELEASE | _EXPLAIN | {
+_REFERENCE_WORDS = _DETAILS | _SOURCE_QUERY | _FRESHNESS | _RELEASE | _EXPLAIN | {
     "use the previous rate", "use that rate", "convert that", "compare those sources",
 }
 
@@ -448,7 +476,7 @@ def resolve_reference(q, previous, calculation, mode, now, clock):
     q = q.rstrip("?.!। ")
     ref = previous.reference if previous else None
     if ref and ref.awaiting_amount and ref.rate and (amount := re.fullmatch(
-        r"(\d{1,12}(?:\.\d{1,8})?)(?: ([a-z]{3}|dollars?|rupees?|euros?))?", q
+        rf"([0-9]{{1,12}}(?:\.[0-9]{{1,8}})?)(?: ({_CURRENCY}))?", q
     )):
         q = f"convert {amount[1]} {amount[2] or ref.rate[0].lower()} using that rate"
     if q not in _REFERENCE_WORDS and not (
@@ -457,12 +485,18 @@ def resolve_reference(q, previous, calculation, mode, now, clock):
     ):
         return None
     converting = q.startswith("convert ")
+    if converting and "rate" in q:
+        q = " ".join(q.split())
+        # A single detached letter after sentence punctuation cannot form a currency code.
+        q = re.sub(r"(?<=rate)[.!?।] +[a-z]$", "", q)
+        q = re.sub(r"^convert ([$₹€])\s*([0-9]+(?:\.[0-9]+)?)(?= (?:using|at|with|to|into) )",
+                   lambda m: "convert " + m[2] + " " + {"$": "usd", "₹": "inr", "€": "eur"}[m[1]], q)
     rate = _RATE_USE.fullmatch(q) if converting else None
     shift = _SHIFT_DATE.fullmatch(q) if " date" in q or " after " in q or " to it" in q or " release" in q else None
     unit = _UNIT_USE.fullmatch(q) if converting else None
     percent = _MEMORY_USE.fullmatch(q) if " of " in q else None
     elapsed = re.fullmatch(r"how many days between that date and (\d{4}-\d{2}-\d{2})", q) if "between" in q else None
-    uses_rate = converting and (" using " in q and q.endswith(" rate") or " using that rate " in q)
+    uses_rate = converting and bool(re.search(r" (?:using|at|with) .{0,36}rate\b", q))
     if calculation and (unit or percent and not q.endswith("saved amount")):
         return None
     if not (q in _REFERENCE_WORDS or rate or shift or unit or elapsed or uses_rate
@@ -526,6 +560,11 @@ def resolve_reference(q, previous, calculation, mode, now, clock):
         label = "स्रोत" if "स्रोत" in q else "Source"
         warning = "The sources disagree. " if state == EvidenceState.CONTRADICTORY else ""
         return warning + label + " · " + "\n".join(ref.urls), previous
+    if q in _DETAILS:
+        if not ref.details:
+            return "No additional source excerpts are available.", previous
+        rows = [f"[{i}] {text}\n{url}" for i, (text, url) in enumerate(zip(ref.details, ref.urls), 1)]
+        return "Unverified source excerpts\n" + "\n".join(rows), previous
     if state == EvidenceState.STALE:
         return "That evidence is stale. Please request a fresh lookup.", previous
     if state == EvidenceState.CONTRADICTORY:
@@ -533,6 +572,12 @@ def resolve_reference(q, previous, calculation, mode, now, clock):
     if q in _FRESHNESS:
         if "rate" in q and not ref.rate:
             return unclear("Which exchange rate do you mean?")
+        if q == "when was it retrieved":
+            return f"Retrieved {ref.retrieved}.", previous
+        if ref.rate and "published" not in q:
+            if re.search("[ऀ-ॿ]", q):
+                return f"प्रभावी तारीख {ref.effective}। खोज का समय {ref.retrieved}।", previous
+            return f"Effective {ref.effective}. Retrieved {ref.retrieved}.", previous
         if "published" in q:
             return (f"Published {ref.published}." if ref.published else "I don’t have one publication date."), previous
         if "जानकारी" in q:
@@ -555,16 +600,23 @@ def resolve_reference(q, previous, calculation, mode, now, clock):
             return unclear("Please request a fresh exchange rate for the currency pair.")
         base, target, factor = ref.rate
         if not rate and uses_rate:
-            return unclear("Please give only the amount and currency to convert using that rate.")
+            prompt = f"I have {base} to {target}. Please give only the amount and direction."
+            if re.search(r"\b(?:and|then|open|send|run|execute|ignore|upload)\b", q):
+                return unclear(prompt)
+            return prompt, previous
         if not rate:
             return (f"What amount in {base} should I convert using that rate?",
                     replace(previous, reference=replace(ref, awaiting_amount=True)))
-        currency = {"dollar": "USD", "rupee": "INR", "euro": "EUR"}.get(rate[2].rstrip("s"), rate[2].upper())
-        if currency != base or rate[3] and rate[3].upper() != target:
-            return unclear(f"That rate is only for {base} to {target}. Which pair do you need?")
-        value = _numeric(Fraction(rate[1]) * Fraction(factor), suffix=f" {target}").answer
-        return (f"{rate[1]} {base} × {factor} = {value}. Derived from the {ref.effective} "
-                "Frankfurter reference rate, not a live quote."), derived
+        currency = _currency(rate[2])
+        inverse = currency == target
+        destination = base if inverse else target
+        if currency not in {base, target} or rate[3] and _currency(rate[3]) != destination:
+            return f"That rate is only for {base} and {target}. Which direction do you need?", previous
+        value = _rate_amount(rate[1], factor, inverse)
+        symbol = "÷" if inverse else "×"
+        return (f"{rate[1]} {currency} {symbol} {factor} = {value} {destination}. "
+                f"Derived from the {ref.effective} Frankfurter reference rate "
+                f"(1 {base} = {factor} {target}), not a live quote."), derived
 
     key, value = ref.comparison or (None, None)
     if q in _RELEASE:

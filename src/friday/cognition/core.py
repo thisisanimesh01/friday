@@ -363,28 +363,33 @@ class CognitiveCore:
             effects.clear_last_input = True
             return respond("There's no screenshot request waiting for confirmation. Please request a new screenshot.")
 
-        if (not pending and lower_input in {"yes", "हाँ", "haan"} and session.previous_verification
+        if (not pending and lower_input in {"yes", "yes brave", "हाँ", "haan"} and session.previous_verification
                 and session.previous_verification.requirement == Requirement.CURRENT_EVIDENCE):
             effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
             return respond("No lookup is pending. Nothing was sent.", verification=session.previous_verification)
 
         if pending and pending["type"] == "public_lookup":
-            from friday.network.lookup import available, render, retrieve, spoken
+            from friday.network.lookup import alternative, available, render, retrieve, spoken
 
             effects.clear_pending = effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
             plan = pending["plan"]
             missing = Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE)
-            if session.input_source == "voice" and lower_input in {"yes", "हाँ", "haan"}:
+            confirmation = plan.confirmation
+            if session.input_source == "voice" and lower_input in {confirmation, "yes", "हाँ", "haan"}:
                 effects.clear_pending = False
-                return respond("Type yes in Terminal to confirm.", verification=missing)
-            if (dry_run or session.input_source != "text" or lower_input != "yes"
+                return respond(f"Type {confirmation} in Terminal to confirm.", verification=missing)
+            if (dry_run or session.input_source != "text" or lower_input != confirmation
                     or time.monotonic() >= pending["expires"] or not available(session.mode)):
                 return respond("खोज रद्द हुई।" if plan.hindi else "Lookup cancelled or expired.", verification=missing)
             report = retrieve(plan, _app.default_registry, clock=self._clock)
             message = render(report, plan.hindi, plan.topic)
             effects.public_speech = spoken(report, plan.hindi, plan.topic)
+            if available(session.mode) and (other := alternative(plan, report)):
+                effects.clear_pending = False
+                effects.set_pending = {"type": "public_lookup", "plan": other, "expires": time.monotonic() + 30}
+                message += f"\nSend “{other.topic}” once to Brave? Type yes brave within 30 seconds or cancel."
             state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
             outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment,
                 reference=FactualReference.from_report(session.mode, report)))
