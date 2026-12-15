@@ -598,6 +598,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Cancel an active or pending network request by ID.",
     )
     parser.add_argument(
+        "--research-diagnostic",
+        choices=["leadership", "news"],
+        help="Review one preset public DuckDuckGo query and display sanitized response metadata only.",
+    )
+    parser.add_argument(
         "--web-search",
         type=str,
         default=None,
@@ -1012,7 +1017,15 @@ def _public_lookup(args):
     from dataclasses import replace
 
     from friday.macos.registry import default_registry
-    from friday.network.lookup import alternative, available, render, retrieve, review
+    from friday.network.lookup import (
+        alternative,
+        available,
+        diagnostic,
+        render,
+        retrieve,
+        review,
+        search_destination,
+    )
     from friday.runtime_mode import get_mode
 
     topics = [prefix + value.strip() for prefix, value in (
@@ -1021,6 +1034,13 @@ def _public_lookup(args):
     ) if value is not None and value.strip()]
     if args.exchange_rate:
         topics.append("exchange rate from " + " to ".join(args.exchange_rate))
+    probe = args.research_diagnostic
+    if probe:
+        if topics or args.search_provider == "brave" or args.debug or args.verbose:
+            print("Run the diagnostic alone without other lookups, provider overrides or debug logging.")
+            return 1
+        topics = [{"leadership": "who is the current ceo of microsoft",
+                   "news": "latest news about space exploration"}[probe]]
     plan = review(topics[0], False) if len(topics) == 1 else None
     if not plan:
         print("Please specify one supported public topic.")
@@ -1031,7 +1051,8 @@ def _public_lookup(args):
             return 1
         plan = replace(plan, provider="Brave")
     while plan:
-        print(f"Send “{plan.topic}” to {plan.provider} once?")
+        destination = search_destination(plan.provider) if probe else plan.provider
+        print(f"Send “{plan.topic}” to {destination} once?")
         if args.dry_run:
             print("[DRY-RUN] Nothing was sent.")
             return 0
@@ -1047,6 +1068,12 @@ def _public_lookup(args):
             print("Lookup cancelled or expired.")
             return 1
         report = retrieve(plan, default_registry)
+        if probe:
+            print(report.transport)
+            print(f"Lookup · {diagnostic(report) or report.status} · Evidence {report.assessment.value}")
+            if alternative(plan, report):
+                print("Brave is configured. A separate reviewed search requires fresh approval.")
+            return 0 if report.sources else 1
         print(render(report, False, plan.topic))
         if report.sources:
             return 0
@@ -1089,6 +1116,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["NO_COLOR"] = "1"
     if args.quiet:
         os.environ["FRIDAY_STARTUP_GREETING"] = "false"
+
+    if args.research_diagnostic:
+        return _public_lookup(args)
 
     if args.diagnostics:
         from friday.diagnostics import enable_diagnostics
