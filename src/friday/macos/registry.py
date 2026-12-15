@@ -2212,10 +2212,6 @@ def create_default_registry() -> ActionRegistry:
     def _web_search_handler(query: str, limit: int = 5, provider: str = "auto") -> dict[str, Any]:
         from friday.network.search import get_web_search_engine
         engine = get_web_search_engine()
-        if provider in {"duckduckgo", "brave"}:
-            # A reviewed single-provider request must never trigger automatic fallback.
-            reader = engine.primary if provider == "duckduckgo" else engine.fallback
-            return reader.search(query=query, limit=int(limit)).to_dict()
         res = engine.search(query=query, limit=int(limit), provider=provider)
         return res.to_dict()
 
@@ -2250,7 +2246,7 @@ def create_default_registry() -> ActionRegistry:
         ActionDefinition(
             name="web_search",
             requires_network=True,
-            description="Perform a public web search via DuckDuckGo or Brave through NetworkGateway.",
+            description="Perform a public web search via Tavily through NetworkGateway.",
             risk=RiskTier.READ_ONLY,
             handler=_web_search_handler,
             required_args=frozenset({"query"}),

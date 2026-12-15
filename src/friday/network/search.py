@@ -1,13 +1,4 @@
-"""Web Search Engine for Friday (Milestone 8.2).
-
-Features:
-- Modular SearchProvider interface integrated with NetworkGateway.
-- Default DuckDuckGo HTML search provider (free, reliable, compliant, no API key required).
-- Optional Brave Search API provider (when BRAVE_SEARCH_API_KEY is configured).
-- Configurable result count, duplicate removal, publication dates, and snippet cleaning.
-- Relevance ranking and bounded timeouts.
-- All requests pass through NetworkGateway with cryptographic single-use authorization.
-"""
+"""Tavily web search and historical provider adapters."""
 
 from __future__ import annotations
 
@@ -95,57 +86,7 @@ class DuckDuckGoSearchProvider(SearchProvider):
         gateway: NetworkGateway | None = None,
         dry_run: bool = False,
     ) -> SearchResponse:
-        gw = gateway or get_network_gateway()
-        q_clean = query.strip()
-        if not q_clean:
-            return SearchResponse(query="", provider=self.name, results=[], total_results=0, latency_ms=0.0)
-
-        url = self.ENDPOINT
-        req = NetworkRequest(
-            url=url,
-            capability="web_search",
-            method="POST",
-            body=f"q={urllib.parse.quote_plus(q_clean)}",
-            headers={
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            dry_run=dry_run,
-        )
-
-        if dry_run:
-            gw.execute(req)
-            return SearchResponse(
-                query=q_clean,
-                provider=self.name,
-                results=[],
-                total_results=0,
-                latency_ms=0.0,
-                dry_run=True,
-            )
-
-        auth = gw.authorize_request(req)
-        resp = gw.execute(req, authorization=auth)
-
-        page = resp.untrusted_data.content
-        results = []
-        warning = None
-        if "\ufffd" in page:
-            warning = "parse_failure"
-        elif re.search(r'anomaly-modal|challenge-form|id=["\']captcha|<title>access denied', page, re.I):
-            warning = "provider_blocked"
-        else:
-            results = self.parse_html_results(page, limit=limit)
-            if not results and page.strip() and not re.search(r"no-results|no results found", page, re.I):
-                warning = "parse_failure"
-        return SearchResponse(
-            query=q_clean,
-            provider=self.name,
-            results=results,
-            total_results=len(results),
-            latency_ms=resp.latency_ms,
-            warning=warning,
-        )
+        return _retired_search(self.name, query, dry_run)
 
     @classmethod
     def parse_html_results(cls, html_content: str, limit: int = 5) -> list[SearchResult]:
@@ -233,85 +174,68 @@ class BraveSearchProvider(SearchProvider):
         gateway: NetworkGateway | None = None,
         dry_run: bool = False,
     ) -> SearchResponse:
-        gw = gateway or get_network_gateway()
-        creds = get_credential_provider()
-        api_key = creds.get_credential("brave", self.DOMAIN) if creds.has_credential("brave") else None
+        return _retired_search(self.name, query, dry_run)
 
-        if not api_key:
-            return SearchResponse(
-                query=query,
-                provider=self.name,
-                results=[],
-                total_results=0,
-                latency_ms=0.0,
-                warning="Brave Search API key not configured.",
-            )
 
-        # The evidence boundary accepts plain text, not highlighted HTML.
-        url = f"{self.ENDPOINT}?q={urllib.parse.quote_plus(query)}&count={limit}&text_decorations=false"
-        req = NetworkRequest(
-            url=url,
-            capability="web_search",
-            method="GET",
-            headers={"Accept": "application/json", "X-Subscription-Token": api_key},
-            dry_run=dry_run,
-        )
+def _retired_search(provider, query, dry_run):
+    from friday.network.gateway import NetworkError, NetworkErrorCode
 
-        if dry_run:
-            gw.execute(req)
-            return SearchResponse(query=query, provider=self.name, results=[], total_results=0, latency_ms=0.0, dry_run=True)
+    if not dry_run:
+        raise NetworkError(NetworkErrorCode.CAPABILITY_NOT_ALLOWED, "Search provider retired.")
+    return SearchResponse(query, provider, [], 0, 0, dry_run=True)
 
-        auth = gw.authorize_request(req)
-        resp = gw.execute(req, authorization=auth)
 
+class TavilySearchProvider(SearchProvider):
+    name = "tavily"
+
+    def search(self, query, limit=5, gateway=None, dry_run=False):
         import json
 
-        data = json.loads(resp.untrusted_data.content)
-        if not isinstance(data, dict) or "error" in data or not isinstance(data.get("web"), dict):
-            raise ValueError("Unexpected search response")
-        web_res = data["web"].get("results")
-        if not isinstance(web_res, list):
-            raise ValueError("Invalid result list")
-        results: list[SearchResult] = []
-        for idx, item in enumerate(web_res[:limit], 1):
-            results.append(
-                SearchResult(
-                    title=item.get("title", ""),
-                    url=item.get("url", ""),
-                    snippet=item.get("description", ""),
-                    source_domain=urllib.parse.urlparse(item.get("url", "")).hostname or "",
-                    publication_date=item.get("page_age"),
-                    rank=idx,
-                )
-            )
-        return SearchResponse(
-            query=query,
-            provider=self.name,
-            results=results,
-            total_results=len(results),
-            latency_ms=resp.latency_ms,
-        )
+        from friday.network.gateway import NetworkError, NetworkErrorCode
+        from friday.network.tavily import DOMAIN, ENDPOINT, search_body
+
+        if dry_run:
+            return SearchResponse(query, self.name, [], 0, 0, dry_run=True)
+        key = get_credential_provider().get_credential(self.name, DOMAIN)
+        if not key:
+            raise NetworkError(NetworkErrorCode.CREDENTIAL_MISSING, "Tavily setup required.")
+        gw = gateway or get_network_gateway()
+        req = NetworkRequest(url=ENDPOINT, capability="web_search", method="POST",
+                             body=search_body(query), timeout_seconds=3, max_retries=0,
+                             max_response_bytes=524288,
+                             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        response = gw.execute(req, authorization=gw.authorize_request(req))
+        try:
+            payload = json.loads(response.untrusted_data.content)
+            items = payload["results"]
+            if not isinstance(items, list) or len(items) > 5:
+                raise ValueError
+            results = []
+            for rank, item in enumerate(items, 1):
+                title, url, excerpt = (item[key] for key in ("title", "url", "content"))
+                if not all(isinstance(value, str) and key not in value for value in (title, url, excerpt)):
+                    raise ValueError
+                published = item.get("published_date")
+                results.append(SearchResult(title.strip(), url, excerpt.strip()[:1024],
+                                            urllib.parse.urlsplit(url).hostname or "",
+                                            published if isinstance(published, str) and key not in published else None, rank))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise NetworkError(NetworkErrorCode.INVALID_RESPONSE, "Invalid Tavily result structure.") from None
+        return SearchResponse(query, self.name, results, len(results), response.latency_ms)
 
 
 class WebSearchEngine:
-    """Select one provider. A new provider requires its own reviewed grant."""
+    """Run a single selected search through the approved gateway."""
 
     def __init__(self, primary_provider: SearchProvider | None = None) -> None:
-        self.primary = primary_provider or DuckDuckGoSearchProvider()
-        self.fallback = BraveSearchProvider()
+        self.primary = primary_provider or TavilySearchProvider()
 
-    def search(
-        self,
-        query: str,
-        limit: int = 5,
-        provider: str = "auto",
-        dry_run: bool = False,
-    ) -> SearchResponse:
-        active = self.primary
-        if provider == "brave":
-            active = self.fallback
+    def search(self, query, limit=5, provider="auto", dry_run=False):
+        from friday.network.gateway import NetworkError, NetworkErrorCode
 
-        return active.search(query=query, limit=limit, dry_run=dry_run)
+        if provider not in {"auto", "tavily"}:
+            raise NetworkError(NetworkErrorCode.CAPABILITY_NOT_ALLOWED, "Search provider retired.")
+        return self.primary.search(query=query, limit=limit, dry_run=dry_run)
 
 
 _default_search_engine = WebSearchEngine()

@@ -17,7 +17,7 @@ from friday import runtime_mode
 from friday.cognition.verification import EvidenceState as State
 from friday.macos.redaction import SensitiveDataRedactor
 from friday.network.assessment import assess, category, relevant
-from friday.network.gateway import SearchTrace, lookup_deadline, search_trace
+from friday.network.gateway import SearchTrace, lookup_deadline, reviewed_search_query, search_trace
 from friday.network.realtime import CITY_COORDINATES, rate_endpoint, weather_endpoint
 from friday.security.privacy_guard import references_protected_location
 
@@ -45,7 +45,7 @@ class Review:
 
     @property
     def confirmation(self):
-        return "yes brave" if self.provider == "Brave" else "yes"
+        return "yes"
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,7 @@ def review(query, hindi):
         return None
     if query.endswith((" of", " about", " in", " on", " for")) or query in {"latest", "news", "today"}:
         return None
-    return Review("DuckDuckGo", query, hindi)
+    return Review("Tavily", query, hindi)
 
 
 def _source(item):
@@ -153,13 +153,17 @@ def _collect(plan, registry, clock=None):
         result = registry.execute("get_exchange_rate", base=base, target=target, confirmed=True)
     elif plan.provider == "Crossref":
         result = registry.execute("find_papers", query=plan.topic, limit=3, confirmed=True)
-    elif plan.provider in {"DuckDuckGo", "Brave"}:
-        result = registry.execute("web_search", query=plan.topic, limit=3, provider=plan.provider.lower(), confirmed=True)
+    elif plan.provider == "Tavily":
+        result = registry.execute("web_search", query=plan.topic, limit=5, provider=plan.provider.lower(), confirmed=True)
     else:
         return Report(plan.provider, "invalid")
     if not result.success:
         status = result.error if result.error in {"TIMEOUT", "CANCELLED", "RATE_LIMITED", "OFFLINE_MODE"} else "unavailable"
         reason = {
+            "AUTHENTICATION_FAILED": "tavily_authentication_failed",
+            "QUOTA_EXHAUSTED": "quota_exhausted",
+            "QUOTA_UNAVAILABLE": "quota_unavailable",
+            "CREDENTIAL_MISSING": "tavily_setup_required",
             "TRANSPORT_ERROR": "transport_failure",
             "DNS_ERROR": "connectivity_failure", "CONNECTION_ERROR": "connectivity_failure",
             "SSL_ERROR": "tls_failure", "HTTP_ERROR": "http_rejection",
@@ -226,7 +230,7 @@ def _collect(plan, registry, clock=None):
             data = {"provider": "crossref", "query": data["query"], "results": items}
         if data["provider"] != plan.provider.lower() or data.get("dry_run") or data["query"] != plan.topic:
             raise ValueError
-        items = data["results"][:3]
+        items = data["results"][:5]
         sources = []
         for item in items:
             try:
@@ -266,10 +270,9 @@ def _collect(plan, registry, clock=None):
 
 
 def search_destination(provider):
-    from friday.network.search import BraveSearchProvider, DuckDuckGoSearchProvider
+    from friday.network.tavily import ENDPOINT
 
-    return {"DuckDuckGo": f"DuckDuckGo POST {DuckDuckGoSearchProvider.ENDPOINT}",
-            "Brave": f"Brave GET {BraveSearchProvider.ENDPOINT}"}[provider]
+    return f"Tavily POST {ENDPOINT}" if provider == "Tavily" else provider
 
 
 def _with_transport(report, trace):
@@ -288,7 +291,7 @@ def _with_transport(report, trace):
 
 def retrieve(plan, registry, clock=None):
     """Bound caller wait even during DNS resolution. Never queue stale work."""
-    trace = SearchTrace() if plan.provider in {"DuckDuckGo", "Brave"} else None
+    trace = SearchTrace() if plan.provider == "Tavily" else None
     if not _SLOTS.acquire(blocking=False):
         return _with_transport(Report(plan.provider, "busy"), trace)
     deadline = time.monotonic() + _LIMIT
@@ -297,12 +300,14 @@ def retrieve(plan, registry, clock=None):
     def run():
         token = lookup_deadline.set(deadline)
         observer = search_trace.set(trace)
+        reviewed = reviewed_search_query.set(plan.topic if trace is not None else None)
         try:
             if time.monotonic() < deadline:
                 queue.put(_collect(plan, registry, clock))
         except Exception:
             queue.put(Report(plan.provider, "invalid"))
         finally:
+            reviewed_search_query.reset(reviewed)
             search_trace.reset(observer)
             lookup_deadline.reset(token)
             _SLOTS.release()
@@ -342,6 +347,10 @@ def _language(hindi, topic):
 
 
 _TRANSPORT_ERRORS = {
+    "tavily_authentication_failed": "Tavily rejected the configured credential.",
+    "quota_exhausted": "FRIDAY’s monthly research limit has been reached.",
+    "quota_unavailable": "The local research credit ledger is unavailable.",
+    "tavily_setup_required": "Configure Tavily locally to use web search.",
     "http_rejection": "The search service returned an unexpected response. The reason is unknown.",
     "transport_failure": "The search request failed during transport.",
     "provider_blocked": "The search service denied access or returned a challenge.",
@@ -363,10 +372,14 @@ _SEARCH_FAILURE = ("", "खोज पूरी नहीं हो सकी। 
 
 def spoken(report, hindi, topic):
     language = _language(hindi, topic)
-    if report.provider in {"DuckDuckGo", "Brave"}:
+    if report.provider == "Tavily":
         reason = diagnostic(report)
         if reason == "empty_results":
             return _SEARCH_EMPTY[language]
+        if reason == "quota_exhausted":
+            return ("FRIDAY’s monthly research limit has been reached.",
+                    "इस महीने की खोज सीमा पूरी हो गई है।",
+                    "Is mahine ki research limit poori ho gayi hai.")[language]
         if reason in _TRANSPORT_ERRORS:
             return _SEARCH_FAILURE[language] or _TRANSPORT_ERRORS[reason]
     if report.provider == "Frankfurter" and report.assessment == State.SUPPORTED:
@@ -392,23 +405,6 @@ def diagnostic(report):
         "busy": "provider_unavailable", "unavailable": "provider_unavailable",
         "offline_mode": "provider_unavailable", "stale": "stale_evidence",
     }.get(report.status, "")
-
-
-def alternative(plan, report):
-    """Offer a fresh review only for a configured, separately scoped web search."""
-    if plan.provider != "DuckDuckGo" or report.sources or diagnostic(report) not in {
-        "provider_unavailable", "timeout", "rate_limited", "http_rejection", "invalid_response",
-        "provider_blocked", "empty_results", "parse_failure", "irrelevant_evidence",
-    }:
-        return None
-    from friday.network.gateway import get_network_gateway
-    from friday.network.search import BraveSearchProvider, get_credential_provider
-
-    gateway = get_network_gateway()
-    if (BraveSearchProvider.DOMAIN in gateway.allowed_domains and "web_search" in gateway.allowed_capabilities
-            and get_credential_provider().configured_for("brave", BraveSearchProvider.DOMAIN)):
-        return Review("Brave", plan.topic, plan.hindi)
-    return None
 
 
 def _summary(report, topic):

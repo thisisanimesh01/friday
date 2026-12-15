@@ -52,10 +52,7 @@ DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "httpbin.org",
     "example.com",
     "1.1.1.1",
-    "duckduckgo.com",
-    "html.duckduckgo.com",
-    "api.duckduckgo.com",
-    "api.search.brave.com",
+    "api.tavily.com",
     "en.wikipedia.org",
     "wikipedia.org",
     "python.org",
@@ -96,6 +93,10 @@ class NetworkErrorCode(str, Enum):
     SIZE_EXCEEDED = "SIZE_EXCEEDED"
     SSL_ERROR = "SSL_ERROR"
     HTTP_ERROR = "HTTP_ERROR"
+    QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
+    QUOTA_UNAVAILABLE = "QUOTA_UNAVAILABLE"
+    AUTHENTICATION_FAILED = "AUTHENTICATION_FAILED"
+    CREDENTIAL_MISSING = "CREDENTIAL_MISSING"
     TRANSPORT_ERROR = "TRANSPORT_ERROR"
     CONNECTION_ERROR = "CONNECTION_ERROR"
     INVALID_RESPONSE = "INVALID_RESPONSE"
@@ -268,6 +269,7 @@ class SearchTrace:
                          _retry_after(headers.get("Retry-After")))
 
 
+reviewed_search_query: ContextVar[str | None] = ContextVar("reviewed_search_query", default=None)
 search_trace: ContextVar[SearchTrace | None] = ContextVar("search_trace", default=None)
 lookup_deadline: ContextVar[float | None] = ContextVar("lookup_deadline", default=None)
 
@@ -557,6 +559,19 @@ class NetworkGateway:
             authorization.consume()
             del self._authorizations[authorization.nonce]
 
+        from friday.network.tavily import DOMAIN, ENDPOINT, search_body
+
+        if host in {"duckduckgo.com", "html.duckduckgo.com", "api.duckduckgo.com", "api.search.brave.com"}:
+            raise NetworkError(NetworkErrorCode.CAPABILITY_NOT_ALLOWED, "Search provider retired.")
+        if host == DOMAIN or request.capability == "web_search":
+            query = reviewed_search_query.get()
+            if (request.url != ENDPOINT or request.method.upper() != "POST"
+                    or request.capability != "web_search" or request.params
+                    or lookup_deadline.get() is None or query is None
+                    or request.body != search_body(query)):
+                raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed Tavily search is required.")
+            reviewed_search_query.set(None)
+
         trace = search_trace.get() if request.capability == "web_search" else None
         if trace is not None:
             trace.started = time.monotonic()
@@ -567,15 +582,26 @@ class NetworkGateway:
         check_lookup_deadline()
         if lookup_deadline.get() is not None:
             request = replace(request, timeout_seconds=3, max_retries=0, max_response_bytes=524288)
+        if host == DOMAIN:
+            from friday.network.tavily_quota import QuotaExhausted, QuotaUnavailable, reserve
+
+            try:
+                reserve()
+            except QuotaExhausted:
+                raise NetworkError(NetworkErrorCode.QUOTA_EXHAUSTED, "Monthly search limit reached.") from None
+            except QuotaUnavailable:
+                raise NetworkError(NetworkErrorCode.QUOTA_UNAVAILABLE, "Research ledger unavailable.") from None
+            check_lookup_deadline()
         session = requests.Session()
         session.trust_env = False  # Block proxy environment-variable bypasses
 
         t0 = time.perf_counter()
         last_exc: Exception | None = None
         for attempt in range(request.max_retries + 1):
-            if self._is_cancelled(request.request_id):
-                raise NetworkError(NetworkErrorCode.CANCELLED, "Request cancelled during execution.")
+            resp = None
             try:
+                if self._is_cancelled(request.request_id):
+                    raise NetworkError(NetworkErrorCode.CANCELLED, "Request cancelled during execution.")
                 resp = session.request(
                     method=request.method.upper(),
                     url=request.url,
@@ -593,17 +619,14 @@ class NetworkGateway:
 
                 # Validate redirects manually before following
                 if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
-                    location = resp.headers.get("Location", "")
                     resp.close()
                     raise NetworkError(
                         NetworkErrorCode.SSRF_BLOCKED,
-                        f"Redirect to '{location}' blocked by single-hop policy.",
+                        "Redirect blocked by single-hop policy.",
                     )
 
                 if lookup_deadline.get() is not None or request.capability == "read_url":
-                    html = request.capability == "read_url" or (
-                        request.capability == "web_search" and host != "api.search.brave.com"
-                    )
+                    html = request.capability == "read_url"
                     expected = {"text/html", "application/xhtml+xml"} if html else {"application/json"}
                     mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                     if resp.status_code != 200 or mime not in expected:
@@ -613,6 +636,8 @@ class NetworkGateway:
                             403: NetworkErrorCode.PROVIDER_BLOCKED,
                             429: NetworkErrorCode.RATE_LIMITED,
                         }.get(resp.status_code, NetworkErrorCode.HTTP_ERROR)
+                        if host == DOMAIN and resp.status_code == 401:
+                            code = NetworkErrorCode.AUTHENTICATION_FAILED
                         raise NetworkError(code, "Unexpected provider response.")
                 chunks: list[bytes] = []
                 total_bytes = 0
@@ -630,7 +655,10 @@ class NetworkGateway:
                         )
                     chunks.append(chunk)
 
-                raw_text = b"".join(chunks).decode("utf-8", errors="replace")
+                try:
+                    raw_text = b"".join(chunks).decode("utf-8", errors="strict" if host == DOMAIN else "replace")
+                except UnicodeDecodeError:
+                    raise NetworkError(NetworkErrorCode.INVALID_RESPONSE, "Invalid response encoding.") from None
                 latency_ms = (time.perf_counter() - t0) * 1000.0
                 self._record_audit(
                     {
@@ -656,13 +684,13 @@ class NetworkGateway:
             except NetworkError:
                 raise
             except requests.exceptions.SSLError as exc:
-                raise NetworkError(NetworkErrorCode.SSL_ERROR, f"SSL verification failed: {exc}") from exc
+                raise NetworkError(NetworkErrorCode.SSL_ERROR, "SSL verification failed.") from exc
             except requests.exceptions.Timeout as exc:
                 last_exc = exc
                 if attempt < request.max_retries:
                     time.sleep(0.1 * (2**attempt))
                     continue
-                raise NetworkError(NetworkErrorCode.TIMEOUT, f"Request timed out: {exc}") from exc
+                raise NetworkError(NetworkErrorCode.TIMEOUT, "Request timed out.") from exc
             except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError) as exc:
                 raise NetworkError(NetworkErrorCode.INVALID_RESPONSE, "Incomplete or undecodable response.") from exc
             except requests.exceptions.RequestException as exc:
@@ -677,6 +705,8 @@ class NetworkGateway:
             finally:
                 if trace is not None:
                     trace.finished = time.monotonic()
+                if resp is not None:
+                    resp.close()
                 session.close()
 
         raise NetworkError(NetworkErrorCode.HTTP_ERROR, f"Request failed: {last_exc}")

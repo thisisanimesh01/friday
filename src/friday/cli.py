@@ -600,14 +600,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--research-diagnostic",
         choices=["leadership", "news"],
-        help="Review one preset public DuckDuckGo query and display sanitized response metadata only.",
+        help="Review one preset public Tavily query and display sanitized response metadata only.",
     )
     parser.add_argument(
         "--web-search",
         type=str,
         default=None,
         metavar="QUERY",
-        help="Search public web using DuckDuckGo or Brave through NetworkGateway.",
+        help="Search public web using Tavily through NetworkGateway.",
     )
     parser.add_argument(
         "--search-limit",
@@ -617,9 +617,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--search-provider",
-        choices=["auto", "duckduckgo", "brave"],
+        choices=["auto", "tavily"],
         default="auto",
-        help="Web search provider backend (default: auto -> duckduckgo).",
+        help="Web search provider (Tavily).",
     )
     parser.add_argument(
         "--read-url",
@@ -1014,11 +1014,9 @@ def build_parser() -> argparse.ArgumentParser:
 def _public_lookup(args):
     """One-shot flags use the same review, limits and evidence as conversational lookups."""
     import time
-    from dataclasses import replace
 
     from friday.macos.registry import default_registry
     from friday.network.lookup import (
-        alternative,
         available,
         diagnostic,
         render,
@@ -1036,7 +1034,7 @@ def _public_lookup(args):
         topics.append("exchange rate from " + " to ".join(args.exchange_rate))
     probe = args.research_diagnostic
     if probe:
-        if topics or args.search_provider == "brave" or args.debug or args.verbose:
+        if topics or args.debug or args.verbose:
             print("Run the diagnostic alone without other lookups, provider overrides or debug logging.")
             return 1
         topics = [{"leadership": "who is the current ceo of microsoft",
@@ -1045,13 +1043,8 @@ def _public_lookup(args):
     if not plan:
         print("Please specify one supported public topic.")
         return 1
-    if args.web_search and args.search_provider == "brave":
-        if plan.provider != "DuckDuckGo":
-            print("This request requires a different provider.")
-            return 1
-        plan = replace(plan, provider="Brave")
     while plan:
-        destination = search_destination(plan.provider) if probe else plan.provider
+        destination = search_destination(plan.provider)
         print(f"Send “{plan.topic}” to {destination} once?")
         if args.dry_run:
             print("[DRY-RUN] Nothing was sent.")
@@ -1071,13 +1064,11 @@ def _public_lookup(args):
         if probe:
             print(report.transport)
             print(f"Lookup · {diagnostic(report) or report.status} · Evidence {report.assessment.value}")
-            if alternative(plan, report):
-                print("Brave is configured. A separate reviewed search requires fresh approval.")
             return 0 if report.sources else 1
         print(render(report, False, plan.topic))
         if report.sources:
             return 0
-        plan = alternative(plan, report)
+        return 1
     return 1
 
 

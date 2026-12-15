@@ -198,7 +198,7 @@ class CognitiveCore:
 
         def offer_lookup(topic, assessment, fallback=None):
             from friday import runtime_mode
-            from friday.network.lookup import available, review
+            from friday.network.lookup import available, review, search_destination
 
             effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
@@ -210,9 +210,9 @@ class CognitiveCore:
                 if (not conversation_test and session.mode != "private" and runtime_mode.get_mode() == "offline"
                         and lower_input.startswith(("search for ", "web search ", "search web for "))):
                     preview = review(topic, hindi)
-                    if preview and preview.provider == "DuckDuckGo":
+                    if preview and preview.provider == "Tavily":
                         checked = _app.default_registry.execute(
-                            "web_search", query=preview.topic, provider="duckduckgo", limit=3, dry_run=True,
+                            "web_search", query=preview.topic, provider="tavily", limit=3, dry_run=True,
                         )
                         if checked.success:
                             message = "खोज के लिए ऑनलाइन मोड चाहिए।" if hindi else "Search is supported, but you’re offline. Nothing was sent."
@@ -224,8 +224,8 @@ class CognitiveCore:
             effects.set_pending = {"type": "public_lookup", "plan": plan, "expires": time.monotonic() + 30}
             notice = "खोज के लिए टर्मिनल में yes लिखें।" if hindi else "Type yes in Terminal to approve this lookup."
             effects.public_speech = notice
-            prompt = (f"{plan.provider} को “{plan.topic}” भेजूँ?" if hindi else
-                      f"Send “{plan.topic}” to {plan.provider} once?")
+            prompt = (f"{search_destination(plan.provider)} को “{plan.topic}” भेजूँ?" if hindi else
+                      f"Send “{plan.topic}” to {search_destination(plan.provider)} once?")
             return respond(f"{prompt} {notice}", verification=assessment)
 
         def reasoned(result: ReasoningResult) -> TurnOutcome:
@@ -370,7 +370,7 @@ class CognitiveCore:
             return respond("No lookup is pending. Nothing was sent.", verification=session.previous_verification)
 
         if pending and pending["type"] == "public_lookup":
-            from friday.network.lookup import alternative, available, render, retrieve, spoken
+            from friday.network.lookup import available, render, retrieve, spoken
 
             effects.clear_pending = effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
@@ -386,10 +386,6 @@ class CognitiveCore:
             report = retrieve(plan, _app.default_registry, clock=self._clock)
             message = render(report, plan.hindi, plan.topic)
             effects.public_speech = spoken(report, plan.hindi, plan.topic)
-            if available(session.mode) and (other := alternative(plan, report)):
-                effects.clear_pending = False
-                effects.set_pending = {"type": "public_lookup", "plan": other, "expires": time.monotonic() + 30}
-                message += f"\nSend “{other.topic}” once to Brave? Type yes brave within 30 seconds or cancel."
             state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
             outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment,
                 reference=FactualReference.from_report(session.mode, report)))

@@ -2,7 +2,7 @@
 
 Provides public, free, keyless adapters for:
 1. Weather: Open-Meteo API (https://api.open-meteo.com) with coordinates for major cities.
-2. News: DuckDuckGo news/topic search adapter.
+2. News: Tavily news/topic search adapter.
 3. Academic Papers: Crossref API (https://api.crossref.org) and arXiv API (http://export.arxiv.org).
 4. Public Market / Exchange Rates: Frankfurter API (https://api.frankfurter.app) for currency rates.
 
@@ -158,7 +158,7 @@ class RealTimeInfoEngine:
         )
 
     def get_news(self, topic: str, limit: int = 5, dry_run: bool = False) -> list[AcademicPaper]:
-        """Fetch news articles using DuckDuckGo news search query."""
+        """Fetch news articles using Tavily news search query."""
         from friday.network.search import get_web_search_engine
         engine = get_web_search_engine()
         res = engine.search(query=f"news {topic}", limit=limit, dry_run=dry_run)
