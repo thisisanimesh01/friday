@@ -13,6 +13,7 @@ remain independent and fail-closed; the LLM never overrides them.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import replace
 
@@ -232,6 +233,8 @@ class CognitiveCore:
             plan = review(topic, hindi)
             if plan is None:
                 message = "कृपया केवल सार्वजनिक विषय और स्पष्ट तारीख दें।" if hindi else "Please specify a public topic without personal details or ambiguous dates."
+                if not topic and re.search(r"\b(?:news|headlines)\b|न्यूज़|खबरें", lower_input):
+                    message = ("किस विषय की न्यूज़ चाहिए?" if hindi else "Which topic would you like news about?")
                 return respond(message, verification=assessment)
             from friday.network.lookup import automatic_allowed
 
@@ -241,8 +244,9 @@ class CognitiveCore:
             effects.set_pending = {"type": "public_lookup", "plan": plan, "expires": time.monotonic() + 30}
             notice = "खोज के लिए टर्मिनल में yes लिखें।" if hindi else "Type yes in Terminal to approve this lookup."
             effects.public_speech = notice
-            prompt = (f"{search_destination(plan.provider)} को “{plan.topic}” भेजूँ?" if hindi else
-                      f"Send “{plan.topic}” to {search_destination(plan.provider)} once?")
+            subject = plan.topic if plan.detail == "current" else f"{plan.detail} for {plan.topic}"
+            prompt = (f"{search_destination(plan.provider)} को “{subject}” भेजूँ?" if hindi else
+                      f"Send “{subject}” to {search_destination(plan.provider)} once?")
             return respond(f"{prompt} {notice}", verification=assessment)
 
         def reasoned(result: ReasoningResult) -> TurnOutcome:
@@ -420,8 +424,6 @@ class CognitiveCore:
 
         if lower_input == "say hello":
             return respond("Hello! I am Friday.", speak=True)
-
-        import re
 
         m_say = re.match(r"^(?:say|speak)\s+(?!in\s+(?:english|hindi|hinglish)\b)(.+)$", user_input, re.IGNORECASE)
         if m_say:

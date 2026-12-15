@@ -220,6 +220,17 @@ def public_request(text: str) -> str | None:
     query = re.sub(r"^(?:(?:can|could|would) you (?:please )?|what about )", "", query)
     if match := re.fullmatch(r"find (?:the )?latest (python|node) release", query):
         return "latest version of " + match[1]
+    if re.fullmatch(r"(?:tell me |show me |give me )?(?:today.s news|news today|आज की (?:खबरें|न्यूज़))", query):
+        return ""
+    if match := re.fullmatch(r"(?:latest|recent) (.+?) (?:news|headlines)", query):
+        return "latest news about " + match[1]
+    if match := re.fullmatch(r"(.+?) ki (?:latest |aaj ki )?(?:news|khabrein)(?: batao)?", query):
+        return "latest news about " + match[1]
+    if match := re.fullmatch(r"(?:आज की |ताज़ा )?(.+?) (?:न्यूज़|न्यूज|खबरें)(?: बताओ)?", query):
+        topic = {"टेक्नोलॉजी": "technology", "प्रौद्योगिकी": "technology"}.get(match[1], match[1])
+        return "latest news about " + topic
+    if re.fullmatch(r"(?:(?:what is|show me) (?:the )?)?(?:weather forecast|forecast|humidity) (?:in|for|of) .+", query):
+        return re.sub(r"^(?:(?:what is|show me) (?:the )?)", "", query)
     if match := _NEWS_REQUEST.fullmatch(query):
         return "latest news about " + match[1] if match[1] else ""
     if match := re.fullmatch(r"(?:find (?:research )?papers (?:on|for)|search papers for|papers on) (.+)", query):
@@ -228,7 +239,7 @@ def public_request(text: str) -> str | None:
         return match[1]
     if query.startswith("khabrein kya hain about "):
         return "latest news about " + query.removeprefix("khabrein kya hain about ")
-    if query.startswith(("exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
+    if query.startswith(("exchange rate from ", "exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
         return query
     if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "latest news", "weather", "exchange rate"}:
         return ""

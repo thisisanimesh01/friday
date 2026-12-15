@@ -67,7 +67,8 @@ def open_website(command, is_url=False):
         if url.startswith("www."):
             url = "https://" + url
         browser = "Chrome" if get_browser_for_url(url) == "chrome" else "Brave"
-        open_in_preferred_browser(url)
+        if not open_in_preferred_browser(url):
+            return "The browser could not open that destination."
         try:
             host = urllib.parse.urlparse(url).hostname or url
         except Exception:
@@ -81,7 +82,8 @@ def open_website(command, is_url=False):
     if cmd_lower in sites:
         url = sites[cmd_lower]
         browser = "Chrome" if get_browser_for_url(url) == "chrome" else "Brave"
-        open_in_preferred_browser(url)
+        if not open_in_preferred_browser(url):
+            return "The browser could not open that destination."
         return f"Opening {cmd_lower} in {browser}."
 
     # Keyword match anywhere in the command (e.g. "open google", "go to youtube")
@@ -89,7 +91,8 @@ def open_website(command, is_url=False):
         if site in cmd_lower:
             url = sites[site]
             browser = "Chrome" if get_browser_for_url(url) == "chrome" else "Brave"
-            open_in_preferred_browser(url)
+            if not open_in_preferred_browser(url):
+                return "The browser could not open that destination."
             return f"Opening {site} in {browser}."
 
     return None

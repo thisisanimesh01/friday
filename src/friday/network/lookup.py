@@ -43,6 +43,7 @@ class Review:
     provider: str
     topic: str = field(repr=False)
     hindi: bool = False
+    detail: str = "current"
 
     @property
     def confirmation(self):
@@ -103,6 +104,10 @@ def review(query, hindi):
         if set(pair.groups()) <= _CODES and pair[1] != pair[2]:
             return Review("Frankfurter", f"{pair[1]} to {pair[2]}", hindi)
         return None
+    if detail := re.fullmatch(r"(?:weather )?(forecast|humidity) (?:in|for|of) ([a-z ]+)", query):
+        return Review("Open-Meteo", detail[2], hindi, detail[1]) if detail[2] in CITY_COORDINATES else None
+    if re.match(r"^(?:weather forecast|forecast|humidity)\b", query):
+        return None
     if city := _CITY.fullmatch(query) or _LOCAL_CITY.fullmatch(query):
         name = {"दिल्ली": "delhi", "मुंबई": "mumbai", "लंदन": "london"}.get(city[1], city[1])
         return Review("Open-Meteo", name, hindi) if name in CITY_COORDINATES else None
@@ -119,7 +124,7 @@ def automatic_allowed(plan, original):
 
     if plan.provider not in {"Tavily", "Crossref", "Open-Meteo", "Frankfurter"}:
         return False
-    normalized = original.casefold().strip()
+    normalized = re.sub(r"^(?:please )?(?:(?:show|tell|give) me )", "", original.casefold().strip(), count=1)
     if (re.match(r"^(?:please )?what about\b", normalized)
             or re.search(r"\b(?:as above|previous|earlier|same|again|screenshot|desktop|clipboard|this|that|it|them)\b", normalized)
             or re.search(r"\b(?:and|then) (?:open|run|send|turn|disable|enable|read|delete|search)\b", normalized)
@@ -195,9 +200,43 @@ def _source(item, rejected=None):
     return Source(url, excerpt[:320] + ("…" if len(excerpt) > 320 else ""), title[:160], stamp, publisher, origin)
 
 
+def _weather_detail(plan, data, now):
+    zone = ZoneInfo(CITY_COORDINATES[plan.topic][2])
+    if data["city"].casefold() != plan.topic or data["source_url"] != weather_endpoint(plan.topic, plan.detail):
+        raise ValueError
+    local_now = now.astimezone(zone)
+    values, units = (data["details"][key] for key in ("values", "units"))
+
+    def number(key, unit, low, high, index=None):
+        value = values[key] if index is None else values[key][index]
+        if units[key] != unit or type(value) not in (int, float) or not low <= value <= high:
+            raise ValueError
+        return value
+
+    if plan.detail == "humidity":
+        value = number("relative_humidity_2m", "%", 0, 100)
+        when = datetime.strptime(values["time"], "%Y-%m-%dT%H:%M").replace(tzinfo=zone)
+        if when.utcoffset() != when.replace(fold=1).utcoffset() or not 0 <= (now - when).total_seconds() <= 7200:
+            raise ValueError
+        claim = f"{plan.topic.title()} · Current relative humidity {value:g}%"
+        effective = when.isoformat()
+    else:
+        days = values["time"]
+        if not isinstance(days, list) or len(days) != 1 or days[0] != local_now.date().isoformat():
+            raise ValueError
+        low = number("temperature_2m_min", "°C", -100, 65, 0)
+        high = number("temperature_2m_max", "°C", low, 65, 0)
+        rain = number("precipitation_probability_max", "%", 0, 100, 0)
+        effective = days[0]
+        claim = f"{plan.topic.title()} · Forecast for {effective} · {low:g} to {high:g} °C · peak rain chance {rain:g}%"
+    return Source(data["source_url"], claim, publisher=plan.provider, effective=effective,
+                  claim=claim, assessment=State.SUPPORTED, primary=True)
+
+
 def _collect(plan, registry, clock=None):
     if plan.provider == "Open-Meteo":
-        result = registry.execute("get_weather", city=plan.topic, confirmed=True)
+        options = {} if plan.detail == "current" else {"detail": plan.detail}
+        result = registry.execute("get_weather", city=plan.topic, confirmed=True, **options)
     elif plan.provider == "Frankfurter":
         base, target = plan.topic.upper().split(" TO ")
         result = registry.execute("get_exchange_rate", base=base, target=target, confirmed=True)
@@ -225,6 +264,9 @@ def _collect(plan, registry, clock=None):
     now = clock().astimezone(timezone.utc) if clock else datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
     if plan.provider == "Open-Meteo":
+        if plan.detail != "current":
+            source = _weather_detail(plan, data, now)
+            return Report(plan.provider, "ok", stamp, (source,), assessment=State.SUPPORTED)
         temp = data["temperature_celsius"]
         if type(temp) not in (float, int) or not math.isfinite(temp):
             raise ValueError
@@ -244,6 +286,9 @@ def _collect(plan, registry, clock=None):
         if data["city"].casefold() != plan.topic or data["source_url"] != weather_endpoint(plan.topic):
             raise ValueError
         claim = f"{plan.topic.title()} · {temp:g} °C"
+        condition = data.get("condition")
+        if isinstance(condition, str) and re.fullmatch(r"[A-Za-z ]{2,24}", condition):
+            claim += f" · {condition}"
         source = Source(data["source_url"], f"{claim} · {observation.isoformat()} {zone}",
                         publisher=plan.provider, effective=observation.isoformat(), claim=claim,
                         assessment=State.SUPPORTED, primary=True)
@@ -449,6 +494,8 @@ def spoken(report, hindi, topic, *, direct=False):
                     "Is mahine ki research limit poori ho gayi hai.")[language]
         if reason in _TRANSPORT_ERRORS:
             return _SEARCH_FAILURE[language] or _TRANSPORT_ERRORS[reason]
+    if report.provider == "Open-Meteo" and report.assessment == State.SUPPORTED and report.sources:
+        return report.sources[0].claim or report.sources[0].excerpt
     if report.provider == "Frankfurter" and report.assessment == State.SUPPORTED:
         return ("This is a dated reference rate, not a live quote.",
                 "यह तय तारीख की संदर्भ दर है, लाइव भाव नहीं।",
