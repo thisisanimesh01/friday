@@ -22,6 +22,35 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.4 — Tavily-only web research (#292)
+
+Tavily replaced the general providers described in the historical sections
+below. One basic POST is bound to the reviewed query through NetworkGateway.
+The SQLite ledger stores a UTC calendar month and total reservations in
+Friday application data, including for `--no-memory`. Missing or invalid
+state prevents requests. Failed calls with uncertain billing retain the
+reservation. Verify the free plan with the user during
+[supervised setup](docs/phase8_acceptance.md). The provider dashboard is
+the authority on billing status and total usage.
+
+Matched synthetic workloads used 80 approved news lookups per revision
+with 2 ms simulated latency and a separate 1,200-turn, 36-stream workload.
+Each research lookup made one retrieval and zero model calls. The mixed
+workload retained 240 model calls and one thread before and after.
+
+| Milliseconds unless indicated | 8.7.3 | 8.7.4 |
+|---|---:|---:|
+| Search routing median / p95 | .159 / .201 | .166 / .231 |
+| Initial validated response median / p95 | 3.351 / 3.576 | 3.907 / 4.456 |
+| Warm follow-up median / p95 | .107 / .133 | .116 / .163 |
+| Parsing median / p95 | .1592 / .2203 | .0047 / .0062 |
+| Evidence median / p95 | .0380 / .0478 | .0394 / .0483 |
+| Playback to listening median / p95 | .0407 / .0711 | .0397 / .1363 |
+| Research CPU / peak RSS (MiB) | 458.10 / 109.19 | 495.46 / 109.25 |
+
+The parsing probe compares JSON decoding with the old HTML parser.
+Live performance and reliability still require supervised testing.
+
 ## Phase 8.7.3 — Public research provider reliability (#290)
 
 Phase 8 remains at 7/7 implementation with personal acceptance pending.

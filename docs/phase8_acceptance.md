@@ -11,6 +11,51 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## Phase 8.7.4 — Tavily-only web research (#292)
+
+### Supervised local setup
+
+In the Tavily dashboard confirm the free Researcher plan, pay-as-you-go
+disabled, no paid subscription and no payment method required. Set a
+900-credit monthly limit on the Friday-specific key. The local ledger
+also limits searches to 900 per UTC calendar month. See
+[Tavily pricing](https://www.tavily.com/pricing) and the
+[Search API documentation](https://docs.tavily.com/documentation/api-reference/endpoint/search).
+
+```bash
+cd ~/Desktop/project/friday
+.venv/bin/python scripts/setup_tavily.py
+.venv/bin/python scripts/setup_tavily.py --status
+```
+
+Confirm the account settings, then enter the replacement key at the hidden
+terminal prompt. Setup stores it in the ignored local `.env` with mode 0600.
+Status shows whether the key and local ledger are present.
+
+### One diagnostic and an interactive session
+
+```bash
+.venv/bin/python main.py --mode online --no-memory --research-diagnostic news
+.venv/bin/python main.py --mode online --no-memory
+```
+
+Verify the public query and `POST https://api.tavily.com/search`.
+Type `yes` within 30 seconds to authorize one request. Enter cancels.
+Share only the transport and Lookup lines if reporting a diagnostic.
+In the interactive session, ask who the current CEO of Microsoft is and
+request the latest news about space exploration. Approve each separately
+and check attribution and dates. After the news answer ask
+`Iska source kya hai?` and `यह जानकारी कब की है?` within 60 seconds.
+Both should reuse the existing evidence locally.
+
+For multilingual voice acceptance use the voice launch block below.
+Say one public request in Hindi or Hinglish, verify spoken approval sends
+nothing, and use a fresh typed review to check concise speech and detailed
+citations in Terminal. For privacy, cancel one public lookup and try a
+clipboard query. Both should stay local. Use the offline launch block below
+to verify calculation and unavailable online search. End each session
+before starting another. Older research sections record prior releases.
+
 ## Phase 8.7.3 — Public research provider reliability (#290)
 
 **Supervised 8.7.2 results.** Frankfurter returned a dated rate of

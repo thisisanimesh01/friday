@@ -1047,6 +1047,12 @@ Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
 
 **Phase 8 personal acceptance: PENDING.**
 
+### Phase 8.7.4 — Tavily-only web research (#292)
+
+Implementation remains 7/7. Personal acceptance is pending. Tavily is the
+sole general search provider. One reviewed basic search uses the existing
+evidence flow and a local 900-credit monthly limit.
+
 ### Phase 8.7.3 — Public research provider reliability (#290)
 
 Implementation remains 7/7. Phase 8 personal acceptance is pending.

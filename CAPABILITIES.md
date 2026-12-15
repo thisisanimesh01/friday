@@ -1,5 +1,12 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.4 — Tavily-only web research (#292)
+
+Tavily handles general web, current factual and news searches through typed
+approval. Within 60 seconds of a response, ask for a source, date or excerpt
+to reuse the existing evidence. Frankfurter, Open-Meteo and Crossref handle
+specialized requests. See the [setup and acceptance runbook](docs/phase8_acceptance.md).
+
 ## Phase 8.7.3 — Public research provider reliability (#290)
 
 Use [the typed diagnostic](docs/phase8_acceptance.md) for one public news
