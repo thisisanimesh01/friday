@@ -65,6 +65,7 @@ class SessionContext:
     desktop_session: Optional["DesktopSession"] = field(default=None, repr=False)
     previous_verification: Verification | None = field(default=None, repr=False)
     calculation: CalculationContext | None = field(default=None, repr=False)
+    user_initiated: bool = field(default=False, repr=False)
 
 
 @dataclass

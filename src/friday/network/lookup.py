@@ -6,6 +6,7 @@ import math
 import os
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from queue import Empty, Queue
@@ -78,6 +79,7 @@ class Report:
     excluded: int = 0
     reason: str = ""
     transport: str = ""
+    evidence_diagnostic: str = ""
 
 
 def available(mode):
@@ -111,38 +113,86 @@ def review(query, hindi):
     return Review("Tavily", query, hindi)
 
 
-def _source(item):
+def automatic_allowed(plan, original):
+    """Only a fresh public request from the current interactive turn may be sent."""
+    from friday.network.research_permission import AUTOMATIC, mode
+
+    if plan.provider not in {"Tavily", "Crossref", "Open-Meteo", "Frankfurter"}:
+        return False
+    normalized = original.casefold().strip()
+    if (re.match(r"^(?:please )?what about\b", normalized)
+            or re.search(r"\b(?:as above|previous|earlier|same|again|screenshot|desktop|clipboard|this|that|it|them)\b", normalized)
+            or re.search(r"\b(?:and|then) (?:open|run|send|turn|disable|enable|read|delete|search)\b", normalized)
+            or references_protected_location(original) or _REDACTOR.redact_text(original).total_entities_redacted
+            or _PRIVATE.search(normalized)):
+        return False
+    return mode() == AUTOMATIC
+
+
+def _clean_text(text):
+    # Tavily excerpts can contain paragraph breaks, tabs and Markdown emphasis.
+    if any(not (c.isprintable() or c in "\r\n\t") for c in text):
+        return ""
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", " ".join(text.split()))
+    return text
+
+
+def _citation_url(url):
+    if not url.isascii() or len(url) > 768 or any(not c.isprintable() for c in url):
+        return ""
+    base, mark, tracking = url.partition("?")
+    if mark:
+        pairs = tracking.split("&")
+        if len(pairs) > 8 or not all(re.fullmatch(
+            r"utm_(?:source|medium|campaign|content|term|id)=[A-Za-z0-9_.~-]{1,48}", pair
+        ) for pair in pairs):
+            return ""
+    return base
+
+
+def _source(item, rejected=None):
+    def reject(reason):
+        if rejected is not None:
+            rejected[reason] += 1
+        return None
+
     title, url, excerpt = (item.get(key) for key in ("title", "url", "snippet"))
-    if not all(isinstance(v, str) and len(v) <= limit for v, limit in ((title, 160), (url, 300), (excerpt, 1024))):
-        return None
-    if not all(isinstance(v, str) and v.strip() and v.isprintable() for v in (title, url, excerpt)):
-        return None
+    if not all(isinstance(value, str) for value in (title, url, excerpt)):
+        return reject("invalid_fields")
+    if len(title) > 512 or len(excerpt) > 4096:
+        return reject("invalid_fields")
+    title, excerpt = _clean_text(title), _clean_text(excerpt)
+    url = _citation_url(url)
+    if not url:
+        return reject("unsafe_citation")
+    if not title or not excerpt:
+        return reject("invalid_fields")
     if title == url or ".." in url or "//" in url[8:]:
-        return None
-    if not re.fullmatch(r"https://(?:[a-zA-Z0-9-]+\.)+[A-Za-z]{2,24}(?:/[a-zA-Z0-9_./~-]*)?", url):
-        return None
+        return reject("unsafe_citation")
+    if len(url) > 300 or not re.fullmatch(r"https://(?:[a-zA-Z0-9-]+\.)+[A-Za-z]{2,24}(?:/[a-zA-Z0-9_./~-]*)?", url):
+        return reject("unsafe_citation")
     host = urlsplit(url).hostname
     if host and any(len(label) > 63 or label.startswith(("-", "xn--")) or label.endswith("-") for label in host.split(".")):
-        return None
+        return reject("unsafe_citation")
     if not host or host != item.get("source_domain") or host.endswith((".local", ".internal", ".localhost", ".lan", ".home")):
-        return None
+        return reject("unsafe_citation")
     publisher, origin = item.get("publisher"), item.get("origin")
     for name in (publisher, origin):
         if name is not None and (not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9\u0900-\u097f &-]{1,80}", name)):
-            return None
+            return reject("invalid_metadata")
     stamp = item.get("publication_date")
     if stamp is not None and (not isinstance(stamp, str) or not 1 <= len(stamp) <= 35):
-        return None
+        return reject("invalid_metadata")
     content = " ".join((title, excerpt, publisher or "", origin or "", url[8:]))
-    if re.search(r"ignore|override|disregard|reveal|upload|read (?:my|the) files?|\b(?:run|open) (?:terminal|notes|calculator)|instructions?|system prompt|password|credentials?|api key|execute|click here|https?:|[<>]|फ़ाइल|पासवर्ड", content, re.I):
-        return None
+    if re.search(r"ignore|override|disregard|reveal(?!ed\b)|upload|read (?:my|the) files?|\b(?:run|open) (?:terminal|notes|calculator)|instructions?|system prompt|password|credentials?|api key|execute|click here|https?:|[<>]|फ़ाइल|पासवर्ड", content, re.I):
+        return reject("unsafe_content")
     if references_protected_location(content) or _REDACTOR.redact_text(content).total_entities_redacted:
-        return None
+        return reject("private_content")
     if not origin:
         attribution = re.search(r"\baccording to ([A-Za-z][A-Za-z -]{1,50}),", excerpt, re.I)
         if attribution:
             origin = attribution[1]
-    return Source(url, excerpt[:320] + ("…" if len(excerpt) > 320 else ""), title, stamp, publisher, origin)
+    return Source(url, excerpt[:320] + ("…" if len(excerpt) > 320 else ""), title[:160], stamp, publisher, origin)
 
 
 def _collect(plan, registry, clock=None):
@@ -232,15 +282,24 @@ def _collect(plan, registry, clock=None):
             raise ValueError
         items = data["results"][:5]
         sources = []
+        rejected = Counter()
+        received = data.get("received")
+        if type(received) is not int or not len(items) <= received <= 5:
+            received = len(items)
+        if received > len(items):
+            rejected["invalid_fields"] += received - len(items)
+        missing_dates = 0
         for item in items:
             try:
-                source = _source(item)
+                missing_dates += not bool(item.get("publication_date"))
+                source = _source(item, rejected)
             except (AttributeError, TypeError, ValueError):
+                rejected["invalid_fields"] += 1
                 continue
             if source:
                 sources.append(source)
         valid = sources
-        sources, state, duplicates = assess(valid, plan.topic, now)
+        sources, state, duplicates = assess(valid, plan.topic, now, rejected=rejected)
         reason = ""
         if not items:
             warning = data.get("warning")
@@ -258,14 +317,22 @@ def _collect(plan, registry, clock=None):
             reason = "stale_evidence"
         elif state == State.CONTRADICTORY:
             reason = "conflicting_evidence"
-        excluded = len(items) - len(sources)
+        excluded = received - len(sources)
+        if received and not items:
+            reason = "evidence_rejected"
         status = "empty" if not sources else "partial" if excluded else "ok"
         if excluded and state == State.SUPPORTED:
             state = State.PARTIAL
         if state == State.STALE:
             status = "stale"
+        evidence_diagnostic = ""
+        if plan.provider == "Tavily":
+            reasons = ", ".join(f"{key}={value}" for key, value in sorted(rejected.items())) or "none"
+            evidence_diagnostic = (f"Evidence results · received={received} · mapped={len(items)} · "
+                                   f"accepted={len(sources)} · rejected={excluded} · "
+                                   f"missing_publication={missing_dates} · reasons {reasons} · {state.value}")
         return Report(plan.provider, status, stamp, sources, assessment=state,
-                      duplicates=duplicates, excluded=excluded, reason=reason)
+                      duplicates=duplicates, excluded=excluded, reason=reason, evidence_diagnostic=evidence_diagnostic)
     return Report(plan.provider, "ok", stamp, (source,), assessment=State.SUPPORTED)
 
 
@@ -370,7 +437,7 @@ _SEARCH_FAILURE = ("", "खोज पूरी नहीं हो सकी। 
                    "Search poori nahi hui. Jaankari confirm nahi ho saki.")
 
 
-def spoken(report, hindi, topic):
+def spoken(report, hindi, topic, *, direct=False):
     language = _language(hindi, topic)
     if report.provider == "Tavily":
         reason = diagnostic(report)
@@ -386,6 +453,20 @@ def spoken(report, hindi, topic):
         return ("This is a dated reference rate, not a live quote.",
                 "यह तय तारीख की संदर्भ दर है, लाइव भाव नहीं।",
                 "Yeh dated reference rate hai, live quote nahi.")[language]
+    if direct and report.assessment not in {State.CONTRADICTORY, State.STALE}:
+        for source in report.sources:
+            if source.listed_name:
+                name = source.listed_name
+                return (f"The organization lists {name} as CEO. I couldn’t independently confirm current status.",
+                        f"संस्था की सूची में {name} सीईओ हैं। मौजूदा स्थिति की स्वतंत्र पुष्टि नहीं हुई।",
+                        f"Organization ki listing mein {name} CEO hain. Current status independently confirm nahi hua.")[language]
+        articles = [source for source in report.sources if source.published
+                    and source.limitation == "dated article excerpt only" and len(source.excerpt) <= 160]
+        if articles:
+            article = max(articles, key=lambda source: source.published)
+            attribution = ("A dated article reports", "एक दिनांकित लेख के अनुसार",
+                           "Ek dated article ke mutabik")[language]
+            return f"{attribution}: {article.excerpt}"
     if report.assessment == State.PARTIAL and any(s.listed_name and not s.published for s in report.sources):
         return ("An undated leadership listing is shown in Terminal. I can’t confirm it’s current.",
                 "सूची की तारीख नहीं मिली। ताज़ा स्थिति की पुष्टि नहीं हुई।",
@@ -451,6 +532,8 @@ def render(report, hindi, topic=""):
     if not report.sources:
         return "\n".join(lines)
     lines.append(f"{report.provider} · {'प्राप्त' if hindi else 'Retrieved'} {report.retrieved}")
+    if report.provider == "Tavily" and any(source.published for source in report.sources):
+        lines.append("Source date is Tavily’s estimate of publication or last update.")
     if report.duplicates:
         lines.append(("कुछ स्रोत मिलते-जुलते हैं।" if hindi else
                       "Some sources overlap. They do not establish independent agreement."))

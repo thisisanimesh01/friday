@@ -1,5 +1,13 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.5 — Seamless research and evidence intelligence (#294)
+
+Public web, news, weather, exchange rates and paper searches support a
+local opt-in for automatic lookup. Always ask is the default. Fresh
+interactive requests can use the opt-in, including in `--no-memory`.
+The diagnostic still requires typed approval. For commands, see the
+[acceptance runbook](docs/phase8_acceptance.md).
+
 ## Phase 8.7.4 — Tavily-only web research (#292)
 
 Tavily handles general web, current factual and news searches through typed

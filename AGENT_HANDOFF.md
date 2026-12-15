@@ -22,6 +22,45 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.5 — Seamless research and evidence intelligence (#294)
+
+The supervised Tavily probe returned HTTP 200 with JSON in 2086.7 ms
+and insufficient evidence. The exact reason for the live rejection is
+unknown. Synthetic fixtures reproduced rejection of multiline snippets,
+tracking links, documented GMT timestamps, and relevant articles ranked
+fourth or fifth. The pipeline
+normalizes whitespace, removes only recognized tracking fields, evaluates
+all five results and identifies narrowly matched first-party role profiles.
+The diagnostic shows counts and fixed categories. Citation and evidence
+validation still gate every answer.
+
+Automatic research requires explicit local terminal setup and a fresh
+request from an interactive entry point. The permission file contains
+a single versioned value and is independent of conversation memory.
+Malformed or unsafe state defaults to typed review. Earlier sections
+describe prior releases. The NetworkGateway scope and 900-credit ledger
+also apply to automatic research.
+
+The matched synthetic research probe used 80 lookups per revision and
+2 ms simulated provider latency. Baseline answer latency starts at typed
+approval. Candidate answer latency starts at the initial automatic turn.
+Human confirmation time is excluded. CPU and RSS are for the research
+workload. The playback probe used 1,200 mixed turns and 36 synthetic streams.
+
+| Milliseconds unless indicated | 8.7.4 | 8.7.5 |
+|---|---:|---:|
+| Routing median / p95 | .157 / .166 | .214 / .270 |
+| JSON decoding median / p95 | .0042 / .0048 | .0051 / .0064 |
+| Evidence median / p95 | .0384 / .0425 | .0514 / .0609 |
+| Validated answer median / p95 | 3.656 / 3.781 | 4.280 / 4.815 |
+| Warm follow-up median / p95 | .102 / .109 | .134 / .167 |
+| Playback to listening median / p95 | .044 / .132 | .026 / .059 |
+| Research CPU / peak RSS (MiB) | 432.73 / 109.42 | 461.55 / 109.38 |
+
+Research made 80 retrievals and zero model calls in both runs. The mixed
+workload made 240 model calls and returned to one thread in both runs.
+Live answer quality and latency still require supervision.
+
 ## Phase 8.7.4 — Tavily-only web research (#292)
 
 Tavily replaced the general providers described in the historical sections

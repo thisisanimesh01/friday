@@ -121,10 +121,9 @@ def _listing(source, topic, text):
             or not _LEADERSHIP.search(path.lower()) or source.publisher and source.publisher.casefold() != org):
         return None
     title = source.title.casefold()
-    if not re.search(rf"(?<!\w){re.escape(org)}(?!\w)", title) or not re.search(
+    org_title = bool(re.search(rf"(?<!\w){re.escape(org)}(?!\w)", title) and re.search(
         r"\b(?:leadership|executives?|management|leaders|team|ceo)\b", title
-    ):
-        return None
+    ))
     if re.search(r"\b(?:former|acting|interim|retired|past|previous|archive|departing|alleged|not|rumor|ex|vacant|unknown|unconfirmed|no longer|designate|will|expected|next|was|could|might|resigned|stepped down)\b",
                  f"{title} {text} {path}", re.I):
         return None
@@ -135,11 +134,22 @@ def _listing(source, topic, text):
     if re.search(r"\b(?:ceo|chief executive officer)\b", first, re.I):
         text = first
     if match := re.fullmatch(rf"(?i:(?:the )?{_ROLE} of {re.escape(org)} is )({_NAME})\.?", text):
-        return match[1]
+        name = match[1]
+        return name if org_title or title.split(" | ", 1)[0].strip() == name.casefold() else None
     match = _LISTING.fullmatch(text)
     if not match or (match[2] and match[2].strip().casefold() != org):
         return None
-    return match[1]
+    name = match[1]
+    return name if org_title or title.split(" | ", 1)[0].strip() == name.casefold() else None
+
+
+def _news_development(text):
+    return (text.endswith((".", "।")) and not text.endswith("...")
+            and len(text.split()) >= 5 and not re.search(
+                r"latest news|breaking news|subscribe|sign up|read more|coverage of|headlines", text, re.I
+            ) and re.search(r"\b(?:launched|landed|discovered|reported|released|announced|published|"
+                            r"completed|confirmed|detected|opened|began|approved|reached|found|returned|"
+                            r"tested|sent|arrived|revealed|deployed|unveiled|won|lost)\b", text, re.I))
 
 
 def _assess(source, topic, kind, now):
@@ -149,17 +159,23 @@ def _assess(source, topic, kind, now):
     if match := re.fullmatch(rf"(.+?) as of ({_DATE})\.?", text, re.I):
         text, period = match.groups()
         if date.fromisoformat(period) > now.date():
-            return None
+            return None, "invalid_date"
     listing = _listing(source, topic, text) if kind == "office" else None
+    if kind == "news" and len(text) > 160:
+        for sentence in re.split(r"(?<=[.।]) (?=[A-Z\u0900-\u097f])", text):
+            if len(sentence) <= 160 and relevant(topic, sentence) and _news_development(sentence):
+                text = sentence
+                source = replace(source, excerpt=sentence)
+                break
     if not listing and not relevant(topic, text):
-        return None
+        return None, "irrelevant"
     parsed = ((_CEO_QUERY.fullmatch(topic)[1], "ceo"), listing.casefold()) if listing else _claim(text)
     key, value = parsed or (None, None)
     day = published.date() if isinstance(published, datetime) else published
     if day and day > now.date():
-        return None
+        return None, "invalid_date"
     if period and day and date.fromisoformat(period) > day:
-        return None
+        return None, "invalid_date"
     window = _WINDOWS.get(kind)
     stale = False
     if window:
@@ -174,7 +190,7 @@ def _assess(source, topic, kind, now):
         path.lower() in {"", "/index.html", "/home", "/news", "/latest", "/headlines"}
         or path.lower().startswith(("/category/", "/topics/", "/tag/", "/search/"))
     ):
-        return None
+        return None, "non_article"
     primary = False
     if kind == "release" and key and key[1] == "version" and key[0] in _PRIMARY_RELEASE:
         domain, prefix, publishers = _PRIMARY_RELEASE[key[0]]
@@ -192,12 +208,7 @@ def _assess(source, topic, kind, now):
         state, reason = State.PARTIAL, "undated leadership listing"
     elif (not published and window) or (kind == "market" and not isinstance(published, datetime)):
         state, reason = State.UNVERIFIED, "freshness unknown"
-    elif (kind == "news" and not parsed and text.endswith((".", "।")) and not text.endswith("...")
-          and len(text.split()) >= 5 and not re.search(
-              r"latest news|breaking news|subscribe|sign up|read more|coverage of|headlines", text, re.I
-          ) and re.search(r"\b(?:launched|landed|discovered|reported|released|announced|published|"
-                          r"completed|confirmed|detected|opened|began|approved|reached|found|returned|"
-                          r"tested|sent|arrived|revealed|deployed|unveiled|won|lost)\b", text, re.I)):
+    elif kind == "news" and not parsed and _news_development(text):
         state, reason = State.UNVERIFIED, "dated article excerpt only"
     elif primary:
         state, reason = State.SUPPORTED, "dated project release excerpt"
@@ -206,7 +217,7 @@ def _assess(source, topic, kind, now):
     else:
         state, reason = State.UNVERIFIED, "limited context"
     return replace(source, effective=period, claim=text if key else None, assessment=state, listed_name=listing,
-                   limitation=reason, comparison=(key, value) if key else None, primary=primary)
+                   limitation=reason, comparison=(key, value) if key else None, primary=primary), None
 
 
 def _related(a, b):
@@ -230,21 +241,23 @@ def _period(source):
     return source.published
 
 
-def assess(sources, topic, now):
+def assess(sources, topic, now, *, rejected=None):
     if not sources:
         return (), State.INSUFFICIENT, 0
     kind = category(topic)
     items = []
     seen = {}
-    for source in sources[:3]:
+    for source in sources[:5]:
         if source not in seen:
             try:
                 seen[source] = _assess(source, topic, kind, now)
             except (ValueError, OverflowError):
-                seen[source] = None
-        item = seen[source]
+                seen[source] = (None, "invalid_date")
+        item, reason = seen[source]
         if item:
             items.append(item)
+        elif rejected is not None:
+            rejected[reason] += 1
     if not items:
         return (), State.INSUFFICIENT, 0
     conflict = False
@@ -261,6 +274,8 @@ def assess(sources, topic, now):
             duplicates.add(j)
             if a == b:
                 hidden.add(j)
+    if hidden and rejected is not None:
+        rejected["duplicate"] += len(hidden)
     states = {s.assessment for s in items}
     if conflict:
         state = State.CONTRADICTORY

@@ -598,6 +598,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Cancel an active or pending network request by ID.",
     )
     parser.add_argument(
+        "--public-research-permission", choices=["status", "enable", "revoke"],
+        help="Inspect, enable or revoke automatic public research on this machine.",
+    )
+    parser.add_argument(
         "--research-diagnostic",
         choices=["leadership", "news"],
         help="Review one preset public Tavily query and display sanitized response metadata only.",
@@ -1011,12 +1015,33 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _research_permission(action):
+    from friday.network import research_permission as permission
+
+    try:
+        if action == "enable":
+            print("Allow future user-requested public search, weather, exchange rates and academic lookups.")
+            print("Public queries go to the corresponding provider and Tavily uses your existing credit limit.")
+            if not sys.stdin.isatty() or input("Type enable in this terminal to opt in: ").strip() != "enable":
+                print("Permission unchanged.")
+                return 1
+            permission.enable()
+        elif action == "revoke":
+            permission.revoke()
+        print(f"Public research permission · {permission.mode()}")
+        return 0
+    except (OSError, EOFError, KeyboardInterrupt):
+        print("Could not change public research permission.")
+        return 1
+
+
 def _public_lookup(args):
     """One-shot flags use the same review, limits and evidence as conversational lookups."""
     import time
 
     from friday.macos.registry import default_registry
     from friday.network.lookup import (
+        automatic_allowed,
         available,
         diagnostic,
         render,
@@ -1043,15 +1068,18 @@ def _public_lookup(args):
     if not plan:
         print("Please specify one supported public topic.")
         return 1
-    while plan:
-        destination = search_destination(plan.provider)
+    destination = search_destination(plan.provider)
+    if args.dry_run:
         print(f"Send “{plan.topic}” to {destination} once?")
-        if args.dry_run:
-            print("[DRY-RUN] Nothing was sent.")
-            return 0
-        if not available(get_mode()):
-            print("Lookup unavailable in this mode or connection.")
-            return 1
+        print("[DRY-RUN] Nothing was sent.")
+        return 0
+    if not available(get_mode()):
+        print("Lookup unavailable in this mode or connection.")
+        return 1
+    if not probe and automatic_allowed(plan, topics[0]):
+        report = retrieve(plan, default_registry)
+    else:
+        print(f"Send “{plan.topic}” to {destination} once?")
         expires = time.monotonic() + 30
         try:
             answer = input(f"Type {plan.confirmation} within 30 seconds to approve: ").strip().casefold()
@@ -1061,15 +1089,14 @@ def _public_lookup(args):
             print("Lookup cancelled or expired.")
             return 1
         report = retrieve(plan, default_registry)
-        if probe:
-            print(report.transport)
-            print(f"Lookup · {diagnostic(report) or report.status} · Evidence {report.assessment.value}")
-            return 0 if report.sources else 1
+    if probe:
+        print(report.transport)
+        print(f"Lookup · {diagnostic(report) or report.status} · Evidence {report.assessment.value}")
+        if report.evidence_diagnostic:
+            print(report.evidence_diagnostic)
+    else:
         print(render(report, False, plan.topic))
-        if report.sources:
-            return 0
-        return 1
-    return 1
+    return 0 if report.sources else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1085,6 +1112,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.public_research_permission:
+        if args.dry_run:
+            print("Dry run. Permission unchanged.")
+            return 0
+        return _research_permission(args.public_research_permission)
 
     if args.debug:
         os.environ["FRIDAY_DEBUG"] = "1"
