@@ -237,12 +237,19 @@ class MultilingualSpeechPipeline:
         if outcome.kind == TurnKind.MODEL and outcome.model_request is not None:
             model_calls = 1
             from friday.brain import ask_friday_stream
+            from friday.cognition.contracts import ModelStrategy
             from friday.model_residency import get_residency_manager
+            from friday.runtime_mode import cloud_fallback_allowed
 
             chunks: list[str] = []
+            cloud = (session.mode in {"online", "hybrid"} and outcome.model_request.strategy == ModelStrategy.CLOUD
+                     and cloud_fallback_allowed())
             gen = ask_friday_stream(
                 outcome.model_request.prompt,
-                local_context=outcome.model_request.local_context,
+                # This adapter has no separate cloud-safe history.
+                local_context="" if cloud else outcome.model_request.local_context,
+                prefer_cloud=cloud,
+                allow_cloud=cloud,
                 model=get_residency_manager().resident_model,
                 language=outcome.model_request.language,
             )

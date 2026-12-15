@@ -286,6 +286,21 @@ _WORD_NUMBER = re.compile(
     rf"(?<![\w\u0900-\u097f])(?:({'|'.join(_TENS_WORDS)})(?:[- ]({'|'.join(tuple(_SMALL_WORDS)[1:10])}))?"
     rf"|({'|'.join(_SMALL_WORDS)}))(?![\w\u0900-\u097f])"
 )
+_LOCAL_REFERENCE = re.compile(r"^(?:ab |अब )?(?:isme|ismein|isse|isko|ise|इसमें|इसमे|इससे|इसको|इसे) ")
+_LOCAL_OPS = {
+    word: operation
+    for operation, forms in {
+        "add": "add plus jod jodo जोड़ जोड़ो जोड जोडो प्लस एड ऐड एड़ ऐड़ एड़ ऐड़",
+        "subtract": "subtract minus ghata ghatao घटा घटाओ माइनस सब्ट्रैक्ट सबट्रैक्ट",
+        "multiply": "multiply times guna गुणा गुना मल्टिप्लाई मल्टीप्लाई",
+        "divide": "divide bhaag bhag भाग डिवाइड डिवाईड",
+    }.items()
+    for word in forms.split()
+}
+_LOCAL_CHANGE = re.compile(
+    rf"({_ATOM})(?:\s*(%|percent|प्रतिशत|परसेंट|पर्सेंट))?(?: se| से)? "
+    rf"({'|'.join(_LOCAL_OPS)})(?: karo| करो)?"
+)
 _WORD_OP = re.compile(r"\b(plus|minus|times|multiplied by|divided by|to the power of|negative)\b")
 _WORD_SYMBOL = {"plus": "+", "minus": "-", "times": "*", "multiplied by": "*",
                 "divided by": "/", "to the power of": "^", "negative": "-"}
@@ -416,8 +431,7 @@ class Reasoner:
         # Ordinary turns avoid the numeric grammars and number-word substitutions.
         if not any(char.isdecimal() for char in lower) and not (
             _CALC_LEAD.match(lower) or _FOLLOW_CUE.search(lower)
-            or lower.startswith(("अब इसमें ", "अब इससे ", "इसमें ", "इससे ",
-                                 "ab isme ", "ab ismein ", "isme ", "ismein "))
+            or _LOCAL_REFERENCE.match(lower)
             or " में कितने " in lower or " से गुणा " in lower or _WORD_OP.search(lower) or lower.startswith(("convert ", "average of ", "now ", "show steps", "square root ", "mean of ", "median of ", "compare "))
         ):
             return None
@@ -456,8 +470,30 @@ class Reasoner:
                 phrase = f"{verb} {change[1]} by {change[3]}%"
             if lower.startswith("now ") and (short := re.fullmatch(rf"(add|subtract) ({_ATOM})", phrase)):
                 phrase += " to that" if short[1] == "add" else " from that"
-            if local := re.fullmatch(rf"(?:ab |अब )?(?:isme|ismein|इसमें|इससे) ({_ATOM}) (add|subtract|जोड़ो|घटाओ)(?: karo| करो)?", phrase):
-                phrase = f"add {local[1]} to that" if local[2] in ("add", "जोड़ो") else f"subtract {local[1]} from that"
+            if ref := _LOCAL_REFERENCE.match(lower):
+                # Strip the imperative before number normalization ("do" also means two).
+                tail = lower[ref.end():]
+                tail = re.sub(r" (?:kar do|कर दो|do|दो)$", "", tail)
+                normalized = _quantities(tail)
+                local = _LOCAL_CHANGE.fullmatch(normalized)
+                if local:
+                    amount, percent, token = local.groups()
+                    op = _LOCAL_OPS[token]
+                    if percent:
+                        if op not in {"add", "subtract"} or not context or now >= context.expires_at:
+                            return _reply(ResultQuality.AMBIGUOUS, "Which base and percentage change should I use?")
+                        delta = context.value * _fraction(amount) / 100
+                        value = context.value + delta if op == "add" else context.value - delta
+                        answer = _numeric(value, original=context.original,
+                                          suffix=" " + context.unit if context.unit else "")
+                        return replace(answer, context_deadline=context.expires_at)
+                    if op in {"multiply", "divide"}:
+                        phrase = f"{op} that by {amount}"
+                    else:
+                        phrase = f"add {amount} to that" if op == "add" else f"subtract {amount} from that"
+                elif (set(tail.split()) & _LOCAL_OPS.keys()
+                      and (re.search(r"[0-9]", normalized) or tail.split()[0] in _LOCAL_OPS)):
+                    return _reply(ResultQuality.AMBIGUOUS, "Which number and operation should I use?")
             if unit := re.fullmatch(r"convert (?:that|it|the result) (?:into|to) ([a-z]+)", phrase):
                 if not context or now >= context.expires_at or not context.unit:
                     return _reply(ResultQuality.AMBIGUOUS, "Which value and source unit should I use?")
