@@ -1047,6 +1047,14 @@ Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
 
 **Phase 8 personal acceptance: PENDING.**
 
+### Phase 8.7.3 — Public research provider reliability (#290)
+
+Implementation remains 7/7. Phase 8 personal acceptance is pending.
+Added one-shot reviewed diagnostics, separated transport failures from
+empty results and retained the existing evidence checks. Removed implicit
+provider switching. No new access, spend or live reliability claim.
+See the [supervised procedure](docs/phase8_acceptance.md).
+
 ### Phase 8.7.2 — Research reliability and context
 
 Issue #288 improves qualified leadership answers, lookup failure

@@ -1,5 +1,15 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.3 — Public research provider reliability (#290)
+
+Use [the typed diagnostic](docs/phase8_acceptance.md) for one public news
+or leadership probe. It shows the destination and topic before approval,
+then only sanitized transport and evidence information. A failed request
+leaves the question unresolved. Empty results, insufficient support and
+conflicting sources remain distinct. DuckDuckGo HTML is best effort.
+Eligible ordinary searches can offer Brave only with configured access
+and a new typed approval. No automatic switch or retry.
+
 ## Phase 8.7.2 — Research reliability and context
 
 Matching organization leadership listings can support an attributed CEO
