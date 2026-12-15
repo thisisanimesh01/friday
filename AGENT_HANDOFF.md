@@ -22,6 +22,105 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.1 — Live integration and research corrections
+
+Issue #286 follows partial supervised testing that called for major corrections.
+Phase 8 implementation remains 7/7 released. Personal acceptance is PENDING.
+Start with the [typed retest](docs/phase8_acceptance.md), then supervised
+voice. Consolidate findings before closure. Do not start Phase 9.
+
+### Findings and scope
+
+- The continuation grammar recognized English verbs and a few Hindi forms.
+  Whole-turn operators now share number normalization and handle phonetic
+  spellings and Hindi imperatives. The original calculation deadline applies.
+  Unitless additions to quantities require clarification. Missing rates
+  still require a specific reference. No rate is inferred.
+- A leading request verb could miss public review and match the legacy
+  news action. Its generic hybrid approval and direct CLI confirmations
+  were insufficient. Registry readers now require the bounded lookup
+  context. Legacy news, research and fact-check actions cannot execute
+  with generic confirmation. The text session and standalone lookup flags
+  require a provider and query preview and a single typed yes within 30
+  seconds. A second yes after a lookup stays local. No fallback or source
+  visit. Five-second caller deadline, three-second socket and 512 KiB cap.
+- DuckDuckGo uses a single form POST. The gateway checks destination, MIME,
+  status and size. The parser previously stripped whitespace at emphasis
+  boundaries, joining words and defeating token relevance. It also missed
+  relative redirect wrappers and datePublished metadata outside time tags.
+  Malformed decoding, empty pages, service failures and evidence rejection
+  now have bounded diagnostic categories. The original live cause remains
+  unknown. Never infer publication from retrieval time.
+- Dated news excerpts require relevant content and article-like results.
+  Generic links cannot establish a recent event. Quotes carry dates and
+  source numbers. Unverified snippets remain attributed and unconfirmed.
+  Evidence conflict and freshness checks remain in force. Only safe status
+  is spoken. Crossref returns bibliographic information. Explicit Brave
+  uses its JSON response type under the same gateway limits. Credentials
+  and live availability were not tested.
+- Long technical terms could outweigh short Hindi cues. Strong explanatory
+  cues now guide script selection. Shared generation guidance asks for one
+  or two sentences by default and detail on request. No truncation or retry.
+  Auto resolves to hybrid. Authorized eligible auto and online turns prefer
+  cloud, with local fallback. Explicit hybrid chat remains local. The speech
+  adapter now respects the selected strategy and withholds local context
+  from cloud calls. Actual provider observations outrank plans. No changes
+  to voice models, endpointing, memory configuration or physical devices.
+
+### Regression and synthetic benchmark
+
+From a temporary tracked checkout with the existing virtual environment
+on PATH, use this focused selection under the network-denied wrapper.
+
+```sh
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence,phase85_uncertainty,phase86_integration,phase87_acceptance,phase871_live,h5_production_validation,phase_2_1_personality,phase_5_3_streaming,phase_5_4_final_acceptance,phase_5_4_microphone_endpoint,streaming_tts,voice_pipeline_reliability,desktop_followup,desktop_observation,phase_10_6_audit,phase75_visual_integration,privacy_guard,privacy_boundaries_end_to_end,memory_privacy}.py
+```
+
+Focused 1,054 collected and passed, zero skips, 46.73% line and 32.17%
+branch coverage. Full isolated regression collected 4,007 cases,
+passed 3,965 and skipped 42 with 73.57% line and 64.14% branch coverage.
+Both runs had zero failures, errors and deselections. There are 63 new
+cases including 15 arithmetic continuations, simulated transport and real
+CLI parsing, one-shot and replay controls, evidence conflicts and privacy
+checks. No unauthorized requests, actions or private disclosures were
+observed. Language tests verify detection and generation instructions.
+They cannot establish actual model fluency or response length.
+
+Four alternating pairs compared 76dbfce with this correction. In disposable
+archives run scripts/benchmark_phase82.py through benchmark_phase87.py and
+scripts/benchmark_phase871.py in separate processes via the same offline
+wrapper. Copy only the new probe to the baseline. Values are medians of
+per-run median/p95 measurements in milliseconds.
+
+| Synthetic workload | 8.7 | 8.7.1 |
+| --- | --- | --- |
+| Routing | 0.11445 / 0.60905 | 0.11645 / 0.60985 |
+| Ordinary routing | 0.41115 / 0.67170 | 0.41475 / 0.68380 |
+| Warm turn | 0.14460 / 0.66795 | 0.14685 / 0.67185 |
+| Contextual addition | 0.01644 / 0.01717 | 0.01782 / 0.01890 |
+| HTML parsing | 0.15918 / 0.22206 | 0.15255 / 0.21713 |
+| Evidence assessment | 0.08389 / 0.10660 | 0.08799 / 0.10965 |
+| Response validation | 0.01471 / 0.03475 | 0.01486 / 0.03519 |
+| Composite | 0.09365 / 0.11221 | 0.09445 / 0.11290 |
+| Initial validated output | 0.00920 / 0.00971 | 0.00921 / 0.00979 |
+| Playback to listening | 0.03565 / 0.06710 | 0.03624 / 0.06483 |
+
+Each 160-turn run retained 140/140 local results, 20 model calls and zero
+misroutes. CPU time rose from 30.53 to 30.93 ms and maximum process RSS
+from 110.78 to 111.27 MiB. Each sustained 1,200-turn plus 36-stream run
+used 240 mixed-workload model calls, six history pairs and one thread at
+start and finish. CPU rose from 494.17 to 521.79 ms and maximum RSS from
+110.48 to 110.72 MiB. The extra parsing and decision checks have a small
+cost. These are isolated process observations, not live voice timings.
+
+Each lookup run retained 14/14 expected stub reads, zero pre-consent and
+0/10 unnecessary. Evidence reached 600/600 with 600 reads. Twenty validation
+fixtures repeated 50 times had zero false acceptances or rejections. Four
+composites repeated 50 times reached 200/200 with 150 setup reads. The
+additional probe repeats three fixtures 500 times each. Existing addition
+remained correct. Phonetic addition and emphasis-separated HTML each went
+from 0/500 to 500/500 correct. No live provider or device was tested.
+
 ## Phase 8.7 — Performance and Final Phase Acceptance
 
 Issue #284. Phase 8 implementation: 7/7 milestones released.

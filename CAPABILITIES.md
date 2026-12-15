@@ -1,5 +1,21 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.1 — Live integration and research corrections
+
+A verified result can be adjusted with bounded Hindi and Hinglish operator
+variants, including spoken percentages, within the original 60 seconds.
+Mixed-script questions and Roman Hindi explanations get stronger language
+guidance. Short answers are a model instruction, not a hard speech cutoff.
+
+Public news, search and claim checks use one typed review per request.
+The terminal can quote a dated excerpt with a numbered source and explain
+missing or rejected evidence. Only the status is spoken. A publication
+date is distinct from retrieval time. Generic homepages cannot verify news.
+Search flags review up to three results even with legacy depth or limit
+options. Crossref is metadata only. Optional Brave requires explicit selection
+and existing credentials. No source visits or automatic provider fallback.
+See the [typed-first retest](docs/phase8_acceptance.md).
+
 ## Phase 8.7 — Performance and Final Phase Acceptance
 
 Phase 8 implementation: 7/7 milestones released. Phase 8 personal acceptance: PENDING.
