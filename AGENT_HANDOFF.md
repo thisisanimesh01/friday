@@ -22,6 +22,71 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.3 — Public research provider reliability (#290)
+
+Phase 8 remains at 7/7 implementation with personal acceptance pending.
+See [live observations and the pending diagnostic](docs/phase8_acceptance.md).
+Do not infer blocking or throttling from the two prior failures.
+
+The gateway lost status details before reporting errors and could label
+a request exception without a response as HTTP rejection. Worker-local
+metadata now records status before validation and distinguishes transport
+errors. The probe never prints response content. No raw URLs with queries,
+cookies, credentials or free-form headers enter the trace. Keep the
+existing form-encoded POST field `q` and require 200 HTML or XHTML.
+[DuckDuckGo](https://duckduckgo.com/duckduckgo-help-pages/features/non-javascript)
+documents browser pages, with no published automation contract or quota
+there. Keep this keyless route best effort. Crossref, Open-Meteo and
+Frankfurter serve specialized queries only.
+
+[Brave Web Search](https://api-dashboard.search.brave.com/documentation/services/web-search)
+supports GET with X-Subscription-Token. Highlight markup can fail citation
+validation, so request `text_decorations=false`. Reject malformed results.
+The legacy engine no longer switches on failure. Eligible reviewed searches
+can offer a scoped, configured Brave lookup with fresh `yes brave` consent.
+No access changes. [Pricing](https://api-dashboard.search.brave.com/documentation/pricing)
+lists $5 per 1,000 Search requests and 50 requests/s.
+[Access conditions](https://api-dashboard.search.brave.com/documentation/resources/help-feedback)
+include card verification for new plans and a $5 monthly credit per plan
+(1,000 Search requests if fully available). This is no guaranteed free
+service. Require approval before enrollment, credentials or scope changes.
+Verify available credit, zero extra spend and disabled auto-reload first.
+Keep responses transient under the [terms](https://api-dashboard.search.brave.com/documentation/resources/terms-of-service).
+No dependable general search service with guaranteed zero additional cost
+was established under current access.
+
+Four alternating paired synthetic runs against 8e23912, medians of run
+statistics in ms (median / p95). No live network or device timing.
+
+| Workload | Baseline | Candidate |
+|---|---:|---:|
+| Routing | .1218 / .6309 | .1219 / .6073 |
+| Ordinary routing | .4296 / .7951 | .4805 / .7351 |
+| Warm turn | .1533 / .6942 | .1553 / .6681 |
+| Context | .0178 / .0213 | .0178 / .0200 |
+| HTML parser | .1522 / .2187 | .1533 / .2356 |
+| Evidence | .0877 / .1136 | .0884 / .1154 |
+| Composite | .0957 / .1209 | .0954 / .1213 |
+| Stream tail | .0383 / .0642 | .0398 / .0686 |
+
+Both revisions routed 160 turns with zero errors and 20 model calls.
+All 14 lookups triggered with zero premature or unnecessary reads across
+10 controls. Evidence scored 600/600 and composites 200/200.
+The 1,200-turn workload retained 240 calls and one thread before and
+after. CPU went from 520.94 to 523.77 ms and peak RSS from 110.77 to
+110.62 MiB. No claim of a live speedup.
+
+Isolated regression with simulated services and devices passed 1,149
+focused tests and 4,060 of 4,102 full tests with 42 skips, zero failures,
+errors or deselections. Local coverage was 73.88% lines and
+64.54% branches.
+
+Focused reproduction in an isolated checkout with the project venv active
+
+```bash
+bash .github/ci/offline-test.sh python -m pytest -q --cov=friday --cov-branch --cov-report=json:focused.json tests/test_{phase81_verification,phase82_reasoning,reasoning_phase_1_3,isolation_regression,network_gateway,web_search_understanding,intelligent_research,legacy_egress_boundary,ci_provider_consent,offline_enforcement,phase83_lookup,h3_final_validation,phase84_evidence,phase85_uncertainty,phase86_integration,phase87_acceptance,phase871_live,phase872_research,phase873_provider,h5_production_validation,phase_2_1_personality,phase_5_3_streaming,phase_5_4_final_acceptance,phase_5_4_microphone_endpoint,streaming_tts,voice_pipeline_reliability,desktop_followup,desktop_observation,phase_10_6_audit,phase75_visual_integration,privacy_guard,privacy_boundaries_end_to_end,memory_privacy}.py
+```
+
 ## Phase 8.7.2 — Research reliability and context
 
 Issue #288. Implementation remains 7/7. Personal acceptance is PENDING.

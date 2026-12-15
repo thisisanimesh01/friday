@@ -6,7 +6,7 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from queue import Empty, Queue
 from threading import BoundedSemaphore, Thread
@@ -17,7 +17,7 @@ from friday import runtime_mode
 from friday.cognition.verification import EvidenceState as State
 from friday.macos.redaction import SensitiveDataRedactor
 from friday.network.assessment import assess, category, relevant
-from friday.network.gateway import lookup_deadline
+from friday.network.gateway import SearchTrace, lookup_deadline, search_trace
 from friday.network.realtime import CITY_COORDINATES, rate_endpoint, weather_endpoint
 from friday.security.privacy_guard import references_protected_location
 
@@ -77,6 +77,7 @@ class Report:
     duplicates: int = 0
     excluded: int = 0
     reason: str = ""
+    transport: str = ""
 
 
 def available(mode):
@@ -159,6 +160,7 @@ def _collect(plan, registry, clock=None):
     if not result.success:
         status = result.error if result.error in {"TIMEOUT", "CANCELLED", "RATE_LIMITED", "OFFLINE_MODE"} else "unavailable"
         reason = {
+            "TRANSPORT_ERROR": "transport_failure",
             "DNS_ERROR": "connectivity_failure", "CONNECTION_ERROR": "connectivity_failure",
             "SSL_ERROR": "tls_failure", "HTTP_ERROR": "http_rejection",
             "INVALID_RESPONSE": "invalid_response", "SIZE_EXCEEDED": "invalid_response",
@@ -263,21 +265,45 @@ def _collect(plan, registry, clock=None):
     return Report(plan.provider, "ok", stamp, (source,), assessment=State.SUPPORTED)
 
 
+def search_destination(provider):
+    from friday.network.search import BraveSearchProvider, DuckDuckGoSearchProvider
+
+    return {"DuckDuckGo": f"DuckDuckGo POST {DuckDuckGoSearchProvider.ENDPOINT}",
+            "Brave": f"Brave GET {BraveSearchProvider.ENDPOINT}"}[provider]
+
+
+def _with_transport(report, trace):
+    if trace is None:
+        return report
+    status, mime, retry = trace.metadata
+    elapsed = "not started"
+    if trace.started is not None:
+        elapsed = f"{((trace.finished or time.monotonic()) - trace.started) * 1000:.1f} ms"
+    reason = diagnostic(report)
+    category = reason if reason in _TRANSPORT_ERRORS else "ok" if status == 200 else "not observed"
+    summary = (f"{search_destination(report.provider)} · HTTP {status or 'unavailable'} · {elapsed} · "
+               f"Content-Type {mime} · Retry-After {retry} · Transport {category}")
+    return replace(report, transport=summary)
+
+
 def retrieve(plan, registry, clock=None):
     """Bound caller wait even during DNS resolution. Never queue stale work."""
+    trace = SearchTrace() if plan.provider in {"DuckDuckGo", "Brave"} else None
     if not _SLOTS.acquire(blocking=False):
-        return Report(plan.provider, "busy")
+        return _with_transport(Report(plan.provider, "busy"), trace)
     deadline = time.monotonic() + _LIMIT
     queue = Queue(maxsize=1)
 
     def run():
         token = lookup_deadline.set(deadline)
+        observer = search_trace.set(trace)
         try:
             if time.monotonic() < deadline:
                 queue.put(_collect(plan, registry, clock))
         except Exception:
             queue.put(Report(plan.provider, "invalid"))
         finally:
+            search_trace.reset(observer)
             lookup_deadline.reset(token)
             _SLOTS.release()
 
@@ -285,11 +311,12 @@ def retrieve(plan, registry, clock=None):
         Thread(target=run, daemon=True).start()
     except RuntimeError:
         _SLOTS.release()
-        return Report(plan.provider, "busy")
+        return _with_transport(Report(plan.provider, "busy"), trace)
     try:
-        return queue.get(timeout=max(0, deadline - time.monotonic()))
+        report = queue.get(timeout=max(0, deadline - time.monotonic()))
     except Empty:
-        return Report(plan.provider, "timeout")
+        report = Report(plan.provider, "timeout")
+    return _with_transport(report, trace)
 
 
 _MESSAGES = {
@@ -314,8 +341,34 @@ def _language(hindi, topic):
     return 2 if _LANG.search(topic) else int(hindi)
 
 
+_TRANSPORT_ERRORS = {
+    "http_rejection": "The search service returned an unexpected response. The reason is unknown.",
+    "transport_failure": "The search request failed during transport.",
+    "provider_blocked": "The search service denied access or returned a challenge.",
+    "connectivity_failure": "I couldn’t connect to the search service.",
+    "rate_limited": "The request was rate limited. Please wait before trying again.",
+    "timeout": "The lookup timed out.",
+    "parse_failure": "I couldn’t read the search service’s response.",
+    "invalid_response": "The search service returned an unusable response.",
+    "provider_unavailable": "The search service is unavailable.",
+    "destination_rejected": "The destination or redirect was refused.",
+    "tls_failure": "The secure connection failed.",
+}
+_SEARCH_EMPTY = ("The provider returned no search results. The question remains open.",
+                 "खोज में कोई नतीजा नहीं मिला। सवाल की पुष्टि नहीं हुई।",
+                 "Search mein koi result nahi mila. Jawab confirm nahi hua.")
+_SEARCH_FAILURE = ("", "खोज पूरी नहीं हो सकी। जानकारी की पुष्टि नहीं हुई।",
+                   "Search poori nahi hui. Jaankari confirm nahi ho saki.")
+
+
 def spoken(report, hindi, topic):
     language = _language(hindi, topic)
+    if report.provider in {"DuckDuckGo", "Brave"}:
+        reason = diagnostic(report)
+        if reason == "empty_results":
+            return _SEARCH_EMPTY[language]
+        if reason in _TRANSPORT_ERRORS:
+            return _SEARCH_FAILURE[language] or _TRANSPORT_ERRORS[reason]
     if report.provider == "Frankfurter" and report.assessment == State.SUPPORTED:
         return ("This is a dated reference rate, not a live quote.",
                 "यह तय तारीख की संदर्भ दर है, लाइव भाव नहीं।",
@@ -348,9 +401,12 @@ def alternative(plan, report):
         "provider_blocked", "empty_results", "parse_failure", "irrelevant_evidence",
     }:
         return None
+    from friday.network.gateway import get_network_gateway
     from friday.network.search import BraveSearchProvider, get_credential_provider
 
-    if get_credential_provider().configured_for("brave", BraveSearchProvider.DOMAIN):
+    gateway = get_network_gateway()
+    if (BraveSearchProvider.DOMAIN in gateway.allowed_domains and "web_search" in gateway.allowed_capabilities
+            and get_credential_provider().configured_for("brave", BraveSearchProvider.DOMAIN)):
         return Review("Brave", plan.topic, plan.hindi)
     return None
 
@@ -385,9 +441,15 @@ def _summary(report, topic):
 def render(report, hindi, topic=""):
     lines = [spoken(report, hindi, topic)]
     if summary := _summary(report, topic):
-        lines.insert(0, summary)
+        if diagnostic(report) in _TRANSPORT_ERRORS:
+            if not _language(hindi, topic):
+                lines.append("The search failed, so I couldn’t establish recent developments.")
+        else:
+            lines.insert(0, summary)
     if reason := diagnostic(report):
         lines.append(f"Lookup · {reason}")
+        if reason in _TRANSPORT_ERRORS and report.transport:
+            lines.append(report.transport)
         if reason == "connectivity_failure":
             lines.append("provider_unavailable · Could not connect to the provider.")
     if not report.sources:

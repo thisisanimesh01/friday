@@ -11,6 +11,38 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## Phase 8.7.3 — Public research provider reliability (#290)
+
+**Supervised 8.7.2 results.** Frankfurter returned a dated rate of
+1 USD = 92.0 INR. Converting 250 USD returned 23000 INR despite an
+incidental trailing character. The incompatible euro conversion was
+rejected. Hindi and Hinglish follow-ups retained the original effective
+date and source across the failure. Missing references yielded no invented
+values. These figures record one observation only. Both the Microsoft CEO
+and space news searches returned `http_rejection`. The HTTP status and
+cause are unknown.
+
+**Pending single supervised check.** In a terminal run
+
+```sh
+cd ~/Desktop/project/friday
+.venv/bin/python main.py --mode online --no-memory --research-diagnostic news
+```
+
+Verify the public space exploration news topic and DuckDuckGo POST to
+`https://html.duckduckgo.com/html/`. Type `yes` within 30 seconds only
+if approved. Enter cancels. The consent expires even if the terminal is
+still waiting for input. The alternate preset is `leadership`. Run only
+one. The lookup has a five-second caller deadline, three-second socket
+timeout and 512 KiB response cap. No redirects, retries or second provider.
+
+Share only the transport and Lookup lines. Expect a fixed endpoint, HTTP
+status or unavailable, elapsed time, normalized MIME type, bounded
+Retry-After seconds or GMT date when valid, and transport, lookup and
+evidence categories. No raw response is saved. Avoid logs and screenshots.
+A nonzero exit can mean no usable sources. A 200 alone cannot verify a
+claim. Stop on denial, challenge or throttling and respect Retry-After.
+
 ## 8.7.2 supervised typed retest
 
 Use the existing authorized configuration. Start a fresh session.
