@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
-from unittest.mock import Mock
 
 import pytest
 import requests
@@ -12,8 +11,8 @@ from friday.audio.speech_pipeline import _apply_effects
 from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.cognition.verification import EvidenceState
-from friday.network.credentials import ApprovedCredentialScope, CredentialProvider
 from friday.network.realtime import rate_endpoint
+from tests.test_phase83_lookup import tavily_fixture
 
 pytest_plugins = ("tests.test_phase86_integration", "tests.test_phase83_lookup")
 NOW = datetime(2026, 9, 8, 12, tzinfo=timezone.utc)
@@ -33,9 +32,9 @@ def step(core, session, text):
 
 
 def lookup(transport, page, query=QUERY):
-    transport.return_value.iter_content.return_value = [page.encode()]
+    transport.return_value.iter_content.return_value = [page if isinstance(page, bytes) else tavily_fixture(page)]
     core, session = CognitiveCore(clock=lambda: NOW), SessionContext()
-    assert "DuckDuckGo" in step(core, session, query).response
+    assert "Tavily" in step(core, session, query).response
     transport.assert_not_called()
     turn = step(core, session, "yes")
     assert transport.call_count == 1 and not session.pending_action
@@ -84,11 +83,11 @@ def test_stale_listing(transport):
 
 @pytest.mark.parametrize("status,mime,page,reason", [
     (503, "text/html", "", "http_rejection"), (429, "text/html", "", "rate_limited"),
-    (403, "text/html", "", "provider_blocked"), (200, "application/json", "{}", "invalid_response"),
-    (200, "text/html", '<form id="challenge-form"></form>', "provider_blocked"),
-    (200, "text/html", "No results found", "empty_results"),
-    (200, "text/html", "unknown layout", "parse_failure"),
-    (200, "text/html", PAGE.replace("/leadership", "/").replace("Mina Lo", "coral restoration"), "evidence_rejected"),
+    (403, "text/html", "", "provider_blocked"), (200, "application/json", b"{}", "invalid_response"),
+    (200, "text/html", b"<main>Unexpected HTML</main>", "invalid_response"),
+    (200, "application/json", b'{"results":[]}', "empty_results"),
+    (200, "application/json", b"unreadable JSON", "invalid_response"),
+    (200, "application/json", PAGE.replace("/leadership", "/").replace("Mina Lo", "coral restoration"), "evidence_rejected"),
 ])
 def test_failure_category(transport, status, mime, page, reason):
     transport.return_value.status_code = status
@@ -105,32 +104,13 @@ def test_transport_error(transport, error, reason):
     assert reason in message and "hidden diagnostic" not in message
 
 
-@pytest.mark.parametrize("answer", ["yes", "cancel", "yes brave", "expired", "voice", "offline"])
-def test_fresh_alternative(transport, monkeypatch, answer):
-    from friday.network import search
-
-    scope = ApprovedCredentialScope("brave", "FIXTURE_REVIEW", ("api.search.brave.com",))
-    monkeypatch.setenv("FIXTURE_REVIEW", "synthetic")
-    monkeypatch.setattr(search, "get_credential_provider", lambda: CredentialProvider({"brave": scope}))
-    second = Mock(return_value=search.SearchResponse("latest news about coral restoration", "brave", [], 0, 1))
-    monkeypatch.setattr(search.BraveSearchProvider, "search", second)
+def test_failed_search_never_opens_a_second_review(transport):
     transport.return_value.status_code = 503
     core, session = CognitiveCore(), SessionContext()
     step(core, session, NEWS)
-    review = step(core, session, "yes")
-    assert "Brave" in review.response and "yes brave" in review.response
-    second.assert_not_called()
-    if answer == "expired":
-        session.pending_action["expires"] = 0
-    if answer == "voice":
-        session.input_source = "voice"
-    if answer == "offline":
-        session.mode = "offline"
-    step(core, session, answer if answer in {"yes", "cancel"} else "yes brave")
-    if answer == "yes brave":
-        second.assert_called_once_with(query="latest news about coral restoration", limit=3)
-    else:
-        second.assert_not_called()
+    assert "http_rejection" in step(core, session, "yes").response
+    assert session.pending_action is None
+    step(core, session, "yes")
     assert transport.call_count == 1
 
 
@@ -193,48 +173,12 @@ def test_local_excerpts(transport):
     core, session = CognitiveCore(clock=lambda: NOW), SessionContext()
     text = "Coral restoration teams " + "measured marine conditions " * 7 + "and launched a study."
     page = PAGE.replace("Mina Lo is the CEO of Vela.", text)
-    transport.return_value.iter_content.return_value = [page.encode()]
+    transport.return_value.iter_content.return_value = [page if isinstance(page, bytes) else tavily_fixture(page)]
     step(core, session, NEWS)
     result = step(core, session, "yes")
     assert text not in result.response and "show excerpts" in result.response
     extra = step(core, session, "show excerpts")
     assert text in extra.response and text not in extra.effects.public_speech and transport.call_count == 1
-
-
-def test_two_distinct_gateway_grants(monkeypatch, tmp_path):
-    from friday import cli, runtime_mode
-    from friday.network import gateway, search
-
-    monkeypatch.setenv("FRIDAY_MODE", "online")
-    monkeypatch.setenv("FIXTURE_REVIEW", "synthetic")
-    scope = ApprovedCredentialScope("brave", "FIXTURE_REVIEW", ("api.search.brave.com",))
-    monkeypatch.setattr(search, "get_credential_provider", lambda: CredentialProvider({"brave": scope}))
-    monkeypatch.setattr(gateway, "_default_gateway", gateway.NetworkGateway())
-    monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
-    monkeypatch.setattr("friday.macos.registry.AUDIT_LOG_FILE", tmp_path / "audit")
-    monkeypatch.setattr(gateway.socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", ("8.8.8.8", 443))])
-    first = Mock(status_code=503, is_redirect=False, headers={"Content-Type": "text/html"})
-    second = Mock(status_code=200, is_redirect=False, headers={"Content-Type": "application/json"})
-    second.iter_content.return_value = [b'{"web":{"results":[]}}']
-    request = Mock(side_effect=[first, second])
-    monkeypatch.setattr(requests.Session, "request", request)
-
-    def approve(prompt):
-        if "yes brave" in prompt:
-            assert request.call_count == 1
-            return "yes brave"
-        request.assert_not_called()
-        return "yes"
-
-    monkeypatch.setattr("builtins.input", approve)
-    assert cli.main(["--news", "coral restoration"]) == 1
-    assert request.call_count == 2
-    left, right = [call.kwargs for call in request.call_args_list]
-    assert left["url"] == "https://html.duckduckgo.com/html/" and left["method"] == "POST"
-    assert right["url"].startswith("https://api.search.brave.com/") and right["method"] == "GET"
-    assert "latest+news+about+coral+restoration" in right["url"]
-    assert left["timeout"] == right["timeout"] == 3
-    assert not left["allow_redirects"] and not right["allow_redirects"]
 
 
 def test_newest_article_cites_actual_index(transport):

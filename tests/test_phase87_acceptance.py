@@ -154,7 +154,7 @@ def test_decline_and_replay(rig, action):
 def test_untrusted_evidence(rig, values, day, expected):
     rig.speak("Research Vega")
     rig.reader.side_effect = None
-    rig.reader.return_value = ActionResult(True, data=dict(query="vega", provider="duckduckgo", results=[
+    rig.reader.return_value = ActionResult(True, data=dict(query="vega", provider="tavily", results=[
         dict(title="Bulletin", snippet=value, publication_date=day,
              source_domain=f"news{i}.example", url=f"https://news{i}.example/report")
         for i, value in enumerate(values)]))
@@ -206,7 +206,7 @@ def test_timeout_and_recovery(monkeypatch):
         finally:
             stopped.set()
 
-    plan = lookup.Review("DuckDuckGo", "pluto")
+    plan = lookup.Review("Tavily", "pluto")
     with monkeypatch.context() as scope:
         scope.setattr(lookup, "_LIMIT", .025)
         try:
@@ -214,7 +214,7 @@ def test_timeout_and_recovery(monkeypatch):
         finally:
             release.set()
     assert stopped.wait(2)
-    reader = Mock(return_value=ActionResult(True, data=dict(query="pluto", provider="duckduckgo", results=[])))
+    reader = Mock(return_value=ActionResult(True, data=dict(query="pluto", provider="tavily", results=[])))
     assert lookup.retrieve(plan, SimpleNamespace(execute=reader)).status == "empty"
     assert reader.call_count == 1
 

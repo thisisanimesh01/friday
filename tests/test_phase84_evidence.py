@@ -29,10 +29,10 @@ def article(text, domain="journal.example", path="/report", published=TODAY, **c
 def lookup(topic, *items):
     registry = Mock()
     registry.execute.return_value = SimpleNamespace(success=True, data={
-        "query": topic, "provider": "duckduckgo", "results": list(items),
+        "query": topic, "provider": "tavily", "results": list(items),
     })
-    result = _collect(Review("DuckDuckGo", topic), registry, clock=lambda: NOW)
-    registry.execute.assert_called_once_with("web_search", query=topic, limit=3, provider="duckduckgo", confirmed=True)
+    result = _collect(Review("Tavily", topic), registry, clock=lambda: NOW)
+    registry.execute.assert_called_once_with("web_search", query=topic, limit=5, provider="tavily", confirmed=True)
     return result
 
 
@@ -106,7 +106,7 @@ def test_project_source_requires_specific_path_and_claim(domain):
     report = lookup("latest version of python", item)
     assert (report.assessment == State.SUPPORTED) == (domain == "www.python.org")
     source = report.sources[0]
-    assert source.publisher == "Python Software Foundation" and report.provider == "DuckDuckGo"
+    assert source.publisher == "Python Software Foundation" and report.provider == "Tavily"
     assert source.title == item["title"] and source.url == item["url"]
     for change in ({"snippet": "Python release notes…"}, {"publication_date": None},
                    {"url": f"https://{domain}/unrelated"}, {"title": "Another package"}, {"publisher": "Unrelated Group"}):
@@ -177,7 +177,7 @@ def test_session_evidence_is_local_and_multilingual(monkeypatch, prompt, speech)
     reader.assert_not_called()
     topic = session.pending_action["plan"].topic
     label = "डेल्टा" if "डेल्टा" in topic else "Delta status" if "status" in topic else "Delta"
-    reader.return_value = SimpleNamespace(success=True, data=dict(query=topic, provider="duckduckgo", results=[
+    reader.return_value = SimpleNamespace(success=True, data=dict(query=topic, provider="tavily", results=[
         article(f"{label} is open."), article(f"{label} is closed.", "wire.example")]))
     session.input_source = "text"
     result = core.process_turn("yes", session)
@@ -185,7 +185,7 @@ def test_session_evidence_is_local_and_multilingual(monkeypatch, prompt, speech)
     assert speech in result.effects.public_speech
     assert "https:" not in result.effects.public_speech and not session.conversation_history
     assert result.model_request is None and not result.effects.retain_response
-    reader.assert_called_once_with("web_search", query=topic, limit=3, provider="duckduckgo", confirmed=True)
+    reader.assert_called_once_with("web_search", query=topic, limit=5, provider="tavily", confirmed=True)
 
 
 def test_only_explicit_publication_metadata():
@@ -208,7 +208,7 @@ def test_terminal_displays_each_disputed_claim_with_its_actual_citation(monkeypa
     inputs = iter(("Research Delta", "yes", "exit"))
     monkeypatch.setattr("builtins.input", lambda _: next(inputs))
     rows = [article("Delta is 45 km."), article("Delta is 50 km.", "press.example"), article("No matching subject.", "wrong.example")]
-    reader = Mock(return_value=SimpleNamespace(success=True, data=dict(provider="duckduckgo", query="delta", results=rows)))
+    reader = Mock(return_value=SimpleNamespace(success=True, data=dict(provider="tavily", query="delta", results=rows)))
     monkeypatch.setattr(default_registry, "execute", reader)
     app.run_friday()
     output = capsys.readouterr().out
