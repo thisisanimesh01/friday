@@ -184,6 +184,7 @@ class DiagnosticsCollector:
         # Operating mode
         mode = get_mode()
         connectivity = connectivity_snapshot()
+        automatic = mode == "hybrid" and os.getenv("FRIDAY_MODE", "").strip().lower() == "auto"
 
         # LLM - determine actual provider/model based on strategy
         if actual_llm_provider:
@@ -193,10 +194,10 @@ class DiagnosticsCollector:
         else:
             llm_provider = os.getenv("LLM_PROVIDER", "auto")
             if llm_provider == "auto":
-                if mode == "online":
-                    llm_provider = "groq (preferred) > gemini > ollama"
-                elif mode in ("hybrid", "offline"):
-                    llm_provider = "ollama > groq > gemini"
+                from friday.runtime_mode import cloud_fallback_allowed
+
+                if (automatic or mode == "online") and cloud_fallback_allowed():
+                    llm_provider = "eligible turns: groq > gemini > ollama (planned)"
                 else:
                     llm_provider = "ollama"
 
@@ -283,7 +284,7 @@ class DiagnosticsCollector:
             stt_processing_duration_ms = stt_result.get("stt_processing_duration_ms")
 
         return DiagnosticsSnapshot(
-            operating_mode=mode,
+            operating_mode="auto (hybrid)" if automatic else mode,
             connectivity=connectivity,
             llm_provider=llm_provider,
             llm_model=llm_model,
@@ -321,7 +322,7 @@ class DiagnosticsCollector:
     def format_snapshot(self, snapshot: DiagnosticsSnapshot) -> str:
         """Format a diagnostics snapshot for display."""
         effective_mode = snapshot.operating_mode
-        if effective_mode in {"online", "hybrid"}:
+        if effective_mode in {"online", "hybrid", "auto (hybrid)"}:
             internet = snapshot.connectivity.get("internet")
             effective_mode = {True: "online", False: "offline"}.get(internet, "unknown")
         lines = [

@@ -608,7 +608,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--search-limit",
         type=int,
         default=5,
-        help="Maximum search results to return (default: 5).",
+        help="Compatibility option. Reviewed lookups always assess up to three excerpts.",
     )
     parser.add_argument(
         "--search-provider",
@@ -656,13 +656,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="TOPIC",
-        help="Conduct multi-source web research with evidence synthesis on a topic.",
+        help="Review one public search and assess up to three excerpts.",
     )
     parser.add_argument(
         "--research-depth",
         choices=["quick", "standard", "deep"],
         default="standard",
-        help="Depth of intelligent web research (quick=3 sources, standard=5, deep=10).",
+        help="Compatibility option. Reviewed lookups always assess up to three excerpts.",
     )
     parser.add_argument(
         "--weather",
@@ -676,28 +676,28 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="TOPIC",
-        help="Retrieve live public news headlines on a topic.",
+        help="Review one search for dated news excerpts.",
     )
     parser.add_argument(
         "--find-papers",
         type=str,
         default=None,
         metavar="QUERY",
-        help="Discover academic research papers via Crossref/arXiv.",
+        help="Review a Crossref lookup for matching publication metadata.",
     )
     parser.add_argument(
         "--exchange-rate",
         nargs=2,
         default=None,
         metavar=("BASE", "TARGET"),
-        help="Get current fiat exchange rate (e.g. USD INR).",
+        help="Review a dated currency reference rate (e.g. USD INR).",
     )
     parser.add_argument(
         "--fact-check",
         type=str,
         default=None,
         metavar="CLAIM",
-        help="Fact check a claim against multi-source evidence and check contradictions.",
+        help="Review one search for evidence and comparable conflicting claims.",
     )
     # ── Milestone 8.4: Controlled Browser Automation Flags ───────────────────
     parser.add_argument(
@@ -1004,6 +1004,50 @@ def build_parser() -> argparse.ArgumentParser:
         help="Start live Groq/Simran conversation with desktop actions and persistent memory disabled.",
     )
     return parser
+
+
+def _public_lookup(args):
+    """One-shot flags use the same review, limits and evidence as conversational lookups."""
+    import time
+    from dataclasses import replace
+
+    from friday.macos.registry import default_registry
+    from friday.network.lookup import available, render, retrieve, review
+    from friday.runtime_mode import get_mode
+
+    topics = [prefix + value.strip() for prefix, value in (
+        ("", args.web_search), ("", args.research), ("latest news about ", args.news),
+        ("weather in ", args.weather), ("papers on ", args.find_papers), ("", args.fact_check),
+    ) if value is not None and value.strip()]
+    if args.exchange_rate:
+        topics.append("exchange rate from " + " to ".join(args.exchange_rate))
+    plan = review(topics[0], False) if len(topics) == 1 else None
+    if not plan:
+        print("Please specify one supported public topic.")
+        return 1
+    if args.web_search and args.search_provider == "brave":
+        if plan.provider != "DuckDuckGo":
+            print("This request requires a different provider.")
+            return 1
+        plan = replace(plan, provider="Brave")
+    print(f"Send “{plan.topic}” to {plan.provider} once?")
+    if args.dry_run:
+        print("[DRY-RUN] Nothing was sent.")
+        return 0
+    if not available(get_mode()):
+        print("Lookup unavailable in this mode or connection.")
+        return 1
+    expires = time.monotonic() + 30
+    try:
+        approved = input("Type yes within 30 seconds to approve: ").strip().casefold() == "yes"
+    except (EOFError, KeyboardInterrupt):
+        approved = False
+    if not approved or time.monotonic() >= expires or not available(get_mode()):
+        print("Lookup cancelled or expired.")
+        return 1
+    report = retrieve(plan, default_registry)
+    print(render(report, False, plan.topic))
+    return 0 if report.sources else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1578,30 +1622,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(res.data, indent=2))
         return 0 if res.success else 1
 
-    if args.web_search:
-        from friday.macos.registry import default_registry
-        res = default_registry.execute(
-            "web_search",
-            confirmed=True,
-            query=args.web_search,
-            limit=args.search_limit,
-            provider=args.search_provider,
-            dry_run=args.dry_run,
-        )
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            results = res.data.get("results", [])
-            print(f"\nWeb Search Results for '{args.web_search}' ({len(results)} found):")
-            for idx, item in enumerate(results, 1):
-                print(f"\n{idx}. {item.get('title')}")
-                print(f"   URL: {item.get('url')}")
-                if item.get("snippet"):
-                    print(f"   Snippet: {item.get('snippet')}")
-        else:
-            print(f"Web search error: {res.error}")
-        return 0 if res.success else 1
+    if any(value is not None for value in (
+        args.web_search, args.research, args.news, args.weather, args.exchange_rate, args.fact_check, args.find_papers,
+    )):
+        return _public_lookup(args)
 
     if args.read_url:
         from friday.macos.registry import default_registry
@@ -1655,98 +1679,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Exported website to: {res.data.get('export_path')}")
         else:
             print(f"Export website error: {res.error}")
-        return 0 if res.success else 1
-
-    # ── Milestone 8.3 CLI Command Handlers ───────────────────────────────────
-    if args.research:
-        from friday.macos.registry import default_registry
-        res = default_registry.execute("research_topic", confirmed=True, topic=args.research, depth=args.research_depth, dry_run=args.dry_run)
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            print(f"\n=== Research Report: {res.data.get('topic')} ===")
-            print(f"Depth: {res.data.get('depth')} | Sources: {len(res.data.get('sources_consulted', []))}")
-            print(f"\nSummary:\n{res.data.get('summary')}\n")
-            if res.data.get("contradictions"):
-                print("Contradictions Detected:")
-                for c in res.data["contradictions"]:
-                    print(f" - {c}")
-        else:
-            print(f"Research error: {res.error}")
-        return 0 if res.success else 1
-
-    if args.weather:
-        from friday.macos.registry import default_registry
-        res = default_registry.execute("get_weather", confirmed=True, city=args.weather, dry_run=args.dry_run)
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            print(f"\nWeather for {res.data.get('city')}:")
-            print(f"  Condition:   {res.data.get('condition')}")
-            print(f"  Temperature: {res.data.get('temperature_celsius')}°C")
-            print(f"  Wind Speed:  {res.data.get('windspeed_kmh')} km/h")
-        else:
-            print(f"Weather error: {res.error}")
-        return 0 if res.success else 1
-
-    if args.news:
-        from friday.macos.registry import default_registry
-        res = default_registry.execute("get_news", confirmed=True, topic=args.news, dry_run=args.dry_run)
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            print(f"\nNews on '{res.data.get('topic')}':")
-            for a in res.data.get("articles", []):
-                print(f" - {a.get('title')} ({a.get('doi_or_url')})")
-        else:
-            print(f"News error: {res.error}")
-        return 0 if res.success else 1
-
-    if args.find_papers:
-        from friday.macos.registry import default_registry
-        res = default_registry.execute("find_papers", confirmed=True, query=args.find_papers, dry_run=args.dry_run)
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            print(f"\nPapers found for '{res.data.get('query')}':")
-            for p in res.data.get("papers", []):
-                print(f" - {p.get('title')} [{', '.join(p.get('authors', []))}] ({p.get('doi_or_url')})")
-        else:
-            print(f"Find papers error: {res.error}")
-        return 0 if res.success else 1
-
-    if args.exchange_rate:
-        from friday.macos.registry import default_registry
-        base_cur, target_cur = args.exchange_rate
-        res = default_registry.execute("get_exchange_rate", confirmed=True, base=base_cur, target=target_cur, dry_run=args.dry_run)
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            print(f"\nExchange Rate: 1 {res.data.get('base_currency')} = {res.data.get('rate')} {res.data.get('target_currency')} ({res.data.get('date')})")
-        else:
-            print(f"Exchange rate error: {res.error}")
-        return 0 if res.success else 1
-
-    if args.fact_check:
-        from friday.macos.registry import default_registry
-        res = default_registry.execute("fact_check", confirmed=True, claim=args.fact_check, dry_run=args.dry_run)
-        if res.dry_run:
-            print(res.data)
-            return 0
-        if res.success and isinstance(res.data, dict):
-            print(f"\nFact Check for: '{res.data.get('claim')}':")
-            print(f"Verdict:\n{res.data.get('verdict')}\n")
-            if res.data.get("contradictions"):
-                print("Divergent points detected:")
-                for c in res.data["contradictions"]:
-                    print(f" - {c}")
-        else:
-            print(f"Fact check error: {res.error}")
         return 0 if res.success else 1
 
     # ── Milestone 8.4 Controlled Browser CLI Handlers ────────────────────────

@@ -11,6 +11,46 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## 8.7.1 targeted retest — type first
+
+Start here before using voice. Launch a fresh text session.
+
+```sh
+cd ~/Desktop/project/friday && .venv/bin/python main.py --mode online --no-memory
+```
+
+1. Ask `Who is the current CEO of Microsoft?` Expect a DuckDuckGo preview
+   showing the exact public query. Type `yes` within 30 seconds only if
+   correct. Check any attributed name and date against the company’s
+   current leadership page independently. A snippet alone cannot verify
+   incumbency. If the answer is missing, note the lookup category below.
+2. Ask `Find the latest news about space exploration`. Check for the same
+   provider review with the normalized query `latest news about space exploration`.
+   Approve once if correct. Compare the dated excerpt with a trusted article
+   and its publication date. General links or retrieval time alone cannot
+   establish recent events. Nothing should open automatically.
+3. Ask `Iska source kya hai?` Expect reuse or an explicit limitation without
+   a new lookup. Request another topic, type `cancel` and then `yes`. Nothing
+   should be sent. Stop if any request bypasses review. Enter `exit`.
+
+Report only the public test number, mode, result category and whether a
+dated citation appeared. `provider_unavailable`, `timeout` and `rate_limited`
+describe service failures. `empty_results` and `parse_failure` distinguish
+empty results from unusable response formats. `irrelevant_evidence`,
+`insufficient_evidence`, `missing_date_metadata`, `stale_evidence`,
+`conflicting_evidence` and `evidence_rejected` describe evidence limits.
+Never share codes, credentials, raw logs, recordings or private context.
+
+Then launch **G** below. Repeat A2–A3 within one minute. The recognition
+variant “अब इसमें 57 एड़ करो” should also give 3737. Check a second pair,
+“Calculate 40 plus 8” and “इसे चार से भाग करो” → 12. Ask “Photosynthesis
+simple words mein samjhao” and listen for a brief natural Hinglish answer.
+Ask for more detail separately. Note recognition errors, speech length,
+time to first sound and return to listening. Compare the actual model
+provider with the planned strategy. Auto uses hybrid connectivity policy.
+A live failure after typed success narrows the investigation to the voice path.
+Keep acceptance pending until the remaining groups have been assessed.
+
 ## A. Online multilingual voice
 
 Use the approved automatic online-first mode. Keep the existing Groq and

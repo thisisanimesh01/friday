@@ -204,6 +204,11 @@ _TOPICAL = re.compile(
     r"|(?:आज |aaj |abhi )?.{2,45} (?:का मौसम|ka mausam|की ताज़ा खबर|ki latest news|का सीईओ|ka ceo|"
     r"का नया संस्करण|ka latest version|के राष्ट्रपति|के प्रधानमंत्री)(?: .{1,24})?$)"
 )
+_NEWS_REQUEST = re.compile(
+    r"(?:find |show (?:me )?|get |give me |tell me )?(?:the )?"
+    r"(?:(?:latest|recent|current|today's) )?(?:news|headlines)"
+    r"(?: (?:about|on|for|from) (.+))?"
+)
 _FOLLOW_SEARCH = re.compile(r"^(?:search for that|research that|look it up|उसके बारे में खोजो)$")
 
 
@@ -215,7 +220,15 @@ def public_request(text: str) -> str | None:
     query = re.sub(r"^(?:(?:can|could|would) you (?:please )?|what about )", "", query)
     if match := re.fullmatch(r"find (?:the )?latest (python|node) release", query):
         return "latest version of " + match[1]
-    if query.startswith(("news about ", "khabrein kya hain about ", "exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
+    if match := _NEWS_REQUEST.fullmatch(query):
+        return "latest news about " + match[1] if match[1] else ""
+    if match := re.fullmatch(r"(?:find (?:research )?papers (?:on|for)|search papers for|papers on) (.+)", query):
+        return "papers on " + match[1]
+    if match := re.fullmatch(r"(?:fact check|verify claim|sach hai kya) (.+)", query):
+        return match[1]
+    if query.startswith("khabrein kya hain about "):
+        return "latest news about " + query.removeprefix("khabrein kya hain about ")
+    if query.startswith(("exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
         return query
     if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "latest news", "weather", "exchange rate"}:
         return ""

@@ -179,6 +179,9 @@ def _detect_standalone(text: str) -> Optional[LanguageDetection]:
         if dev >= 2 * lat:
             return LanguageDetection(Language.HINDI, Script.DEVANAGARI, confidence=0.8,
                                      reason="devanagari-dominant-mixed")
+        if re.search(r"(?:^|\s)(?:समझाओ|बताओ|कैसे|क्यों|क्या|समझाइए)(?=\s|[?.!।]|$)", text):
+            return LanguageDetection(Language.MIXED, Script.MIXED, confidence=0.8,
+                                     reason="mixed-hindi-request")
         if lat >= 2 * dev:
             sub = _detect_latin(words)
             return sub
@@ -190,6 +193,9 @@ def _detect_standalone(text: str) -> Optional[LanguageDetection]:
 
 
 def _detect_latin(words: list[str]) -> LanguageDetection:
+    if {"samjhao", "samjhaao", "samjhaiye", "bataiye", "samjhana"} & set(words):
+        return LanguageDetection(Language.HINGLISH, Script.LATIN, confidence=0.85,
+                                 reason="roman-hindi-request")
     score = _hinglish_score(words)
     strong = sum(1 for w in set(words) if w in _STRONG_HINGLISH)
     if score >= 1.5 or (strong >= 1 and len(words) <= 2):

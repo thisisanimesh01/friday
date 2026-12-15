@@ -101,7 +101,7 @@ class ActionDefinition:
         return True, None
 
 
-_PUBLIC_READERS = frozenset({"web_search", "get_weather", "get_exchange_rate"})
+_PUBLIC_READERS = frozenset({"web_search", "get_weather", "get_exchange_rate", "find_papers"})
 
 
 class ActionRegistry:
@@ -239,6 +239,15 @@ class ActionRegistry:
                         confirmation_args={**arguments, "auth_token": review["auth_token"]}, action_name=name,
                     )
                 return ActionResult(success=False, action_name=name, data=review, error=review["error"])
+
+        # Generic action confirmations cannot authorize research or source visits.
+        if not dry_run and name in _PUBLIC_READERS | {"research_topic", "get_news", "fact_check"}:
+            from friday.network.gateway import lookup_deadline
+
+            deadline = lookup_deadline.get()
+            if name not in _PUBLIC_READERS or not confirmed or deadline is None or time.monotonic() >= deadline:
+                return ActionResult(success=False, action_name=name,
+                                    error="Please request a public lookup with a specific topic for typed review.")
 
         hybrid_network_approval = False
         if act.requires_network and not dry_run:
@@ -2203,9 +2212,10 @@ def create_default_registry() -> ActionRegistry:
     def _web_search_handler(query: str, limit: int = 5, provider: str = "auto") -> dict[str, Any]:
         from friday.network.search import get_web_search_engine
         engine = get_web_search_engine()
-        if provider == "duckduckgo":
+        if provider in {"duckduckgo", "brave"}:
             # A reviewed single-provider request must never trigger automatic fallback.
-            return engine.primary.search(query=query, limit=int(limit)).to_dict()
+            reader = engine.primary if provider == "duckduckgo" else engine.fallback
+            return reader.search(query=query, limit=int(limit)).to_dict()
         res = engine.search(query=query, limit=int(limit), provider=provider)
         return res.to_dict()
 

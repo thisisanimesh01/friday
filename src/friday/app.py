@@ -170,7 +170,9 @@ def answer_runtime_state_question(user_input: str) -> str | None:
         "are you in online mode", "are you in offline mode", "are you in private mode",
     )):
         if mode == "hybrid":
-            return "I'm running in HYBRID mode, using online capabilities when the internet is available and local inference otherwise."
+            if os.getenv("FRIDAY_MODE", "").strip().lower() == "auto":
+                return "AUTO uses HYBRID mode. Eligible turns prefer authorized online inference when available, with local fallback."
+            return "I'm running in HYBRID mode. Public lookups need approval and conversational inference stays local."
         return f"I'm running in {mode.upper()} mode."
 
     if "cloud" in q or "provider" in q:

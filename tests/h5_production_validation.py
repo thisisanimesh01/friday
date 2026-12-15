@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -121,7 +122,9 @@ class _InstrumentedTTS:
         return np.zeros(2400, dtype=np.float32)
 
 
-def _fake_stream(prompt, *, local_context="", model=None, language=None):
+def _fake_stream(prompt, *, local_context="", model=None, language=None, prefer_cloud=False, allow_cloud=False):
+    if os.getenv("FRIDAY_MODE") == "offline":
+        assert not prefer_cloud and not allow_cloud
     lang = getattr(getattr(language, "language", None), "value", "en")
     if lang == "hi":
         yield "यह एक स्वाभाविक हिंदी उत्तर है।"

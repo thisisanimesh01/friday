@@ -1047,6 +1047,15 @@ Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
 
 **Phase 8 personal acceptance: PENDING.**
 
+### Phase 8.7.1 — Live integration and research corrections
+
+Issue #286 addresses major corrections from partial supervised testing.
+One typed review now covers each supported public lookup. The corrections
+also address dated news, evidence diagnostics, multilingual arithmetic,
+answer length guidance and automatic mode reporting. Begin with the
+[typed retest](docs/phase8_acceptance.md) before voice. This correction
+does not add a milestone or close Phase 8. Personal acceptance stays pending.
+
 ### Phase 8.7 — Performance and Final Phase Acceptance
 
 Issue #284 completes implementation. The [personal acceptance runbook](docs/phase8_acceptance.md)
