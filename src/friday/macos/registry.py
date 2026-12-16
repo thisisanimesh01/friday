@@ -101,7 +101,7 @@ class ActionDefinition:
         return True, None
 
 
-_PUBLIC_READERS = frozenset({"web_search", "get_weather", "get_exchange_rate", "find_papers"})
+_PUBLIC_READERS = frozenset({"web_search", "get_weather", "get_exchange_rate", "find_papers", "get_news"})
 
 
 class ActionRegistry:
@@ -2345,6 +2345,15 @@ def create_default_registry() -> ActionRegistry:
             # Use NewsData.io for general, Indian, regional, technology, sports news
             from friday.network.news import get_news
             res = get_news(topic=topic, limit=limit, dry_run=dry_run)
+            # Fall back to Tavily if NewsData.io returns no valid articles
+            if not res.articles:
+                res = get_news_via_tavily(query=topic, limit=limit, dry_run=dry_run)
+                return {
+                    "topic": topic,
+                    "articles": [a.to_dict() for a in res.articles],
+                    "provider": "tavily",
+                    "warning": "NewsData.io returned no articles; falling back to Tavily",
+                }
             return {
                 "topic": topic,
                 "articles": [a.to_dict() for a in res.articles],
