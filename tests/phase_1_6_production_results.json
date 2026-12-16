@@ -6,9 +6,9 @@
     "failures": []
   },
   "safety": {
-    "pass": 25,
+    "pass": 24,
     "fail": 0,
-    "total": 25,
+    "total": 24,
     "failures": []
   },
   "conversation": {

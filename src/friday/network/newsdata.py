@@ -8,7 +8,11 @@ Authentication: apikey query parameter.
 from __future__ import annotations
 
 import json
+import os
+import stat
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -131,24 +135,73 @@ def parse_newsdata_response(data: dict[str, Any]) -> list[NewsDataArticle]:
     return articles
 
 
+_ENABLED_MARKER = b"FRIDAY newsdata enabled v1\n"
+
+
+def _newsdata_state_path() -> Path:
+    config_dir = os.getenv("FRIDAY_CONFIG_DIR")
+    if config_dir:
+        return Path(config_dir) / "plugins" / "newsdata_enabled"
+    return Path.home() / "Library" / "Application Support" / "Friday" / "plugins" / "newsdata_enabled"
+
+
+def _is_private_dir(path: Path) -> bool:
+    try:
+        info = path.lstat()
+        return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700
+    except OSError:
+        return False
+
+
+def _load_persisted_enabled() -> bool:
+    try:
+        path = _newsdata_state_path()
+        if not _is_private_dir(path.parent):
+            return False
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+                return False
+            return stream.read(len(_ENABLED_MARKER) + 1) == _ENABLED_MARKER
+    except OSError:
+        return False
+
+
 class NewsDataProvider:
     """NewsData.io provider for dedicated news feeds."""
 
     name = "newsdata"
 
     def __init__(self) -> None:
-        self._enabled = False
+        self._enabled = _load_persisted_enabled()
 
     @property
     def enabled(self) -> bool:
         return self._enabled
 
     def enable(self) -> None:
-        """Enable the provider after supervised approval."""
+        """Enable the provider after supervised approval and persist to disk."""
+        path = _newsdata_state_path()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not _is_private_dir(path.parent):
+            raise OSError("NewsData settings directory must be private (0700).")
+        fd, name = tempfile.mkstemp(prefix=".newsdata-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(_ENABLED_MARKER)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, path)
+        finally:
+            Path(name).unlink(missing_ok=True)
         self._enabled = True
 
     def disable(self) -> None:
-        """Disable the provider."""
+        """Disable the provider and remove persisted state."""
+        path = _newsdata_state_path()
+        if path.parent.exists() and _is_private_dir(path.parent):
+            path.unlink(missing_ok=True)
         self._enabled = False
 
     def search(

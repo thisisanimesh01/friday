@@ -232,10 +232,17 @@ class CognitiveCore:
                 return respond(fallback or message, verification=assessment)
             plan = review(topic, hindi)
             if plan is None:
-                message = "कृपया केवल सार्वजनिक विषय और स्पष्ट तारीख दें।" if hindi else "Please specify a public topic without personal details or ambiguous dates."
                 if not topic and re.search(r"\b(?:news|headlines)\b|न्यूज़|खबरें", lower_input):
-                    message = ("किस विषय की न्यूज़ चाहिए?" if hindi else "Which topic would you like news about?")
-                return respond(message, verification=assessment)
+                    from friday.network.newsdata import get_newsdata_provider
+                    if get_newsdata_provider().enabled:
+                        from friday.network.lookup import Review
+                        plan = Review("NewsData.io", "general", hindi)
+                    else:
+                        message = ("किस विषय की न्यूज़ चाहिए?" if hindi else "Which topic would you like news about?")
+                        return respond(message, verification=assessment)
+                else:
+                    message = "कृपया केवल सार्वजनिक विषय और स्पष्ट तारीख दें।" if hindi else "Please specify a public topic without personal details or ambiguous dates."
+                    return respond(message, verification=assessment)
             from friday.network.lookup import automatic_allowed
 
             if (explicit and session.user_initiated and session.input_source in {"text", "voice"}

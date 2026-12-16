@@ -122,7 +122,7 @@ def automatic_allowed(plan, original):
     """Only a fresh public request from the current interactive turn may be sent."""
     from friday.network.research_permission import AUTOMATIC, mode
 
-    if plan.provider not in {"Tavily", "Crossref", "Open-Meteo", "Frankfurter"}:
+    if plan.provider not in {"Tavily", "Crossref", "Open-Meteo", "Frankfurter", "NewsData.io"}:
         return False
     normalized = re.sub(r"^(?:please )?(?:(?:show|tell|give) me )", "", original.casefold().strip(), count=1)
     if (re.match(r"^(?:please )?what about\b", normalized)
@@ -412,7 +412,17 @@ def retrieve(plan, registry, clock=None):
     def run():
         token = lookup_deadline.set(deadline)
         observer = search_trace.set(trace)
-        reviewed = reviewed_search_query.set(plan.topic if trace is not None else None)
+        if trace is not None:
+            if hasattr(plan, "args") and plan.args:
+                reviewed = reviewed_search_query.set(
+                    plan.args.get("topic") or plan.args.get("query")
+                )
+            elif hasattr(plan, "topic"):
+                reviewed = reviewed_search_query.set(plan.topic)
+            else:
+                reviewed = reviewed_search_query.set(None)
+        else:
+            reviewed = reviewed_search_query.set(None)
         try:
             if time.monotonic() < deadline:
                 queue.put(_collect(plan, registry, clock))

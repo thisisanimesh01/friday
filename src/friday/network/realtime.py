@@ -193,7 +193,7 @@ class RealTimeInfoEngine:
 
     def find_papers(self, query: str, limit: int = 5, dry_run: bool = False) -> list[AcademicPaper]:
         q_enc = urllib.parse.quote_plus(query.strip())
-        url = f"https://api.crossref.org/works?query={q_enc}&rows={limit}"
+        url = f"https://api.crossref.org/works?query={q_enc}&rows={limit}&select=title,author,URL,DOI,published-print,published-online"
         req = NetworkRequest(url=url, capability="papers", method="GET", dry_run=dry_run)
 
         if dry_run:
