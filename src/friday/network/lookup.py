@@ -111,29 +111,17 @@ def review(query, hindi):
     if city := _CITY.fullmatch(query) or _LOCAL_CITY.fullmatch(query):
         name = {"दिल्ली": "delhi", "मुंबई": "mumbai", "लंदन": "london"}.get(city[1], city[1])
         return Review("Open-Meteo", name, hindi) if name in CITY_COORDINATES else None
-    # Leadership/CEO queries - reformulate to target authoritative sources
-    if match := re.fullmatch(r"(?:who is the current|who is) (?:ceo|chief executive|president|prime minister) of ([a-z0-9 ]+)", query):
-        org = match[1].strip()
-        # Target official and authoritative sources with current year
-        from datetime import datetime
-        year = datetime.now().year
-        reformulated = f"{org} CEO {year} {year-1}"
-        return Review("Tavily", reformulated, hindi)
-    if match := re.fullmatch(r"(?:who'?s|who is) the (?:current )?(?:ceo|chief executive|president|prime minister) of ([a-z0-9 ]+)", query):
-        org = match[1].strip()
-        from datetime import datetime
-        year = datetime.now().year
-        reformulated = f"{org} CEO {year} {year-1}"
-        return Review("Tavily", reformulated, hindi)
-    # News queries - route to get_news action which handles NewsData.io and Tavily
+    # News queries - route to NewsData.io only when enabled; otherwise fall through to Tavily
     if (query.startswith(("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news"))
             or re.search(r"\b(?:latest|today'?s|recent|breaking|live)\s+(?:[\w-]+\s+){0,3}news\b", query)):
-        # Extract topic from query
-        topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+)?", "", query).strip()
-        topic = re.sub(r"\bnews$", "", topic).strip()
-        if not topic:
-            topic = "general"
-        return Review("NewsData.io", topic, hindi)
+        from friday.network.newsdata import get_newsdata_provider
+        if get_newsdata_provider().enabled:
+            # Extract topic from query
+            topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+)?", "", query).strip()
+            topic = re.sub(r"\bnews$", "", topic).strip()
+            if not topic:
+                topic = "general"
+            return Review("NewsData.io", topic, hindi)
     if query.startswith(("convert ", "exchange rate ", "calculate ")) or not any(ch.isalpha() for ch in query):
         return None
     if query.endswith((" of", " about", " in", " on", " for")) or query in {"latest", "news", "today"}:

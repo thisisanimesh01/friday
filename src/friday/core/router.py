@@ -469,13 +469,13 @@ class UnifiedCapabilityRouter:
 
         # News headlines - NewsData.io for general/regional/Indian news when enabled, Tavily for breaking
         if (
-            any(p in lower for p in ("news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news", "space exploration", "space news", "astronomy", "vigyan yatra"))
+            any(p in lower for p in ("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news", "space exploration", "space news", "astronomy", "vigyan yatra"))
             or re.search(r"\b(?:latest|today'?s|recent|breaking|live)\s+(?:[\w-]+\s+){0,3}news\b", lower)
         ):
             topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+|space\s+)?", "", lower).strip()
             topic = re.sub(r"\bnews$", "", topic).strip()
             if not topic:
-                return None  # Require a topic for news queries
+                topic = "general"
 
             # Check if NewsData.io is enabled
             newsdata_provider = get_newsdata_provider()

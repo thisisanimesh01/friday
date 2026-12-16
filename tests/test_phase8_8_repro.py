@@ -55,15 +55,10 @@ def test_router_routes_general_and_tech_news_to_newsdata_when_enabled(tmp_path: 
         router = get_capability_router()
         for prompt in ("Tell me the latest news", "Tell me the latest technology news"):
             decision = router.route(prompt)
-            # "Tell me the latest news" alone now requires a topic; does not auto-route to NewsData.io
-            if prompt == "Tell me the latest news":
-                assert decision.intent == "chat", f"Expected chat for Tell me the latest news, got {decision.intent}"
-            else:
-                # "Tell me the latest technology news" provides a topic and routes to NewsData.io
-                assert decision.intent == "get_news", f"Expected get_news for {prompt!r}, got {decision.intent}"
-                assert decision.plan and decision.plan[0].target == "plugin:news:headlines", (
-                    f"Expected plugin:news:headlines for {prompt!r}, got {decision.plan}"
-                )
+            assert decision.intent == "get_news", f"Expected get_news for {prompt!r}, got {decision.intent}"
+            assert decision.plan and decision.plan[0].target == "plugin:news:headlines", (
+                f"Expected plugin:news:headlines for {prompt!r}, got {decision.plan}"
+            )
     finally:
         if not was_enabled:
             provider.disable()
