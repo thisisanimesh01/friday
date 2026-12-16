@@ -412,7 +412,17 @@ def retrieve(plan, registry, clock=None):
     def run():
         token = lookup_deadline.set(deadline)
         observer = search_trace.set(trace)
-        reviewed = reviewed_search_query.set(plan.topic if trace is not None else None)
+        if trace is not None:
+            if hasattr(plan, "args") and plan.args:
+                reviewed = reviewed_search_query.set(
+                    plan.args.get("topic") or plan.args.get("query")
+                )
+            elif hasattr(plan, "topic"):
+                reviewed = reviewed_search_query.set(plan.topic)
+            else:
+                reviewed = reviewed_search_query.set(None)
+        else:
+            reviewed = reviewed_search_query.set(None)
         try:
             if time.monotonic() < deadline:
                 queue.put(_collect(plan, registry, clock))
