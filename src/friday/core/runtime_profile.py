@@ -20,6 +20,8 @@ class VoiceProfile:
 
 def is_english_only_runtime() -> bool:
     """Return True when FRIDAY runs in the default v1.0 English-only profile."""
+    if os.environ.get("FRIDAY_LANGUAGE_MODE", "").strip().casefold() == "multilingual":
+        return False
     flag = os.environ.get("FRIDAY_MULTILINGUAL_MODE", "").strip().casefold()
     return flag not in {"1", "true", "yes", "on"}
 

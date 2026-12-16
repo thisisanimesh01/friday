@@ -81,12 +81,11 @@ class CognitiveCore:
         # side-effect free; it never authorizes or executes, only guides the
         # single conversational model call that the entry point performs.
         from friday.core.runtime_profile import is_english_only_runtime
+        from friday.language_detection import detect_language
 
         if is_english_only_runtime():
-            detection = None
+            detection = detect_language("hello", [])
         else:
-            from friday.language_detection import detect_language
-
             detection = detect_language(user_input, history)
         # Map SelectionStrategy to ModelStrategy
         strategy_map = {
