@@ -11,6 +11,14 @@ from typing import Optional
 
 import numpy as np
 
+from friday.audio.expression import select_expression_for_context
+from friday.audio.playback import PlaybackManager
+from friday.audio.speech_segmenter import SpeechSegmenter
+from friday.audio.tts import TTSEngine
+from friday.audio.voice_profile import VoiceProfile, VoiceRegistry
+
+logger = logging.getLogger(__name__)
+
 
 def _exception_detail(exc: BaseException) -> str:
     """Compact, precise description of an exception for failure notes."""
@@ -19,14 +27,6 @@ def _exception_detail(exc: BaseException) -> str:
     if not message:
         return name
     return f"{name}: {message}"
-
-from friday.audio.expression import select_expression_for_context
-from friday.audio.playback import PlaybackManager
-from friday.audio.speech_segmenter import SpeechSegmenter
-from friday.audio.tts import TTSEngine
-from friday.audio.voice_profile import VoiceProfile, VoiceRegistry
-
-logger = logging.getLogger(__name__)
 
 
 _END_OF_STREAM = object()

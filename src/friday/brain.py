@@ -6,38 +6,35 @@ from collections.abc import Generator
 import requests
 from dotenv import load_dotenv
 
+from friday.adaptive_policy import get_policy_hints
+from friday.commands import execute_command
+from friday.intent_parser import detect_intent, extract_filename
+from friday.logger import get_logger
+from friday.macos.router import format_action_result, route_macos_intent
+from friday.memory.intelligence import sanitize_memory_text
+from friday.memory.local import get_all
+from friday.memory.memory_manager import (
+    build_memory_prompt_block,
+    get_user_preferences,
+    handle_explicit_memory,
+    load_personality,
+    retrieve_memory,
+    save_personality,
+    store_memory,
+    update_context,
+)
+from friday.personality import build_personality_system_prompt
+from friday.plugin_loader import handle_plugin, load_plugins
+from friday.runtime_mode import cloud_fallback_allowed, post_to_local_ollama
+
 # Lazy import of Groq to avoid heavy dependencies during offline/CLI launch
 try:
     from groq import Groq
 except Exception:
     Groq = None  # Will be handled later when required
 
-from friday.adaptive_policy import get_policy_hints
-from friday.commands import execute_command
-from friday.intent_parser import detect_intent, extract_filename
-from friday.macos.router import format_action_result, route_macos_intent
-from friday.memory.intelligence import sanitize_memory_text
-from friday.memory.local import get_all
-from friday.memory.memory_manager import (
-    build_memory_prompt_block,
-    forget_memory,
-    get_user_preferences,
-    handle_explicit_memory,
-    load_personality,
-    retrieve_memory,
-    save_personality,
-    search_memory,
-    store_memory,
-    update_context,
-)
-from friday.personality import build_personality_system_prompt
-from friday.plugin_loader import handle_plugin, load_plugins
-
 load_plugins()
 load_dotenv()
-
-from friday.logger import get_logger
-from friday.runtime_mode import cloud_fallback_allowed, post_to_local_ollama
 
 logger = get_logger("Brain")
 
@@ -89,7 +86,7 @@ def _clean_conversational_reply(text: str) -> str:
 
 
 def handle_input(user_input):
-    context = update_context(user_input)
+    update_context(user_input)
 
     explicit_memory_response = handle_explicit_memory(user_input)
     if explicit_memory_response:
@@ -711,7 +708,7 @@ def ask_friday_stream(
 
     # Prefer cloud for online mode when explicitly requested or when mode is online
     # and cloud fallback is allowed. This respects the model_selector's CLOUD strategy.
-    from friday.runtime_mode import get_mode, cloud_fallback_allowed
+    from friday.runtime_mode import cloud_fallback_allowed, get_mode
     mode = get_mode()
     use_cloud_first = allow_cloud and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
 

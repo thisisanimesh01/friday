@@ -53,6 +53,7 @@ DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "example.com",
     "1.1.1.1",
     "api.tavily.com",
+    "newsdata.io",
     "en.wikipedia.org",
     "wikipedia.org",
     "python.org",
@@ -572,6 +573,13 @@ class NetworkGateway:
                 raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed Tavily search is required.")
             reviewed_search_query.set(None)
 
+        if host == "newsdata.io" and request.capability == "news":
+            from friday.network.newsdata import build_newsdata_params, newsdata_url
+            expected_params = build_newsdata_params()
+            expected_url = newsdata_url(expected_params)
+            if not request.url.startswith(expected_url.split("?")[0]):
+                raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed NewsData.io news request is required.")
+
         trace = search_trace.get() if request.capability == "web_search" else None
         if trace is not None:
             trace.started = time.monotonic()
@@ -591,6 +599,18 @@ class NetworkGateway:
                 raise NetworkError(NetworkErrorCode.QUOTA_EXHAUSTED, "Monthly search limit reached.") from None
             except QuotaUnavailable:
                 raise NetworkError(NetworkErrorCode.QUOTA_UNAVAILABLE, "Research ledger unavailable.") from None
+            check_lookup_deadline()
+        if host == "newsdata.io":
+            from friday.network.newsdata_quota import QuotaExhausted as NewsDataQuotaExhausted
+            from friday.network.newsdata_quota import QuotaUnavailable as NewsDataQuotaUnavailable
+            from friday.network.newsdata_quota import reserve as newsdata_reserve
+
+            try:
+                newsdata_reserve()
+            except NewsDataQuotaExhausted:
+                raise NetworkError(NetworkErrorCode.QUOTA_EXHAUSTED, "Daily NewsData.io credit limit reached.") from None
+            except NewsDataQuotaUnavailable:
+                raise NetworkError(NetworkErrorCode.QUOTA_UNAVAILABLE, "NewsData.io quota ledger unavailable.") from None
             check_lookup_deadline()
         session = requests.Session()
         session.trust_env = False  # Block proxy environment-variable bypasses

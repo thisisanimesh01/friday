@@ -1,5 +1,57 @@
 # FRIDAY Capabilities
 
+## Phase 8.7.7 — Dedicated API Activation and Final Integration (#298)
+
+NewsData.io dedicated news feed integration (plugin:news). Supervised one-time activation via `--enable-newsdata` command. Free tier: 200 credits/day, 12-hour delayed news. Conservative quota of 180 daily credits.
+
+Supported news categories (when activated):
+- General headlines (no topic required)
+- Indian news and regional coverage
+- Technology news
+- Sports news
+- Topic-specific headlines
+
+Routing:
+- NewsData.io for general, Indian, regional, technology, sports news (delayed feed)
+- Tavily for breaking-news requests requiring fresher evidence
+- No automatic fallback after failed request
+
+News presentation:
+- Publisher, article date, available description, source URL reported
+- Publication time distinguished from event time
+- Free feed delay explicitly disclosed
+- No manufactured news or citations
+- English, Hindi, Hinglish supported
+
+OpenWeather decision:
+- Open-Meteo remains preferred weather provider (keyless, structured)
+- OpenWeather direct client retired; credential preserved but unused
+- No subscription-based One Call services activated
+
+Other API integrations preserved:
+- Frankfurter currency retrieval
+- Crossref academic research
+- Groq conversation and STT
+- Gemini intelligence fallback
+- Ollama local intelligence
+- Sarvam Simran speech
+- GitHub tools
+- Telegram actions
+- OpenCage maps
+- Supabase memory synchronization
+
+Browser and YouTube:
+- Brave Browser independent of automated web search
+- Direct navigation for YouTube, LeetCode, GitHub, Google, requested public sites
+- Verified playback receipts required
+
+Authorization and free usage:
+- Automatic public research authorization preserved for approved providers
+- NewsData.io activation requires explicit destination approval, free-plan confirmation, data disclosure, quota protections
+- Conservative 180 daily credit quota for NewsData.io
+- Fail-closed when quota state unavailable
+- No paid upgrades or additional spending
+
 ## Phase 8.7.6 — Intelligent API orchestration (#296)
 
 Use a supported public city for current conditions, relative humidity or

@@ -7,8 +7,10 @@ Never fabricates data when the token is missing or the API fails.
 
 import os
 import subprocess
+
 import requests
 from dotenv import load_dotenv
+
 from friday.logger import get_logger
 from friday.runtime_mode import is_online_mode, legacy_external_get
 

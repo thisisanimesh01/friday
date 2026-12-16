@@ -24,18 +24,21 @@ Do not download models, add paid services, introduce new provider dependencies o
 
 from __future__ import annotations
 
-import json
-import os
-import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional, List
+from typing import List
 
-from friday.cognition.nlu_contracts import Interpretation, IntentCategory
-from friday.cognition.reasoning_contracts import ProblemCategory, ReasoningResult, Strategy, KnownFact
+from friday.cognition.nlu_contracts import IntentCategory, Interpretation
 from friday.cognition.reasoning import get_reasoner
-from friday.runtime_mode import get_mode, is_offline_mode, is_private_mode, post_to_local_ollama, cloud_fallback_allowed
+from friday.cognition.reasoning_contracts import (
+    KnownFact,
+    Strategy,
+)
+from friday.runtime_mode import (
+    cloud_fallback_allowed,
+    get_mode,
+)
 from friday.security.privacy_guard import references_protected_location
 
 
@@ -213,7 +216,7 @@ class ModelSelector:
         return {"status": "unavailable", "local_ollama": True, "cloud": False}
 
     # Actually, let me restructure the entire _select_strategy to have correct priority.
-    
+
     def _select_strategy(
         self,
         det_result: dict,
@@ -258,12 +261,6 @@ class ModelSelector:
                 )
 
         mode = get_mode()
-        is_conversation = interpretation.category in (
-            IntentCategory.ORDINARY_CONVERSATION,
-            IntentCategory.HYPOTHETICAL,
-            IntentCategory.NEGATED_INSTRUCTION,
-            IntentCategory.QUOTED_INSTRUCTION,
-        )
 
         # 2. CLOUD: preferred for online mode when deterministic failed
         # Cloud is preferred for all request types in online mode (including conversation)

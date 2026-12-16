@@ -5,19 +5,20 @@ import pytest
 import requests
 
 from friday import brain
+from friday.memory import memory_manager
 
 
 @pytest.fixture(autouse=True)
 def _mock_memory_for_streaming(monkeypatch):
     """Stub memory and plugin components for streaming tests safely via monkeypatch."""
-    monkeypatch.setattr(brain, "load_personality", lambda: "")
-    monkeypatch.setattr(brain, "save_personality", lambda p: None)
-    monkeypatch.setattr(brain, "update_context", lambda u, a: "")
-    monkeypatch.setattr(brain, "store_memory", lambda u, a: None)
-    monkeypatch.setattr(brain, "retrieve_memory", lambda p: [])
-    monkeypatch.setattr(brain, "search_memory", lambda q: [])
-    monkeypatch.setattr(brain, "get_user_preferences", lambda: {})
-    monkeypatch.setattr(brain, "forget_memory", lambda q: (True, "Forgotten."))
+    monkeypatch.setattr(memory_manager, "load_personality", lambda: "")
+    monkeypatch.setattr(memory_manager, "save_personality", lambda p: None)
+    monkeypatch.setattr(memory_manager, "update_context", lambda u, a: "")
+    monkeypatch.setattr(memory_manager, "store_memory", lambda u, a: None)
+    monkeypatch.setattr(memory_manager, "retrieve_memory", lambda p: [])
+    monkeypatch.setattr(memory_manager, "search_memory", lambda q: [])
+    monkeypatch.setattr(memory_manager, "get_user_preferences", lambda: {})
+    monkeypatch.setattr(memory_manager, "forget_memory", lambda q: (True, "Forgotten."))
     monkeypatch.setattr(brain, "load_plugins", lambda: None)
     monkeypatch.setattr(brain, "handle_plugin", lambda p: None)
     monkeypatch.setattr(brain, "LLM_PROVIDER", "ollama")

@@ -12,19 +12,15 @@ and unnecessary model invocations.
 
 from __future__ import annotations
 
-import json
-import os
-import re
 import time
 import warnings
 from collections import deque
-from dataclasses import dataclass, field
-from enum import Enum
 from collections import deque as deque_type
+from dataclasses import dataclass
+from enum import Enum
 
 from friday.cognition.model_selector import ModelSelector, SelectionDecision, SelectionStrategy
-from friday.runtime_mode import get_mode, is_offline_mode, is_private_mode, post_to_local_ollama
-from friday.cognition.reasoning_contracts import Strategy
+from friday.cognition.nlu_contracts import Interpretation
 
 
 class FallbackReason(Enum):
@@ -127,7 +123,7 @@ class HybridOperations:
             return self._execute_deterministic(decision)
 
         elif strategy == SelectionStrategy.LOCAL_OLLAMA:
-            return self._execute_local_ollama(decision, current_time)
+            return self._execute_local_ollama(decision, interpretation, current_time)
 
         elif strategy == SelectionStrategy.LIMITATION:
             return self._execute_limitation(decision)
@@ -150,7 +146,7 @@ class HybridOperations:
             "fallback_reason": None,
         }
 
-    def _execute_local_ollama(self, decision: SelectionDecision, current_time: float) -> dict:
+    def _execute_local_ollama(self, decision: SelectionDecision, interpretation: Interpretation, current_time: float) -> dict:
         """Execute local Ollama with bounded health check and single retry.
 
         Handles:

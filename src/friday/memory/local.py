@@ -692,9 +692,11 @@ def list_entities(status=None, entity_type=None):
     query = f"SELECT {_ENTITY_COLUMNS} FROM memory_entities"
     clauses, params = [], []
     if status is not None:
-        clauses.append("status = ?"); params.append(status)
+        clauses.append("status = ?")
+        params.append(status)
     if entity_type is not None:
-        clauses.append("entity_type = ?"); params.append(entity_type)
+        clauses.append("entity_type = ?")
+        params.append(entity_type)
     if clauses:
         query += " WHERE " + " AND ".join(clauses)
     query += " ORDER BY created_at ASC"
@@ -750,7 +752,8 @@ def list_links(status=None):
     query = f"SELECT {_LINK_COLUMNS} FROM memory_links"
     params = []
     if status is not None:
-        query += " WHERE status = ?"; params.append(status)
+        query += " WHERE status = ?"
+        params.append(status)
     query += " ORDER BY created_at ASC"
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
