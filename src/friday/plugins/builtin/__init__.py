@@ -1,6 +1,6 @@
 """Built-in Plugins Package for Friday.
 
-Exports registries and auto-registers the 8 standard first-party plugins:
+Exports registries and auto-registers the 9 standard first-party plugins:
 1. GitHub Plugin (`github`)
 2. Weather Plugin (`weather`)
 3. Academic Research Plugin (`academic_research`)
@@ -9,6 +9,7 @@ Exports registries and auto-registers the 8 standard first-party plugins:
 6. System Monitor Plugin (`system_monitor`)
 7. Workspace Manager Plugin (`workspace_manager`)
 8. Safe Calculator Plugin (`calculator`)
+9. News Plugin (`news`) - Requires supervised activation
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from friday.plugins.builtin.currency_exchange_plugin import (
     create_currency_exchange_manifest,
 )
 from friday.plugins.builtin.github_plugin import GitHubPlugin, create_github_manifest
+from friday.plugins.builtin.news_plugin import NewsPlugin, create_news_manifest
 from friday.plugins.builtin.system_monitor_plugin import (
     SystemMonitorPlugin,
     create_system_monitor_manifest,
@@ -42,7 +44,7 @@ from friday.plugins.framework import PluginManager, default_plugin_manager
 
 
 def register_builtin_plugins(manager: PluginManager = default_plugin_manager) -> List[str]:
-    """Register all 8 official built-in plugins into the given PluginManager."""
+    """Register all 9 official built-in plugins into the given PluginManager."""
     manager.register(GitHubPlugin, create_github_manifest())
     manager.register(WeatherPlugin, create_weather_manifest())
     manager.register(AcademicResearchPlugin, create_academic_research_manifest())
@@ -51,6 +53,7 @@ def register_builtin_plugins(manager: PluginManager = default_plugin_manager) ->
     manager.register(SystemMonitorPlugin, create_system_monitor_manifest())
     manager.register(WorkspaceManagerPlugin, create_workspace_manager_manifest())
     manager.register(CalculatorPlugin, create_calculator_manifest())
+    manager.register(NewsPlugin, create_news_manifest())
 
     return [
         "github",
@@ -61,6 +64,7 @@ def register_builtin_plugins(manager: PluginManager = default_plugin_manager) ->
         "system_monitor",
         "workspace_manager",
         "calculator",
+        "news",
     ]
 
 

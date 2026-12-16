@@ -1,18 +1,18 @@
 # FRIDAY API inventory
 
-Phase 8.7.6 reviewed the configuration loader, examples, adapter call sites and
+Phase 8.7.7 reviewed the configuration loader, examples, adapter call sites and
 local key presence. A present name means the project has a nonempty setting.
 The audit made no live calls and checked no account billing settings. Feature
 flags and credential values are outside this inventory.
 
-| Provider | Variable | Configured | Capability | Previous routing | Phase 8.7.6 routing | Free-plan status | Integration |
+| Provider | Variable | Configured | Capability | Previous routing | Phase 8.7.7 routing | Free-plan status | Integration |
 |---|---|---|---|---|---|---|---|
-| Tavily | `TAVILY_API_KEY` | Yes | General current research and topical news | Reviewed general and news search | Same endpoint, better topical routing and evidence | Researcher 1,000 credits/month, local cap 900 | Active |
+| Tavily | `TAVILY_API_KEY` | Yes | General current research and topical news | Reviewed general and news search | Same endpoint, better topical routing and evidence. Breaking news fallback. | Researcher 1,000 credits/month, local cap 900 | Active |
 | NewsAPI.org | `NEWS_API_KEY` | Yes | Headlines and indexed articles | Retired news adapter | Production disabled | Developer only, 100/day and 24-hour delay | Disconnected |
-| NewsData.io | `INDIAN_NEWS_API` | Yes | Recent news and regional coverage | Retired news adapter | Disabled until account and destination approval | Free 200 credits/day with a 12-hour delay, account tier unverified | Disconnected |
-| OpenWeather | `WEATHER_API_KEY` | Yes | Current conditions and forecasts | Unused direct client with default-city inference | Direct client disabled | Free endpoint options exist, account and billing unverified | Retired in FRIDAY |
+| NewsData.io | `INDIAN_NEWS_API` | Yes | General, Indian, regional, technology, sports news | Retired news adapter | Dedicated news adapter (plugin:news), 12-hour delayed feed. Supervised activation required via `--enable-newsdata`. Conservative 180 daily credits. | Free 200 credits/day with 12-hour delay, account tier unverified | Prepared, disabled pending approval |
+| OpenWeather | `WEATHER_API_KEY` | Yes | Current conditions and forecasts | Unused direct client with default-city inference | Direct client disabled. Open-Meteo preferred. | Free endpoint options exist, account and billing unverified | Retired in FRIDAY |
 | Open-Meteo | None | Keyless | Weather | Current weather for supported cities | Current conditions, relative humidity and same-day forecast | Noncommercial free endpoint with limits | Active |
-| Frankfurter | None | Keyless | Dated reference rates | Reviewed currency lookup | Same, including direct “exchange rate from” routing | Free public service, usage may be throttled | Active |
+| Frankfurter | None | Keyless | Dated reference rates | Reviewed currency lookup | Same, including direct "exchange rate from" routing | Free public service, usage may be throttled | Active |
 | Crossref | None | Keyless | Bibliographic metadata | Reviewed papers lookup | Same | Public access with rate limits | Active |
 | Groq | `GROQ_API` | Yes | Conversation and STT | Existing model and voice authorization | Same | Model-specific free limits, account tier unverified | Active route |
 | Gemini | `GEMINI_API` | Yes | Model inference | Existing model selection and consent | Same | Free limits vary by model and project | Active route |
@@ -35,12 +35,12 @@ flags and credential values are outside this inventory.
   at `newsapi.org`. A key can be passed through the `X-Api-Key` header.
   Its Developer plan excludes production, including internal production.
   [Authentication](https://newsapi.org/docs/authentication) · [Pricing](https://newsapi.org/pricing)
-- The variable labelled Indian news belonged to the historical NewsData.io
-  adapter. Its current news interface is `GET https://newsdata.io/api/2/news`
-  with a scoped API key. The free tier supplies delayed descriptions rather
-  than full article text. Restoring it needs supervised account verification
-  and approval of the destination, separate from the existing automatic
-  permission. [News API](https://newsdata.io/documentation/news-api) · [Plan detail](https://newsdata.io/blog/pricing-plan-in-newsdata-io/)
+- NewsData.io uses `GET https://newsdata.io/api/2/news` with `apikey` query parameter.
+  The free tier supplies delayed descriptions (12-hour delay) rather than full article text.
+  Activation requires supervised account verification and destination approval via `--enable-newsdata`.
+  Conservative quota of 180 daily credits enforced via persistent SQLite ledger.
+  Routes: general headlines, Indian news, regional news, technology news, sports news.
+  Breaking news requests route to Tavily. [News API](https://newsdata.io/documentation/news-api) · [Plan detail](https://newsdata.io/blog/pricing-plan-in-newsdata-io/)
 - OpenWeather's legacy endpoint was `GET https://api.openweathermap.org/data/2.5/weather`
   with `appid`. Open-Meteo provides the approved keyless
   `GET https://api.open-meteo.com/v1/forecast` interface. FRIDAY uses public

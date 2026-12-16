@@ -22,12 +22,42 @@ preserving recognition quality and authorization. Preserve the established
 performance baseline and distinguish observed live results from synthetic
 measurements when evaluating changes.
 
+## Phase 8.7.7 — Dedicated API Activation and Final Integration (#298)
+
+NewsData.io dedicated news adapter integrated as built-in plugin (`news`).
+Supervised one-time activation via `--enable-newsdata` command. Free tier:
+200 credits/day, 12-hour delayed news. Conservative quota of 180 daily credits
+enforced via persistent SQLite ledger (newsdata_quota.py). Routes: general
+headlines, Indian news, regional news, technology news, sports news. Breaking
+news requests route to Tavily. No automatic fallback after failed request.
+
+News presentation: publisher, article date, description, source URL reported.
+Publication time distinguished from event time. Free feed delay explicitly
+disclosed. No manufactured news or citations. English, Hindi, Hinglish supported.
+
+OpenWeather decision: Open-Meteo remains preferred (keyless, structured).
+OpenWeather direct client retired; credential preserved but unused. No
+subscription-based One Call services activated.
+
+All other API integrations preserved: Frankfurter, Crossref, Groq, Gemini,
+Ollama, Sarvam, GitHub, Telegram, OpenCage, Supabase.
+
+Browser and YouTube: Brave Browser independent of automated web search. Direct
+navigation for YouTube, LeetCode, GitHub, Google, requested public sites.
+Verified playback receipts required. Tavily credits not consumed for navigation.
+
+Authorization: automatic public research authorization preserved for approved
+providers. NewsData.io activation requires explicit destination approval,
+free-plan confirmation, data disclosure, quota protections. Conservative
+persistent quota accounting. Fail-closed when quota state unavailable. No
+paid upgrades or additional spending.
+
 ## Phase 8.7.6 — Intelligent API orchestration (#296)
 
 See the [provider inventory](docs/api_inventory.md) for credential
-presence, endpoint scope, usage terms and prior routes. NewsAPI.org’s
+presence, endpoint scope, usage terms and prior routes. NewsAPI.org's
 Developer tier is development only. NewsData.io requires account
-verification and destination approval before reactivation. OpenWeather’s
+verification and destination approval before reactivation. OpenWeather's
 legacy direct helper is disabled. The approved Open-Meteo endpoint provides
 structured humidity and same-day forecast information.
 

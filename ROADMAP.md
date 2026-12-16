@@ -1047,6 +1047,10 @@ Issue #272 tracks 8.1. Issue #274 tracks the 8.2 reasoning extension.
 
 **Phase 8 personal acceptance: PENDING.**
 
+### Phase 8.7.7 — Dedicated API Activation and Final Integration (#298)
+
+Issue #298. NewsData.io dedicated news adapter prepared and integrated as a built-in plugin (`news`). Supervised one-time activation via `--enable-newsdata` command. Free tier: 200 credits/day, 12-hour delayed news. Conservative quota of 180 daily credits enforced. Routes: general headlines, Indian news, regional news, technology news, sports news. Breaking news requests route to Tavily. OpenWeather direct client retired; Open-Meteo remains preferred. No new paid plans, destinations, or automatic fallbacks. All ten CI checks on exact final PR HEAD required. See [api_inventory.md](docs/api_inventory.md), [phase8_acceptance.md](docs/phase8_acceptance.md).
+
 ### Phase 8.7.6 — Intelligent API orchestration (#296)
 
 Personal acceptance is pending. The provider inventory identified disabled

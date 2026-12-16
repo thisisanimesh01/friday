@@ -998,6 +998,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Execute a built-in safe multi-step routine template (e.g., morning_briefing).",
     )
     parser.add_argument(
+        "--enable-newsdata",
+        action="store_true",
+        help="Supervised one-time activation of NewsData.io news provider. Requires explicit confirmation of free-plan terms and destination approval. Does not expose the existing key.",
+    )
+    parser.add_argument(
         "--bg-status",
         action="store_true",
         help="Show Background Scheduler Service status (disabled by default).",
@@ -2530,6 +2535,58 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.proactive.background_service import build_launch_agent_plist
 
         print(build_launch_agent_plist().decode("utf-8"))
+        return 0
+
+    if getattr(args, "enable_newsdata", False):
+        from friday.network.newsdata import get_newsdata_provider
+
+        provider = get_newsdata_provider()
+        if provider.enabled:
+            print("NewsData.io provider is already enabled.")
+            return 0
+
+        print("=== NewsData.io Provider Activation ===")
+        print("")
+        print("This will enable the NewsData.io dedicated news feed provider.")
+        print("")
+        print("Free Plan Terms (as of documentation review):")
+        print("  • 200 daily credits (requests)")
+        print("  • 12-hour delayed news availability")
+        print("  • No breaking/real-time news representation")
+        print("  • Endpoint: GET https://newsdata.io/api/2/news")
+        print("  • Authentication: apikey query parameter")
+        print("")
+        print("Important Disclosures:")
+        print("  • News will be delayed by approximately 12 hours")
+        print("  • Do not represent delayed news as breaking or real-time")
+        print("  • Data sent: query topic, optional category/country/language")
+        print("  • Destination: newsdata.io (HTTPS, API key in query)")
+        print("  • Quota: Conservative 180 daily credits (below 200 limit)")
+        print("  • Credential: INDIAN_NEWS_API (already configured in .env)")
+        print("")
+        print("Requirements:")
+        print("  1. You confirm the account is on the free plan")
+        print("  2. You approve the newsdata.io destination")
+        print("  3. You understand the 12-hour delay limitation")
+        print("")
+        try:
+            if not sys.stdin.isatty():
+                print("Error: This command requires an interactive terminal.")
+                return 1
+            confirm = input("Type 'enable-newsdata' to confirm activation: ").strip()
+            if confirm != "enable-newsdata":
+                print("Activation cancelled.")
+                return 1
+        except (EOFError, KeyboardInterrupt):
+            print("\nActivation cancelled.")
+            return 1
+
+        provider.enable()
+        print("")
+        print("✓ NewsData.io provider enabled.")
+        print("  The news plugin will now route general, Indian, regional,")
+        print("  technology, and sports news requests to NewsData.io.")
+        print("  Breaking news requests will continue to use Tavily.")
         return 0
 
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.

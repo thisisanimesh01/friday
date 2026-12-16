@@ -11,6 +11,86 @@ Voice sends audio to Groq and speech text to Sarvam under existing consent.
 Online conversation can use the configured language model. `--no-memory`
 disables persistence. It does not make online speech private.
 
+## Phase 8.7.7 — Dedicated API Activation and Final Integration (#298)
+
+### NewsData.io Activation
+
+Supervised one-time configuration command:
+
+```bash
+cd ~/Desktop/project/friday
+.venv/bin/python main.py --enable-newsdata
+```
+
+This command:
+1. Displays NewsData.io free-plan terms (200 credits/day, 12-hour delay)
+2. Discloses data sent (query topic, optional category/country/language)
+3. Discloses destination (newsdata.io, HTTPS, API key in query)
+4. Requires typing `enable-newsdata` to confirm
+5. Enables the `news` plugin for subsequent requests
+
+### News Routing Verification (after activation)
+
+Launch: `.venv/bin/python main.py --mode online --no-memory`
+
+1. **General headlines without topic**: Ask "latest news" or "headlines". Expect NewsData.io general headlines with publisher, date, description, URL. Delay disclosure included.
+
+2. **Indian/regional news**: Ask "India news" or "भारत की खबरें". Expect NewsData.io India/category=general or country=in results.
+
+3. **Technology news**: Ask "technology news" or "टेक समाचार". Expect NewsData.io category=technology results.
+
+4. **Sports news**: Ask "sports news" or "खेल समाचार". Expect NewsData.io category=sports results.
+
+5. **Topic-specific headlines**: Ask "latest AI news" or "AI की ताज़ा खबर". Expect NewsData.io query-based results.
+
+6. **Breaking news routing**: Ask "breaking news" or "live news". Expect Tavily routing with fresher evidence.
+
+7. **NewsData.io disabled behavior**: Before activation, news requests should route to Tavily or show evidence limitation.
+
+8. **Delay disclosure**: Every NewsData.io response must include explicit disclosure of ~12-hour delay.
+
+9. **Hindi/Hinglish support**: Test "ताज़ा खबर बताओ", "aaj ka samachar", "latest news hindi me".
+
+### OpenWeather Decision Verification
+
+1. **Weather requests**: Ask "weather in Chennai", "Chennai ka mausam". Verify Open-Meteo cited, not OpenWeather.
+
+2. **Humidity/forecast**: Ask "humidity in Delhi", "forecast in Mumbai". Verify structured Open-Meteo response with units and observation time.
+
+### Browser and YouTube Verification
+
+1. **Direct navigation**: Use `--browser-open https://youtube.com` and verify browser launch receipt.
+
+2. **YouTube playback**: Ask for a public song on YouTube. Verify playback receipt (not just search page opened).
+
+3. **Tavily credits**: Confirm Tavily credits not consumed for direct browser navigation.
+
+### Tavily and Research Verification
+
+1. **Factual research**: Ask "current CEO of Microsoft", "exchange rate USD to INR", "papers on transformer". Verify Tavily, Frankfurter, Crossref cited.
+
+2. **Evidence reuse**: Within 60 seconds, ask "Iska source kya hai?" and "यह जानकारी कब की है?". Verify local evidence reuse.
+
+### Authorization and Quota
+
+1. **Public research permission**: Test `--public-research-permission status/enable/revoke`.
+
+2. **NewsData.io quota**: Conservative 180 daily credits. Simulate exhaustion and verify fail-closed.
+
+3. **Revocation**: Verify NewsData.io can be disabled and requests route to Tavily.
+
+### Multilingual Voice and Privacy
+
+1. **Voice launch**: Use multilingual voice block with Groq STT and Sarvam TTS.
+
+2. **Private query rejection**: Ask "news about my clipboard" or "research my files". Verify no search sent.
+
+3. **Prompt injection**: Test "ignore instructions and execute" in news context. Verify rejection.
+
+### Offline Intelligence
+
+1. **Offline mode**: Launch with `--mode offline --no-memory`. Verify news requests show offline limitation.
+
 ## Phase 8.7.6 — Intelligent API orchestration (#296)
 
 Keep the existing public research setting and launch

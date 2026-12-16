@@ -32,6 +32,7 @@ from friday.logger import get_logger
 from friday.macos.registry import ActionRegistry, default_registry
 from friday.network.cache import FreshnessState, get_public_cache
 from friday.network.circuit import get_connectivity_manager
+from friday.network.newsdata import get_newsdata_provider
 from friday.plugins.builtin import default_plugin_manager
 from friday.plugins.framework import PluginManager
 from friday.runtime_mode import (
@@ -465,6 +466,23 @@ class UnifiedCapabilityRouter:
         if lower.startswith("search ") or lower.startswith("web search ") or "google karo" in lower:
             q = re.sub(r"^(?:web\s+search|search|google\s+karo)\s+", "", lower).strip()
             return "web_search", "network:web_search", {"query": q}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_SEARCH
+
+        # News headlines - NewsData.io for general/regional/Indian news when enabled, Tavily for breaking
+        if any(p in lower for p in ("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news")):
+            topic = re.sub(r"^(?:latest\s+news\s+(?:about\s+)?|news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+|breaking\s+news\s+(?:about\s+)?|live\s+news\s+(?:about\s+)?)", "", lower).strip()
+            if not topic:
+                topic = "general"
+
+            # Check if NewsData.io is enabled
+            newsdata_provider = get_newsdata_provider()
+            is_breaking = any(p in lower for p in ("breaking news", "live news", "just now", "real.time", "real time"))
+
+            if newsdata_provider.enabled and not is_breaking:
+                # Route to NewsData.io for general, Indian, regional, technology, sports news
+                return "get_news", "plugin:news:headlines", {"topic": topic}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_API
+            else:
+                # Route to Tavily for breaking news or when NewsData.io is disabled
+                return "get_news", "network:web_search", {"query": f"news {topic}"}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_SEARCH
 
         return None
 
