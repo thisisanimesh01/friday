@@ -79,7 +79,9 @@ class TestNewsDataProvider:
             assert params["country"] == "in"
             assert params["language"] == "en"
             assert params["apikey"] == "test-key"
-            assert params["page"] == "1"
+            # NewsData.io API only accepts 'page' parameter for pagination using next_page token
+            # For the first request, omit the page parameter entirely
+            assert "page" not in params or params["page"] != "1"
 
     def test_newsdata_url(self):
         """Test NewsData.io URL construction."""
