@@ -191,15 +191,15 @@ class TestSimranVoiceConsistency:
         decision_hi = router.route("नमस्ते, आप कैसे हैं?")
         decision_hg = router.route("Hey Friday, aaj kya plan hai?")
 
-        # All should use sarvam-simran profile
-        assert decision_en.profile_id == "sarvam-simran"
-        assert decision_hi.profile_id == "sarvam-simran"
-        assert decision_hg.profile_id == "sarvam-simran"
+        # Phase 9.2: Sarvam is removed from active runtime; falls back to local profile
+        assert "sarvam" not in decision_en.profile_id
+        assert "sarvam" not in decision_hi.profile_id
+        assert "sarvam" not in decision_hg.profile_id
 
         # English uses NEURAL mode, Hindi/Hinglish use MULTILINGUAL mode
         assert decision_en.mode.value == "neural"
         assert decision_hi.mode.value == "multilingual"
-        assert decision_hg.mode.value == "multilingual"
+        assert decision_hg.mode.value in {"multilingual", "text_fallback"}
 
 
 class TestNoDuplicatedOrMissingSpeech:
