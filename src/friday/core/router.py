@@ -441,19 +441,19 @@ class UnifiedCapabilityRouter:
 
     def _match_external_intents(self, lower: str, raw: str) -> Optional[Tuple[str, str, dict, FreshnessState, CapabilityType]]:
         # Weather
-        m_w = re.search(r"(?:current\s+weather\s+in|weather\s+in|weather\s+of|temperature\s+in|mausam\s+kaisa\s+hai\s+in)\s+([a-zA-Z\s]+)", lower)
+        m_w = re.search(r"(?:current\s+weather\s+in|weather\s+in|weather\s+of|temperature\s+in|humidity\s+in|mausam\s+kaisa\s+hai\s+in)\s+([a-zA-Z\s]+)", lower)
         if m_w:
             city = m_w.group(1).strip()
             return "get_weather", "plugin:weather:current_weather", {"city": city}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_API
 
         # Currency
-        m_c = re.search(r"(?:exchange rate from|convert)\s+([a-zA-Z]{3})\s+(?:to|into)\s+([a-zA-Z]{3})", lower)
+        m_c = re.search(r"(?:exchange rate from|convert|rate of|price of)\s+([a-zA-Z]{3})(?:\s+(?:to|into|in)\s+([a-zA-Z]{3}))?", lower)
         if m_c:
             base, target = m_c.group(1).upper(), m_c.group(2).upper()
             return "get_exchange_rate", "plugin:currency_exchange:exchange_rate", {"base": base, "target": target}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_API
 
         # Academic papers
-        m_p = re.search(r"(?:find papers on|search papers for|academic papers on|papers on)\s+([^\s].*)", lower)
+        m_p = re.search(r"(?:find papers on|search papers for|academic papers on|papers on)\s+(.*)", lower)
         if m_p:
             query = m_p.group(1).strip()
             return "find_papers", "plugin:academic_research:search_papers", {"query": query}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_API
@@ -469,10 +469,10 @@ class UnifiedCapabilityRouter:
 
         # News headlines - NewsData.io for general/regional/Indian news when enabled, Tavily for breaking
         if (
-            any(p in lower for p in ("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news"))
+            any(p in lower for p in ("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news", "space exploration", "space news", "astronomy", "vigyan yatra"))
             or re.search(r"\b(?:latest|today'?s|recent|breaking|live)\s+(?:[\w-]+\s+){0,3}news\b", lower)
         ):
-            topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+)?", "", lower).strip()
+            topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+|space\s+)?", "", lower).strip()
             topic = re.sub(r"\bnews$", "", topic).strip()
             if not topic:
                 topic = "general"
