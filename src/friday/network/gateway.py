@@ -610,7 +610,7 @@ class NetworkGateway:
 
         check_lookup_deadline()
         if lookup_deadline.get() is not None:
-            request = replace(request, timeout_seconds=3, max_retries=0, max_response_bytes=524288)
+            request = replace(request, timeout_seconds=8, max_retries=0, max_response_bytes=524288)
         if host == DOMAIN:
             from friday.network.tavily_quota import QuotaExhausted, QuotaUnavailable, reserve
 

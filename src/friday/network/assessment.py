@@ -17,7 +17,7 @@ _WINDOWS = {
     "news": timedelta(days=3), "market": timedelta(hours=1),
     "general": timedelta(days=7),
 }
-_STOP = set("a an the what who is are of for in on about current today latest recent news events "
+_STOP = set("a an the what who is are of for in on about current today latest recent news headlines breaking live events "
             "version release price stock share ceo president prime minister chief executive "
             "ka ki ke hai kaun abhi के का की है कौन अभी".split())
 _ROLES = r"ceo|chief executive|prime minister|president"
@@ -85,9 +85,17 @@ def _claim(text):
 
 
 def relevant(topic, excerpt):
-    terms = set(_TOKEN.findall(topic)) - _STOP
+    terms = set(_TOKEN.findall(topic.casefold())) - _STOP
     tokens = set(_TOKEN.findall(excerpt.casefold()))
-    if not terms or not terms <= tokens:
+    if not tokens:
+        return False
+    if not terms:
+        # General news / headlines without a specific topic
+        return "news" in topic.casefold() or "headlines" in topic.casefold()
+    if "news" in topic.casefold() and len(terms) > 1:
+        if not any(t in tokens for t in terms):
+            return False
+    elif not terms <= tokens:
         return False
     role = re.search(rf"\b({_ROLES})\b", topic)
     if role and role[1] in {"ceo", "chief executive"}:
