@@ -206,8 +206,9 @@ _TOPICAL = re.compile(
 )
 _NEWS_REQUEST = re.compile(
     r"(?:find |show (?:me )?|get |give me |tell me )?(?:the )?"
-    r"(?:(?:latest|recent|current|today's) )?(?:news|headlines)"
-    r"(?: (?:about|on|for|from) (.+))?"
+    r"(?:(?:latest|recent|current|today's|breaking|live) )?(?:news|headlines)"
+    r"(?: (?:about|on|for|from) (.+))"
+    r"|(?:latest\s+)?breaking\s+news\s+(?:about|on|for|from)\s+(.+)"
 )
 _FOLLOW_SEARCH = re.compile(r"^(?:search for that|research that|look it up|उसके बारे में खोजो)$")
 
@@ -217,23 +218,28 @@ def public_request(text: str) -> str | None:
     if len(text) > 384:
         return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
     query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
-    query = re.sub(r"^(?:(?:can|could|would) you (?:please )?|what about )", "", query)
+    # Check for general news requests BEFORE stripping prefixes
+    if re.fullmatch(r"(?:today\.?s?\s+news|news\s+today|आज\s+की\s+(?:खबरें|न्यूज़))", query):
+        return "latest news headlines"
+    # Check for "tell me the latest news" pattern
+    if re.fullmatch(r"(?:tell me|show me|give me|can you|could you|would you)(?:\s+(?:the|me))?\s+(?:latest\s+)?news", query):
+        return "latest news headlines"
+    query = re.sub(r"^(?:(?:can|could|would) you (?:please )?|what about |tell me (?:the )?|show me (?:the )?|give me (?:the )?)", "", query)
     if match := re.fullmatch(r"find (?:the )?latest (python|node) release", query):
         return "latest version of " + match[1]
-    if re.fullmatch(r"(?:tell me |show me |give me )?(?:today.s news|news today|आज की (?:खबरें|न्यूज़))", query):
-        return ""
-    if match := re.fullmatch(r"(?:latest|recent) (.+?) (?:news|headlines)", query):
+    if match := re.fullmatch(r"(?:latest|recent|breaking|live) (.+?) (?:news|headlines)", query):
         return "latest news about " + match[1]
     if match := re.fullmatch(r"(.+?) ki (?:latest |aaj ki )?(?:news|khabrein)(?: batao)?", query):
         return "latest news about " + match[1]
     if match := re.fullmatch(r"(?:आज की |ताज़ा )?(.+?) (?:न्यूज़|न्यूज|खबरें)(?: बताओ)?", query):
         topic = {"टेक्नोलॉजी": "technology", "प्रौद्योगिकी": "technology"}.get(match[1], match[1])
         return "latest news about " + topic
-    if re.fullmatch(r"(?:(?:what is|show me) (?:the )?)?(?:weather forecast|forecast|humidity) (?:in|for|of) .+", query):
+    if re.fullmatch(r"(?:(?:what is|show me) (?:the )?)?(?:weather forecast|forecast|current\s+)?humidity (?:in|for|of) .+", query):
         return re.sub(r"^(?:(?:what is|show me) (?:the )?)", "", query)
     if match := _NEWS_REQUEST.fullmatch(query):
-        return "latest news about " + match[1] if match[1] else ""
-    if match := re.fullmatch(r"(?:find (?:research )?papers (?:on|for)|search papers for|papers on) (.+)", query):
+        topic = match.group(1) or match.group(2) or ""
+        return "latest news about " + topic if topic else "latest news headlines"
+    if match := re.fullmatch(r"(?:find (?:research )?papers (?:on|for|about)|search papers for|papers on) (.+)", query):
         return "papers on " + match[1]
     if match := re.fullmatch(r"(?:fact check|verify claim|sach hai kya) (.+)", query):
         return match[1]
@@ -241,11 +247,17 @@ def public_request(text: str) -> str | None:
         return "latest news about " + query.removeprefix("khabrein kya hain about ")
     if query.startswith(("exchange rate from ", "exchange rate for ", "what is the exchange rate from ", "what's the exchange rate from ")):
         return query
-    if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "latest news", "weather", "exchange rate"}:
+    # Handle "what is the current USD to INR exchange rate" format
+    if match := re.fullmatch(r"(?:what is|what's) (?:the )?(?:current )?([a-z]{3}) (?:to|into) ([a-z]{3}) (?:exchange rate|rate)", query):
+        return f"exchange rate from {match[1].upper()} to {match[2].upper()}"
+    if _FOLLOW_SEARCH.fullmatch(query) or query in {"research", "web search", "weather", "exchange rate"}:
         return ""
     if match := _PUBLIC_SEARCH.fullmatch(query):
         return match[1]
     if query.startswith(("explain ", "how does ", "how do ", "why ", "don't ", "do not ")):
+        return None
+    # "latest news" alone is ambiguous - require a topic or clearer request
+    if query == "latest news":
         return None
     if _TOPICAL.match(query):
         return query
@@ -438,7 +450,8 @@ class FactualReference:
 
 _DETAILS = {"show source details", "show excerpts", "show the excerpts", "more source details"}
 _SOURCE_QUERY = {"source kya hai", "iska source", "इसका स्रोत बताओ", "स्रोत क्या है", "show the source","what is the source", "what's the source", "what is your source", "source",
-                 "where did you get that", "iska source kya hai", "इसका स्रोत क्या है"}
+                  "where did you get that", "iska source kya hai", "इसका स्रोत क्या है",
+                  "ye rate kis source se liya hai", "यह रेट किस स्रोत से लिया है", "किस स्रोत से लिया है"}
 _FRESHNESS = {"when was that rate effective", "what date is that rate from", "is rate ki date kya hai",
               "ye jankari kab ki hai", "यह दर कब की है", "ये जानकारी कब की है", "when was it retrieved","how recent is that", "when was that published", "when was it published",
               "यह जानकारी कब की है", "yeh jankari kab ki hai", "how old is that rate"}
