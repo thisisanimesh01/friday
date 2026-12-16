@@ -122,26 +122,33 @@ class CognitiveCore:
         from friday import app as _app
         from friday.runtime_mode import is_offline_mode
 
+        # Normalize common app name variants
+        app_normalized = app.strip()
+        if app_normalized.lower() in {"यूटूब", "युटूब", "youtub"}:
+            app_normalized = "YouTube"
+        elif app_normalized.lower() in {"यूट्यूब"}:
+            app_normalized = "YouTube"
+
         # Local installed applications launch without connectivity; only clearly
         # internet-dependent services are separated (H.5 §9). This keeps local
         # app launching working offline and avoids misleading offline launches.
-        if is_offline_mode() and _app.is_internet_dependent_target(app):
+        if is_offline_mode() and _app.is_internet_dependent_target(app_normalized):
             return _app.localized_ack(
-                app,
-                f"I'm offline right now, so I can't reach {app}. "
+                app_normalized,
+                f"I'm offline right now, so I can't reach {app_normalized}. "
                 "Connect to the internet and try again.",
-                f"मैं अभी ऑफ़लाइन हूँ, इसलिए {app} तक नहीं पहुँच सकती। "
+                f"मैं अभी ऑफ़लाइन हूँ, इसलिए {app_normalized} तक नहीं पहुँच सकती। "
                 "इंटरनेट से जुड़कर फिर कोशिश करें।",
             )
-        matched, result = _app.route_macos_intent(f"open {app}", dry_run=dry_run)
+        matched, result = _app.route_macos_intent(f"open {app_normalized}", dry_run=dry_run)
         if matched and result is not None:
             return _app.format_action_result(result)
         # Unknown / uncertain target: honest clarification, never a fabricated
         # launch or a false success claim.
         return _app.localized_ack(
-            app,
-            f"I couldn't find an app named '{app}'. Which app did you mean?",
-            f"'{app}' नाम का कोई ऐप नहीं मिला। आप किस ऐप की बात कर रहे हैं?",
+            app_normalized,
+            f"I couldn't find an app named '{app_normalized}'. Which app did you mean?",
+            f"'{app_normalized}' नाम का कोई ऐप नहीं मिला। आप किस ऐप की बात कर रहे हैं?",
         )
 
     @staticmethod
@@ -233,13 +240,9 @@ class CognitiveCore:
             plan = review(topic, hindi)
             if plan is None:
                 if not topic and re.search(r"\b(?:news|headlines)\b|न्यूज़|खबरें", lower_input):
-                    from friday.network.newsdata import get_newsdata_provider
-                    if get_newsdata_provider().enabled:
-                        from friday.network.lookup import Review
-                        plan = Review("NewsData.io", "general", hindi)
-                    else:
-                        message = ("किस विषय की न्यूज़ चाहिए?" if hindi else "Which topic would you like news about?")
-                        return respond(message, verification=assessment)
+                    # Require a specific topic for news queries - "latest news" alone is ambiguous
+                    message = ("किस विषय की न्यूज़ चाहिए?" if hindi else "Which topic would you like news about?")
+                    return respond(message, verification=assessment)
                 else:
                     message = "कृपया केवल सार्वजनिक विषय और स्पष्ट तारीख दें।" if hindi else "Please specify a public topic without personal details or ambiguous dates."
                     return respond(message, verification=assessment)
