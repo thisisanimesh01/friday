@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 import urllib.parse
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -193,7 +194,11 @@ class RealTimeInfoEngine:
 
     def find_papers(self, query: str, limit: int = 5, dry_run: bool = False) -> list[AcademicPaper]:
         q_enc = urllib.parse.quote_plus(query.strip())
-        url = f"https://api.crossref.org/works?query={q_enc}&rows={limit}&select=title,author,URL,DOI,published-print,published-online"
+        url = (
+            f"https://api.crossref.org/works?query={q_enc}&rows={limit}"
+            "&filter=type:journal-article,type:proceedings-article,type:posted-content"
+            "&select=title,author,URL,DOI,published-print,published-online,type"
+        )
         req = NetworkRequest(url=url, capability="papers", method="GET", dry_run=dry_run)
 
         if dry_run:
@@ -216,8 +221,12 @@ class RealTimeInfoEngine:
         items = data.get("message", {}).get("items", [])
         papers: list[AcademicPaper] = []
         for it in items:
+            if it.get("type") in {"component", "dataset", "peer-review"}:
+                continue
             title_list = it.get("title", [])
             title = title_list[0] if title_list else "Untitled Publication"
+            if re.match(r"^(?:figure|table|supplementary)\s+\d+\b", title.strip(), re.I):
+                continue
             authors_data = it.get("author", [])
             authors = [f"{a.get('given', '')} {a.get('family', '')}".strip() for a in authors_data if a.get("family")]
             doi = it.get("URL") or f"https://doi.org/{it.get('DOI', '')}"
