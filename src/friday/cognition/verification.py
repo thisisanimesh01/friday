@@ -450,9 +450,11 @@ class FactualReference:
 
 _DETAILS = {"show source details", "show excerpts", "show the excerpts", "more source details"}
 _SOURCE_QUERY = {"source kya hai", "iska source", "इसका स्रोत बताओ", "स्रोत क्या है", "show the source","what is the source", "what's the source", "what is your source", "source",
-                  "where did you get that", "iska source kya hai", "इसका स्रोत क्या है",
+                  "where did you get that", "where did you get that exchange rate", "where did you get that rate", "where is that exchange rate from",
+                  "iska source kya hai", "इसका स्रोत क्या है",
                   "ye rate kis source se liya hai", "यह रेट किस स्रोत से लिया है", "किस स्रोत से लिया है"}
 _FRESHNESS = {"when was that rate effective", "what date is that rate from", "is rate ki date kya hai",
+              "when was this rate updated", "when was that rate updated", "when was the rate updated", "when was it updated",
               "ye jankari kab ki hai", "यह दर कब की है", "ये जानकारी कब की है", "when was it retrieved","how recent is that", "when was that published", "when was it published",
               "यह जानकारी कब की है", "yeh jankari kab ki hai", "how old is that rate"}
 _RELEASE = {"when was it released", "when was that released", "ye kab release hua", "यह कब जारी हुआ"}
