@@ -68,7 +68,7 @@ def test_cli_blocks_request_when_reservation_fails(transport, monkeypatch, capsy
 
     monkeypatch.setattr(quota, "reserve", denied)
     monkeypatch.setattr("builtins.input", lambda _: "yes")
-    assert cli.main(["--mode", "online", "--no-memory", "--research-diagnostic", "news"]) == 1
+    assert cli.main(["--mode", "online", "--no-memory", "--research-diagnostic", "leadership"]) == 1
     assert reason in capsys.readouterr().out
     transport.assert_not_called()
 
@@ -112,7 +112,7 @@ def test_failed_response_keeps_credit_and_closes_response(transport, capsys, mon
     response = transport.return_value
     response.status_code = 401
     monkeypatch.setattr("builtins.input", lambda _: "yes")
-    assert cli.main(["--research-diagnostic", "news", "--mode", "online"]) == 1
+    assert cli.main(["--research-diagnostic", "leadership", "--mode", "online"]) == 1
     assert "tavily_authentication_failed" in capsys.readouterr().out
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT used FROM credits").fetchone() == (1,)
