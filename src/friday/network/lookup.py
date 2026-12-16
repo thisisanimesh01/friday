@@ -104,13 +104,36 @@ def review(query, hindi):
         if set(pair.groups()) <= _CODES and pair[1] != pair[2]:
             return Review("Frankfurter", f"{pair[1]} to {pair[2]}", hindi)
         return None
-    if detail := re.fullmatch(r"(?:weather )?(forecast|humidity) (?:in|for|of) ([a-z ]+)", query):
+    if detail := re.fullmatch(r"(?:weather )?(?:current\s+)?(forecast|humidity) (?:in|for|of) ([a-z ]+)", query):
         return Review("Open-Meteo", detail[2], hindi, detail[1]) if detail[2] in CITY_COORDINATES else None
     if re.match(r"^(?:weather forecast|forecast|humidity)\b", query):
         return None
     if city := _CITY.fullmatch(query) or _LOCAL_CITY.fullmatch(query):
         name = {"दिल्ली": "delhi", "मुंबई": "mumbai", "लंदन": "london"}.get(city[1], city[1])
         return Review("Open-Meteo", name, hindi) if name in CITY_COORDINATES else None
+    # Leadership/CEO queries - reformulate to target authoritative sources
+    if match := re.fullmatch(r"(?:who is the current|who is) (?:ceo|chief executive|president|prime minister) of ([a-z0-9 ]+)", query):
+        org = match[1].strip()
+        # Target official and authoritative sources with current year
+        from datetime import datetime
+        year = datetime.now().year
+        reformulated = f"{org} CEO {year} {year-1}"
+        return Review("Tavily", reformulated, hindi)
+    if match := re.fullmatch(r"(?:who'?s|who is) the (?:current )?(?:ceo|chief executive|president|prime minister) of ([a-z0-9 ]+)", query):
+        org = match[1].strip()
+        from datetime import datetime
+        year = datetime.now().year
+        reformulated = f"{org} CEO {year} {year-1}"
+        return Review("Tavily", reformulated, hindi)
+    # News queries - route to get_news action which handles NewsData.io and Tavily
+    if (query.startswith(("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news"))
+            or re.search(r"\b(?:latest|today'?s|recent|breaking|live)\s+(?:[\w-]+\s+){0,3}news\b", query)):
+        # Extract topic from query
+        topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+)?", "", query).strip()
+        topic = re.sub(r"\bnews$", "", topic).strip()
+        if not topic:
+            topic = "general"
+        return Review("NewsData.io", topic, hindi)
     if query.startswith(("convert ", "exchange rate ", "calculate ")) or not any(ch.isalpha() for ch in query):
         return None
     if query.endswith((" of", " about", " in", " on", " for")) or query in {"latest", "news", "today"}:
@@ -242,6 +265,8 @@ def _collect(plan, registry, clock=None):
         result = registry.execute("get_exchange_rate", base=base, target=target, confirmed=True)
     elif plan.provider == "Crossref":
         result = registry.execute("find_papers", query=plan.topic, limit=3, confirmed=True)
+    elif plan.provider == "NewsData.io":
+        result = registry.execute("get_news", topic=plan.topic, limit=10, confirmed=True)
     elif plan.provider == "Tavily":
         result = registry.execute("web_search", query=plan.topic, limit=5, provider=plan.provider.lower(), confirmed=True)
     else:
@@ -308,6 +333,24 @@ def _collect(plan, registry, clock=None):
         source = Source(data["source_url"], f"{claim} ({data['date']})", publisher=plan.provider,
                         effective=data["date"], claim=claim, assessment=State.SUPPORTED,
                         limitation="Dated reference rate only.", rate_pair=(base, target, factor))
+    elif plan.provider == "NewsData.io":
+        articles = data.get("articles", [])
+        if not articles:
+            return Report(plan.provider, "empty", stamp, assessment=State.UNAVAILABLE, reason="empty_results")
+        sources = []
+        for i, article in enumerate(articles[:5]):
+            url = article.get("url", "")
+            title = article.get("title", "")
+            description = article.get("description", "") or ""
+            source_name = article.get("source", "")
+            published = article.get("published_at", "")
+            if not (url and title and source_name):
+                continue
+            excerpt = description[:320] + ("…" if len(description) > 320 else "")
+            source = Source(url, excerpt, title[:160], published, source_name, origin="NewsData.io",
+                            assessment=State.SUPPORTED, primary=(i == 0))
+            sources.append(source)
+        return Report(plan.provider, "ok", stamp, tuple(sources), assessment=State.SUPPORTED)
     else:
         if plan.provider == "Crossref":
             # Bibliographic results only. Never fetch the DOI or infer a paper's findings.
