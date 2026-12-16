@@ -58,6 +58,17 @@ ROUTING_PATTERNS = [
         "browser_close",
         lambda m, text: {},
     ),
+    # YouTube - open in browser (web app, not native macOS app)
+    (
+        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo|ओपन)\s+(यूट्यूब|यूट्यूब\.कॉम|youtube\.com|youtube)\b"),
+        "browser_navigate",
+        lambda m, text: {"url": "https://www.youtube.com"},
+    ),
+    (
+        re.compile(r"(?i)\b(यूट्यूब|यूट्यूब\.कॉम|youtube\.com|youtube)\s+(?:kholo|chalu\s+karo|open\s+karo|खोलो|चालू\s+करो)\b"),
+        "browser_navigate",
+        lambda m, text: {"url": "https://www.youtube.com"},
+    ),
     # Launch application (e.g., "open calculator", "launch terminal", "calculator kholo", "start brave")
     (
         re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?$"),
@@ -1578,12 +1589,19 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Disk storage: {free} GB free of {total} GB ({pct}% used)."
 
     if act == "launch_app" and isinstance(data, dict):
-        if "error" in data:
+        if data.get("error"):
             return f"Failed to launch: {data['error']}"
         return f"Application '{data.get('application')}' launched successfully."
 
+    if act == "browser_navigate" and isinstance(data, dict):
+        if data.get("error"):
+            return f"Failed to navigate: {data['error']}"
+        title = data.get("title", "the page")
+        url = data.get("url", "")
+        return f"Opened {title} ({url})."
+
     if act == "quit_app" and isinstance(data, dict):
-        if "error" in data:
+        if data.get("error"):
             return f"Failed to quit: {data['error']}"
         status = "Force-quit" if data.get("status") == "force_quit" else "Closed"
         return f"{status} application '{data.get('application')}'."
