@@ -17,6 +17,8 @@ def test_newsdata_activation_persists_across_processes(tmp_path: Path, monkeypat
     env = os.environ.copy()
     env["FRIDAY_CONFIG_DIR"] = str(config_dir)
     env["FRIDAY_TEST_MODE"] = "0"
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_dir
 
     # Process A: enable newsdata
     res_a = subprocess.run(

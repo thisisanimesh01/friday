@@ -7,7 +7,7 @@
     },
     "reasoning": {
       "total": 40,
-      "pass": 33
+      "pass": 38
     },
     "contextual": {
       "total": 25,
@@ -23,7 +23,7 @@
     },
     "hybrid": {
       "total": 20,
-      "pass": 19
+      "pass": 20
     },
     "unsupported": {
       "total": 15,
@@ -35,7 +35,7 @@
     },
     "heldout": {
       "total": 30,
-      "pass": 23
+      "pass": 25
     }
   },
   "nlu": {
@@ -136,34 +136,10 @@
     ]
   },
   "reasoning": {
-    "pass": 50,
-    "fail": 15,
+    "pass": 57,
+    "fail": 3,
     "total": 60,
     "failures": [
-      {
-        "id": "rea-006",
-        "text": "What is 100 divided by 4?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
-      {
-        "id": "rea-006",
-        "text": "What is 100 divided by 4?",
-        "expected_contains": "25",
-        "got": "I don't have a reliable answer for that yet."
-      },
-      {
-        "id": "rea-007",
-        "text": "What is 20 minus 5, then divide by 3?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
-      {
-        "id": "rea-008",
-        "text": "What is 10 plus 5, then multiply by 2?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
       {
         "id": "rea-018",
         "text": "If it rains, the ground gets wet. It rained. Is the ground w",
@@ -177,58 +153,10 @@
         "got": "limitation"
       },
       {
-        "id": "rea-035",
-        "text": "What is 200 divided by 8?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
-      {
-        "id": "rea-035",
-        "text": "What is 200 divided by 8?",
-        "expected_contains": "25",
-        "got": "I don't have a reliable answer for that yet."
-      },
-      {
-        "id": "rea-040",
-        "text": "What is 1000 divided by 25?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
-      {
-        "id": "rea-040",
-        "text": "What is 1000 divided by 25?",
-        "expected_contains": "40",
-        "got": "I don't have a reliable answer for that yet."
-      },
-      {
-        "id": "held-005",
-        "text": "What is 200 divided by 20?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
-      {
-        "id": "held-005",
-        "text": "What is 200 divided by 20?",
-        "expected_contains": "10",
-        "got": "I don't have a reliable answer for that yet."
-      },
-      {
         "id": "held-011",
         "text": "All birds have wings. A sparrow is a bird. Does a sparrow ha",
         "expected": "deterministic",
         "got": "limitation"
-      },
-      {
-        "id": "held-017",
-        "text": "What is 500 divided by 20?",
-        "expected": "deterministic",
-        "got": "limitation"
-      },
-      {
-        "id": "held-017",
-        "text": "What is 500 divided by 20?",
-        "expected_contains": "25",
-        "got": "I don't have a reliable answer for that yet."
       }
     ]
   },
@@ -258,8 +186,8 @@
     ]
   },
   "hybrid": {
-    "pass": 51,
-    "fail": 4,
+    "pass": 52,
+    "fail": 3,
     "total": 55,
     "failures": [
       {
@@ -278,12 +206,6 @@
         "id": "ind-011",
         "text": "thingummyjig whatsit",
         "expected": "limitation",
-        "got": "local_ollama"
-      },
-      {
-        "id": "hyb-011",
-        "text": "What is 100 divided by 4?",
-        "expected": "deterministic",
         "got": "local_ollama"
       }
     ]

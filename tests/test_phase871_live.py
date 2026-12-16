@@ -151,21 +151,10 @@ def test_registry_rejects_generic_confirmation(monkeypatch, action, args):
 
 @pytest.mark.parametrize("flag", ["--news", "--research", "--web-search", "--fact-check", "--find-papers"])
 def test_cli_confirmation(transport, monkeypatch, capsys, flag):
-    import os
-    # Temporarily unset FRIDAY_TEST_MODE so enable() can set up research settings
-    was_test_mode = os.environ.pop("FRIDAY_TEST_MODE", None)
-    try:
-        from friday.network.research_permission import enable
-        enable()
-        monkeypatch.setattr("builtins.input", lambda _: "no")
-        assert cli.main([flag, "lunar science", "--yes"]) == 1
-        text = capsys.readouterr().out
-        assert "recent developments" in text
-        assert ("Tavily" if flag != "--find-papers" else "Crossref") in text or "evidence" in text
-    finally:
-        # Restore FRIDAY_TEST_MODE
-        if was_test_mode is not None:
-            os.environ["FRIDAY_TEST_MODE"] = was_test_mode
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+    assert cli.main([flag, "lunar science", "--yes"]) == 1
+    text = capsys.readouterr().out
+    assert "lunar science" in text and ("Crossref" if flag == "--find-papers" else "Tavily") in text
     transport.assert_not_called()
 
 
