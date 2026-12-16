@@ -24,7 +24,7 @@ NOW = datetime(2026, 11, 10, 4, 30, tzinfo=timezone.utc)
     ("Latest AI news", "latest news about ai"),
     ("Space exploration ki latest news batao", "latest news about space exploration"),
     ("आज की टेक्नोलॉजी न्यूज़ बताओ।", "latest news about technology"),
-    ("Tell me today's news", ""),
+    ("Tell me today's news", None),
 ])
 def test_localized_news_topics(text, topic):
     assert public_request(text) == topic

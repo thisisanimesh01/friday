@@ -106,11 +106,12 @@ _APP_NAMES = [
     "Calculator", "Safari", "Chrome", "Firefox", "Notes", "Terminal", "Mail",
     "Messages", "Music", "Spotify", "VS Code", "Visual Studio Code", "Settings",
     "System Settings", "Finder", "Calendar", "Photos", "Maps", "Weather",
+    "YouTube", "YouTube.com", "यूट्यूब", "यूटूब",
 ]
 _APP_ALT = "|".join(re.escape(a) for a in sorted(_APP_NAMES, key=len, reverse=True))
-_ACTION_VERBS = r"(?:open|launch|start)"
+_ACTION_VERBS = r"(?:open|launch|start|खोलो|चालू\s+करो|ओपन)"
 _EXPLICIT_ACTION_RE = re.compile(
-    rf"^\s*(?:please\s+)?(?:go ahead and\s+)?{_ACTION_VERBS}\s+(?:the\s+|my\s+)?(?P<app>{_APP_ALT})\b",
+    rf"^\s*(?:please\s+)?(?:go ahead and\s+)?{_ACTION_VERBS}\s+(?:the\s+|my\s+)?(?P<app>{_APP_ALT})",
     re.IGNORECASE,
 )
 _INDIRECT_ACTION_RE = re.compile(

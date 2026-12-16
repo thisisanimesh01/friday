@@ -94,7 +94,7 @@ _VERB_STEM = (
     r"rakh|yaad"
 )
 # Devanagari action stems (defense-in-depth for Hindi imperatives).
-_DEV_VERB = r"खोल|बंद|चल|बना|लिख|पढ़|भूल|याद|खीच|भेज|दिखा|साफ|खाली|बदल|सेट|कर"
+_DEV_VERB = r"खोल|बंद|चल|बना|लिख|पढ़|भूल|याद|खीच|भेज|दिखा|साफ|खाली|बदल|सेट|कर|ओपन"
 _ACTION_VERB_RE = re.compile(
     rf"\b(?:{_VERB_STEM})[a-z]{{0,4}}\b|{_DEV_VERB}", re.IGNORECASE
 )

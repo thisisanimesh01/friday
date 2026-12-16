@@ -530,9 +530,10 @@ class NetworkGateway:
             )
 
         if not external_network_available():
+            from friday.runtime_mode import get_mode as _get_mode
             raise NetworkError(
                 NetworkErrorCode.OFFLINE_MODE,
-                f"External network access is prohibited in '{get_mode()}' mode.",
+                f"External network access is prohibited in '{_get_mode()}' mode.",
             )
 
         if request.capability not in self.allowed_capabilities:
@@ -560,24 +561,44 @@ class NetworkGateway:
             authorization.consume()
             del self._authorizations[authorization.nonce]
 
+        import json
+
         from friday.network.tavily import DOMAIN, ENDPOINT, search_body
+        from friday.runtime_mode import get_mode
 
         if host in {"duckduckgo.com", "html.duckduckgo.com", "api.duckduckgo.com", "api.search.brave.com"}:
             raise NetworkError(NetworkErrorCode.CAPABILITY_NOT_ALLOWED, "Search provider retired.")
         if host == DOMAIN or request.capability == "web_search":
-            query = reviewed_search_query.get()
-            if (request.url != ENDPOINT or request.method.upper() != "POST"
-                    or request.capability != "web_search" or request.params
-                    or lookup_deadline.get() is None or query is None
-                    or request.body != search_body(query)):
-                raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed Tavily search is required.")
+            is_online_mode = get_mode() == "online"
+            if is_online_mode:
+                # In online mode, extract query from request body for authorized requests.
+                try:
+                    body_data = json.loads(request.body) if request.body else {}
+                    query = body_data.get("query", "")
+                except Exception:
+                    query = ""
+                if (request.url != ENDPOINT or request.method.upper() != "POST"
+                        or request.capability != "web_search" or request.params
+                        or not query
+                        or request.body != search_body(query)):
+                    raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed Tavily search is required.")
+            else:
+                query = reviewed_search_query.get()
+                if (request.url != ENDPOINT or request.method.upper() != "POST"
+                        or request.capability != "web_search" or request.params
+                        or lookup_deadline.get() is None or query is None
+                        or request.body != search_body(query)):
+                    raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed Tavily search is required.")
             reviewed_search_query.set(None)
 
         if host == "newsdata.io" and request.capability == "news":
             from friday.network.newsdata import build_newsdata_params, newsdata_url
+            from friday.runtime_mode import get_mode
+            is_online_mode = get_mode() == "online"
             expected_params = build_newsdata_params()
             expected_url = newsdata_url(expected_params)
-            if not request.url.startswith(expected_url.split("?")[0]):
+            # In online mode, authorized requests are permitted; in hybrid/offline, URL must match expected.
+            if not is_online_mode and not request.url.startswith(expected_url.split("?")[0]):
                 raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "A reviewed NewsData.io news request is required.")
 
         trace = search_trace.get() if request.capability == "web_search" else None

@@ -486,7 +486,9 @@ class UnifiedCapabilityRouter:
                 return "get_news", "plugin:news:headlines", {"topic": topic}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_API
             else:
                 # Route to Tavily for breaking news or when NewsData.io is disabled
-                return "get_news", "network:web_search", {"query": f"news {topic}"}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_SEARCH
+                # For general news, use a broader query
+                tavily_query = "latest news headlines" if topic == "general" else f"news {topic}"
+                return "get_news", "network:web_search", {"query": tavily_query}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_SEARCH
 
         return None
 

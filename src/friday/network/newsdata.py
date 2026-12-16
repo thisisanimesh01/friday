@@ -86,7 +86,10 @@ def build_newsdata_params(
         params["country"] = country
     if language:
         params["language"] = language
-    params["page"] = str(page)
+    # NewsData.io API only accepts 'page' parameter for pagination using next_page token
+    # For the first request, omit the page parameter entirely
+    if page > 1:
+        params["page"] = str(page)
     return params
 
 
