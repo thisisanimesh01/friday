@@ -14,10 +14,7 @@ Features:
 
 from __future__ import annotations
 
-import datetime
-import os
 import shutil
-import subprocess
 import tempfile
 import urllib.parse
 from dataclasses import asdict, dataclass, field
@@ -25,9 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
-from friday.logger import get_logger
 
 from friday.browser.security import BrowserSecurityEnforcer
+from friday.logger import get_logger
 from friday.network.gateway import NetworkGateway, get_network_gateway
 from friday.security.privacy_guard import get_workspace_path, validate_workspace_path
 

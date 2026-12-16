@@ -1,9 +1,9 @@
-import time
-import requests
-import threading
 import os
+import threading
+import time
 from datetime import datetime
 
+import requests
 from dotenv import load_dotenv
 
 from friday.runtime_mode import is_online_mode

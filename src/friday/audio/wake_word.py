@@ -6,6 +6,7 @@ Standby audio is processed in bounded in-memory frames and never written to disk
 """
 
 import enum
+import importlib.util
 import logging
 import os
 import time
@@ -61,29 +62,29 @@ class WakeWordEngine:
         """Attempt to initialize the chosen or available local backend."""
         # 1. openWakeWord backend if available
         if self.engine_type in ("auto", "openwakeword"):
-            try:
-                import openwakeword  # type: ignore[import-untyped]
-                from openwakeword.model import Model  # type: ignore[import-untyped]
-                if self.model_path and os.path.exists(self.model_path):
-                    self._backend = Model(wakeword_models=[self.model_path])
-                else:
-                    self._backend = Model()
-                self.engine_type = "openwakeword"
-                return
-            except (ImportError, RuntimeError, ValueError, OSError):
-                pass
+            if importlib.util.find_spec("openwakeword") is not None:
+                try:
+                    from openwakeword.model import Model  # type: ignore[import-untyped]
+                    if self.model_path and os.path.exists(self.model_path):
+                        self._backend = Model(wakeword_models=[self.model_path])
+                    else:
+                        self._backend = Model()
+                    self.engine_type = "openwakeword"
+                    return
+                except (ImportError, RuntimeError, ValueError, OSError):
+                    pass
 
         # 2. sherpa-onnx backend if available
         if self.engine_type in ("auto", "sherpa-onnx"):
-            try:
-                import sherpa_onnx  # type: ignore[import-untyped]
-                if self.model_path and os.path.exists(self.model_path):
-                    # Placeholder initialization for configured sherpa-onnx model
-                    self._backend = "sherpa_onnx"
-                    self.engine_type = "sherpa-onnx"
-                    return
-            except ImportError:
-                pass
+            if importlib.util.find_spec("sherpa_onnx") is not None:
+                try:
+                    if self.model_path and os.path.exists(self.model_path):
+                        # Placeholder initialization for configured sherpa-onnx model
+                        self._backend = "sherpa_onnx"
+                        self.engine_type = "sherpa-onnx"
+                        return
+                except ImportError:
+                    pass
 
         # 3. Lightweight fallback engine
         self.engine_type = "builtin"

@@ -2455,7 +2455,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if ok else 1
 
     if getattr(args, "git_status", None):
-        from friday.workspace.git_github import GitSecurityError, inspect_git_status, suggest_commit_message
+        from friday.workspace.git_github import (
+            GitSecurityError,
+            inspect_git_status,
+            suggest_commit_message,
+        )
 
         try:
             st = inspect_git_status(args.git_status)

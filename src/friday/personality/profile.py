@@ -4,8 +4,8 @@ Single source of truth for assistant identity, behavioral attributes,
 language preferences, and form of address.
 """
 
-from dataclasses import dataclass, field
 import os
+from dataclasses import dataclass
 from typing import Optional
 
 

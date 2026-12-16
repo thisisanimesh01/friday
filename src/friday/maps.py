@@ -1,9 +1,9 @@
-import requests
 import os
-from dotenv import load_dotenv
-from math import radians, cos, sin, sqrt, atan2
-
 import re as regex
+from math import atan2, cos, radians, sin, sqrt
+
+import requests
+from dotenv import load_dotenv
 
 from friday.runtime_mode import legacy_external_get
 
@@ -105,5 +105,5 @@ def get_location():
 
         return f"You are in {city}, {region}, {country}"
 
-    except (requests.RequestException, ValueError, KeyError) as e:
+    except (requests.RequestException, ValueError, KeyError):
         return "Couldn't detect your location."

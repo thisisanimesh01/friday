@@ -6,9 +6,10 @@ Verifies Spotify is installed and running before sending commands.
 Never claims success when the command failed.
 """
 
-import subprocess
 import os
 import re
+import subprocess
+
 from friday.logger import get_logger
 
 logger = get_logger("SpotifyPlugin")

@@ -2333,15 +2333,14 @@ def create_default_registry() -> ActionRegistry:
         return w.to_dict()
 
     def _get_news_handler(topic: str, limit: int = 5, dry_run: bool = False) -> dict[str, Any]:
-        from friday.network.newsdata import get_newsdata_provider
-        from friday.network.realtime import get_realtime_engine
         from friday.network.news import get_news_via_tavily
-        
+        from friday.network.newsdata import get_newsdata_provider
+
         newsdata_provider = get_newsdata_provider()
-        
+
         # Check if this is a breaking news request
         is_breaking = any(p in topic.lower() for p in ("breaking news", "live news", "just now", "real.time", "real time"))
-        
+
         if newsdata_provider.enabled and not is_breaking:
             # Use NewsData.io for general, Indian, regional, technology, sports news
             from friday.network.news import get_news

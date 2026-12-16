@@ -574,7 +574,7 @@ class NetworkGateway:
             reviewed_search_query.set(None)
 
         if host == "newsdata.io" and request.capability == "news":
-            from friday.network.newsdata import newsdata_url, build_newsdata_params
+            from friday.network.newsdata import build_newsdata_params, newsdata_url
             expected_params = build_newsdata_params()
             expected_url = newsdata_url(expected_params)
             if not request.url.startswith(expected_url.split("?")[0]):

@@ -1,12 +1,12 @@
-import subprocess
 import json
+import os
 import re
+import subprocess
+import time
 import urllib.parse
+
 from friday.logger import get_logger
 from friday.runtime_mode import external_network_available
-import time
-import os
-import html
 
 logger = get_logger("BrowserManager")
 
@@ -154,7 +154,7 @@ end tell'''
         out = _run_cmd(["osascript", "-e", script])
         if not out:
             return False, ""
-        lines = [l for l in out.splitlines() if l.strip()]
+        lines = [line for line in out.splitlines() if line.strip()]
         for L in lines:
             parts = L.split('\t', 2)
             if len(parts) != 3:

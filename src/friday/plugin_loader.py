@@ -1,13 +1,12 @@
+import importlib
 import os
 import sys
-import importlib
+
+from friday.logger import get_logger
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_FOLDER = os.path.join(_DIR, "plugins")
 plugins = {}
-
-
-from friday.logger import get_logger
 
 logger = get_logger("PluginLoader")
 

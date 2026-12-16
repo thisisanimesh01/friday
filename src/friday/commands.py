@@ -11,6 +11,7 @@ from friday.browser_manager import (
     search_and_play_spotify,
 )
 from friday.contacts import get_chat_id
+from friday.llm_router import route_command
 from friday.logger import get_logger
 from friday.maps import get_distance, get_location
 from friday.reminder import send_telegram_to, set_reminder
@@ -28,7 +29,6 @@ from friday.security.permission_manager import get_browser_for_url
 from friday.time_date import get_date, get_day, get_time
 
 logger = get_logger("Browser")
-from friday.llm_router import route_command
 
 
 def extract_filename(command: str):
@@ -140,7 +140,6 @@ def open_in_preferred_browser(url: str) -> bool:
 
 
 def execute_command(command, *, deterministic_only=False, confirmed=False, dry_run=False):
-    import os
     dry_run = dry_run or os.getenv("FRIDAY_DRY_RUN", "").strip().lower() in {"1", "true", "yes", "on"}
     if is_dangerous(command):
         return "Blocked: Dangerous command detected."
@@ -196,7 +195,8 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
 
     elif intent == "create_file":
         filename = args.get("filename")
-        if not filename: return "Invalid file name."
+        if not filename:
+            return "Invalid file name."
         return create_file(filename, "Hello sir , its Friday v2")
 
     elif intent == "delete_file":

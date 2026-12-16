@@ -1,5 +1,6 @@
 import json
 import os
+
 from friday.logger import get_logger
 
 logger = get_logger("Contacts")

@@ -1,28 +1,26 @@
 """Synthetic tests for NewsData.io integration (Phase 8.7.7)."""
 
-import json
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 
+from friday.network.news import get_news, get_news_via_tavily
 from friday.network.newsdata import (
-    NewsDataProvider,
-    NewsDataResponse,
     NewsDataArticle,
+    NewsDataProvider,
     build_newsdata_params,
+    get_newsdata_provider,
     newsdata_url,
     parse_newsdata_response,
-    get_newsdata_provider,
 )
 from friday.network.newsdata_quota import (
     QuotaExhausted,
     QuotaUnavailable,
-    ledger_path,
-    initialize,
     _day,
+    initialize,
+    ledger_path,
     reserve,
 )
-from friday.network.news import get_news, get_news_via_tavily
 
 
 class TestNewsDataProvider:
@@ -263,9 +261,7 @@ class TestNewsNetworkHandlers:
 
     def test_get_news_via_tavily_converts_results(self):
         """Test get_news_via_tavily converts SearchResults to NewsDataArticle."""
-        from friday.network.search import SearchResult, SearchResponse
-        from friday.network.newsdata import NewsDataArticle
-        from friday.network.news import get_news_via_tavily
+        from friday.network.search import SearchResponse, SearchResult
 
         # Test the conversion logic directly by creating a mock response
         res = SearchResponse(

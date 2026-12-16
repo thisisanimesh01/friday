@@ -17,13 +17,13 @@ import socket
 import urllib.parse
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
 
 from friday.logger import get_logger
-
-from friday.network.gateway import NetworkError, NetworkErrorCode, NetworkGateway, get_network_gateway
-from friday.runtime_mode import external_network_available, is_offline_mode, is_private_mode
-from friday.security.privacy_guard import is_path_permanently_protected
+from friday.network.gateway import (
+    NetworkGateway,
+    get_network_gateway,
+)
+from friday.runtime_mode import external_network_available
 
 logger = get_logger("BrowserSecurity")
 

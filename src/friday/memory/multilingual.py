@@ -38,8 +38,8 @@ _LABEL_TOKEN = r"[A-Za-z\u0900-\u097F]+"
 
 # yaad rakho / याद रखो (remember)
 _REMEMBER_RE = re.compile(
-    rf"^\s*(?:friday\s*,?\s*)?(?:mujhe\s+)?(?:yaad\s+rakho|yaad\s+rakhe|"
-    rf"yaad\s+rakhna|याद\s+रखो|याद\s+रखना)\s*(?:ki\s+|कि\s+)?(?P<fact>.+?)\s*[?!.]*$",
+    r"^\s*(?:friday\s*,?\s*)?(?:mujhe\s+)?(?:yaad\s+rakho|yaad\s+rakhe|"
+    r"yaad\s+rakhna|याद\s+रखो|याद\s+रखना)\s*(?:ki\s+|कि\s+)?(?P<fact>.+?)\s*[?!.]*$",
     re.IGNORECASE,
 )
 # bhool jao / भूल जाओ (forget a specific label)
@@ -184,13 +184,13 @@ def handle_multilingual_memory(text: str) -> Optional[str]:
         return None
 
     from friday.memory.intelligence import should_store_memory
+    from friday.memory.local import delete_preference, set_preference
     from friday.memory.memory_manager import (
         get_user_preferences,
         is_memory_enabled,
         lookup_preference,
         store_memory,
     )
-    from friday.memory.local import delete_preference, set_preference
 
     if not is_memory_enabled():
         return "Persistent memory is disabled for this session."
@@ -225,7 +225,7 @@ def handle_multilingual_memory(text: str) -> Optional[str]:
         return f"I don't know your {parsed.label}."
 
     if parsed.kind == "forget":
-        existed = key in get_user_preferences()
+        key in get_user_preferences()
         delete_preference(key)
         if key not in get_user_preferences():
             return f"I've forgotten your {parsed.label}."
