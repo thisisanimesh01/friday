@@ -122,7 +122,7 @@ def automatic_allowed(plan, original):
     """Only a fresh public request from the current interactive turn may be sent."""
     from friday.network.research_permission import AUTOMATIC, mode
 
-    if plan.provider not in {"Tavily", "Crossref", "Open-Meteo", "Frankfurter"}:
+    if plan.provider not in {"Tavily", "Crossref", "Open-Meteo", "Frankfurter", "NewsData.io"}:
         return False
     normalized = re.sub(r"^(?:please )?(?:(?:show|tell|give) me )", "", original.casefold().strip(), count=1)
     if (re.match(r"^(?:please )?what about\b", normalized)

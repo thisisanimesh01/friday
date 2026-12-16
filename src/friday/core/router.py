@@ -468,8 +468,12 @@ class UnifiedCapabilityRouter:
             return "web_search", "network:web_search", {"query": q}, FreshnessState.CURRENT, CapabilityType.EXTERNAL_SEARCH
 
         # News headlines - NewsData.io for general/regional/Indian news when enabled, Tavily for breaking
-        if any(p in lower for p in ("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news")):
-            topic = re.sub(r"^(?:latest\s+news\s+(?:about\s+)?|news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+|breaking\s+news\s+(?:about\s+)?|live\s+news\s+(?:about\s+)?)", "", lower).strip()
+        if (
+            any(p in lower for p in ("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news"))
+            or re.search(r"\b(?:latest|today'?s|recent|breaking|live)\s+(?:[\w-]+\s+){0,3}news\b", lower)
+        ):
+            topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+)?", "", lower).strip()
+            topic = re.sub(r"\bnews$", "", topic).strip()
             if not topic:
                 topic = "general"
 
