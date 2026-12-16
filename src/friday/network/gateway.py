@@ -561,9 +561,10 @@ class NetworkGateway:
             authorization.consume()
             del self._authorizations[authorization.nonce]
 
+        import json
+
         from friday.network.tavily import DOMAIN, ENDPOINT, search_body
         from friday.runtime_mode import get_mode
-        import json
 
         if host in {"duckduckgo.com", "html.duckduckgo.com", "api.duckduckgo.com", "api.search.brave.com"}:
             raise NetworkError(NetworkErrorCode.CAPABILITY_NOT_ALLOWED, "Search provider retired.")
