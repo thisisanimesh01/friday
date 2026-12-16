@@ -80,9 +80,14 @@ class CognitiveCore:
         # H.2: bounded, context-aware language interpretation. Deterministic and
         # side-effect free; it never authorizes or executes, only guides the
         # single conversational model call that the entry point performs.
-        from friday.language_detection import detect_language
+        from friday.core.runtime_profile import is_english_only_runtime
 
-        detection = detect_language(user_input, history)
+        if is_english_only_runtime():
+            detection = None
+        else:
+            from friday.language_detection import detect_language
+
+            detection = detect_language(user_input, history)
         # Map SelectionStrategy to ModelStrategy
         strategy_map = {
             SelectionStrategy.DETERMINISTIC: ModelStrategy.DETERMINISTIC,
