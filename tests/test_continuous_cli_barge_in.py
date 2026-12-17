@@ -1,0 +1,231 @@
+"""Run the actual main.py continuous command against synthetic audio hardware."""
+
+import runpy
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from friday import app, diagnostics, runtime_mode
+from friday.audio import stt, tts
+from friday.audio.engines import neural
+
+ENTRY_POINT = Path(__file__).resolve().parents[1] / "main.py"
+COMMAND = [
+    "--mode", "online", "--continuous", "--speak", "--stream-speech",
+    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.05", "--diagnostics",
+]
+
+
+class SyntheticAudio:
+    def __init__(self, lose_network):
+        self.lose_network = lose_network
+        self.online = True
+        self.inputs = []
+        self.output = None
+        self.started = []
+        self.completed = []
+        self.cancelled = []
+        self.premature = []
+        self.interruption_started = set()
+        self.threads = []
+        self.speech = [
+            self.frame(223, 4300), self.frame(373, 9700), self.frame(641, 10600),
+        ]
+        self.silence = np.zeros(320, dtype=np.int16)
+        self.initial = iter([self.speech[0]] * 20 + [self.silence] * 60)
+        self.default = SimpleNamespace(device=(0, 0))
+
+    @staticmethod
+    def frame(frequency, amplitude):
+        return (amplitude * np.sin(np.arange(320) * (2 * np.pi * frequency / 16000))).astype(np.int16)
+
+    def query_devices(self):
+        return [{"name": "Synthetic input", "max_input_channels": 1, "default_samplerate": 16000}]
+
+    def InputStream(self, *, callback, **_kwargs):
+        hardware = self
+
+        class Input:
+            active = False
+
+            def __enter__(self):
+                self.active = True
+                hardware.inputs.append(self)
+                return self
+
+            def __exit__(self, *_exc):
+                self.active = False
+
+        stream = Input()
+        stream.callback = callback
+        return stream
+
+    def feed(self, frame):
+        if self.inputs and self.inputs[-1].active:
+            self.inputs[-1].callback(frame, len(frame), None, None)
+
+    def get_stream(self):
+        return self.output
+
+    def play(self, samples, *, samplerate):
+        number = len(self.started)
+        stream = SimpleNamespace(active=True, stop=threading.Event())
+        self.output = stream
+        self.started.append((number, bool(self.inputs and self.inputs[-1].active)))
+
+        def simulate_device():
+            # Audible synthetic echo is well above the RMS gate. It matches
+            # the waveform sent to the device. A brief unrelated impulse follows.
+            echo = self.frame(503, 5200)
+            time.sleep(0.03)
+            for frame in [echo] * 8 + [self.speech[1]] * 2 + [echo] * 4:
+                self.feed(frame)
+                time.sleep(0.005)
+            if number < 2:
+                self.interruption_started.add(number)
+                for frame in [self.speech[number + 1]] * 20 + [self.silence] * 60:
+                    self.feed(frame)
+                    time.sleep(0.003)
+            if not stream.stop.wait(0.35):
+                self.completed.append(number)
+                stream.active = False
+
+        thread = threading.Thread(target=simulate_device)
+        self.threads.append(thread)
+        thread.start()
+
+    def stop(self):
+        if self.output is not None and self.output.active:
+            number = len(self.started) - 1
+            self.cancelled.append(number)
+            if number not in self.interruption_started:
+                self.premature.append(number)
+            if self.lose_network and number == 1:
+                self.online = False
+            self.output.active = False
+            self.output.stop.set()
+
+    @staticmethod
+    def sleep(ms):
+        time.sleep(ms / 1000)
+
+
+@pytest.mark.parametrize("lose_network", [False, True])
+def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network):
+    audio = SyntheticAudio(lose_network)
+    monkeypatch.setitem(sys.modules, "sounddevice", audio)
+    monkeypatch.setattr(neural, "sd", audio)
+    monkeypatch.setattr(neural, "AUDIO_PLAYBACK_AVAILABLE", True)
+    monkeypatch.setattr(app, "load_plugins", lambda: None)
+    monkeypatch.setattr(app, "is_memory_enabled", lambda: False)
+    monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(runtime_mode, "stop_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(runtime_mode, "get_connectivity_status", lambda: "available" if audio.online else "unavailable")
+    monkeypatch.setattr("friday.model_residency.get_residency_manager", lambda: SimpleNamespace(
+        activate=lambda _model: None, model_for_session=lambda _: "synthetic-model",
+    ))
+    for key, value in {
+        "FRIDAY_MODE": "offline", "FRIDAY_MEMORY_ENABLED": "false", "FRIDAY_PRIVATE_SESSION": "0",
+        "STT_PROVIDER": "", "TTS_PROVIDER": "", "TTS_ENGINE": "neural", "TTS_VOICE": "",
+        "TTS_SPEED": "1.05", "TTS_ENABLED": "false", "TTS_STREAM_ENABLED": "false",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(diagnostics, "_collector", diagnostics.DiagnosticsCollector())
+    engine = neural.NeuralTTSEngine(model_dir=tmp_path)
+    monkeypatch.setattr(tts, "_SHARED_NEURAL_ENGINE", engine)
+    monkeypatch.setattr(tts, "_SHARED_LIBRA_ENGINE", None)
+    monkeypatch.setattr(tts, "_SHARED_SARVAM_ENGINE", None)
+    voice_calls = []
+
+    def create(text, *, voice, speed, lang):
+        voice_calls.append((text, voice, speed, lang))
+        waveform = 0.25 * np.sin(np.arange(48000) * (2 * np.pi * 503 / 24000))
+        return waveform.astype(np.float32), 24000
+
+    engine._kokoro = SimpleNamespace(create=create)
+    monkeypatch.setattr(engine, "_ensure_loaded", lambda **_kwargs: True)
+    monkeypatch.setattr(engine, "is_available", lambda **_kwargs: True)
+
+    heard = []
+    lines = ["Explain orbital mechanics", "Explain geological erosion", "Explain stellar formation"]
+
+    def transcribe(pcm, *, language_hint):
+        assert language_hint == "en"
+        samples = np.frombuffer(pcm, dtype=np.int16).reshape(-1, 320)
+        index = max(range(3), key=lambda i: sum(np.array_equal(row, audio.speech[i]) for row in samples))
+        assert sum(np.array_equal(row, audio.speech[index]) for row in samples) >= 15
+        assert not any(np.array_equal(row, audio.frame(503, 5200)) for row in samples)
+        heard.append(index)
+        return stt.TranscriptionResult(lines[index], "en", 0.4, 0.99)
+
+    monkeypatch.setattr(stt, "make_stt_engine", lambda *_args, **_kwargs: SimpleNamespace(
+        is_available=lambda: True, prewarm=lambda: None, transcribe_pcm16=transcribe, language="en",
+    ))
+    prompts = []
+    late = [threading.Event(), threading.Event()]
+    closed = [threading.Event(), threading.Event()]
+
+    def generate(prompt, **_kwargs):
+        number = len(prompts)
+        prompts.append(prompt)
+        if number:
+            late[number - 1].set()
+        try:
+            yield "This synthetic response is sufficiently long to begin incremental speech playback."
+            if number < 2 and late[number].wait(2):
+                yield "This obsolete sentence must never reach synthesis or the audio device."
+        finally:
+            if number < 2:
+                closed[number].set()
+
+    monkeypatch.setattr(app, "ask_friday_stream", generate)
+    deadline = time.monotonic() + 8
+
+    def select_input(read, *_args):
+        frame = next(audio.initial, None)
+        if frame is not None:
+            audio.feed(frame)
+            time.sleep(0.002)
+        if len(prompts) == 3 or time.monotonic() >= deadline:
+            return read, [], []
+        return [], [], []
+
+    monkeypatch.setattr("select.select", select_input)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=lambda: "quit\n"))
+    monkeypatch.setattr(sys, "argv", [str(ENTRY_POINT), *COMMAND])
+    try:
+        with pytest.raises(SystemExit) as exit_result:
+            runpy.run_path(str(ENTRY_POINT), run_name="__main__")
+        assert exit_result.value.code == 0
+    finally:
+        for signal in late:
+            signal.set()
+        for thread in audio.threads:
+            thread.join(timeout=2)
+
+    assert audio.cancelled[:2] == [0, 1], (audio.started, audio.cancelled, audio.completed, heard)
+    assert 0 not in audio.completed and 1 not in audio.completed
+    assert not audio.premature
+    assert audio.started[:2] == [(0, True), (1, True)]
+    assert heard == [0, 1, 2]
+    assert all(line in prompt for line, prompt in zip(lines, prompts, strict=True))
+    assert all(signal.wait(1) for signal in closed)
+    assert len(audio.inputs) == 1 and not audio.inputs[0].active
+    assert not any(t.name == "FridayDuplexMic" for t in threading.enumerate())
+    assert all(voice == "bf_lily" and speed == 1.05 and lang == "en-gb" for _, voice, speed, lang in voice_calls)
+    assert not any("obsolete" in text for text, *_ in voice_calls)
+    if lose_network:
+        assert len(audio.started) == 2
+    output = capsys.readouterr().out
+    assert "obsolete sentence" not in output
+    for event in (
+        "Microphone stream opened", "Playback started", "Concurrent microphone monitoring active",
+        "Interruption detected", "Playback cancelled", "Queue cleared", "Next utterance captured",
+        "TTS backend Kokoro-82M ONNX, voice bf_lily",
+    ):
+        assert f"[Audio] {event}" in output

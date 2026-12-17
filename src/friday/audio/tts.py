@@ -98,7 +98,9 @@ class TTSEngine:
         # Auto-detect engine type from voice name if not explicitly provided
         voice_lower = (voice or os.getenv("TTS_VOICE", "hinata")).lower()
         if engine_type is None:
-            if voice_lower.startswith("sarvam"):
+            if voice_lower == "bf_lily":
+                self.engine_type = "neural"
+            elif voice_lower.startswith("sarvam"):
                 self.engine_type = "sarvam"
             elif voice_lower in ("libra-nina", "nina"):
                 self.engine_type = "libra"
@@ -139,6 +141,8 @@ class TTSEngine:
             if not external_network_allowed():
                 return False
             return self.sarvam_engine.is_available()
+        if self.voice.lower() == "bf_lily":
+            return self.neural_engine.is_available(stock_voice=True)
         return self.neural_engine.is_available()
 
     def list_voices(self) -> list[Voice]:
@@ -186,19 +190,25 @@ class TTSEngine:
         if self.engine_type == "libra":
             return self.voice_manager.neural_libra_nina.speak(cleaned, speed=self._neural_rate)
 
+        if target_voice.lower() == "bf_lily":
+            samples = self.synthesize_segment(cleaned, voice=target_voice, rate=rate)
+            return samples is not None and self.play_segment(samples, threading.Event())
+
         # Default: local neural (Hinata) via voice manager
         return self.voice_manager.speak(cleaned, voice=target_voice, rate=rate or self._neural_rate)
 
     def supports_stream_audio(self) -> bool:
         """Whether this engine can overlap neural synthesis with playback."""
         return self.engine_type == "sarvam" or (
+            self.engine_type == "neural" and self.voice.lower() == "bf_lily"
+        ) or (
             self.engine_type == "neural"
             and self.voice.lower() == "hinata"
             and self.voice_manager.is_neural_ready
             and self.voice_manager.preferred_engine != "native"
         )
 
-    def synthesize_segment(self, text: str) -> np.ndarray | None:
+    def synthesize_segment(self, text: str, *, voice: str | None = None, rate: int | None = None) -> np.ndarray | None:
         """Synthesize an approved-voice segment without operating the speakers."""
         clean_text = prepare_speech_text(text)
         if not clean_text:
@@ -208,6 +218,9 @@ class TTSEngine:
                 clean_text, speaker="simran_enhi_customer",
             )
         speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
+        if (voice or self.voice).lower() == "bf_lily":
+            speed = round(rate / 175.0, 2) if rate else float(os.getenv("TTS_SPEED") or "1.05")
+            return self.neural_engine.synthesize(clean_text, speed=speed, lang="en-gb", stock_voice="bf_lily")
         return self.neural_engine.synthesize(clean_text, speed=speed)
 
     def synthesize_multilingual(
@@ -349,11 +362,24 @@ class TTSEngine:
 
     def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
         """Play a prepared segment without changing the selected voice."""
-        if self.engine_type == "sarvam":
-            return self.sarvam_engine.play_samples(
-                samples, cancelled=cancelled, on_audio_start=getattr(self, "on_audio_start", None)
-            )
-        return self.neural_engine.play_samples(samples, cancelled=cancelled)
+        engine = self.sarvam_engine if self.engine_type == "sarvam" else self.neural_engine
+        reference = getattr(self, "on_playback_reference", None)
+        finished = getattr(self, "on_playback_finished", None)
+
+        def started():
+            callback = getattr(self, "on_audio_start", None)
+            if callback is not None:
+                callback()
+            if reference is not None:
+                reference(samples, engine.sample_rate)
+
+        try:
+            if self.engine_type == "sarvam" or self.voice.lower() == "bf_lily" or reference is not None:
+                return engine.play_samples(samples, cancelled=cancelled, on_audio_start=started)
+            return engine.play_samples(samples, cancelled=cancelled)
+        finally:
+            if finished is not None:
+                finished()
 
     def stop(self) -> None:
         """Immediately cancel active speech synthesis and playback."""
