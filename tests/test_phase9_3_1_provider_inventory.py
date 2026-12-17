@@ -13,7 +13,7 @@ from friday.core.provider_inventory import (
 
 
 def test_classify_env_value_never_leaks_secret() -> None:
-    secret = "gsk_super_secret_token_1234567890"
+    secret = "dummy_token_value_12345"
     assert classify_env_value(secret) == "present"
     assert classify_env_value("") == "empty"
     assert classify_env_value("your_api_key_here") == "placeholder"
@@ -22,14 +22,14 @@ def test_classify_env_value_never_leaks_secret() -> None:
 
 def test_scan_env_file_redacted_omits_values(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("GROQ_API=gsk_secret_999\nGEMINI_API=\nTAVILY_API_KEY=your_key\n", encoding="utf-8")
+    env_file.write_text("GROQ_API=dummy_token_999\nGEMINI_API=\nTAVILY_API_KEY=your_key\n", encoding="utf-8")
     redacted = scan_env_file_redacted(env_file)
     assert redacted == {
         "GROQ_API": "present",
         "GEMINI_API": "empty",
         "TAVILY_API_KEY": "placeholder",
     }
-    assert "gsk_secret_999" not in str(redacted)
+    assert "dummy_token_999" not in str(redacted)
 
 
 def test_redacted_inventory_marks_sarvam_retired() -> None:
