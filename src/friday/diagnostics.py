@@ -217,14 +217,13 @@ class DiagnosticsCollector:
             stt_model = getattr(stt_engine, "model", getattr(stt_engine, "model_name", "unknown"))
             stt_language = stt_engine.language
 
-        # TTS
-        tts_provider = os.getenv("TTS_PROVIDER", "local")
-        if tts_provider == "sarvam":
-            tts_model = os.getenv("SARVAM_MODEL", "bulbul:v4-flash")
-            tts_speaker = os.getenv("SARVAM_SPEAKER", "simran_enhi_customer")
-        else:
-            tts_model = "kokoro-v1.0.onnx (Hinata)"
-            tts_speaker = "hinata"
+        # TTS (Phase 9.2/9.3.6: Sarvam retired; use active VoiceProfile)
+        from friday.core.runtime_profile import get_voice_profile
+
+        _vp = get_voice_profile()
+        tts_provider = _vp.engine
+        tts_model = "kokoro-v1.0.onnx"
+        tts_speaker = _vp.voice_id
 
         # Audio lifecycle
         audio_state = AudioState.IDLE.value
