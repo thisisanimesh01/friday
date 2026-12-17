@@ -282,24 +282,13 @@ class VoiceRouter:
         base_dir=None,
         check_backend: bool = True,
     ):
-        from friday.runtime_mode import external_network_allowed
-
         self.registry = registry or VoiceRegistry()
         self.tts = tts
         self.base_dir = base_dir
         self.check_backend = check_backend
 
-        # Select profile map based on TTS provider
-        tts_provider = os.getenv("TTS_PROVIDER", "local").lower()
-        if tts_provider == "sarvam" and external_network_allowed():
-            # Online TTS requires explicit cloud authorization
-            if os.getenv("CLOUD_TTS_AUTHORIZED", "false").lower() in ("1", "true", "yes"):
-                self._map = {**self.SARVAM_MAP, **(language_profile_map or {})}
-            else:
-                logger.warning("Sarvam TTS requested but CLOUD_TTS_AUTHORIZED not set; using local map")
-                self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
-        else:
-            self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
+        # Phase 9.2: Sarvam is removed from the active v1.0 English-only runtime
+        self._map = {**self.DEFAULT_MAP, **(language_profile_map or {})}
 
         self._handles: dict[str, VoiceProfile] = {}
         self._decisions: dict[str, RoutingDecision] = {}
