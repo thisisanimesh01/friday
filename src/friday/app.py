@@ -689,6 +689,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         os.getenv("TTS_PROVIDER", "").strip().lower() == "sarvam"
         or os.getenv("TTS_VOICE", "").lower().startswith("sarvam")
     )
+    if cleanup is not None and os.getenv("TTS_VOICE", "").casefold() == "bf_lily":
+        cloud_voice_output = False
     turn_allows_cloud = False
     user_input = ""
     previous_verification = None
@@ -763,6 +765,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     tts_engine = None
     duplex = None
     interrupted_response = False
+    used_memory = False
 
     def audio_event(name: str) -> None:
         collector.mark_stage(name)
@@ -774,7 +777,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if duplex is None or not getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
             yield False
             return
-        coordinator.tts.on_audio_start = collector.mark_first_audio
+        def first_audio():
+            if collector.get_latencies()[1] is not None:
+                return
+            collector.mark_first_audio()
+            latency = collector.get_latencies()[1]
+            if diagnostics_enabled and latency is not None:
+                print(f"[Audio] First audio {latency:.1f} ms", flush=True)
+
+        coordinator.tts.on_audio_start = first_audio
         coordinator.tts.on_playback_reference = duplex.playback_started
         coordinator.tts.on_playback_finished = duplex.playback_finished
         try:
@@ -845,9 +856,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 stt_engine = stt
                 threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
             mic_detector = SpeechEndpointDetector(
-                speech_end_silence_ms=2000 if is_multilingual_enabled() else 1200,
+                speech_end_silence_ms=2000 if is_multilingual_enabled() else (1000 if cleanup is not None else 1200),
                 min_speech_duration_ms=250,
-                min_silence_floor_s=1.5 if is_multilingual_enabled() else 0.85,
+                min_silence_floor_s=1.5 if is_multilingual_enabled() else (0.75 if cleanup is not None else 0.85),
             )
             return True
         except Exception as exc:
@@ -888,7 +899,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return
         conversation_history.append((user_input, text))
         del conversation_history[:-6]
-        if turn_allows_cloud and cloud_link_available():
+        if not used_memory and turn_allows_cloud and cloud_link_available():
             cloud_context_history.append((user_input, text))
         del cloud_context_history[:-6]
         try:
@@ -904,7 +915,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             if local_only:
                 print(f"\n{prefix} {clean_text}\n", flush=True)
                 collector.mark_first_text()
-                if (public_speech and voice_active and not dry_run and cloud_voice_output
+                if (public_speech and voice_active and not dry_run and (cloud_voice_output or duplex is not None)
                         and not conversation_test and speech_available()):
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
@@ -938,8 +949,6 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             print(describe_tts_failure_note("streaming TTS output", None if duplex is not None else coordinator.output_error))
                     finally:
                         lifecycle.transition(AudioState.LISTENING)
-                    if user_input and retain_response and not interrupted_response:
-                        record_turn(clean_text)
                     return
                 decision = None
                 if is_multilingual_enabled():
@@ -991,7 +1000,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     coordinator = StreamingTTSCoordinator(tts_engine=engine)
                     try:
                         for chunk in monitored_chunks(coordinator, iter((clean_text,)), synchronized=True):
-                            if not collector._first_audio_time:
+                            if duplex is None and not collector._first_audio_time:
                                 collector.mark_first_audio()
                             print(chunk, end="", flush=True)
                     except KeyboardInterrupt:
@@ -1231,8 +1240,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 stage = "transcribe"
                 started = time.perf_counter()
-                res = turn_stt.transcribe_pcm16(bytes(speech_buffer),
-                                                  language_hint="en" if local_confirmation else conversation_language)
+                try:
+                    res = turn_stt.transcribe_pcm16(
+                        bytes(speech_buffer), language_hint="en" if local_confirmation else conversation_language,
+                    )
+                except (TimeoutError, ConnectionError):
+                    if duplex is None or local_confirmation:
+                        raise
+                    show_retry("Transcription interrupted. Please repeat or type your request.")
+                    continue
                 collector.mark_stage("STT completed")
                 if capture_review is not None and time.monotonic() >= capture_review["expires"]:
                     return "[screenshot review expired]"
@@ -1407,6 +1423,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     user_input = ""
     while True:
         interrupted_response = False
+        used_memory = False
         try:
             user_input = get_input()
         except (EOFError, KeyboardInterrupt):
@@ -1505,6 +1522,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             prefer_cloud = turn_allows_cloud and outcome.model_request.strategy == ModelStrategy.CLOUD
             if prefer_cloud:
                 context = _conversation_context(user_input, cloud_context_history)
+            elif (not dry_run and not conversation_test and session.mode != "private"
+                  and is_memory_enabled() and not is_sensitive(user_input)
+                  and not references_protected_location(user_input)):
+                from friday.memory.memory_manager import local_turn_context
+
+                try:
+                    saved = local_turn_context(user_input, recent_context=context)
+                except Exception:
+                    saved = ""
+                if saved:
+                    used_memory = True
+                    context = "\n".join(filter(None, (context, saved)))
 
             collector.mark_stage("LLM generation started")
             stream_gen = ask_friday_stream(
