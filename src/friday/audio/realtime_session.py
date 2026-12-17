@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Iterable
 
 from friday import llm_router
 from friday.audio.streaming_pipeline import BoundedAudioQueue, NativeStreamingSpeechPipeline
@@ -64,6 +64,15 @@ class RealtimeVoiceSession:
         if self._turn_counter == 0:
             return 0.0
         return self.interruption.interrupt(self._turn_counter)
+
+    def monitor_playback(self, mic_frames: Iterable[tuple[float, float]]) -> bool:
+        """Monitor concurrent microphone frames during active playback; return True if interrupted."""
+        for rms_energy, now_ms in mic_frames:
+            event = self.vad.process_frame(rms_energy, now_ms, self_playback_active=True)
+            if event == "speech_start":
+                self.barge_in()
+                return True
+        return False
 
     def close(self) -> None:
         if self._turn_counter > 0:
