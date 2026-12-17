@@ -119,7 +119,7 @@ def test_local_context_survives_sessions_and_stays_local(cli, monkeypatch):
     cli(["Explain Orion telescope mirror design"], "--mode", "offline")
     messages = local_post.call_args.kwargs["json"]["messages"]
     assert "Quartz-Delta" in messages[-1]["content"]
-    assert "Talk in Hinglish sometimes" not in messages[0]["content"]
+    assert "Never invent a memory" in messages[1]["content"]
     cli(["Explain editor shortcuts for my project"], "--mode", "offline")
     local_context = local_post.call_args.kwargs["json"]["messages"][-1]["content"]
     assert "SyntheticEditor" in local_context and "Orion" in local_context

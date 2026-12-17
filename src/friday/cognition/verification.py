@@ -218,11 +218,6 @@ def public_request(text: str) -> str | None:
     if len(text) > 384:
         return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
     query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
-    if pair := re.fullmatch(r"convert [0-9]{1,12}(?:[.][0-9]{1,8})? ([a-z]{3}) (?:to|into) ([a-z]{3})", query):
-        from friday.network.lookup import CURRENCY_CODES
-
-        if set(pair.groups()) <= CURRENCY_CODES:
-            return query
     query = re.sub(r"^who (?:is|runs) ([a-z -]{2,40})['’]s (?:current )?(ceo|president|prime minister)$",
                    r"who is the current \2 of \1", query)
     # Check for general news requests BEFORE stripping prefixes

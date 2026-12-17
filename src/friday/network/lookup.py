@@ -35,7 +35,7 @@ _PRIVATE = re.compile(
 _CITY = re.compile(r"(?:(?:what is|what's) (?:the )?)?(?:current )?(?:weather|temperature) (?:in|of) ([a-z ]+)")
 _LOCAL_CITY = re.compile(r"(?:आज |aaj )?(.+?) (?:का मौसम|ka mausam)(?: कैसा है| kaisa hai)?")
 _PAIR = re.compile(r"(?:(?:what is|what's) (?:the )?)?(?:exchange rate (?:from |for )?|convert )([a-z]{3}) (?:to|into|in) ([a-z]{3})")
-CURRENCY_CODES = frozenset("usd inr eur gbp jpy cad aud chf cny".split())
+_CODES = frozenset("usd inr eur gbp jpy cad aud chf cny".split())
 
 
 @dataclass(frozen=True)
@@ -104,7 +104,7 @@ def review(query, hindi):
         subject = query.removeprefix("papers on ").strip()
         return Review("Crossref", subject, hindi) if len(subject) >= 2 and any(c.isalpha() for c in subject) else None
     if pair := _PAIR.fullmatch(query):
-        if set(pair.groups()) <= CURRENCY_CODES and pair[1] != pair[2]:
+        if set(pair.groups()) <= _CODES and pair[1] != pair[2]:
             return Review("Frankfurter", f"{pair[1]} to {pair[2]}", hindi, amount=local_amount)
         return None
     if detail := re.fullmatch(r"(?:weather )?(?:current\s+)?(forecast|humidity) (?:in|for|of) ([a-z ]+)", query):

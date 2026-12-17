@@ -475,15 +475,6 @@ def _build_turn_messages(
     signal is present (zero token overhead otherwise). Still one model request per
     turn; personality/identity remain authoritative.
     """
-    from friday.core.runtime_profile import is_english_only_runtime
-
-    if is_english_only_runtime():
-        system_prompt = system_prompt.replace("Talk in Hinglish sometimes.", "Use natural English.")
-        system_prompt += (
-            " Lead with the answer. Use a calm, confident tone and short spoken sentences. "
-            "Skip generic AI disclaimers. Never invent a memory, mood or personal detail. "
-            "Omit honorifics if one appeared in the previous reply."
-        )
     messages = [{"role": "system", "content": system_prompt}]
     if hi_turn:
         # Hindi-family: concise, target-language guidance (avoids the English
@@ -510,6 +501,12 @@ def _build_turn_messages(
         "and never guess a name, number, target or instruction needed to take an action. "
         "Do not invent citations or confidence scores. Claim independent verification only from trusted evidence."
     )
+    if not hi_turn:
+        guidance += (
+            " Follow the active language setting. Lead with the answer in a calm, confident tone. "
+            "Skip generic AI disclaimers. Never invent a memory, mood or personal detail. "
+            "Omit honorifics if one appeared in the previous reply."
+        )
     # Phase 2.2: concise, deterministic expression guidance (turn type + explicit
     # style feedback). Model-free; personality/identity remain authoritative above.
     # Toggle (default on) enables matched baseline-vs-candidate measurement.
