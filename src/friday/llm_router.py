@@ -306,6 +306,20 @@ def route_command(user_input, *, deterministic_only=False):
 
 
 
+def generate_with_provider(
+    prompt: str,
+    system_instruction: str = "",
+    preferred_provider: str | None = None,
+) -> tuple[bool, str, str]:
+    """Invoke MultiProviderLLMClient through the production llm_router boundary."""
+    from friday.core.llm_providers import LLMRequest, MultiProviderLLMClient
+
+    client = MultiProviderLLMClient()
+    provider = preferred_provider or (None if LLM_PROVIDER == "auto" else LLM_PROVIDER)
+    res = client.generate(LLMRequest(prompt=prompt, system_instruction=system_instruction), preferred_provider=provider)
+    return res.ok, res.text, res.provider
+
+
 def _match_explicit_legacy_command(text):
     """Recognize interactive command forms without calling a model."""
     cleaned = text.rstrip("?!.")
