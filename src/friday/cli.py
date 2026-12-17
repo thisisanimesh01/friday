@@ -2377,7 +2377,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Phrase: '{engine.phrase}' | Sensitivity: {engine.sensitivity}")
         return 0
 
-    if args.wake_word or args.hands_free or args.continuous:
+    if args.continuous and not (args.wake_word or args.hands_free):
+        from friday.app import run_friday
+
+        if not 1 <= args.session_timeout <= 600:
+            print("Session timeout must be between 1 and 600 seconds.")
+            return 1
+        run_friday(
+            voice_mode=True, wake_engine=None, session_timeout=args.session_timeout,
+            language=args.language, dry_run=args.dry_run,
+        )
+        return 0
+
+    if args.wake_word or args.hands_free:
         from friday.app import run_friday
         from friday.audio.wake_word import WakeWordEngine
 
