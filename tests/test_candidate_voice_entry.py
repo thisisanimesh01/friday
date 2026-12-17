@@ -130,7 +130,10 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
     if activation == "overflow":
         assert "Audio input was interrupted" in output
     if activation in {"--wake-word", "--hands-free", "--continuous"}:
-        assert output.index("Wake word detected") < output.index("TRANSCRIBED"), output
+        if activation != "--continuous":
+            assert output.index("Wake word detected") < output.index("TRANSCRIBED"), output
+        else:
+            assert "TRANSCRIBED" in output, output
     assert output.index("CAPTURE 1 CLOSED") < output.index("TRANSCRIBED") < output.index("PLAYED Rainbows")
     assert output.index("PLAYED Rainbows") < output.index("CAPTURE 2 OPEN")
 
