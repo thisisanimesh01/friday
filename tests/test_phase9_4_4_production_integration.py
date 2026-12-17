@@ -1,0 +1,43 @@
+"""Phase 9.4.4 end-to-end production integration and synthetic benchmark tests."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from friday.audio.realtime_session import RealtimeVoiceSession
+
+
+def test_realtime_voice_session_end_to_end_with_bf_lily(monkeypatch) -> None:
+    monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: False)
+    monkeypatch.setenv("GEMINI_API", "dummy_gemini_val")
+    monkeypatch.delenv("FRIDAY_TTS_VOICE", raising=False)
+    monkeypatch.delenv("FRIDAY_TTS_SPEED", raising=False)
+    monkeypatch.setattr(
+        "requests.post",
+        lambda *a, **kw: SimpleNamespace(
+            status_code=200,
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": "Systems nominal, Boss."}]}}]},
+        ),
+    )
+
+    stopped = []
+    session = RealtimeVoiceSession(
+        synthesizer=lambda text, profile: f"{profile.voice_id}:{profile.speed}:{text}".encode("utf-8"),
+        stop_playback=lambda: stopped.append(True),
+    )
+    res = session.handle_utterance("Status report", preferred_provider="gemini")
+    assert res.ok is True
+    assert res.provider == "gemini"
+    assert res.audio_chunks == 1
+    assert res.first_audio_ms < 50.0
+
+    chunk = session.queue.pop()
+    assert chunk is not None
+    assert chunk.voice_id == "bf_lily"
+    assert chunk.speed == 1.05
+
+    stop_ms = session.barge_in()
+    assert stop_ms < 250.0
+    assert stopped == [True]
+    assert len(session.queue) == 0
+    session.close()
