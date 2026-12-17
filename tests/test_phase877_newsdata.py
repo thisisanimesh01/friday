@@ -174,15 +174,11 @@ class TestNewsDataProvider:
 class TestNewsDataQuota:
     """Tests for NewsData.io quota management."""
 
-    def test_ledger_path_in_test_mode(self):
+    def test_ledger_path_in_test_mode(self, monkeypatch):
         """Test ledger path raises QuotaUnavailable in test mode."""
-        import os
-        os.environ["FRIDAY_TEST_MODE"] = "1"
-        try:
-            with pytest.raises(QuotaUnavailable):
-                ledger_path()
-        finally:
-            del os.environ["FRIDAY_TEST_MODE"]
+        monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+        with pytest.raises(QuotaUnavailable):
+            ledger_path()
 
     def test_day_calculation(self):
         """Test UTC day calculation."""
