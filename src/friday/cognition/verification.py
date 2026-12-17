@@ -218,6 +218,8 @@ def public_request(text: str) -> str | None:
     if len(text) > 384:
         return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
     query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
+    query = re.sub(r"^who (?:is|runs) ([a-z -]{2,40})['’]s (?:current )?(ceo|president|prime minister)$",
+                   r"who is the current \2 of \1", query)
     # Check for general news requests BEFORE stripping prefixes
     if re.fullmatch(r"(?:today\.?s?\s+news|news\s+today|आज\s+की\s+(?:खबरें|न्यूज़))", query):
         return "latest news headlines"
@@ -449,7 +451,7 @@ class FactualReference:
 
 
 _DETAILS = {"show source details", "show excerpts", "show the excerpts", "more source details"}
-_SOURCE_QUERY = {"source kya hai", "iska source", "इसका स्रोत बताओ", "स्रोत क्या है", "show the source","what is the source", "what's the source", "what is your source", "source",
+_SOURCE_QUERY = {"where did you get that information", "show your sources", "sources", "source kya hai", "iska source", "इसका स्रोत बताओ", "स्रोत क्या है", "show the source","what is the source", "what's the source", "what is your source", "source",
                   "where did you get that", "where did you get that exchange rate", "where did you get that rate", "where is that exchange rate from",
                   "iska source kya hai", "इसका स्रोत क्या है",
                   "ye rate kis source se liya hai", "यह रेट किस स्रोत से लिया है", "किस स्रोत से लिया है"}
@@ -501,6 +503,10 @@ def resolve_reference(q, previous, calculation, mode, now, clock):
         return None
     q = q.rstrip("?.!। ")
     ref = previous.reference if previous else None
+    if ref and ref.rate and (follow := re.fullmatch(
+        rf"(?:and|what about) ([0-9]{{1,12}}(?:\.[0-9]{{1,8}})?) ({_CURRENCY})", q
+    )):
+        q = f"convert {follow[1]} {follow[2]} using that rate"
     if ref and ref.awaiting_amount and ref.rate and (amount := re.fullmatch(
         rf"([0-9]{{1,12}}(?:\.[0-9]{{1,8}})?)(?: ({_CURRENCY}))?", q
     )):

@@ -2329,14 +2329,38 @@ def create_default_registry() -> ActionRegistry:
     def _get_weather_handler(city: str, dry_run: bool = False, detail: str = "current") -> dict[str, Any]:
         from friday.network.realtime import get_realtime_engine
         engine = get_realtime_engine()
+        if detail == "openweather" and not dry_run:
+            from datetime import datetime, timezone
+
+            from friday.network.openweather import OpenWeatherAdapter
+            from friday.network.realtime import CITY_COORDINATES
+
+            latitude, longitude, _ = CITY_COORDINATES[city]
+            weather = OpenWeatherAdapter().fetch_current(latitude, longitude)
+            if not weather["ok"] or type(weather.get("timestamp")) is not int:
+                raise ValueError("No valid OpenWeather observation")
+            return dict(city=city, temperature_celsius=weather["temperature_c"],
+                        observation=datetime.fromtimestamp(weather["timestamp"], timezone.utc).isoformat(),
+                        source_url=weather["source_url"])
         w = engine.get_weather(city=city, dry_run=dry_run, detail=detail)
         return w.to_dict()
 
-    def _get_news_handler(topic: str, limit: int = 5, dry_run: bool = False) -> dict[str, Any]:
+    def _get_news_handler(topic: str, limit: int = 5, dry_run: bool = False, provider: str = "") -> dict[str, Any]:
         from friday.network.news import get_news_via_tavily
         from friday.network.newsdata import get_newsdata_provider
 
         newsdata_provider = get_newsdata_provider()
+
+        if provider == "newsapi" and not dry_run:
+            from friday.network.newsapi import NewsAPIAdapter
+
+            result = NewsAPIAdapter().fetch_news(topic, limit=limit)
+            if not result["ok"]:
+                raise ValueError("NewsAPI unavailable")
+            return dict(topic=topic, articles=result["articles"], provider=provider)
+        if provider == "newsdata":
+            response = newsdata_provider.search(query=topic, limit=limit, dry_run=dry_run)
+            return dict(topic=topic, articles=[a.to_dict() for a in response.articles], provider=provider)
 
         # Check if this is a breaking news request
         is_breaking = any(p in topic.lower() for p in ("breaking news", "live news", "just now", "real.time", "real time"))
@@ -2431,7 +2455,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.READ_ONLY,
             handler=_get_news_handler,
             required_args=frozenset({"topic"}),
-            arg_schema={"topic": str, "limit": int, "dry_run": bool},
+            arg_schema={"topic": str, "limit": int, "dry_run": bool, "provider": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"web_browse"}),

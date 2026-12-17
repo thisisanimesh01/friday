@@ -1160,10 +1160,21 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         os.environ["STT_PROVIDER"] = "groq"
         os.environ["GROQ_STT_MODEL"] = "whisper-large-v3"
-        os.environ["TTS_PROVIDER"] = "sarvam"
-        os.environ["TTS_VOICE"] = "sarvam-simran"
+        os.environ["TTS_PROVIDER"] = "kokoro"
+        os.environ["TTS_VOICE"] = "bf_lily"
         run_friday(voice_mode=True, language=args.language, speak=True, conversation_test=True)
         return 0
+
+    if args.continuous or args.voice_input or args.speak or args.stream_speech or args.activation == "m":
+        from friday.core.runtime_profile import get_voice_profile, is_english_only_runtime
+
+        if is_english_only_runtime():
+            profile = get_voice_profile()
+            args.voice = args.voice or profile.voice_id
+            if args.voice.lower().startswith("sarvam"):
+                args.voice = "bf_lily"
+            args.voice_speed = args.voice_speed or profile.speed
+            args.language = "en"
 
     if args.voice_speed:
         os.environ["TTS_SPEED"] = str(args.voice_speed)

@@ -212,11 +212,27 @@ class CognitiveCore:
             from friday.network.lookup import render, retrieve, spoken
 
             report = retrieve(plan, _app.default_registry, clock=self._clock)
+            if plan.provider == "Open-Meteo" and plan.detail == "current" and report.status in {"unavailable", "timeout", "stale"}:
+                from friday.network.openweather import OpenWeatherAdapter
+
+                if OpenWeatherAdapter().configured:
+                    effects.clear_pending = False
+                    effects.set_pending = {"type": "public_lookup", "plan": replace(plan, provider="OpenWeather"),
+                                           "expires": time.monotonic() + 30}
+                    return respond(f"Open-Meteo is unavailable. Send coordinates for {plan.topic} to OpenWeather once? Type yes to approve.")
             message = render(report, plan.hindi, plan.topic)
             effects.public_speech = spoken(report, plan.hindi, plan.topic, direct=automatic)
             state = EvidenceState.RETRIEVED if report.sources and report.status != "stale" else EvidenceState.UNAVAILABLE
             outcome = respond(message, verification=Verification(Requirement.CURRENT_EVIDENCE, state, assessment=report.assessment,
                 reference=FactualReference.from_report(session.mode, report)))
+            if plan.amount and outcome.verification.reference and outcome.verification.reference.rate:
+                base = outcome.verification.reference.rate[0]
+                answer, verification = resolve_reference(
+                    f"convert {plan.amount} {base.lower()} using that rate", outcome.verification,
+                    None, session.mode, time.monotonic(), self._clock,
+                )
+                outcome = respond(answer + "\n" + message, verification=verification)
+                effects.public_speech = answer
             outcome.retrieval = report
             return outcome
 
@@ -621,6 +637,10 @@ class CognitiveCore:
                 Requirement.CAPABILITY, EvidenceState.DETERMINISTIC, availability,
             ))
 
+        if session.input_source == "voice" and re.fullmatch(
+            r"convert [0-9.]+ (?:dollars?|pounds?|rupees?) (?:to|into|in) [a-z ]+", phrase.rstrip(".?!")
+        ):
+            return respond("Which currencies do you mean? Please give both three-letter codes, such as USD and INR.")
         topic = public_request(strip_friday_address(user_input))
         if topic is not None:
             return offer_lookup(topic, Verification(Requirement.CURRENT_EVIDENCE, EvidenceState.UNAVAILABLE), explicit=True)

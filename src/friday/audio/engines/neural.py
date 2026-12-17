@@ -103,6 +103,7 @@ class NeuralTTSEngine:
 
         self._kokoro: Optional[Kokoro] = None
         self._voice_vector: Optional[np.ndarray] = None
+        self._lily_style = None
         self._init_lock = threading.Lock()
         self._playback_lock = threading.Lock()
         self._playback_generation = 0
@@ -163,6 +164,13 @@ class NeuralTTSEngine:
 
         try:
             with self._synthesis_lock:
+                if stock_voice == "bf_lily" and hasattr(self._kokoro, "get_voice_style"):
+                    if self._lily_style is None:
+                        style = self._kokoro.get_voice_style(stock_voice)
+                        if not np.isfinite(style).all() or not np.any(style):
+                            return None
+                        self._lily_style = style
+                    target_voice = self._lily_style
                 samples, sr = self._kokoro.create(
                     text,
                     voice=target_voice,

@@ -1,11 +1,13 @@
 """Run the actual main.py continuous command against synthetic audio hardware."""
 
+import re
 import runpy
 import sys
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -115,8 +117,8 @@ class SyntheticAudio:
         time.sleep(ms / 1000)
 
 
-@pytest.mark.parametrize("lose_network", [False, True])
-def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network):
+@pytest.mark.parametrize(("lose_network", "retry"), [(False, False), (True, False), (False, True)])
+def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry):
     audio = SyntheticAudio(lose_network)
     monkeypatch.setitem(sys.modules, "sounddevice", audio)
     monkeypatch.setattr(neural, "sd", audio)
@@ -140,7 +142,13 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     monkeypatch.setattr(tts, "_SHARED_NEURAL_ENGINE", engine)
     monkeypatch.setattr(tts, "_SHARED_LIBRA_ENGINE", None)
     monkeypatch.setattr(tts, "_SHARED_SARVAM_ENGINE", None)
+    retired = Mock(side_effect=AssertionError("Retired synthesis backend"))
+    monkeypatch.setattr(neural.SarvamTTSEngine, "synthesize", retired)
     voice_calls = []
+    if retry:
+        monkeypatch.setenv("TTS_PROVIDER", "sarvam")
+        monkeypatch.setenv("TTS_ENGINE", "sarvam")
+        monkeypatch.setenv("TTS_VOICE", "sarvam-simran")
 
     def create(text, *, voice, speed, lang):
         voice_calls.append((text, voice, speed, lang))
@@ -154,7 +162,13 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     heard = []
     lines = ["Explain orbital mechanics", "Explain geological erosion", "Explain stellar formation"]
 
+    attempts = []
+
     def transcribe(pcm, *, language_hint):
+        attempts.append(language_hint)
+        if retry and len(attempts) == 1:
+            audio.initial = iter([audio.speech[0]] * 20 + [audio.silence] * 60)
+            raise TimeoutError("Synthetic timeout")
         assert language_hint == "en"
         samples = np.frombuffer(pcm, dtype=np.int16).reshape(-1, 320)
         index = max(range(3), key=lambda i: sum(np.array_equal(row, audio.speech[i]) for row in samples))
@@ -197,7 +211,8 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
 
     monkeypatch.setattr("select.select", select_input)
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=lambda: "quit\n"))
-    monkeypatch.setattr(sys, "argv", [str(ENTRY_POINT), *COMMAND])
+    args = COMMAND if not retry else ["--mode", "online", "--continuous", "--stream-speech", "--diagnostics"]
+    monkeypatch.setattr(sys, "argv", [str(ENTRY_POINT), *args])
     try:
         with pytest.raises(SystemExit) as exit_result:
             runpy.run_path(str(ENTRY_POINT), run_name="__main__")
@@ -223,6 +238,9 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
         assert len(audio.started) == 2
     output = capsys.readouterr().out
     assert "obsolete sentence" not in output
+    retired.assert_not_called()
+    assert len(attempts) == 3 + int(retry)
+    assert len(re.findall(r"\[Audio\] First audio [0-9.]+ ms", output)) >= 2
     for event in (
         "Microphone stream opened", "Playback started", "Concurrent microphone monitoring active",
         "Interruption detected", "Playback cancelled", "Queue cleared", "Next utterance captured",

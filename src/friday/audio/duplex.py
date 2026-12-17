@@ -117,8 +117,11 @@ class DuplexMicrophone:
         waveform = np.asarray(samples).reshape(-1)
         # Compare at 4 kHz to keep monitoring off the PortAudio callback and
         # bound work while searching plausible speaker-to-mic delays.
-        positions = np.arange(0, waveform.size, sample_rate / 4000)
-        reference = np.interp(positions, np.arange(waveform.size), waveform)
+        if sample_rate % 4000 == 0:
+            reference = waveform[::sample_rate // 4000].astype(float)
+        else:
+            positions = np.arange(0, waveform.size, sample_rate / 4000)
+            reference = np.interp(positions, np.arange(waveform.size), waveform)
         with self._lock:
             if self._coordinator is not None and not self._handoff:
                 self._playing = True

@@ -44,6 +44,7 @@ class Review:
     topic: str = field(repr=False)
     hindi: bool = False
     detail: str = "current"
+    amount: str | None = field(default=None, repr=False)
 
     @property
     def confirmation(self):
@@ -91,7 +92,9 @@ def available(mode):
 def review(query, hindi):
     query = " ".join(query.casefold().rstrip("?.!।").split()).replace("what's ", "what is ", 1)
     # Never send the amount of a conversion, even when the user supplies it.
+    local_amount = None
     if amount := re.fullmatch(r"convert [0-9]{1,12}(?:[.][0-9]+)? ([a-z]{3}) (?:to|into) ([a-z]{3})", query):
+        local_amount = query.split()[1]
         query = f"exchange rate from {amount[1]} to {amount[2]}"
     if not re.fullmatch(r"[a-z0-9\u0900-\u097f -]{2,100}", query) or _PRIVATE.search(query):
         return None
@@ -102,7 +105,7 @@ def review(query, hindi):
         return Review("Crossref", subject, hindi) if len(subject) >= 2 and any(c.isalpha() for c in subject) else None
     if pair := _PAIR.fullmatch(query):
         if set(pair.groups()) <= _CODES and pair[1] != pair[2]:
-            return Review("Frankfurter", f"{pair[1]} to {pair[2]}", hindi)
+            return Review("Frankfurter", f"{pair[1]} to {pair[2]}", hindi, amount=local_amount)
         return None
     if detail := re.fullmatch(r"(?:weather )?(?:current\s+)?(forecast|humidity) (?:in|for|of) ([a-z ]+)", query):
         return Review("Open-Meteo", detail[2], hindi, detail[1]) if detail[2] in CITY_COORDINATES else None
@@ -114,14 +117,19 @@ def review(query, hindi):
     # News queries - route to NewsData.io only when enabled; otherwise fall through to Tavily
     if (query.startswith(("latest news", "news about", "headlines", "samachar", "khabar", "taaza khabar", "breaking news", "live news"))
             or re.search(r"\b(?:latest|today'?s|recent|breaking|live)\s+(?:[\w-]+\s+){0,3}news\b", query)):
+        from friday.network.newsapi import NewsAPIAdapter
         from friday.network.newsdata import get_newsdata_provider
-        if get_newsdata_provider().enabled:
+
+        if re.search(r"\b(?:breaking|live) news\b", query):
+            return Review("Tavily", query, hindi)
+        newsdata = get_newsdata_provider().enabled
+        if newsdata or NewsAPIAdapter().enabled:
             # Extract topic from query
             topic = re.sub(r"^(?:tell me (?:the )?|show me (?:the )?|give me (?:the )?)?(?:latest\s+|today'?s\s+|recent\s+|breaking\s+|live\s+)?(?:news\s+(?:about\s+)?|headlines\s+(?:about\s+)?|samachar\s+|khabar\s+|taaza\s+khabar\s+)?", "", query).strip()
             topic = re.sub(r"\bnews$", "", topic).strip()
             if not topic:
                 topic = "general"
-            return Review("NewsData.io", topic, hindi)
+            return Review("NewsData.io" if newsdata else "NewsAPI", topic, hindi)
     if query.startswith(("convert ", "exchange rate ", "calculate ")) or not any(ch.isalpha() for ch in query):
         return None
     if query.endswith((" of", " about", " in", " on", " for")) or query in {"latest", "news", "today"}:
@@ -245,7 +253,9 @@ def _weather_detail(plan, data, now):
 
 
 def _collect(plan, registry, clock=None):
-    if plan.provider == "Open-Meteo":
+    if plan.provider == "OpenWeather":
+        result = registry.execute("get_weather", city=plan.topic, confirmed=True, detail="openweather")
+    elif plan.provider == "Open-Meteo":
         options = {} if plan.detail == "current" else {"detail": plan.detail}
         result = registry.execute("get_weather", city=plan.topic, confirmed=True, **options)
     elif plan.provider == "Frankfurter":
@@ -254,7 +264,9 @@ def _collect(plan, registry, clock=None):
     elif plan.provider == "Crossref":
         result = registry.execute("find_papers", query=plan.topic, limit=3, confirmed=True)
     elif plan.provider == "NewsData.io":
-        result = registry.execute("get_news", topic=plan.topic, limit=10, confirmed=True)
+        result = registry.execute("get_news", topic=plan.topic, limit=10, confirmed=True, provider="newsdata")
+    elif plan.provider == "NewsAPI":
+        result = registry.execute("get_news", topic=plan.topic, limit=5, confirmed=True, provider="newsapi")
     elif plan.provider == "Tavily":
         result = registry.execute("web_search", query=plan.topic, limit=5, provider=plan.provider.lower(), confirmed=True)
     else:
@@ -276,7 +288,7 @@ def _collect(plan, registry, clock=None):
     data = result.data
     now = clock().astimezone(timezone.utc) if clock else datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
-    if plan.provider == "Open-Meteo":
+    if plan.provider in {"Open-Meteo", "OpenWeather"}:
         if plan.detail != "current":
             source = _weather_detail(plan, data, now)
             return Report(plan.provider, "ok", stamp, (source,), assessment=State.SUPPORTED)
@@ -296,7 +308,11 @@ def _collect(plan, registry, clock=None):
         age = now - observation
         if not 0 <= age.total_seconds() <= 7200 or not -100 <= temp <= 65:
             return Report(plan.provider, "stale", stamp, assessment=State.STALE)
-        if data["city"].casefold() != plan.topic or data["source_url"] != weather_endpoint(plan.topic):
+        expected = weather_endpoint(plan.topic)
+        if plan.provider == "OpenWeather":
+            lat, lon, _ = CITY_COORDINATES[plan.topic]
+            expected = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}"
+        if data["city"].casefold() != plan.topic or data["source_url"] != expected:
             raise ValueError
         claim = f"{plan.topic.title()} · {temp:g} °C"
         condition = data.get("condition")
@@ -321,24 +337,23 @@ def _collect(plan, registry, clock=None):
         source = Source(data["source_url"], f"{claim} ({data['date']})", publisher=plan.provider,
                         effective=data["date"], claim=claim, assessment=State.SUPPORTED,
                         limitation="Dated reference rate only.", rate_pair=(base, target, factor))
-    elif plan.provider == "NewsData.io":
-        articles = data.get("articles", [])
-        if not articles:
-            return Report(plan.provider, "empty", stamp, assessment=State.UNAVAILABLE, reason="empty_results")
+    elif plan.provider in {"NewsData.io", "NewsAPI"}:
         sources = []
-        for i, article in enumerate(articles[:5]):
+        expected = "newsdata" if plan.provider == "NewsData.io" else "newsapi"
+        if data.get("provider") != expected:
+            raise ValueError
+        for article in data.get("articles", [])[:5]:
             url = article.get("url", "")
-            title = article.get("title", "")
-            description = article.get("description", "") or ""
-            source_name = article.get("source", "")
-            published = article.get("published_at", "")
-            if not (url and title and source_name):
-                continue
-            excerpt = description[:320] + ("…" if len(description) > 320 else "")
-            source = Source(url, excerpt, title[:160], published, source_name, origin="NewsData.io",
-                            assessment=State.SUPPORTED, primary=(i == 0))
-            sources.append(source)
-        return Report(plan.provider, "ok", stamp, tuple(sources), assessment=State.SUPPORTED)
+            source = _source(dict(
+                title=article.get("title"), url=url, source_domain=urlsplit(url).hostname,
+                snippet=article.get("description") or article.get("title"),
+                publication_date=article.get("published_at"), publisher=article.get("source"),
+            ))
+            if source:
+                sources.append(replace(source, origin=plan.provider))
+        sources, state, duplicates = assess(sources, "latest news about " + plan.topic, now)
+        status = "stale" if state == State.STALE else "ok" if sources else "empty"
+        return Report(plan.provider, status, stamp, sources, assessment=state, duplicates=duplicates)
     else:
         if plan.provider == "Crossref":
             # Bibliographic results only. Never fetch the DOI or infer a paper's findings.
@@ -535,7 +550,7 @@ def spoken(report, hindi, topic, *, direct=False):
                     "Is mahine ki research limit poori ho gayi hai.")[language]
         if reason in _TRANSPORT_ERRORS:
             return _SEARCH_FAILURE[language] or _TRANSPORT_ERRORS[reason]
-    if report.provider == "Open-Meteo" and report.assessment == State.SUPPORTED and report.sources:
+    if report.provider in {"Open-Meteo", "OpenWeather"} and report.assessment == State.SUPPORTED and report.sources:
         return report.sources[0].claim or report.sources[0].excerpt
     if report.provider == "Frankfurter" and report.assessment == State.SUPPORTED:
         return ("This is a dated reference rate, not a live quote.",

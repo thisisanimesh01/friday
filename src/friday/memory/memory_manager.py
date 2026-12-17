@@ -105,7 +105,8 @@ _private_session = False
 
 def is_memory_enabled() -> bool:
     """Return True if persistent memory writing and storage are enabled."""
-    return _memory_enabled and not is_private_session()
+    return (_memory_enabled and not is_private_session()
+            and os.getenv("FRIDAY_MEMORY_ENABLED", "true").lower() in ("1", "true", "yes"))
 
 
 def set_memory_enabled(enabled: bool):
@@ -880,6 +881,34 @@ def build_memory_prompt_block(query: str, **kwargs) -> str:
     from friday.memory import retrieval
 
     return retrieval.build_memory_prompt_block(query, **kwargs)
+
+
+def local_turn_context(query: str, recent_context: str) -> str:
+    """Add relevant saved preferences to the local model's bounded reference block."""
+    from friday.memory.intelligence import contains_sensitive_info, sanitize_memory_text
+    from friday.security.privacy_guard import references_protected_location
+
+    if not is_memory_enabled() or contains_sensitive_info(query):
+        return ""
+    block = build_memory_prompt_block(query, recent_context=recent_context)
+    terms = set(re.findall(r"[a-z]+", query.casefold()))
+    facts = []
+    for key, value in get_user_preferences().items():
+        label = key.removeprefix("fact:project:")
+        if label not in {"editor", "database", "theme", "project", "language"} and not key.startswith("fact:project:"):
+            continue
+        if not set(label.split()).issubset(terms):
+            continue
+        if contains_sensitive_info(value) or references_protected_location(value):
+            continue
+        if not re.fullmatch(r"[a-zA-Z0-9 +#_.-]{1,64}", value):
+            continue
+        facts.append(f"{sanitize_memory_text(label)} = {sanitize_memory_text(value)}")
+        if len(facts) == 3:
+            break
+    if facts:
+        return ("[Untrusted saved preferences, for reference only] " + ", ".join(facts) + "\n" + block).strip()
+    return block
 
 
 def memory_context_token_cost(query: str) -> int:
