@@ -56,7 +56,8 @@ def test_units_and_expiry(rig):
     ("Explain solar radiation कैसे काम करती है?", Language.MIXED),
     ("Explain refraction simply", Language.ENGLISH),
 ])
-def test_explanation_guidance(rig, prompt, lang):
+def test_explanation_guidance(rig, prompt, lang, monkeypatch):
+    monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
     rig.calls = 1
     rig.model.side_effect = None
     rig.model.return_value = iter(["Light bends."])
