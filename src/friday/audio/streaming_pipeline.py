@@ -108,7 +108,7 @@ class NativeStreamingSpeechPipeline:
         queue: BoundedAudioQueue | None = None,
     ) -> None:
         self._synthesizer = synthesizer
-        self.queue = queue or BoundedAudioQueue()
+        self.queue = queue if queue is not None else BoundedAudioQueue()
 
     def process_stream(self, turn_id: int, deltas: list[str]) -> tuple[int, float]:
         profile = get_voice_profile()
