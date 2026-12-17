@@ -475,6 +475,15 @@ def _build_turn_messages(
     signal is present (zero token overhead otherwise). Still one model request per
     turn; personality/identity remain authoritative.
     """
+    from friday.core.runtime_profile import is_english_only_runtime
+
+    if is_english_only_runtime():
+        system_prompt = system_prompt.replace("Talk in Hinglish sometimes.", "Use natural English.")
+        system_prompt += (
+            " Lead with the answer. Use a calm, confident tone and short spoken sentences. "
+            "Skip generic AI disclaimers. Never invent a memory, mood or personal detail. "
+            "Omit honorifics if one appeared in the previous reply."
+        )
     messages = [{"role": "system", "content": system_prompt}]
     if hi_turn:
         # Hindi-family: concise, target-language guidance (avoids the English
@@ -855,6 +864,24 @@ def _ask_cloud(prompt: str, system_prompt: str) -> str:
     return "".join(_ask_cloud_stream(prompt, system_prompt)) or PROVIDER_UNAVAILABLE
 
 
+def _stream_events(response):
+    """Decode provider SSE frames, including transports returning a single JSON document."""
+    if getattr(response, "status_code", 200) != 200:
+        raise ValueError("Provider rejected the request")
+    if not hasattr(response, "iter_lines"):
+        yield response.json()
+        return
+    for raw in response.iter_lines():
+        line = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if payload == "[DONE]":
+            return
+        if payload:
+            yield json.loads(payload)
+
+
 def _ask_cloud_stream(
     prompt: str, system_prompt: str, *, messages: list[dict[str, str]] | None = None
 ) -> Generator[str, None, None]:
@@ -867,13 +894,37 @@ def _ask_cloud_stream(
         {"role": "user", "content": prompt},
     ]
 
-    # Primary: Groq Qwen (preferred for online mode)
-    if client and LLM_PROVIDER in ("groq", "auto"):
+    provider = os.getenv("LLM_PROVIDER", LLM_PROVIDER).strip().lower()
+    from friday.core.provider_selector import ProviderSelector
+
+    selector = ProviderSelector()
+    configured = {
+        "GROQ_API": GROQ_API_KEY or ("injected" if client else ""),
+        "GEMINI_API": GEMINI_API_KEY or "",
+        "DEEPSEEK_API": DEEPSEEK_API_KEY or "",
+        "DEEPSEEK_PAID_AUTHORIZED": os.getenv("DEEPSEEK_PAID_AUTHORIZED", ""),
+    }
+    for name in selector.rank(prompt, configured):
+        if name == "ollama" or provider not in ("auto", name):
+            continue
+        stream = _provider_chunks(name, messages)
+        try:
+            first = next(stream, None)
+            if first is not None:
+                yield first
+                yield from stream
+                return
+        finally:
+            stream.close()
+
+
+def _provider_chunks(provider, messages):
+    if client and provider == "groq":
         emitted = False
         response = None
         try:
             response = client.chat.completions.create(
-                model="qwen/qwen3.8-27b",
+                model="llama-3.3-70b-versatile",
                 messages=messages,
                 stream=True,
             )
@@ -882,7 +933,7 @@ def _ask_cloud_stream(
                 if not content or (not emitted and not content.strip()):
                     continue
                 if not emitted:
-                    _set_last_llm("groq", "qwen/qwen3.8-27b")
+                    _set_last_llm("groq", "llama-3.3-70b-versatile")
                     emitted = True
                 yield content
         except Exception as e:
@@ -897,10 +948,11 @@ def _ask_cloud_stream(
             return
 
     # Fallback: Gemini Flash
-    if GEMINI_API_KEY and LLM_PROVIDER in ("gemini", "auto"):
+    if GEMINI_API_KEY and provider == "gemini":
         res = None
+        emitted = False
         try:
-            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse"
 
             data = {
                 "contents": [
@@ -918,25 +970,33 @@ def _ask_cloud_stream(
             }
 
             res = requests.post(url, headers={"x-goog-api-key": GEMINI_API_KEY},
-                                json=data, timeout=(3, 7), stream=True)
-            # The provider returns its response as one JSON payload.
-            res_data = res.json()
-            content = res_data["candidates"][0]["content"]["parts"][0]["text"]
-            if "TODO" in content:
-                content = content.split("TODO")[-1].strip()
-            if content.strip():
-                _set_last_llm("gemini", res_data.get("modelVersion", "gemini-flash-latest"))
-                yield content
+                                json=data, timeout=(3, 7), stream=True, allow_redirects=False)
+            for event in _stream_events(res):
+                for candidate in event.get("candidates", [])[:1]:
+                    for part in candidate.get("content", {}).get("parts", []):
+                        content = part.get("text")
+                        if part.get("thought") or not content or (not emitted and not content.strip()):
+                            continue
+                        _set_last_llm("gemini", event.get("modelVersion", "gemini-flash-latest"))
+                        emitted = True
+                        yield content
+            if emitted:
                 return
         except Exception as e:
             logger.warning("Gemini request failed (%s).", type(e).__name__)
+            if emitted:
+                yield "\n[Response interrupted by the language model.]"
+                return
         finally:
             close = getattr(res, "close", None)
             if close is not None:
                 close()
 
-    # DeepSeek remains available as an explicit provider.
-    if DEEPSEEK_API_KEY and LLM_PROVIDER == "deepseek":
+    # Eligibility requires a separate paid-provider authorization.
+    paid = os.getenv("DEEPSEEK_PAID_AUTHORIZED", "").strip().lower() in {"1", "true", "yes"}
+    if DEEPSEEK_API_KEY and provider == "deepseek" and paid:
+        emitted = False
+        res = None
         try:
             url = "https://api.deepseek.com/v1/chat/completions"
 
@@ -951,25 +1011,20 @@ def _ask_cloud_stream(
                 "stream": True,
             }
 
-            res = requests.post(url, headers=headers, json=data, timeout=10, stream=True)
-            _set_last_llm("deepseek", "deepseek-chat")
-            for line in res.iter_lines():
-                if not line:
-                    continue
-                line = line.decode("utf-8")
-                if line.startswith("data: "):
-                    line = line[6:]
-                if line.strip() == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(line)
-                    content = chunk["choices"][0].delta.get("content", "")
-                    if content:
+            res = requests.post(url, headers=headers, json=data, timeout=10, stream=True, allow_redirects=False)
+            for event in _stream_events(res):
+                for choice in event.get("choices", [])[:1]:
+                    content = choice.get("delta", {}).get("content")
+                    if content and (emitted or content.strip()):
+                        _set_last_llm("deepseek", data["model"])
+                        emitted = True
                         yield content
-                except Exception:
-                    continue
-            return
         except Exception as e:
             logger.warning("DeepSeek stream failed (%s).", type(e).__name__)
+            if emitted:
+                yield "\n[Response interrupted by the language model.]"
+        finally:
+            if close := getattr(res, "close", None):
+                close()
 
     return

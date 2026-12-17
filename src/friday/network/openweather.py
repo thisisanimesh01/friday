@@ -34,7 +34,7 @@ class OpenWeatherAdapter:
         url = "https://api.openweathermap.org/data/2.5/weather"
         params = {"lat": latitude, "lon": longitude, "appid": self._api_key, "units": "metric"}
         try:
-            resp = self._session.get(url, params=params, timeout=timeout_seconds)
+            resp = self._session.get(url, params=params, timeout=timeout_seconds, allow_redirects=False)
         except requests.Timeout:
             return {"ok": False, "error": "timeout"}
         except requests.RequestException:
@@ -57,6 +57,7 @@ class OpenWeatherAdapter:
         return {
             "ok": True,
             "provider": self.name,
+            "timestamp": data.get("dt"),
             "temperature_c": temp_c,
             "humidity_percent": humidity,
             "source_url": f"https://api.openweathermap.org/data/2.5/weather?lat={latitude}&lon={longitude}",

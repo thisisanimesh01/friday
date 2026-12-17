@@ -47,7 +47,7 @@ class NewsAPIAdapter:
             url = "https://newsapi.org/v2/top-headlines"
             params = {"country": country, "pageSize": limit}
         try:
-            resp = self._session.get(url, headers={"X-Api-Key": self._api_key}, params=params, timeout=timeout_seconds)
+            resp = self._session.get(url, headers={"X-Api-Key": self._api_key}, params=params, timeout=timeout_seconds, allow_redirects=False)
         except requests.Timeout:
             return {"ok": False, "error": "timeout", "articles": []}
         except requests.RequestException:
