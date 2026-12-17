@@ -2385,7 +2385,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         run_friday(
             voice_mode=True, wake_engine=None, session_timeout=args.session_timeout,
-            language=args.language, dry_run=args.dry_run,
+            language=args.language, dry_run=args.dry_run, continuous=True,
         )
         return 0
 

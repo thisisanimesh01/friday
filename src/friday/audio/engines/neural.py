@@ -108,18 +108,18 @@ class NeuralTTSEngine:
         self._playback_generation = 0
         self._synthesis_lock = threading.Lock()
 
-    def is_available(self) -> bool:
+    def is_available(self, *, stock_voice: bool = False) -> bool:
         """Return True if kokoro-onnx is installed and model weights exist on disk."""
         if not KOKORO_AVAILABLE:
             return False
-        return self.model_path.is_file() and self.voices_path.is_file() and self.voice_vector_path.is_file()
+        return self.model_path.is_file() and self.voices_path.is_file() and (stock_voice or self.voice_vector_path.is_file())
 
-    def _ensure_loaded(self) -> bool:
+    def _ensure_loaded(self, *, stock_voice: bool = False) -> bool:
         """Lazily load ONNX model weights and voice style vector once."""
-        if self._kokoro is not None and self._voice_vector is not None:
+        if self._kokoro is not None and (stock_voice or self._voice_vector is not None):
             return True
 
-        if not self.is_available():
+        if not (self.is_available(stock_voice=True) if stock_voice else self.is_available()):
             logger.warning("Neural TTS weights not available at: %s", self.model_dir)
             return False
 
@@ -131,7 +131,7 @@ class NeuralTTSEngine:
                     logger.error("Failed to initialize Kokoro ONNX model: %s", e)
                     return False
 
-            if self._voice_vector is None:
+            if self._voice_vector is None and not stock_voice:
                 try:
                     self._voice_vector = np.load(str(self.voice_vector_path))
                 except (OSError, ValueError) as exc:
@@ -146,6 +146,7 @@ class NeuralTTSEngine:
         speed: Optional[float] = None,
         voice_vector: Optional[np.ndarray] = None,
         lang: Optional[str] = None,
+        stock_voice: str | None = None,
     ) -> Optional[np.ndarray]:
         """Synthesize text into raw float32 audio samples at 24kHz.
 
@@ -153,10 +154,10 @@ class NeuralTTSEngine:
         ``"hi"``). When ``None`` the engine default (``self.lang``, English) is
         used, so the approved English path is unchanged.
         """
-        if not self._ensure_loaded():
+        if not (self._ensure_loaded(stock_voice=True) if stock_voice else self._ensure_loaded()):
             return None
 
-        target_voice = voice_vector if voice_vector is not None else self._voice_vector
+        target_voice = stock_voice if stock_voice else (voice_vector if voice_vector is not None else self._voice_vector)
         target_speed = speed if speed is not None else self.speed
         target_lang = lang or self.lang
 
@@ -194,6 +195,7 @@ class NeuralTTSEngine:
         *,
         generation: int | None = None,
         cancelled: threading.Event | None = None,
+        on_audio_start=None,
     ) -> bool:
         """Play a prepared waveform, unless this response has been cancelled."""
         if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
@@ -223,6 +225,8 @@ class NeuralTTSEngine:
                 sd.stop()
                 sd.play(samples, samplerate=self.sample_rate)
                 stream = sd.get_stream()
+            if stream is not None and stream.active and on_audio_start is not None:
+                on_audio_start()
             while stream is not None and stream.active:
                 sd.sleep(20)
             with self._playback_lock:

@@ -6,6 +6,7 @@ import threading
 import time
 import warnings
 from collections import deque
+from contextlib import ExitStack, closing, contextmanager
 from typing import Optional
 
 warnings.filterwarnings("ignore")
@@ -612,7 +613,7 @@ def handle_compound(user_input: str) -> str | None:
 _logger = get_logger("Session")
 
 
-def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False, dry_run=False, conversation_test=False):
+def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False, dry_run=False, conversation_test=False, continuous=False):
     """Run an interactive session using the optional configured wake detector.
 
     When ``dry_run`` is true, persistent memory and external network access are
@@ -659,8 +660,10 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
     start_connectivity_monitor()
     try:
-        _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
-                     dry_run, conversation_test)
+        with ExitStack() as cleanup:
+            _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
+                         dry_run, conversation_test,
+                         cleanup=cleanup if continuous and runtime_mode.is_online_mode() else None)
     finally:
         stop_connectivity_monitor()
         if memory_worker is not None:
@@ -669,11 +672,13 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False,
-                 conversation_test=False):
+                 conversation_test=False, *, cleanup=None):
     from friday.language_config import is_multilingual_enabled
     from friday.macos.desktop_context import DesktopSession
 
     desktop_session = DesktopSession()
+    if cleanup is not None:
+        cleanup.callback(desktop_session.close)
     pending_action = None
     capture_code_private_until = 0.0
     input_source = "text"
@@ -756,6 +761,43 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     local_capture_stt = None
     local_capture_available = None
     tts_engine = None
+    duplex = None
+    interrupted_response = False
+
+    def audio_event(name: str) -> None:
+        collector.mark_stage(name)
+        if diagnostics_enabled:
+            print(f"[Audio] {name}", flush=True)
+
+    @contextmanager
+    def monitor_speech(coordinator):
+        if duplex is None or not getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
+            yield False
+            return
+        coordinator.tts.on_audio_start = collector.mark_first_audio
+        coordinator.tts.on_playback_reference = duplex.playback_started
+        coordinator.tts.on_playback_finished = duplex.playback_finished
+        try:
+            with duplex.speaking(coordinator):
+                yield True
+        finally:
+            coordinator.tts.on_audio_start = None
+            coordinator.tts.on_playback_reference = None
+            coordinator.tts.on_playback_finished = None
+
+    def monitored_chunks(coordinator, source, *, synchronized=False):
+        nonlocal interrupted_response
+        with monitor_speech(coordinator) as monitored:
+            if monitored:
+                with closing(coordinator.stream_and_speak_synchronized(source, interruptible=True)) as chunks:
+                    yield from chunks
+            elif synchronized:
+                yield from coordinator.stream_and_speak_synchronized(source)
+            else:
+                yield from coordinator.stream_and_speak(source)
+        if monitored and coordinator.cancelled:
+            interrupted_response = True
+            audio_event("Queue cleared")
     # H.5: show the honest "natural Hinglish speech unavailable" note at most
     # once per session (the full Hinglish text reply is always shown).
     hinglish_note_shown = {"shown": False}
@@ -775,6 +817,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             from friday.audio.tts import TTSEngine
 
             tts_engine = TTSEngine()
+            if cleanup is not None and diagnostics_enabled:
+                backend = {"neural": "Kokoro-82M ONNX", "sarvam": "Sarvam", "libra": "Libra", "native": "native"}
+                voice = tts_engine.voice if tts_engine.voice in {"bf_lily", "hinata", "sarvam-simran", "libra-nina", "Samantha", "Lekha"} else "custom"
+                print(f"[Audio] TTS backend {backend.get(tts_engine.engine_type, 'unknown')}, voice {voice}", flush=True)
         return tts_engine
 
     def initialize_microphone() -> bool:
@@ -812,6 +858,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         mic_active = initialize_microphone()
 
     def speech_available() -> bool:
+        if cleanup is not None and (not runtime_mode.is_online_mode() or not cloud_link_available()):
+            return False
         if cloud_voice_output:
             return (
                 turn_allows_cloud and cloud_link_available()
@@ -861,7 +909,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
                         coordinator = StreamingTTSCoordinator(tts_engine=speech_engine())
-                        for _ in coordinator.stream_and_speak(iter((public_speech,))):
+                        for _ in monitored_chunks(coordinator, iter((public_speech,))):
                             pass
                     except Exception as exc:
                         _logger.error("Workflow speech failed (%s)", type(exc).__name__)
@@ -884,13 +932,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
                         coordinator = StreamingTTSCoordinator(tts_engine=engine)
-                        for _ in coordinator.stream_and_speak(iter((clean_text,))):
+                        for _ in monitored_chunks(coordinator, iter((clean_text,))):
                             pass
                         if coordinator.output_failed:
-                            print(describe_tts_failure_note("streaming TTS output", coordinator.output_error))
+                            print(describe_tts_failure_note("streaming TTS output", None if duplex is not None else coordinator.output_error))
                     finally:
                         lifecycle.transition(AudioState.LISTENING)
-                    if user_input and retain_response:
+                    if user_input and retain_response and not interrupted_response:
                         record_turn(clean_text)
                     return
                 decision = None
@@ -942,7 +990,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     lifecycle.transition(AudioState.SPEAKING)
                     coordinator = StreamingTTSCoordinator(tts_engine=engine)
                     try:
-                        for chunk in coordinator.stream_and_speak_synchronized(iter((clean_text,))):
+                        for chunk in monitored_chunks(coordinator, iter((clean_text,)), synchronized=True):
                             if not collector._first_audio_time:
                                 collector.mark_first_audio()
                             print(chunk, end="", flush=True)
@@ -953,7 +1001,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if coordinator.output_failed:
                         print(
                             describe_tts_failure_note(
-                                "streaming TTS output", coordinator.output_error
+                                "streaming TTS output", None if duplex is not None else coordinator.output_error
                             ),
                             flush=True,
                         )
@@ -971,7 +1019,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 except Exception as exc:
                     _logger.error("Neural TTS failed: %s", describe_audio_error(exc))
         finally:
-            if not local_only and retain_response:
+            if not local_only and retain_response and not interrupted_response:
                 record_turn(clean_text)
 
     def get_input(_attempt: int = 0) -> str:
@@ -981,7 +1029,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source, local_capture_stt, local_capture_available
+        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source, local_capture_stt, local_capture_available, duplex
         input_source = "text"
         collector.mark_turn_start()
         stt_result_dict = None
@@ -989,12 +1037,16 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         capture_review = pending_action if (pending_action or {}).get("type") == "screen_capture" else None
         local_confirmation = capture_review is not None
         if (pending_action or {}).get("type") == "public_lookup":
+            if duplex is not None:
+                duplex.discard_handoff()
             approval = pending_action["plan"].confirmation
             return input(f"Type {approval} to send this query, or cancel: ").strip()
         if local_confirmation:
             input_source = "local_capture_code"
 
         def keyboard_confirmation() -> str:
+            if duplex is not None:
+                duplex.discard_handoff()
             lifecycle.transition(AudioState.LISTENING)
             return input("Type yes followed by the on-screen code, or cancel: ").strip()
 
@@ -1020,6 +1072,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             if not local_capture_available:
                 if local_confirmation:
                     return keyboard_confirmation()
+                if duplex is not None:
+                    duplex.discard_handoff()
                 print("[You can type a request while the screenshot code is still visible.]", flush=True)
                 remaining = max(0.0, capture_code_private_until - time.monotonic())
                 if select.select([sys.stdin], [], [], remaining)[0]:
@@ -1032,7 +1086,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         use_cloud_stt = cloud_voice_input and not local_audio
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
-        audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=50)
+        audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=900 if cleanup is not None else 50)
         overflowed = threading.Event()
         speech_buffer = bytearray()
         wake_buffer = bytearray()
@@ -1062,6 +1116,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             while True:
                 if use_cloud_stt and not turn_stt.is_available():
                     if not waiting_for_stt:
+                        if duplex is not None:
+                            duplex.discard_handoff()
                         print("\n[Cloud transcription unavailable. Type your request to continue.]",
                               flush=True)
                         waiting_for_stt = True
@@ -1075,8 +1131,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print("\n[Cloud transcription available. Listening.]", flush=True)
                     waiting_for_stt = False
                 if capture_review is not None and time.monotonic() >= capture_review["expires"]:
+                    if duplex is not None:
+                        duplex.discard_handoff()
                     return "[screenshot review expired]"
                 if local_replay_guard and not local_confirmation and time.monotonic() >= capture_code_private_until:
+                    if duplex is not None:
+                        duplex.discard_handoff()
                     return get_input(_attempt)
                 stage = "capture"
                 mic_detector.reset()
@@ -1086,7 +1146,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     audio_frames.get_nowait()
                 overflowed.clear()
                 lifecycle.transition(AudioState.LISTENING)
-                with lifecycle.capture(mic, audio_callback):
+                if cleanup is not None and duplex is None:
+                    from friday.audio.duplex import DuplexMicrophone
+
+                    microphone = DuplexMicrophone(lifecycle, mic, audio_event)
+                    microphone.start()
+                    cleanup.callback(microphone.close)
+                    duplex = microphone
+                stream = duplex.listen(audio_frames, overflowed) if duplex is not None else lifecycle.capture(mic, audio_callback)
+                with stream as interrupted_capture:
                     while True:
                         if capture_review is not None and time.monotonic() >= capture_review["expires"]:
                             return "[screenshot review expired]"
@@ -1157,7 +1225,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     return get_input(_attempt)
                 if use_cloud_stt and not turn_stt.is_available():
                     continue
-                # Stream is closed here (before transcription and while speaking).
+                if duplex is not None and interrupted_capture and speech_buffer:
+                    audio_event("Next utterance captured")
                 collector.mark_stage("Speech capture ended")
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 stage = "transcribe"
@@ -1337,6 +1406,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     user_input = ""
     while True:
+        interrupted_response = False
         try:
             user_input = get_input()
         except (EOFError, KeyboardInterrupt):
@@ -1391,6 +1461,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             voice_active = fx.voice_active
         if fx.mic_active is not None:
             mic_active = fx.mic_active
+            if not mic_active and duplex is not None:
+                duplex.close()
+                duplex = None
         if fx.set_mode is not None:
             set_mode(fx.set_mode)
         if fx.clear_history:
@@ -1510,7 +1583,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         print(describe_tts_failure_note("multilingual TTS playback", detail))
             elif speak_turn:
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
-                if getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
+                if duplex is not None and getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
+                    lifecycle.transition(AudioState.SPEAKING)
+                    chunks_iter = monitored_chunks(coordinator, stream_gen, synchronized=True)
+                    gaps = []
+                elif getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
                     if sarvam_stream:
                         coordinator.tts.on_audio_start = collector.mark_first_audio
@@ -1534,13 +1611,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     streaming_metrics = coordinator.streaming_metrics
                     if gaps:
                         streaming_metrics["Max estimated feed gap (ms)"] = max(gaps)
-                    if collector.get_latencies()[1] is not None:
+                    if not interrupted_response and collector.get_latencies()[1] is not None:
                         collector.mark_stage("Playback completed")
                     coordinator.tts.on_audio_gap = None
                 lifecycle.transition(AudioState.LISTENING)
                 collector.mark_stage("Microphone ready")
                 if coordinator.output_failed:
-                    detail = coordinator.output_error
+                    detail = None if duplex is not None else coordinator.output_error
                     print(
                         "\n" + describe_tts_failure_note(
                             "streaming TTS output", detail
@@ -1563,6 +1640,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except Exception:
             response = PROVIDER_UNAVAILABLE
             display_response(response)
+
+        if interrupted_response:
+            print("[Response interrupted]", flush=True)
+            continue
 
         if not response:
             response = PROVIDER_UNAVAILABLE
@@ -1595,7 +1676,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             )
             print(collector.format_snapshot(snapshot), flush=True)
 
-    desktop_session.close()
+    if cleanup is None:
+        desktop_session.close()
 
 
 if __name__ == "__main__":

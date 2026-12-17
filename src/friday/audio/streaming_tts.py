@@ -59,11 +59,13 @@ class StreamingTTSCoordinator:
             first_min_chars=12 if simran else None,
         )
         self._cancelled = threading.Event()
+        self._enqueue_lock = threading.Lock()
         self._input_done = threading.Event()
         self._synthesis_done = threading.Event()
         self._output_failed = threading.Event()
         self._output_error: Optional[str] = None
         self._active = threading.Lock()
+        self._single_use = False
         self._queue: queue.Queue[tuple[str, int | None]] = queue.Queue(maxsize=max(1, max_queue_size if max_queue_size is not None else (64 if simran else 10)))
         self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
         self._worker_thread: threading.Thread | None = None
@@ -94,9 +96,16 @@ class StreamingTTSCoordinator:
         """Precise reason recorded for the first output failure, if any."""
         return self._output_error
 
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled.is_set()
+
     def cancel(self) -> None:
         """Discard pending speech and ask the backend to stop current playback."""
-        self._cancelled.set()
+        with self._enqueue_lock:
+            if self.cancelled:
+                return
+            self._cancelled.set()
         self.playback.stop()
 
     def _record_output_failure(self, reason: str) -> None:
@@ -106,16 +115,21 @@ class StreamingTTSCoordinator:
         self._output_failed.set()
 
     def _enqueue(self, target: queue.Queue, item) -> None:
-        while not self._cancelled.is_set():
-            try:
-                target.put(item, timeout=0.05)
-                if target is self._queue:
-                    self._speech_queue_peak = max(self._speech_queue_peak, target.qsize())
-                elif target is self._audio_queue:
-                    self._audio_queue_peak = max(self._audio_queue_peak, target.qsize())
-                return
-            except queue.Full:
-                continue
+        while True:
+            with self._enqueue_lock:
+                if self.cancelled:
+                    return
+                try:
+                    target.put_nowait(item)
+                except queue.Full:
+                    pass
+                else:
+                    if target is self._queue:
+                        self._speech_queue_peak = max(self._speech_queue_peak, target.qsize())
+                    elif target is self._audio_queue:
+                        self._audio_queue_peak = max(self._audio_queue_peak, target.qsize())
+                    return
+            self._cancelled.wait(0.01)
 
     @staticmethod
     def _finish(target: queue.Queue, done: threading.Event) -> None:
@@ -263,6 +277,8 @@ class StreamingTTSCoordinator:
         self,
         token_stream: Iterable[str],
         explicit_style: str | None = None,
+        *,
+        interruptible: bool = False,
     ) -> Generator[str, None, None]:
         """Yield raw text *gated on audible playback* so text and speech advance together.
 
@@ -278,7 +294,11 @@ class StreamingTTSCoordinator:
         source = iter(token_stream)
         if not self._active.acquire(blocking=False):
             raise RuntimeError("A speech response is already active.")
+        if self._single_use:
+            self._active.release()
+            raise RuntimeError("An interruptible coordinator owns a single response.")
         self._cancelled.clear()
+        self._single_use = interruptible
         self._input_done.clear()
         self._synthesis_done.clear()
         self._output_failed.clear()
@@ -298,8 +318,9 @@ class StreamingTTSCoordinator:
         def producer() -> None:
             nonlocal rate, style_probe
             try:
-                for chunk in source:
-                    if self._cancelled.is_set():
+                while not self.cancelled:
+                    chunk = next(source, None)
+                    if chunk is None or self.cancelled:
                         break
                     raw_parts.append(chunk)
                     if self.profile.primary_voice != "hinata" and len(style_probe) < 20:
@@ -317,7 +338,12 @@ class StreamingTTSCoordinator:
             except BaseException as exc:
                 producer_errors.append(exc)
             finally:
-                self._finish(segment_queue, self._input_done)
+                try:
+                    close = getattr(source, "close", None)
+                    if interruptible and close is not None:
+                        close()
+                finally:
+                    self._finish(segment_queue, self._input_done)
 
         def synthesizer() -> None:
             try:
@@ -335,6 +361,7 @@ class StreamingTTSCoordinator:
         for worker in workers:
             worker.start()
         emitted = 0
+        playback = None
         try:
             for samples, raw_len in self._items(audio_queue, self._synthesis_done):
                 if self._cancelled.is_set():
@@ -354,15 +381,21 @@ class StreamingTTSCoordinator:
                 remaining = self._raw_text(raw_parts)[emitted:]
                 if remaining:
                     yield remaining
-            if producer_errors:
+            if producer_errors and not self._cancelled.is_set():
                 raise producer_errors[0]
             finished = True
         finally:
             self._input_done.set()
             try:
-                if not finished or any(worker.is_alive() for worker in workers):
+                if (not finished or any(worker.is_alive() for worker in workers)) and not self.cancelled:
                     self.cancel()
+                if playback is not None:
+                    playback.join()
                 for worker in workers:
+                    # A provider blocked in I/O or ONNX may return only later.
+                    # Its single-use coordinator keeps its cancellation and queues.
+                    if interruptible and self.cancelled:
+                        continue
                     while worker.is_alive():
                         worker.join(timeout=0.05)
                 for pending in (segment_queue, audio_queue):
@@ -372,7 +405,7 @@ class StreamingTTSCoordinator:
                         except queue.Empty:
                             break
                         pending.task_done()
-                if not finished or self._cancelled.is_set():
+                if not interruptible and (not finished or self._cancelled.is_set()):
                     close = getattr(source, "close", None)
                     if close is not None:
                         close()
@@ -397,6 +430,9 @@ class StreamingTTSCoordinator:
         source = iter(token_stream)
         if not self._active.acquire(blocking=False):
             raise RuntimeError("A speech response is already active.")
+        if self._single_use:
+            self._active.release()
+            raise RuntimeError("An interruptible coordinator owns a single response.")
         self._cancelled.clear()
         self._input_done.clear()
         self._synthesis_done.clear()
