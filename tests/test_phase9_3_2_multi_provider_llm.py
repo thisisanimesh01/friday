@@ -60,6 +60,7 @@ def test_multi_provider_client_bounded_fallback(monkeypatch) -> None:
     monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: False)
     monkeypatch.setenv("GEMINI_API", "dummy_gemini_val")
     monkeypatch.setenv("DEEPSEEK_API", "dummy_deepseek_val")
+    monkeypatch.setenv("DEEPSEEK_PAID_AUTHORIZED", "1")
     failing_gemini = SimpleNamespace(
         generate=lambda req: SimpleNamespace(ok=False, error="rate_limited", provider="gemini", model="", text="")
     )

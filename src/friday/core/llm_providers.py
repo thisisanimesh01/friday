@@ -10,6 +10,7 @@ from typing import Any
 import requests
 
 from friday.core.provider_inventory import classify_env_value, select_llm_providers
+from friday.core.provider_selector import ProviderSelector
 from friday.runtime_mode import is_offline_mode
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -143,11 +144,12 @@ class DeepSeekAdapter:
 class MultiProviderLLMClient:
     """Bounded multi-provider LLM client with safe fallback."""
 
-    def __init__(self, adapters: dict[str, Any] | None = None) -> None:
+    def __init__(self, adapters: dict[str, Any] | None = None, selector: ProviderSelector | None = None) -> None:
         self._adapters = adapters or {
             "gemini": GeminiAdapter(),
             "deepseek": DeepSeekAdapter(),
         }
+        self._selector = selector or ProviderSelector()
 
     def generate(self, req: LLMRequest, preferred_provider: str | None = None) -> LLMResponse:
         if is_offline_mode():
@@ -155,7 +157,7 @@ class MultiProviderLLMClient:
         elif preferred_provider:
             order = [preferred_provider]
         else:
-            order = select_llm_providers()
+            order = self._selector.rank(req.prompt) or select_llm_providers()
 
         last_err = "no_provider_available"
         for name in order:
@@ -164,6 +166,8 @@ class MultiProviderLLMClient:
                 continue
             res = adapter.generate(req)
             if res.ok:
+                self._selector.health.record_success(name, 100.0)
                 return res
+            self._selector.health.record_failure(name)
             last_err = res.error or last_err
         return LLMResponse(order[0] if order else "none", req.model or "", "", ok=False, error=last_err)
