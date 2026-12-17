@@ -77,3 +77,21 @@ def test_multi_provider_client_bounded_fallback(monkeypatch) -> None:
     assert res.ok is True
     assert res.provider == "deepseek"
     assert res.text == "Fallback response, Boss."
+
+
+def test_llm_router_production_wiring_uses_multi_provider_client(monkeypatch) -> None:
+    from friday import llm_router
+
+    monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: False)
+    monkeypatch.setenv("GEMINI_API", "dummy_gemini_val")
+    monkeypatch.setattr(
+        "requests.post",
+        lambda *a, **kw: SimpleNamespace(
+            status_code=200,
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": "Production Gemini reply, Boss."}]}}]},
+        ),
+    )
+    ok, text, provider = llm_router.generate_with_provider("Hello", preferred_provider="gemini")
+    assert ok is True
+    assert provider == "gemini"
+    assert text == "Production Gemini reply, Boss."
