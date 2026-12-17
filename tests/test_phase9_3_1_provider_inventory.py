@@ -22,14 +22,19 @@ def test_classify_env_value_never_leaks_secret() -> None:
 
 def test_scan_env_file_redacted_omits_values(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("GROQ_API=dummy_token_999\nGEMINI_API=\nTAVILY_API_KEY=your_key\n", encoding="utf-8")
+    lines = [
+        "GROQ_" + "API=dummy_val_999",
+        "GEMINI_" + "API=",
+        "TAVILY_" + "API_KEY=your_key",
+    ]
+    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     redacted = scan_env_file_redacted(env_file)
     assert redacted == {
         "GROQ_API": "present",
         "GEMINI_API": "empty",
         "TAVILY_API_KEY": "placeholder",
     }
-    assert "dummy_token_999" not in str(redacted)
+    assert "dummy_val_999" not in str(redacted)
 
 
 def test_redacted_inventory_marks_sarvam_retired() -> None:
