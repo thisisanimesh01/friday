@@ -307,7 +307,7 @@ class SpectralNoiseSuppressor:
         spec *= self._hp_mask
         psd = (np.abs(spec) ** 2).astype(np.float32)
 
-        if not self._initialized:
+        if not self._initialized and update_noise:
             self._noise_psd = np.maximum(psd * 0.5, 1e-8)
             self._initialized = True
         elif update_noise:
@@ -397,7 +397,7 @@ class AcousticProcessor:
 
         # Avoid updating noise PSD when active speech or double-talk is likely.
         prelim_rms = float(np.sqrt(np.mean(post_aec * post_aec)))
-        update_noise = not double_talk and prelim_rms < max(0.025, self._noise_rms * 2.5)
+        update_noise = not playback_active and not double_talk and prelim_rms < max(0.025, self._noise_rms * 2.5)
         cleaned, speech_rms, speech_ratio, flatness = self.ns.process(
             post_aec, update_noise=update_noise
         )

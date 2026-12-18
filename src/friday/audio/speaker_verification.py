@@ -443,11 +443,11 @@ class SpeakerVerifier:
             )
         if not self.is_enrolled or self._cached_vec is None:
             return SpeakerVerificationResult(
-                accepted=True,
+                accepted=False,
                 score=None,
                 threshold=thresh,
                 backend=self.backend.name,
-                reason="no_voiceprint_enrolled_fallback",
+                reason="no_voiceprint_enrolled",
                 owner_mode_active=False,
             )
         if self._cached_record is not None and self._cached_record.backend != self.backend.name:

@@ -2,6 +2,8 @@
 
 from collections import deque
 from contextlib import contextmanager
+from enum import Enum
+from math import isfinite
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -12,15 +14,37 @@ from friday.audio.acoustic import AcousticProcessor
 from friday.audio.turn_interruption import TurnDetector
 
 
+class VoiceState(str, Enum):
+    LISTENING = "LISTENING"
+    CAPTURING = "CAPTURING"
+    TRANSCRIBING = "TRANSCRIBING"
+    THINKING = "THINKING"
+    SPEAKING = "SPEAKING"
+    INTERRUPTION_CANDIDATE = "INTERRUPTION_CANDIDATE"
+    INTERRUPTED = "INTERRUPTED"
+    RECOVERING = "RECOVERING"
+    STOPPED = "STOPPED"
+
+
 class DuplexMicrophone:
     """Route one input stream to capture or a turn-scoped playback monitor."""
 
-    def __init__(self, lifecycle, mic, emit, *, speaker_verifier=None):
+    def __init__(self, lifecycle, mic, emit, *, speaker_verifier=None, confirm=None):
         self._lifecycle = lifecycle
         self._mic = mic
         self._emit = emit
         self._speaker_verifier = speaker_verifier
-        self._frames = Queue(maxsize=100)
+        self._confirm = confirm
+        self._cancel_complete = Event()
+        self._cancel_complete.set()
+        self._last_adc = None
+        self._last_frame = 0.0
+        self._handoff_start = 0.0
+        self.turn = self.playback = 0
+        self.state = VoiceState.STOPPED
+        self.stale = self.echoes = self.candidates = self.confirmed = self.rejected = 0
+        self.age = 0.0
+        self._frames = Queue(maxsize=12)  # 240 ms of 20 ms capture blocks
         self._dropped = Event()
         self._lock = Lock()
         self._closed = Event()
@@ -32,7 +56,7 @@ class DuplexMicrophone:
         self._playback_start = 0.0
         self._hold_until = 0.0
         self._listen_epoch = 0.0
-        self._candidate = deque(maxlen=10)
+        self._candidate = deque(maxlen=40)  # up to 800 ms of near-end onset
         self._pending = deque(maxlen=800)  # 16 seconds at 20 ms per frame.
         self._pending_lost = False
         self._handoff = False
@@ -42,8 +66,21 @@ class DuplexMicrophone:
     def _callback(self, indata, frames, time_info, status):
         if getattr(status, "input_overflow", False):
             self._dropped.set()
+        if self._closed.is_set():
+            return
+        now = monotonic()
+        # Convert PortAudio stream time by delta. Never mix absolute clock epochs.
+        adc = getattr(time_info, "inputBufferAdcTime", None)
+        current = getattr(time_info, "currentTime", None)
+        if adc is not None and current is not None and (adc or current):
+            if (not isfinite(adc) or not isfinite(current) or adc > current
+                    or (self._last_adc is not None and adc <= self._last_adc)):
+                self.stale += 1
+                return
+            self._last_adc = adc
+            now -= current - adc
         try:
-            self._frames.put_nowait((monotonic(), indata.tobytes()))
+            self._frames.put_nowait((now, indata.tobytes()))
         except Full:
             self._dropped.set()
 
@@ -51,11 +88,23 @@ class DuplexMicrophone:
         if self._capture is not None:
             return
         capture = self._lifecycle.capture(self._mic, self._callback)
-        capture.__enter__()
+        self._stream = capture.__enter__()
         self._capture = capture
         self._worker = Thread(target=self._monitor, name="FridayDuplexMic")
         self._worker.start()
         self._emit("Microphone stream opened")
+
+    def check_stream(self):
+        if getattr(self._stream, "active", True) is False or not self._worker.is_alive():
+            self.transition(VoiceState.RECOVERING)
+            raise OSError("Microphone stopped")
+
+    def transition(self, state):
+        self.state = VoiceState(state)
+        self._emit(f"state={self.state.value} turn={self.turn} playback={self.playback} "
+                   f"age_ms={self.age * 1000:.1f} depth={self._frames.qsize()} stale={self.stale} "
+                   f"echo={self.echoes} candidates={self.candidates} confirmed={self.confirmed} "
+                   f"rejected={self.rejected}")
 
     def close(self):
         if self._capture is None:
@@ -67,7 +116,11 @@ class DuplexMicrophone:
             if self._worker is not None:
                 self._worker.join()
             self._capture = None
-            self._pending.clear()
+            self.discard_handoff()
+            self._candidate.clear()
+            while not self._frames.empty():
+                self._frames.get_nowait()
+            self.transition(VoiceState.STOPPED)
 
     def discard_handoff(self):
         with self._lock:
@@ -79,12 +132,21 @@ class DuplexMicrophone:
     def listen(self, frames, overflow):
         """Hand off the complete interruption prefix before delivering live frames."""
         with self._lock:
+            self.turn += 1
+            self.transition(VoiceState.LISTENING)
+            if self._handoff and (monotonic() - self._last_frame > 0.25 or monotonic() - self._handoff_start > 1.0):
+                self._pending_lost = True
             interrupted = self._handoff and not self._pending_lost
             if self._pending_lost:
                 overflow.set()
             elif self._handoff:
                 for chunk in self._pending:
-                    frames.put_nowait(chunk)
+                    try:
+                        frames.put_nowait(chunk)
+                    except Full:
+                        overflow.set()
+                        interrupted = False
+                        break
             else:
                 # Drain stale queued frames so pre-turn audio cannot trigger repeated greetings.
                 while True:
@@ -119,26 +181,22 @@ class DuplexMicrophone:
                 self._playing = False
                 self._candidate.clear()
                 self._detector = TurnDetector(echo_margin=0.0)
-            self._cancel_complete.wait() if hasattr(self, "_cancel_complete") else None
-
-    @property
-    def _cancel_complete(self) -> Event:
-        if not hasattr(self, "__cancel_complete"):
-            self.__cancel_complete = Event()
-            self.__cancel_complete.set()
-        return self.__cancel_complete
+            self._cancel_complete.wait()
 
     def playback_started(self, samples, sample_rate):
+        started = monotonic()
         waveform = np.asarray(samples).reshape(-1)
         if np.issubdtype(waveform.dtype, np.integer):
             waveform = waveform.astype(np.float32) / 32768.0
         else:
             waveform = waveform.astype(np.float32)
         with self._lock:
-            if self._coordinator is not None and not self._handoff:
+            if self._coordinator is not None and not self._handoff and not self._coordinator.cancelled:
+                self.playback += 1
                 self._playing = True
+                self.transition(VoiceState.SPEAKING)
                 self._hold_until = 0.0
-                self._playback_start = monotonic()
+                self._playback_start = started
                 self._acoustic.set_playback_reference(waveform, sample_rate, self._playback_start)
                 self._candidate.clear()
                 self._detector = TurnDetector(echo_margin=0.0)
@@ -164,6 +222,14 @@ class DuplexMicrophone:
                 continue
             cancellation = None
             with self._lock:
+                self.age = monotonic() - timestamp
+                if self.age > 0.25 or timestamp <= self._last_frame:
+                    self.stale += 1
+                    self._candidate.clear()
+                    continue
+                if timestamp - self._last_frame > 0.25:
+                    self._candidate.clear()
+                self._last_frame = timestamp
                 dropped = self._dropped.is_set()
                 if dropped:
                     self._dropped.clear()
@@ -188,7 +254,9 @@ class DuplexMicrophone:
             if cancellation is not None:
                 try:
                     self._emit("Interruption detected")
+                    started = monotonic()
                     cancellation.cancel()
+                    self._emit(f"Cancellation latency {(monotonic() - started) * 1000:.1f} ms")
                     self._emit("Playback cancelled")
                 except Exception:
                     self._emit("Playback cancellation failed")
@@ -196,9 +264,18 @@ class DuplexMicrophone:
                     self._cancel_complete.set()
 
     def _detect_interruption(self, timestamp, chunk):
+        if not self._playing or timestamp < self._playback_start or self._handoff:
+            self.stale += 1
+            return None
+        self._last_frame = timestamp
         # Process through AEC + Noise Suppression + Speech-Band VAD.
         res = self._acoustic.process_frame(timestamp, chunk, playback_active=True)
-        energy = res.speech_rms if res.is_speech else 0.0
+        echo = res.is_echo and not res.double_talk
+        self.echoes += int(echo)
+        # Shared harmonics can correlate even with a completely different voice.
+        # A strong voiced residual may request manual confirmation, but cannot
+        # independently authorize a cancellation.
+        energy = res.speech_rms if res.is_speech and (not echo or self._confirm is not None) else 0.0
         out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
         self._candidate.append((out_chunk, energy))
         min_frames = 8 if (self._speaker_verifier is not None and self._speaker_verifier.enabled and self._speaker_verifier.is_enrolled) else 6
@@ -214,17 +291,37 @@ class DuplexMicrophone:
         if event != "speech_start":
             return None
 
+        self.candidates += 1
+        self.transition(VoiceState.INTERRUPTION_CANDIDATE)
+        # The software reference is submitted PCM, not a native render tap.
+        # In degraded mode require independent intent, even for loud speech.
+        if self._confirm is not None and not self._confirm():
+            self.rejected += 1
+            self._detector = TurnDetector(echo_margin=0.0)
+            self.transition(VoiceState.SPEAKING)
+            return None
+
         # Optional owner-only speaker verification BEFORE playback cancellation.
-        if self._speaker_verifier is not None and self._speaker_verifier.enabled and self._speaker_verifier.is_enrolled:
+        if self._speaker_verifier is not None and self._speaker_verifier.enabled:
             candidate_audio = b"".join(frame for frame, _ in recent)
             v_res = self._speaker_verifier.verify(candidate_audio, sample_rate=16000)
             if not v_res.accepted:
+                self.rejected += 1
+                self.transition(VoiceState.SPEAKING)
                 self._emit("Speaker rejected before cancellation")
                 self._candidate.clear()
                 self._detector = TurnDetector(echo_margin=0.0)
                 return None
 
-        self._pending.extend(frame for frame, _ in recent)
+        self.confirmed += 1
+        self.transition(VoiceState.INTERRUPTED)
+        self._handoff_start = monotonic()
+        # Retain contiguous voiced onset before the confirmation window.
+        prefix = list(self._candidate)[:-min_frames]
+        first = len(prefix)
+        while first and prefix[first - 1][1] > 0:
+            first -= 1
+        self._pending.extend(frame for frame, _ in prefix[first:] + recent)
         self._handoff = True
         self._playing = False
         self._cancel_complete.clear()

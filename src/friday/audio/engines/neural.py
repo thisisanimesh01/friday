@@ -141,6 +141,10 @@ class NeuralTTSEngine:
 
         return True
 
+    def prewarm_lily(self):
+        """Load the stock model once, without personal vectors or output."""
+        return self._ensure_loaded(stock_voice=True)
+
     def synthesize(
         self,
         text: str,

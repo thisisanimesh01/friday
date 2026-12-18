@@ -363,6 +363,9 @@ class TTSEngine:
     def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
         """Play a prepared segment without changing the selected voice."""
         engine = self.sarvam_engine if self.engine_type == "sarvam" else self.neural_engine
+        submit = getattr(self, "on_audio_submit", None)
+        if submit is not None:
+            submit()
         reference = getattr(self, "on_playback_reference", None)
         finished = getattr(self, "on_playback_finished", None)
 

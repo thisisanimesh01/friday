@@ -84,7 +84,7 @@ class StreamingTTSCoordinator:
         }
 
     def _stage(self, name: str) -> None:
-        if self._on_stage is not None:
+        if self._on_stage is not None and not self.cancelled:
             self._on_stage(name)
 
     @property
@@ -240,6 +240,7 @@ class StreamingTTSCoordinator:
         if not any(character.isalnum() for character in segment):
             return None
         try:
+            self._stage("Synthesis started")
             samples = self.tts.synthesize_segment(segment)
         except Exception as exc:
             self._record_output_failure("synthesis exception: " + type(exc).__name__)
@@ -348,6 +349,7 @@ class StreamingTTSCoordinator:
         def synthesizer() -> None:
             try:
                 for segment, raw_len, _ in self._items(segment_queue, self._input_done):
+                    self._stage("First speech segment available")
                     samples = self._synthesize_segment(segment)
                     if samples is not None:
                         self._enqueue(audio_queue, (samples, raw_len))

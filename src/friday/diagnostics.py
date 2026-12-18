@@ -105,6 +105,14 @@ class DiagnosticsCollector:
         self._first_audio_time = None
         self._stage_times.clear()
 
+    def mark_speech_end(self, trailing_silence: float) -> None:
+        """Use measured VAD silence to estimate speech end, excluding idle time."""
+        self.mark_turn_start()
+        self._turn_start_time -= trailing_silence
+        if self.enabled:
+            self._stage_times["Estimated speech end"] = 0.0
+            self.mark_stage("Endpoint detected")
+
     def mark_stage(self, stage: str) -> None:
         if self.enabled and self._turn_start_time is not None:
             self._stage_times.setdefault(stage, (time.perf_counter() - self._turn_start_time) * 1000)
@@ -217,14 +225,14 @@ class DiagnosticsCollector:
         stt_provider = os.getenv("STT_PROVIDER", "local")
         if stt_provider.lower() == "groq":
             stt_model = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
-            stt_language = os.getenv("GROQ_STT_LANGUAGE", default_lang)
+            stt_language = default_lang if is_english_only_runtime() else os.getenv("GROQ_STT_LANGUAGE", default_lang)
         else:
             stt_model = "base" if is_english_only_runtime() else "small"
             stt_language = default_lang
         if stt_engine is not None:
             stt_provider = type(stt_engine).__name__
             stt_model = getattr(stt_engine, "model", None) or getattr(stt_engine, "model_name", "unknown")
-            stt_language = stt_engine.language
+            stt_language = getattr(stt_engine, "language", default_lang)
 
         # TTS (Phase 9.2/9.3.6: Sarvam retired; use active VoiceProfile)
         from friday.core.runtime_profile import get_voice_profile
@@ -233,6 +241,10 @@ class DiagnosticsCollector:
         tts_provider = _vp.engine
         tts_model = "kokoro-v1.0.onnx"
         tts_speaker = _vp.voice_id
+
+        if tts_engine is not None and getattr(tts_engine, "voice", None) == "bf_lily":
+            tts_speaker = "bf_lily"
+            tts_provider = "kokoro"
 
         # Audio lifecycle
         audio_state = AudioState.IDLE.value
@@ -255,7 +267,7 @@ class DiagnosticsCollector:
                 "text_length": stt_result.get("text_length", 0),
                 "language": stt_result.get("language"),
                 "confidence": stt_result.get("confidence"),
-                "error": stt_result.get("error"),
+                "error": "recognition failure" if stt_result.get("error") else None,
                 "needs_clarification": stt_result.get("needs_clarification", False),
                 "code_switched": stt_result.get("code_switched", False),
             }
