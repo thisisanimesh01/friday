@@ -699,10 +699,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     def cloud_link_available() -> bool:
         return runtime_mode.get_connectivity_status() not in {"blocked", "unavailable"}
-    # ``--language auto`` (the CLI default) must reach the multilingual Whisper
-    # backend: an explicit "auto" is passed through for automatic English /
-    # Hindi / Hinglish recognition. An explicit "en" still pins English-only.
-    stt_language = (language or "auto").strip() or "auto"
+    # Respect an explicit CLI/caller language override (e.g. --language auto);
+    # otherwise follow the authoritative runtime profile (default 'en').
+    from friday.core.runtime_profile import get_stt_language
+
+    stt_language = (language or get_stt_language()).strip() or get_stt_language()
     conversation_language = stt_language
     # H.2 session-aware model residency: pick the conversational model once for
     # this session (English-only -> qwen2.5:3b, multilingual -> qwen3:1.7b) and
@@ -1434,6 +1435,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         if not user_input:
             continue
+        # Measure per-turn response latency from completed user input rather than
+        # including idle time spent waiting for the user to speak or type.
+        collector.mark_turn_start()
         turn_allows_cloud = cloud_link_available()
 
         # Multiline pasted command sanitization
@@ -1689,10 +1693,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         # Collect diagnostics with actual LLM provider/model used
         if diagnostics_enabled:
-            from friday.brain import get_last_llm_model, get_last_llm_provider
+            from friday.brain import (
+                get_last_llm_fallback_reason,
+                get_last_llm_model,
+                get_last_llm_provider,
+            )
 
             actual_provider = get_last_llm_provider()
             actual_model = get_last_llm_model()
+            fallback_reason = get_last_llm_fallback_reason()
             strategy_str = outcome.model_request.strategy.name if outcome.model_request.strategy else "N/A"
             snapshot = collector.collect_snapshot(
                 lifecycle=lifecycle,
@@ -1703,6 +1712,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 llm_strategy=strategy_str,
                 actual_llm_provider=actual_provider,
                 actual_llm_model=actual_model,
+                llm_fallback_reason=fallback_reason,
                 streaming_metrics=streaming_metrics,
             )
             print(collector.format_snapshot(snapshot), flush=True)
