@@ -38,6 +38,7 @@ class DuplexMicrophone:
         self._pending = deque(maxlen=800)  # 16 seconds at 20 ms per frame.
         self._pending_lost = False
         self._detector = TurnDetector()
+        self._last_chunk = None
 
     def _callback(self, indata, frames, time_info, status):
         if getattr(status, "input_overflow", False):
@@ -85,6 +86,13 @@ class DuplexMicrophone:
             elif self._handoff:
                 for chunk in self._pending:
                     frames.put_nowait(chunk)
+            else:
+                # Drain stale queued frames so pre-turn audio cannot trigger repeated greetings.
+                while True:
+                    try:
+                        self._frames.get_nowait()
+                    except Empty:
+                        break
             self._pending.clear()
             self._pending_lost = False
             self._handoff = False
@@ -154,7 +162,7 @@ class DuplexMicrophone:
         energy = np.convolve(window * window, np.ones_like(mic), mode="valid")
         variance = np.maximum(energy - sums * sums / len(mic), 1e-9)
         similarity = np.abs(np.correlate(window, mic, mode="valid")) / np.sqrt(variance * mic_power)
-        return bool(np.any(similarity >= 0.82))
+        return bool(np.any(similarity >= 0.78))
 
     def _monitor(self):
         while not self._closed.is_set():
@@ -192,10 +200,10 @@ class DuplexMicrophone:
                     self._cancel_complete.set()
 
     def _detect_interruption(self, timestamp, chunk):
-        # Six consecutive 20 ms frames above the playback echo margin.
-        # This suppresses brief impulses and quiet echo. It is an energy gate.
+        # Six consecutive 20 ms frames above the adaptive playback echo margin.
+        # This suppresses brief impulses, distant speech, and playback echo.
         rms, _, _ = calculate_rms_and_peak(chunk)
-        if rms >= 0.07 and self._is_echo(timestamp, chunk):
+        if rms > self._detector.noise_floor * 1.5 and self._is_echo(timestamp, chunk):
             rms = 0.0
         self._candidate.append((chunk, rms))
         if len(self._candidate) != self._candidate.maxlen:

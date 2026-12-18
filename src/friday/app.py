@@ -1236,6 +1236,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     continue
                 if duplex is not None and interrupted_capture and speech_buffer:
                     audio_event("Next utterance captured")
+                if use_cloud_stt and len(speech_buffer) < 5120:
+                    continue
                 collector.mark_stage("Speech capture ended")
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 stage = "transcribe"

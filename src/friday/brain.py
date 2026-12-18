@@ -59,6 +59,7 @@ else:
 # Track the last used LLM provider/model for diagnostics
 _last_llm_provider: str | None = None
 _last_llm_model: str | None = None
+_last_llm_fallback_reason: str | None = None
 
 
 def get_last_llm_provider() -> str | None:
@@ -71,11 +72,18 @@ def get_last_llm_model() -> str | None:
     return _last_llm_model
 
 
-def _set_last_llm(provider: str | None, model: str | None) -> None:
+def get_last_llm_fallback_reason() -> str | None:
+    """Return the sanitized fallback reason for the last LLM request, if any."""
+    return _last_llm_fallback_reason
+
+
+def _set_last_llm(provider: str | None, model: str | None, fallback_reason: str | None = None) -> None:
     """Record the provider/model used for the current LLM request."""
-    global _last_llm_provider, _last_llm_model
+    global _last_llm_provider, _last_llm_model, _last_llm_fallback_reason
     _last_llm_provider = provider
     _last_llm_model = model
+    if fallback_reason is not None or provider is None:
+        _last_llm_fallback_reason = fallback_reason
 
 
 def _clean_conversational_reply(text: str) -> str:
@@ -815,6 +823,7 @@ def ask_friday_stream(
 
 
 def ask_friday(prompt, model: str | None = None, *, local_context: str = "", language=None):
+    _set_last_llm(None, None)
     prompt = sanitize_prompt(prompt)
     model = model or OLLAMA_MODEL
     # Phase 2.5: the non-streaming path uses the same guidance assembly as the
@@ -822,11 +831,35 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
     # feedback and consolidation), so both are consistent. Personality stays
     # authoritative; honourific suppression is applied identically.
     hi_turn = _is_hi_language(language)
+    system_prompt = build_personality_system_prompt()
     messages, _hon_filter = _build_turn_messages(
-        prompt, local_context, language, hi_turn, build_personality_system_prompt()
+        prompt, local_context, language, hi_turn, system_prompt
     )
     _suppress = _hon_filter is not None
-    if LLM_PROVIDER in ("ollama", "auto"):
+
+    from friday.runtime_mode import cloud_fallback_allowed, get_mode
+    use_cloud_first = get_mode() == "online" and cloud_fallback_allowed()
+
+    def _run_cloud() -> str | None:
+        if not cloud_fallback_allowed():
+            return None
+        cloud_text = "".join(_ask_cloud_stream(prompt, system_prompt, messages=messages)).strip()
+        if not cloud_text:
+            return None
+        from friday.conversation import (
+            correct_unsupported_claims,
+            fix_honorific_expressions,
+            suppress_honorifics,
+        )
+        cloud_text = fix_honorific_expressions(correct_unsupported_claims(cloud_text))
+        if _suppress:
+            cloud_text = suppress_honorifics(cloud_text)
+        from friday.conversation.truthfulness import grounded_stream
+        return "".join(grounded_stream((cloud_text,), prompt)).strip()
+
+    def _run_ollama() -> str | None:
+        if LLM_PROVIDER not in ("ollama", "auto"):
+            return None
         try:
             with post_to_local_ollama(
                 f"{OLLAMA_BASE_URL}/api/chat",
@@ -840,6 +873,7 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
             ) as response:
                 response.raise_for_status()
                 content = response.json()["message"]["content"].split("</think>")[-1].strip()
+                _set_last_llm("ollama", model)
                 from friday.conversation import (
                     correct_unsupported_claims,
                     fix_honorific_expressions,
@@ -854,6 +888,13 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
                 return "".join(grounded_stream((content,), prompt)).strip()
         except Exception as exc:
             logger.warning("Local inference failed (%s).", type(exc).__name__)
+            return None
+
+    steps = (_run_cloud, _run_ollama) if use_cloud_first else (_run_ollama, _run_cloud)
+    for step in steps:
+        result = step()
+        if result:
+            return result
     return PROVIDER_UNAVAILABLE
 
 
@@ -935,6 +976,7 @@ def _provider_chunks(provider, messages):
                 yield content
         except Exception as e:
             logger.warning("Groq stream failed (%s).", type(e).__name__)
+            _set_last_llm(None, None, f"groq:{type(e).__name__}")
             if emitted:
                 yield "\n[Response interrupted by the language model.]"
         finally:
