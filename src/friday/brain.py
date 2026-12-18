@@ -976,7 +976,8 @@ def _provider_chunks(provider, messages):
                 yield content
         except Exception as e:
             logger.warning("Groq stream failed (%s).", type(e).__name__)
-            _set_last_llm(None, None, f"groq:{type(e).__name__}")
+            if not emitted:
+                _set_last_llm(None, None, f"groq:{type(e).__name__}")
             if emitted:
                 yield "\n[Response interrupted by the language model.]"
         finally:
