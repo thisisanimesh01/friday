@@ -56,7 +56,7 @@ class StreamingTTSCoordinator:
         self._on_stage = on_stage
         self.segmenter = SpeechSegmenter(
             min_chars=min_segment_chars,
-            first_min_chars=12 if simran else None,
+            first_min_chars=12,
         )
         self._cancelled = threading.Event()
         self._enqueue_lock = threading.Lock()

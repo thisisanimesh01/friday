@@ -211,12 +211,19 @@ class DiagnosticsCollector:
             llm_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 
         # STT
+        from friday.core.runtime_profile import get_stt_language, is_english_only_runtime
+
+        default_lang = get_stt_language()
         stt_provider = os.getenv("STT_PROVIDER", "local")
-        stt_model = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
-        stt_language = os.getenv("GROQ_STT_LANGUAGE", "auto")
+        if stt_provider.lower() == "groq":
+            stt_model = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+            stt_language = os.getenv("GROQ_STT_LANGUAGE", default_lang)
+        else:
+            stt_model = "base" if is_english_only_runtime() else "small"
+            stt_language = default_lang
         if stt_engine is not None:
             stt_provider = type(stt_engine).__name__
-            stt_model = getattr(stt_engine, "model", getattr(stt_engine, "model_name", "unknown"))
+            stt_model = getattr(stt_engine, "model", None) or getattr(stt_engine, "model_name", "unknown")
             stt_language = stt_engine.language
 
         # TTS (Phase 9.2/9.3.6: Sarvam retired; use active VoiceProfile)

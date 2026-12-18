@@ -613,7 +613,7 @@ def handle_compound(user_input: str) -> str | None:
 _logger = get_logger("Session")
 
 
-def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language="auto", speak=False, dry_run=False, conversation_test=False, continuous=False):
+def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30.0, language=None, speak=False, dry_run=False, conversation_test=False, continuous=False, owner_voice: bool | None = None):
     """Run an interactive session using the optional configured wake detector.
 
     When ``dry_run`` is true, persistent memory and external network access are
@@ -663,7 +663,8 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
         with ExitStack() as cleanup:
             _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
                          dry_run, conversation_test,
-                         cleanup=cleanup if continuous and runtime_mode.is_online_mode() else None)
+                         cleanup=cleanup if continuous and runtime_mode.is_online_mode() else None,
+                         owner_voice=owner_voice)
     finally:
         stop_connectivity_monitor()
         if memory_worker is not None:
@@ -672,7 +673,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False,
-                 conversation_test=False, *, cleanup=None):
+                 conversation_test=False, *, cleanup=None, owner_voice: bool | None = None):
     from friday.language_config import is_multilingual_enabled
     from friday.macos.desktop_context import DesktopSession
 
@@ -767,6 +768,17 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     duplex = None
     interrupted_response = False
     used_memory = False
+    speaker_verifier = None
+    if voice_mode or owner_voice is not None:
+        from friday.audio.speaker_verification import SpeakerVerifier
+
+        speaker_verifier = SpeakerVerifier(enabled=owner_voice)
+        if speaker_verifier.enabled and not speaker_verifier.is_enrolled:
+            print(
+                "[Owner voice mode requested, but no voiceprint is enrolled. "
+                "Run 'friday --enroll-voice' to enroll. Falling back to standard voice input.]",
+                flush=True,
+            )
 
     def audio_event(name: str) -> None:
         collector.mark_stage(name)
@@ -856,9 +868,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     return False
                 stt_engine = stt
                 threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
+            if voice_active and not dry_run and not conversation_test:
+                threading.Thread(target=speech_engine, daemon=True, name="FridayTTSWarmup").start()
             mic_detector = SpeechEndpointDetector(
                 speech_end_silence_ms=2000 if is_multilingual_enabled() else (1000 if cleanup is not None else 1200),
-                min_speech_duration_ms=250,
+                min_speech_duration_ms=220,
                 min_silence_floor_s=1.5 if is_multilingual_enabled() else (0.75 if cleanup is not None else 0.85),
             )
             return True
@@ -1159,7 +1173,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 if cleanup is not None and duplex is None:
                     from friday.audio.duplex import DuplexMicrophone
 
-                    microphone = DuplexMicrophone(lifecycle, mic, audio_event)
+                    microphone = DuplexMicrophone(
+                        lifecycle, mic, audio_event, speaker_verifier=speaker_verifier
+                    )
                     microphone.start()
                     cleanup.callback(microphone.close)
                     duplex = microphone
@@ -1239,6 +1255,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     audio_event("Next utterance captured")
                 if use_cloud_stt and len(speech_buffer) < 5120:
                     continue
+                if (
+                    not local_confirmation
+                    and speaker_verifier is not None
+                    and speaker_verifier.enabled
+                    and speaker_verifier.is_enrolled
+                ):
+                    v_res = speaker_verifier.verify(bytes(speech_buffer), sample_rate=16000)
+                    if not v_res.accepted:
+                        _logger.info("Rejected low-confidence/non-owner audio before STT (%s)", v_res.reason)
+                        if duplex is not None:
+                            duplex.discard_handoff()
+                        continue
                 collector.mark_stage("Speech capture ended")
                 lifecycle.transition(AudioState.TRANSCRIBING)
                 stage = "transcribe"
