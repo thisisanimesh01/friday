@@ -50,6 +50,7 @@ class DiagnosticsSnapshot:
     # Optional fields with defaults
     llm_strategy: Optional[str] = None
     requested_llm_strategy: Optional[str] = None
+    llm_fallback_reason: Optional[str] = None
     streaming_metrics: dict[str, int | float] = field(default_factory=dict)
     last_stt_result: Optional[dict] = None
     tts_language_code: Optional[str] = None
@@ -178,6 +179,7 @@ class DiagnosticsCollector:
         stt_result: Optional[dict] = None,
         actual_llm_provider: Optional[str] = None,
         actual_llm_model: Optional[str] = None,
+        llm_fallback_reason: Optional[str] = None,
         streaming_metrics: Optional[dict[str, int | float]] = None,
     ) -> DiagnosticsSnapshot:
         """Collect a full diagnostics snapshot."""
@@ -290,6 +292,7 @@ class DiagnosticsCollector:
             llm_strategy=("LOCAL_OLLAMA" if actual_llm_provider == "ollama" else
                           "CLOUD" if actual_llm_provider else None),
             requested_llm_strategy=llm_strategy,
+            llm_fallback_reason=llm_fallback_reason,
             streaming_metrics=streaming_metrics or {},
             stt_provider=stt_provider,
             stt_model=stt_model,
@@ -337,6 +340,11 @@ class DiagnosticsCollector:
             f"  Model:            {snapshot.llm_model}",
             f"  Strategy:         {snapshot.llm_strategy or 'N/A'}",
             f"  Planned strategy: {snapshot.requested_llm_strategy or 'N/A'}",
+            *(
+                [f"  Fallback Reason:  {snapshot.llm_fallback_reason}"]
+                if snapshot.llm_fallback_reason
+                else []
+            ),
             "",
             "STT:",
             f"  Provider:         {snapshot.stt_provider}",
