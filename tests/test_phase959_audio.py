@@ -204,3 +204,9 @@ def test_voiceprint_store_rejects_symlinks(tmp_path):
     store = VoiceprintStore(link)
     assert not store.delete()
     assert target.read_text() == "synthetic"
+
+
+@pytest.mark.parametrize("epoch", [1.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0])
+def test_quiet_speech_is_independent_of_clock_origin(monkeypatch, epoch):
+    monkeypatch.setattr("friday.audio.duplex.monotonic", lambda: epoch)
+    assert run_room("quiet", 0.0, 80, True)

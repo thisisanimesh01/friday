@@ -130,7 +130,9 @@ class AcousticEchoCanceller:
         """Find alignment offset in 16 kHz reference around expected playback pos."""
         if self._reference.size < mic.size:
             return 0
-        nominal = int((timestamp - self._playback_start) * self.sample_rate)
+        # Subtraction of two large stream times can land just below an
+        # integral sample, changing the phase of the decimated delay search.
+        nominal = round((timestamp - self._playback_start) * self.sample_rate)
         if self._delay_locked:
             # Once locked, track within +/- 20 ms to prevent pitch-period jumps.
             center = nominal + self._delay_samples
@@ -190,6 +192,10 @@ class AcousticEchoCanceller:
             return mic, np.zeros_like(mic), False, False, 0.0
 
         aligned_start = self._estimate_delay(mic, timestamp)
+        if not self._delay_locked:
+            # Without an observed echo path the adaptive filter would fit
+            # independent near-end speech to the nominal playback position.
+            return mic, np.zeros_like(mic), False, False, 0.0
         ref_end = aligned_start + n
         if ref_end > self._reference.size:
             return mic, np.zeros_like(mic), False, False, 0.0
