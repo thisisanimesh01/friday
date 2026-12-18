@@ -19,7 +19,7 @@ from friday.audio.engines import neural
 ENTRY_POINT = Path(__file__).resolve().parents[1] / "main.py"
 COMMAND = [
     "--mode", "online", "--continuous", "--speak", "--stream-speech",
-    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.05", "--diagnostics",
+    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.05", "--no-owner-voice", "--diagnostics",
 ]
 
 
@@ -33,6 +33,7 @@ class SyntheticAudio:
         self.completed = []
         self.cancelled = []
         self.premature = []
+        self.enter = threading.Event()
         self.interruption_started = set()
         self.threads = []
         self.speech = [
@@ -88,7 +89,15 @@ class SyntheticAudio:
             for frame in [echo] * 8 + [self.speech[1]] * 2 + [echo] * 4:
                 self.feed(frame)
                 time.sleep(0.005)
+            # Delayed CoreAudio callbacks contain a previous request, delivered
+            # during output. A new callback time must not make this speech fresh.
+            for i in range(20):
+                self.inputs[-1].callback(self.speech[0], 320, SimpleNamespace(
+                    currentTime=20.0, inputBufferAdcTime=17.0 + i * 0.02,
+                ), None)
+                time.sleep(0.003)
             if number < 2:
+                self.enter.set()
                 self.interruption_started.add(number)
                 for frame in [self.speech[number + 1]] * 20 + [self.silence] * 60:
                     self.feed(frame)
@@ -119,6 +128,7 @@ class SyntheticAudio:
 
 @pytest.mark.parametrize(("lose_network", "retry"), [(False, False), (True, False), (False, True)])
 def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry):
+    monkeypatch.setenv("GROQ_STT_LANGUAGE", "auto")
     audio = SyntheticAudio(lose_network)
     monkeypatch.setitem(sys.modules, "sounddevice", audio)
     monkeypatch.setattr(neural, "sd", audio)
@@ -201,6 +211,8 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     deadline = time.monotonic() + 8
 
     def select_input(read, *_args):
+        if audio.enter.is_set():
+            return read, [], []
         frame = next(audio.initial, None)
         if frame is not None:
             audio.feed(frame)
@@ -210,7 +222,13 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
         return [], [], []
 
     monkeypatch.setattr("select.select", select_input)
-    monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=lambda: "quit\n"))
+    def readline():
+        if audio.enter.is_set():
+            audio.enter.clear()
+            return "\n"
+        return "quit\n"
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True, readline=readline))
     args = COMMAND if not retry else ["--mode", "online", "--continuous", "--stream-speech", "--diagnostics"]
     monkeypatch.setattr(sys, "argv", [str(ENTRY_POINT), *args])
     try:
@@ -237,6 +255,8 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     if lose_network:
         assert len(audio.started) == 2
     output = capsys.readouterr().out
+    assert "Degraded" in output
+    assert "Language:         auto" not in output
     assert "obsolete sentence" not in output
     retired.assert_not_called()
     assert len(attempts) == 3 + int(retry)
