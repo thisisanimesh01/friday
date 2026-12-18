@@ -218,6 +218,9 @@ def public_request(text: str) -> str | None:
     if len(text) > 384:
         return "" if text.lower().startswith(("research ", "search ", "web search ")) else None
     query = text.casefold().strip().rstrip("?.!।").removeprefix("please ")
+    # Normalize common STT/typing typos for news queries (e.g. "latet AI news").
+    query = re.sub(r"\b(?:latet|latst|lates|ltest)\b", "latest", query)
+    query = re.sub(r"\b(?:newz|nws)\b", "news", query)
     query = re.sub(r"^who (?:is|runs) ([a-z -]{2,40})['’]s (?:current )?(ceo|president|prime minister)$",
                    r"who is the current \2 of \1", query)
     # Check for general news requests BEFORE stripping prefixes
