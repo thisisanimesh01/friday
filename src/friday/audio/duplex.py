@@ -169,18 +169,20 @@ class DuplexMicrophone:
                     self._dropped.clear()
                     self._candidate.clear()
                 if self._handoff:
-                    cleaned = self._acoustic.process_frame(timestamp, chunk, playback_active=False).cleaned_pcm16
+                    res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
+                    out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
                     self._pending_lost |= dropped or len(self._pending) == self._pending.maxlen
-                    self._pending.append(cleaned or chunk)
+                    self._pending.append(out_chunk)
                 elif self._playing and timestamp >= self._playback_start:
                     cancellation = self._detect_interruption(timestamp, chunk)
                 elif self._sink and timestamp >= max(self._hold_until, self._listen_epoch):
                     frames, overflow = self._sink
                     if dropped:
                         overflow.set()
-                    cleaned = self._acoustic.process_frame(timestamp, chunk, playback_active=False).cleaned_pcm16
+                    res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
+                    out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
                     try:
-                        frames.put_nowait(cleaned or chunk)
+                        frames.put_nowait(out_chunk)
                     except Full:
                         overflow.set()
             if cancellation is not None:
@@ -197,8 +199,8 @@ class DuplexMicrophone:
         # Process through AEC + Noise Suppression + Speech-Band VAD.
         res = self._acoustic.process_frame(timestamp, chunk, playback_active=True)
         energy = res.speech_rms if res.is_speech else 0.0
-        cleaned = res.cleaned_pcm16 or chunk
-        self._candidate.append((cleaned, energy))
+        out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
+        self._candidate.append((out_chunk, energy))
         min_frames = 8 if (self._speaker_verifier is not None and self._speaker_verifier.enabled and self._speaker_verifier.is_enrolled) else 6
         if len(self._candidate) < min_frames:
             return None
