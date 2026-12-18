@@ -179,3 +179,18 @@ def test_owner_rejection_even_with_keyboard_intent():
                 mic._cancel_complete.set()
             assert result is None
     assert mic.rejected and not mic._handoff
+
+
+def test_checked_sentence_before_provider_resumes():
+    from friday.conversation.truthfulness import grounded_stream
+
+    def provider():
+        yield "This is a complete spoken sentence."
+        raise AssertionError("Read ahead before delivering the complete sentence")
+
+    stream = grounded_stream(provider(), "Explain")
+    assert next(stream) == "This is a complete spoken sentence."
+    stream.close()
+    unsupported = "I opened your private folder."
+    assert unsupported not in "".join(grounded_stream([unsupported], "Explain"))
+    assert "2.5" in "".join(grounded_stream(["The result is 2.", "5 today."], "Explain"))

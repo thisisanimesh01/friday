@@ -939,6 +939,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except Exception:
             pass
 
+    def response_coordinator(engine):
+        if duplex is None:
+            return StreamingTTSCoordinator(tts_engine=engine)
+        return StreamingTTSCoordinator(tts_engine=engine, on_stage=collector.mark_stage)
+
     def display_response(text: str, speak: bool = False, *, local_only: bool = False,
                          public_speech: str | None = None, retain_response: bool = True):
         clean_text = sanitize_terminal_text(str(text))
@@ -951,7 +956,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         and not conversation_test and speech_available()):
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
-                        coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
+                        coordinator = response_coordinator(speech_engine())
                         for _ in monitored_chunks(coordinator, iter((public_speech,))):
                             pass
                     except Exception as exc:
@@ -974,7 +979,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     engine.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
-                        coordinator = StreamingTTSCoordinator(tts_engine=engine, on_stage=collector.mark_stage)
+                        coordinator = response_coordinator(engine)
                         for _ in monitored_chunks(coordinator, iter((clean_text,))):
                             pass
                         if coordinator.output_failed:
@@ -1029,7 +1034,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     print(f"\n{prefix} ", end="", flush=True)
                     collector.mark_first_text()
                     lifecycle.transition(AudioState.SPEAKING)
-                    coordinator = StreamingTTSCoordinator(tts_engine=engine, on_stage=collector.mark_stage)
+                    coordinator = response_coordinator(engine)
                     try:
                         for chunk in monitored_chunks(coordinator, iter((clean_text,)), synchronized=True):
                             if duplex is None and not collector._first_audio_time:
