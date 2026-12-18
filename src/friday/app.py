@@ -849,7 +849,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         return tts_engine
 
     def initialize_microphone() -> bool:
-        nonlocal mic, stt_engine, mic_detector
+        nonlocal mic, stt_engine, mic_detector, cloud_voice_input
         if speaker_verifier is not None and not speaker_verifier.is_enrolled:
             return False
         try:
@@ -860,6 +860,18 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             mic = get_default_microphone()
             if mic is None:
                 return False
+            if speaker_verifier is not None and cloud_voice_input:
+                # A local similarity score cannot authorize sending a bystander's
+                # voice to a provider. Use only already-installed English weights.
+                from friday.audio.stt import ConfirmationWhisperEngine
+
+                local_engine = ConfirmationWhisperEngine()
+                if not local_engine.is_available():
+                    print("[Owner voice requires local English recognition. Type to continue.]", flush=True)
+                    return False
+                stt_engine = local_engine
+                cloud_voice_input = False
+                audio_event("Owner voice: local recognition only")
             if stt_engine is None and cloud_voice_input:
                 stt_engine = make_stt_engine(stt_language, cloud_only=True)
             if stt_engine is None:

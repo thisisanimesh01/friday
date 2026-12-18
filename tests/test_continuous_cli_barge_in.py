@@ -126,8 +126,10 @@ class SyntheticAudio:
         time.sleep(ms / 1000)
 
 
-@pytest.mark.parametrize(("lose_network", "retry"), [(False, False), (True, False), (False, True)])
-def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry):
+@pytest.mark.parametrize(("lose_network", "retry", "owner"), [
+    (False, False, False), (True, False, False), (False, True, False), (False, False, True),
+])
+def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry, owner):
     monkeypatch.setenv("GROQ_STT_LANGUAGE", "auto")
     audio = SyntheticAudio(lose_network)
     monkeypatch.setitem(sys.modules, "sounddevice", audio)
@@ -190,6 +192,17 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     monkeypatch.setattr(stt, "make_stt_engine", lambda *_args, **_kwargs: SimpleNamespace(
         is_available=lambda: True, prewarm=lambda: None, transcribe_pcm16=transcribe, language="en",
     ))
+    if owner:
+        monkeypatch.setenv("STT_PROVIDER", "groq")
+        verify = Mock(return_value=SimpleNamespace(accepted=True))
+        monkeypatch.setattr("friday.audio.speaker_verification.SpeakerVerifier", lambda **_: SimpleNamespace(
+            enabled=True, is_enrolled=True, verify=verify,
+        ))
+        cloud = Mock(side_effect=AssertionError("Owner audio requires local recognition"))
+        monkeypatch.setattr(stt, "make_stt_engine", cloud)
+        monkeypatch.setattr(stt, "ConfirmationWhisperEngine", lambda: SimpleNamespace(
+            is_available=lambda: True, transcribe_pcm16=transcribe, language="en",
+        ))
     prompts = []
     late = [threading.Event(), threading.Event()]
     closed = [threading.Event(), threading.Event()]
@@ -230,6 +243,8 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
 
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True, readline=readline))
     args = COMMAND if not retry else ["--mode", "online", "--continuous", "--stream-speech", "--diagnostics"]
+    if owner:
+        args = ["--owner-voice" if x == "--no-owner-voice" else x for x in args]
     monkeypatch.setattr(sys, "argv", [str(ENTRY_POINT), *args])
     try:
         with pytest.raises(SystemExit) as exit_result:
@@ -258,6 +273,10 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     assert "Degraded" in output
     assert "Language:         auto" not in output
     assert "obsolete sentence" not in output
+    if owner:
+        cloud.assert_not_called()
+        assert verify.call_count == 5  # three utterances and two interruptions
+        assert "Owner voice: local recognition only" in output
     retired.assert_not_called()
     assert len(attempts) == 3 + int(retry)
     assert len(re.findall(r"\[Audio\] First audio [0-9.]+ ms", output)) >= 2

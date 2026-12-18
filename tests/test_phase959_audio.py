@@ -194,3 +194,13 @@ def test_checked_sentence_before_provider_resumes():
     unsupported = "I opened your private folder."
     assert unsupported not in "".join(grounded_stream([unsupported], "Explain"))
     assert "2.5" in "".join(grounded_stream(["The result is 2.", "5 today."], "Explain"))
+
+
+def test_voiceprint_store_rejects_symlinks(tmp_path):
+    target = tmp_path / "fixture"
+    target.write_text("synthetic")
+    link = tmp_path / "pointer"
+    link.symlink_to(target)
+    store = VoiceprintStore(link)
+    assert not store.delete()
+    assert target.read_text() == "synthetic"
