@@ -72,8 +72,40 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--language",
         choices=["en", "hi", "auto"],
-        default="auto",
-        help="Speech recognition language (en, hi, auto).",
+        default=None,
+        help="Speech recognition language (en, hi, auto). Defaults to 'en' in English-only mode.",
+    )
+    parser.add_argument(
+        "--owner-voice",
+        action="store_true",
+        default=None,
+        help="Enable optional local owner-only speaker verification for acoustic isolation.",
+    )
+    parser.add_argument(
+        "--no-owner-voice",
+        action="store_true",
+        help="Disable owner-only speaker verification (manual fallback).",
+    )
+    parser.add_argument(
+        "--enroll-voice",
+        action="store_true",
+        help="Explicitly enroll owner voiceprint locally (never automatic).",
+    )
+    parser.add_argument(
+        "--enroll-voice-wav",
+        nargs="+",
+        default=None,
+        help="Enroll owner voiceprint from explicit local WAV file(s) without recording.",
+    )
+    parser.add_argument(
+        "--voiceprint-status",
+        action="store_true",
+        help="Show local owner voiceprint enrollment status.",
+    )
+    parser.add_argument(
+        "--delete-voiceprint",
+        action="store_true",
+        help="Securely delete the stored local owner voiceprint.",
     )
     parser.add_argument(
         "--test-wake-word",
@@ -2365,17 +2397,103 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.test_stt:
         from friday.audio.stt import WhisperEngine
+        from friday.core.runtime_profile import get_stt_language
 
-        engine = WhisperEngine(language=args.language)
+        selected_lang = args.language or get_stt_language()
+        engine = WhisperEngine(language=selected_lang)
         status = "Available" if engine.is_available() else "Unavailable (engine or model path not found)"
         print(f"Local STT Engine: {status}")
-        print(f"Language: {args.language}")
+        print(f"Language: {selected_lang}")
         return 0
+
+    if getattr(args, "voiceprint_status", False):
+        from friday.audio.speaker_verification import SpeakerVerifier
+
+        verifier = SpeakerVerifier(enabled=True)
+        rec = verifier.store.load()
+        if rec is None:
+            print("Owner voiceprint: NOT ENROLLED")
+            print(f"Storage path:     {verifier.store.path}")
+            print(f"Backend:          {verifier.backend.name}")
+        else:
+            print("Owner voiceprint: ENROLLED")
+            print(f"Storage path:     {verifier.store.path}")
+            print(f"Backend:          {rec.backend}")
+            print(f"Samples:          {rec.sample_count} ({rec.total_speech_s:.2f}s)")
+            print(f"Threshold:        {rec.threshold:.2f}")
+            print(f"Created at:       {rec.created_at}")
+        print("Note: Local acoustic isolation only; never used as authentication for sensitive actions.")
+        return 0
+
+    if getattr(args, "delete_voiceprint", False):
+        from friday.audio.speaker_verification import SpeakerVerifier
+
+        verifier = SpeakerVerifier(enabled=False)
+        if verifier.delete_voiceprint():
+            print("Local owner voiceprint securely deleted.")
+        else:
+            print("No local owner voiceprint found.")
+        return 0
+
+    if getattr(args, "enroll_voice", False) or getattr(args, "enroll_voice_wav", None):
+        import wave
+
+        from friday.audio.acoustic import pcm16_bytes_to_float32, float32_to_pcm16_bytes, resample_audio
+        from friday.audio.speaker_verification import SpeakerVerifier
+
+        verifier = SpeakerVerifier(enabled=True)
+        samples_pcm16: list[bytes] = []
+        wav_paths = getattr(args, "enroll_voice_wav", None) or []
+        if wav_paths:
+            for wp in wav_paths:
+                with wave.open(wp, "rb") as wf:
+                    rate = wf.getframerate()
+                    raw = wf.readframes(wf.getnframes())
+                    if wf.getsampwidth() != 2:
+                        print(f"Unsupported WAV sample width in {wp} (expected 16-bit PCM).")
+                        return 1
+                    if wf.getnchannels() > 1:
+                        import numpy as np
+                        arr = np.frombuffer(raw, dtype=np.int16).reshape(-1, wf.getnchannels())
+                        raw = arr[:, 0].tobytes()
+                    if rate != 16000:
+                        arr_f = resample_audio(pcm16_bytes_to_float32(raw), rate, 16000)
+                        raw = float32_to_pcm16_bytes(arr_f)
+                    samples_pcm16.append(raw)
+        else:
+            if os.getenv("FRIDAY_TEST_MODE", "") == "1":
+                print("Physical microphone enrollment is blocked in FRIDAY_TEST_MODE=1. Use --enroll-voice-wav.")
+                return 1
+            import sounddevice as sd
+
+            print("Explicit owner voice enrollment (local only; never uploaded).")
+            print("Speak 3 short natural phrases (2.5 seconds each) when prompted.")
+            for idx in range(1, 4):
+                input(f"Press Enter and speak phrase {idx}/3...")
+                print("Recording 2.5s...", flush=True)
+                rec = sd.rec(int(2.5 * 16000), samplerate=16000, channels=1, dtype="int16")
+                sd.wait()
+                samples_pcm16.append(rec.tobytes())
+        try:
+            record = verifier.enroll_samples(samples_pcm16, sample_rate=16000)
+        except ValueError as exc:
+            print(f"Enrollment failed: {exc}")
+            return 1
+        print(f"Owner voiceprint enrolled locally ({record.sample_count} samples, {record.total_speech_s:.2f}s).")
+        print(f"Stored at: {verifier.store.path} (permissions 0600)")
+        return 0
+
+    owner_voice_flag: bool | None = None
+    if getattr(args, "no_owner_voice", False):
+        owner_voice_flag = False
+    elif getattr(args, "owner_voice", None):
+        owner_voice_flag = True
 
     if args.voice_input:
         from friday.app import run_friday
 
         run_friday(voice_mode=True, language=args.language, dry_run=args.dry_run,
+                   owner_voice=owner_voice_flag,
                    **({"speak": True} if args.speak or args.stream_speech else {}))
         return 0
 
@@ -2397,6 +2515,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_friday(
             voice_mode=True, wake_engine=None, session_timeout=args.session_timeout,
             language=args.language, dry_run=args.dry_run, continuous=True,
+            owner_voice=owner_voice_flag,
         )
         return 0
 
@@ -2414,6 +2533,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_friday(
             voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
             language=args.language, dry_run=args.dry_run,
+            owner_voice=owner_voice_flag,
         )
         return 0
 
@@ -2621,7 +2741,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
-        run_friday(voice_mode=voice_mode, dry_run=args.dry_run, **({"speak": True} if args.speak or args.stream_speech else {}))
+        run_friday(
+            voice_mode=voice_mode,
+            language=args.language,
+            dry_run=args.dry_run,
+            owner_voice=owner_voice_flag,
+            **({"speak": True} if args.speak or args.stream_speech else {}),
+        )
     except KeyboardInterrupt:
         print("\nShutting down Friday. Goodbye!")
         return 0
