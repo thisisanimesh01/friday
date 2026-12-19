@@ -1298,17 +1298,20 @@ def route_macos_intent(
         stripped_cmd,
     )
     if m_multi_open:
+        from friday.macos.apps_windows import APP_ALIASES
+
         apps = [m_multi_open.group(1).strip(), m_multi_open.group(2).strip()]
-        results = [default_registry.execute("launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
-        all_ok = all(r.success for r in results)
-        errors = [r.error for r in results if not r.success and r.error]
-        return True, ActionResult(
-            success=all_ok,
-            data={"applications": apps, "results": [r.data for r in results], "verified": all_ok},
-            error="; ".join(errors) if errors else None,
-            action_name="multi_launch_app",
-            dry_run=dry_run,
-        )
+        if all(a.lower() in APP_ALIASES for a in apps):
+            results = [default_registry.execute("launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
+            all_ok = all(r.success for r in results)
+            errors = [r.error for r in results if not r.success and r.error]
+            return True, ActionResult(
+                success=all_ok,
+                data={"applications": apps, "results": [r.data for r in results], "verified": all_ok},
+                error="; ".join(errors) if errors else None,
+                action_name="multi_launch_app",
+                dry_run=dry_run,
+            )
 
     # Side-by-side split arrangement ("Put Safari on the left and VS Code on the right")
     m_split = re.fullmatch(
