@@ -328,7 +328,7 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
         assert len(audio.started) == 2
     output = capsys.readouterr().out
     if audio.native:
-        assert "Degraded" not in output and "Backend: avaudioengine_vp" in output
+        assert "Degraded" not in output and "Backend: voice_processing_io" in output
         assert not audio.enter.is_set()
         audio.InputStream.assert_not_called()
     else:

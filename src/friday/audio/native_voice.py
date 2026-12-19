@@ -1,12 +1,13 @@
-"""Native macOS AVAudioEngine voice-processing bridge.
+"""Native macOS Voice Processing I/O bridge.
 
 Manages a tiny compiled Swift helper (``native/voice_io.swift``) that runs
-``AVAudioEngine`` with ``inputNode.setVoiceProcessingEnabled(true)`` and an
-attached ``AVAudioPlayerNode`` inside one hardware-synchronized audio graph.
+CoreAudio ``kAudioUnitSubType_VoiceProcessingIO`` directly for full-duplex
+hardware-synchronized capture and render inside one audio unit.
 
-Because capture and render share the same CoreAudio Voice Processing I/O unit,
-the helper receives the exact hardware render reference and delivers echo-
-cancelled, noise-suppressed 16 kHz mono Int16 frames over a framed binary pipe.
+Because capture (bus 1) and render (bus 0) share the same CoreAudio Voice
+Processing I/O unit, the helper receives the exact hardware render reference
+and delivers echo-cancelled, noise-suppressed 16 kHz mono Int16 frames over
+a framed binary pipe.
 
 No hardware is ever opened during import or when ``FRIDAY_TEST_MODE=1``.
 """
@@ -32,7 +33,8 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-BACKEND_NAME = "avaudioengine_vp"
+BACKEND_NAME = "voice_processing_io"
+SUPPORTED_BACKENDS = frozenset({BACKEND_NAME, "avaudioengine_vp"})
 SWIFT_SOURCE = Path(__file__).parent / "native" / "voice_io.swift"
 
 # Helper -> Python tags
@@ -80,7 +82,7 @@ def is_native_voice_supported() -> tuple[bool, str]:
         return True, "prebuilt helper available"
     if shutil.which("swiftc") is None:
         return False, "swiftc compiler not found"
-    return True, "macOS AVAudioEngine voice processing available"
+    return True, "macOS CoreAudio Voice Processing I/O available"
 
 
 def build_native_helper(
@@ -128,6 +130,10 @@ def build_native_helper(
                 "-O",
                 "-framework",
                 "AVFoundation",
+                "-framework",
+                "AudioToolbox",
+                "-framework",
+                "CoreAudio",
                 "-framework",
                 "Foundation",
                 "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
@@ -333,7 +339,7 @@ class NativeVoiceSession:
                         self._last_error = f"Invalid READY payload: {exc}"
                         self._ready.set()
                         break
-                    if (not isinstance(meta, dict) or meta.get("backend") != BACKEND_NAME
+                    if (not isinstance(meta, dict) or meta.get("backend") not in SUPPORTED_BACKENDS
                             or not all(type(meta.get(key)) in (int, float) and 0 < meta[key] <= 768000
                                        for key in ("input_sample_rate", "output_sample_rate", "input_channels"))):
                         self._last_error = "Invalid native audio format"
@@ -502,14 +508,21 @@ class NativeVoiceSession:
             except OSError:
                 pass
 
+_SAFE_STAGES = (
+    r"ready|permission|hardware|enable_vp|vp_formats|connect_player|converter|"
+    r"install_taps|prepare|engine_start|first_input|"
+    r"direct_init|direct_enable_io|direct_bypass|direct_formats|"
+    r"direct_converter|direct_callbacks|direct_start|direct_input"
+)
+
+
 def safe_failure(message: str) -> str:
     """Never print helper stderr, device identifiers or arbitrary exceptions."""
     if message in {"No microphone device", "Audio device configuration changed",
                    "Invalid native audio format", "Native AVAudioEngine voice processing did not activate",
                    "Timed out waiting for native voice helper READY"}:
         return message
-    if re.fullmatch(r"stage=(permission|hardware|enable_vp|vp_formats|connect_player|converter|"
-                    r"install_taps|prepare|engine_start|first_input) code=-?[0-9]{1,10}", message):
+    if re.fullmatch(rf"stage=({_SAFE_STAGES}) code=-?[0-9]{{1,10}}", message):
         return message
     if message.startswith("swiftc build failed"):
         return "stage=compile"
@@ -536,8 +549,7 @@ def _probe(mode: str) -> bool:
         return False
     # Never echo arbitrary subprocess output, device names or process IDs.
     if not re.fullmatch(
-        r"stage=(ready|permission|hardware|enable_vp|vp_formats|install_taps|engine_start|"
-        r"first_input|direct_init) code=-?[0-9]{1,10}"
+        rf"stage=({_SAFE_STAGES}) code=-?[0-9]{{1,10}}"
         r"(?: mic=[0-9]{1,6}x[0-9]{1,3} tap=[0-9]{1,6}x[0-9]{1,3}"
         r" mixer=[0-9]{1,6}x[0-9]{1,3} out=[0-9]{1,6}x[0-9]{1,3}"
         r" same=(-1|0|1) in_hog=(-1|0|1) out_hog=(-1|0|1))?", report,
@@ -557,8 +569,8 @@ def diagnose_native() -> int:
     if not _probe("basic"):
         return 1
     if not _probe("vp"):
-        _probe("direct")
-        return 1
+        if not _probe("direct"):
+            return 1
     print("probe=full")
     received = threading.Event()
     session = NativeVoiceSession()
@@ -571,7 +583,8 @@ def diagnose_native() -> int:
         if not session.active or not session.voice_processing_active:
             print("Native audio inactive")
             return 1
-        print(f"backend={BACKEND_NAME} voice_processing=true "
+        backend = meta.get("backend", BACKEND_NAME)
+        print(f"backend={backend} voice_processing=true "
               f"input_hz={meta['input_sample_rate']} output_hz={meta['output_sample_rate']} "
               f"channels={meta['input_channels']}")
         return 0

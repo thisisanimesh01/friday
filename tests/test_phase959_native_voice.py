@@ -115,10 +115,14 @@ class _CommandCapture:
         self.closed = True
 
 
-def _pack_ready(voice_processing: bool = True, input_rate: float = 48000.0) -> bytes:
+def _pack_ready(
+    voice_processing: bool = True,
+    input_rate: float = 48000.0,
+    backend: str = "voice_processing_io",
+) -> bytes:
     body = json.dumps(
         {
-            "backend": "avaudioengine_vp",
+            "backend": backend,
             "voice_processing": voice_processing,
             "input_sample_rate": input_rate,
             "output_sample_rate": 48000.0,
@@ -223,7 +227,7 @@ def test_native_session_play_and_cancel_roundtrip():
     stdout.push(_pack_ready(voice_processing=True))
     session = NativeVoiceSession(transport=transport)
     meta = session.start()
-    assert meta["backend"] == "avaudioengine_vp"
+    assert meta["backend"] == "voice_processing_io"
     assert session.voice_processing_active is True
 
     started_evt = threading.Event()
@@ -418,6 +422,65 @@ def test_native_probe_stops_before_full_graph(monkeypatch, capsys, failure):
         assert "probe=direct stage=direct_init code=0" in output
 
 
+def test_native_diagnostic_recovers_via_direct_vpio_when_vp_fails(monkeypatch, capsys):
+    from friday import cli
+    from friday.audio import native_voice
+
+    transport = _make_transport()
+    transport.stdout.push(_pack_ready(backend="voice_processing_io"))
+    transport.stdout.push(struct.pack("<BddI", native_voice.TAG_MIC_FRAME, 0, 1, 640) + bytes(640))
+    session = NativeVoiceSession(transport=transport)
+    calls = []
+
+    def probe(mode):
+        calls.append(mode)
+        if mode == "vp":
+            return 1, b"stage=vp_formats code=13"
+        return 0, b"stage=ready code=0" + _PROBE_FORMATS
+
+    monkeypatch.setattr(native_voice, "is_native_voice_supported", lambda: (True, "mock"))
+    monkeypatch.setattr(native_voice, "_run_probe", probe)
+    monkeypatch.setattr(native_voice, "NativeVoiceSession", lambda: session)
+    assert cli.main(["--diagnose-native-audio"]) == 0
+    output = capsys.readouterr().out
+    assert calls == ["basic", "vp", "direct"]
+    assert "probe=vp stage=vp_formats code=13" in output
+    assert "probe=direct stage=ready code=0" in output
+    assert "backend=voice_processing_io voice_processing=true" in output
+    assert not session.active
+    assert all(cmd[0] == TAG_QUIT for cmd in transport.stdin.commands)
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "direct_init",
+        "direct_enable_io",
+        "direct_bypass",
+        "direct_formats",
+        "direct_converter",
+        "direct_callbacks",
+        "direct_start",
+        "direct_input",
+    ],
+)
+def test_safe_failure_allows_direct_vpio_stages_only(stage):
+    from friday.audio.native_voice import safe_failure
+
+    msg = f"stage={stage} code=-10875"
+    assert safe_failure(msg) == msg
+    assert safe_failure(f"stage={stage} code=-10875 extra_private") == "stage=helper"
+
+
+def test_native_session_rejects_unknown_backend():
+    transport = _make_transport()
+    transport.stdout.push(_pack_ready(backend="unknown_backend"))
+    session = NativeVoiceSession(transport=transport)
+    with pytest.raises(RuntimeError, match="Invalid native audio format"):
+        session.start()
+    assert not session.active
+
+
 @pytest.mark.parametrize("failure", [None, "stage=enable_vp code=-10875", "unsafe detail", "invalid format"])
 def test_native_diagnostic_isolated(monkeypatch, capsys, failure):
     from friday import cli
@@ -441,7 +504,7 @@ def test_native_diagnostic_isolated(monkeypatch, capsys, failure):
     if failure and failure.startswith("stage"):
         assert failure in output
     if not failure:
-        assert "backend=avaudioengine_vp voice_processing=true" in output
+        assert "backend=voice_processing_io voice_processing=true" in output
     assert not session.active
     assert all(cmd[0] == TAG_QUIT for cmd in transport.stdin.commands)
 

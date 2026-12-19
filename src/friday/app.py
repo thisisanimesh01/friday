@@ -1236,7 +1236,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             native_reason = safe_failure(str(exc))
 
                     if native_session is not None and native_session.voice_processing_active:
-                        audio_event("Backend: avaudioengine_vp (automatic hands-free interruption enabled)")
+                        backend_label = native_session.metadata.get("backend", "voice_processing_io")
+                        audio_event(f"Backend: {backend_label} (automatic hands-free interruption enabled)")
                         microphone = DuplexMicrophone(
                             lifecycle,
                             mic,
