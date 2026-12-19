@@ -204,7 +204,7 @@ class _ActivePlayback:
 
 
 class NativeVoiceSession:
-    """Full-duplex session backed by the native AVAudioEngine helper."""
+    """Full-duplex session backed by the native CoreAudio Voice Processing I/O helper."""
 
     backend_name: str = BACKEND_NAME
 
@@ -292,7 +292,7 @@ class NativeVoiceSession:
 
         if not self.voice_processing_active:
             self.close()
-            raise RuntimeError("Native AVAudioEngine voice processing did not activate")
+            raise RuntimeError("Native voice processing did not activate")
 
         return dict(self.metadata)
 
@@ -434,7 +434,7 @@ class NativeVoiceSession:
         cancelled: Optional[threading.Event] = None,
         on_audio_start: Optional[Callable[[], None]] = None,
     ) -> bool:
-        """Render mono PCM through AVAudioEngine so AEC uses the exact render tap."""
+        """Render mono PCM through the native Voice Processing I/O unit so AEC uses the exact render reference."""
         if not self.active:
             return False
         if cancelled is not None and cancelled.is_set():
@@ -519,7 +519,8 @@ _SAFE_STAGES = (
 def safe_failure(message: str) -> str:
     """Never print helper stderr, device identifiers or arbitrary exceptions."""
     if message in {"No microphone device", "Audio device configuration changed",
-                   "Invalid native audio format", "Native AVAudioEngine voice processing did not activate",
+                   "Invalid native audio format", "Native voice processing did not activate",
+                   "Native AVAudioEngine voice processing did not activate",
                    "Timed out waiting for native voice helper READY"}:
         return message
     if re.fullmatch(rf"stage=({_SAFE_STAGES}) code=-?[0-9]{{1,10}}", message):

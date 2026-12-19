@@ -1032,7 +1032,7 @@ def _provider_chunks(provider, messages):
             }
 
             res = requests.post(url, headers={"x-goog-api-key": GEMINI_API_KEY},
-                                json=data, timeout=(3, 7), stream=True, allow_redirects=False)
+                                json=data, timeout=(2.5, 4.0), stream=True, allow_redirects=False)
             for event in _stream_events(res):
                 for candidate in event.get("candidates", [])[:1]:
                     for part in candidate.get("content", {}).get("parts", []):

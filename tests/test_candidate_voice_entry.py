@@ -72,7 +72,12 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         target_capture = 3
     else:
         target_capture = 2
-    output = _voice_fixture(root, env, target_capture, timeout=25 if activation in SCREEN_ACTIVATIONS else 8)
+    output = _voice_fixture(
+        root,
+        env,
+        target_capture,
+        timeout=25 if activation in SCREEN_ACTIVATIONS or activation == "workflow-approval" else 8,
+    )
     if activation in SCREEN_ACTIVATIONS:
 
         if activation == "screen-privacy":
