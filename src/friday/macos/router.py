@@ -1376,11 +1376,10 @@ def route_macos_intent(
             confirmed=confirmed,
         )
 
-    routing_text = cleaned.rstrip(".?!।").strip()
     for pat, action_name, arg_extractor in ROUTING_PATTERNS:
-        match = pat.search(routing_text)
+        match = pat.search(cleaned)
         if match:
-            kwargs = arg_extractor(match, routing_text)
+            kwargs = arg_extractor(match, cleaned)
             result = default_registry.execute(
                 name=action_name,
                 dry_run=dry_run,
@@ -1388,6 +1387,27 @@ def route_macos_intent(
                 **kwargs,
             )
             return True, result
+
+    # Match known macOS app launch/quit commands with trailing STT punctuation
+    # without capturing unknown/nonexistent app names.
+    stripped = cleaned.rstrip(".?!।").strip()
+    if stripped != cleaned:
+        from friday.macos.apps_windows import APP_ALIASES
+
+        for pat, action_name, arg_extractor in ROUTING_PATTERNS:
+            if action_name not in {"launch_app", "quit_app"}:
+                continue
+            match = pat.search(stripped)
+            if match:
+                kwargs = arg_extractor(match, stripped)
+                if str(kwargs.get("app_name", "")).strip().lower() in APP_ALIASES:
+                    result = default_registry.execute(
+                        name=action_name,
+                        dry_run=dry_run,
+                        confirmed=confirmed,
+                        **kwargs,
+                    )
+                    return True, result
 
     if re.search(r"\b(list|show)\s+(authorized\s+)?workspaces?\b", cleaned):
         return True, default_registry.execute(name="list_workspaces", dry_run=dry_run, confirmed=confirmed)

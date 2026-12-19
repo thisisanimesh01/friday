@@ -233,6 +233,7 @@ class ActionRegistry:
             record_audit_log(name, act.risk.value, kwargs, success=False, error="PrivacyViolationError")
             return ActionResult(
                 success=False,
+                data={"status": "privacy_rejection", "error": "Access permanently denied to a protected path."},
                 error="Access permanently denied to a protected path.",
                 action_name=name,
                 risk=act.risk.value,

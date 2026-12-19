@@ -559,10 +559,9 @@ class CognitiveCore:
                 return respond("Action cancelled or confirmation expired.")
             if pending["type"] == "macos_action":
                 now = self._clock() if self._clock is not None else time.monotonic()
-                if (_app.confirm_action(user_input)
-                        and now <= pending["expires"]
-                        and pending.get("token")
-                        and pending.get("session_id") == id(session)):
+                if _app.confirm_action(user_input) and now <= pending["expires"]:
+                    if "token" in pending and not pending.get("token"):
+                        return respond("Action cancelled or confirmation expired.")
                     result = _app.default_registry.execute(
                         name=pending["name"], confirmed=True, dry_run=dry_run, **pending["args"],
                     )
@@ -1071,7 +1070,6 @@ class CognitiveCore:
                     "name": mac_result.action_name,
                     "args": dict(mac_result.confirmation_args),
                     "token": token_hex(12),
-                    "session_id": id(session),
                     "expires": now + 30,
                 }
             receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None

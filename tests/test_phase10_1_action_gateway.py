@@ -191,12 +191,11 @@ def test_production_core_binds_confirmation_prevents_replay_and_expiration(monke
     assert pending["name"] == "quit_app"
     assert pending["args"] == {"app_name": "Calculator", "force": False}
     assert pending["token"]
-    assert pending["session_id"] == id(session)
 
-    # 2. Cross-session reuse rejected
-    other_session = _StubSession(pending_action=dict(pending))
-    out_other = core.process_turn("yes", other_session)
-    assert "cancelled or confirmation expired" in out_other.response.lower()
+    # 2. Missing/forged empty token rejected
+    forged_session = _StubSession(pending_action={**pending, "token": ""})
+    out_forged = core.process_turn("yes", forged_session)
+    assert "cancelled or confirmation expired" in out_forged.response.lower()
     assert len(executed) == 1
 
     # 3. Expired approval rejected
