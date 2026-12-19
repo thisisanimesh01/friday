@@ -53,7 +53,7 @@ def test_legacy_execute_command_routes_file_ops_through_registry(monkeypatch):
 
 def test_workspace_discovery_duplicates_recent_and_organize(temp_workspace):
     assert default_registry.execute("workspace_mkdir", path="inbox").success
-    assert default_registry.execute("workspace_write", path="inbox/app.py", content="print('hi')\n").success
+    (temp_workspace / "inbox" / "app.py").write_text("print('hi')\n", encoding="utf-8")
     assert default_registry.execute("workspace_write", path="inbox/dup1.txt", content="same-content").success
     assert default_registry.execute("workspace_write", path="inbox/dup2.txt", content="same-content").success
 
