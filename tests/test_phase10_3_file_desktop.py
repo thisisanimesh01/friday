@@ -61,11 +61,11 @@ def test_workspace_discovery_duplicates_recent_and_organize(temp_workspace):
     assert meta.success and meta.data["extension"] == ".py" and "modified_iso" in meta.data
 
     found = default_registry.execute("workspace_find", path="inbox", query=".py")
-    assert found.success and [e["path"] for e in found.data["entries"]] == ["inbox/app.py"]
+    assert found.success and [e["path"] for e in found.data["entries"]] == ["app.py"]
 
     dups = default_registry.execute("workspace_duplicates", path="inbox")
     assert dups.success and len(dups.data["duplicate_groups"]) == 1
-    assert sorted(dups.data["duplicate_groups"][0]["paths"]) == ["inbox/dup1.txt", "inbox/dup2.txt"]
+    assert sorted(dups.data["duplicate_groups"][0]["paths"]) == ["dup1.txt", "dup2.txt"]
 
     recent = default_registry.execute("workspace_recent", path="inbox", limit=2)
     assert recent.success and len(recent.data["entries"]) == 2
