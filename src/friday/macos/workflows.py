@@ -645,7 +645,7 @@ class WorkflowEngine:
         if not plan or plan[3] <= time.monotonic() or plan[4] != dry_run:
             return {"error": "Workflow review expired, changed mode, or was already used."}
         bound_session = plan[5] if len(plan) > 5 else ""
-        if bound_session and session_key and bound_session != session_key:
+        if bound_session and bound_session != session_key:
             return {"error": "Workflow review belongs to a different session."}
         steps = json.loads(plan[1])
         with _ACTIVE_WORKFLOW_LOCK:
@@ -715,6 +715,10 @@ class WorkflowEngine:
                 entry["value"] = value
                 values[step_id] = value
             results[step_id] = entry
+            if state in {"verified", "simulated"}:
+                with self._review_lock:
+                    if self._active_progress and self._active_progress.get("workflow_id") == token:
+                        self._active_progress["completed_steps"].append(step_id)
             if state not in {"verified", "simulated"}:
                 break
         rolled_back = False
