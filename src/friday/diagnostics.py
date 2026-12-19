@@ -209,7 +209,7 @@ class DiagnosticsCollector:
                 from friday.runtime_mode import cloud_fallback_allowed
 
                 if (automatic or mode == "online") and cloud_fallback_allowed():
-                    llm_provider = "auto (subject to consent, availability and health)"
+                    llm_provider = "groq > gemini > ollama (planned for fast tasks, subject to eligibility and health)"
                 else:
                     llm_provider = "ollama"
 
@@ -402,7 +402,7 @@ class DiagnosticsCollector:
             "",
         ]
         for stage, elapsed in snapshot.stage_times_ms.items():
-            lines.append(f"  {stage:<22}{elapsed:.1f}")
+            lines.append(f"  {stage:<22} {elapsed:.1f} ms")
         if snapshot.last_stt_result:
             lines.extend([
                 "Last STT Result:",
