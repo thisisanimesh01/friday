@@ -133,7 +133,7 @@ def build_native_helper(
             detail = (proc.stderr or proc.stdout or "").strip().splitlines()
             summary = detail[-1] if detail else f"exit code {proc.returncode}"
             raise RuntimeError(f"swiftc build failed: {summary}")
-        os.chmod(tmp_path, 0o755)
+        os.chmod(tmp_path, 0o700)
         os.replace(tmp_path, target_bin)
         return target_bin
     except Exception:
