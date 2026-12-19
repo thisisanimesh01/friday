@@ -801,6 +801,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         coordinator.tts.on_audio_start = first_audio
         coordinator.tts.on_playback_reference = duplex.playback_started
         coordinator.tts.on_playback_finished = duplex.playback_finished
+        coordinator.tts.native_voice_session = duplex.native_session if duplex.native_aec_active else None
         try:
             with duplex.speaking(coordinator):
                 yield True
@@ -809,6 +810,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             coordinator.tts.on_audio_start = None
             coordinator.tts.on_playback_reference = None
             coordinator.tts.on_playback_finished = None
+            coordinator.tts.native_voice_session = None
 
     def monitored_chunks(coordinator, source, *, synchronized=False):
         nonlocal interrupted_response
@@ -1206,6 +1208,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 lifecycle.transition(AudioState.LISTENING)
                 if cleanup is not None and duplex is None:
                     from friday.audio.duplex import DuplexMicrophone
+                    from friday.audio.native_voice import (
+                        NativeVoiceSession,
+                        is_native_voice_supported,
+                    )
 
                     def confirm_interrupt():
                         # Only the input loop consumes terminal data. Never read
@@ -1215,9 +1221,35 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         except (ValueError, OSError, AttributeError):
                             return False
 
-                    microphone = DuplexMicrophone(
-                        lifecycle, mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
-                    )
+                    native_session = None
+                    native_ok, native_reason = is_native_voice_supported()
+                    if native_ok:
+                        candidate = NativeVoiceSession(
+                            on_error=lambda msg: audio_event(f"Native audio warning: {msg}")
+                        )
+                        try:
+                            candidate.start()
+                            native_session = candidate
+                        except Exception as exc:  # noqa: BLE001 - fall back cleanly to sounddevice
+                            native_reason = str(exc) or type(exc).__name__
+
+                    if native_session is not None and native_session.voice_processing_active:
+                        audio_event("Backend: avaudioengine_vp (automatic hands-free interruption enabled)")
+                        microphone = DuplexMicrophone(
+                            lifecycle,
+                            mic,
+                            audio_event,
+                            speaker_verifier=speaker_verifier,
+                            confirm=None,
+                            native_session=native_session,
+                        )
+                    else:
+                        audio_event(
+                            f"Backend: sounddevice (fallback; Enter confirmation required: {native_reason})"
+                        )
+                        microphone = DuplexMicrophone(
+                            lifecycle, mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
+                        )
                     microphone.start()
                     cleanup.callback(microphone.close)
                     duplex = microphone

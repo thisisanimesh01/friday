@@ -377,6 +377,14 @@ class TTSEngine:
                 reference(samples, engine.sample_rate)
 
         try:
+            native_session = getattr(self, "native_voice_session", None)
+            if native_session is not None and getattr(native_session, "active", False):
+                return native_session.play_samples(
+                    samples,
+                    engine.sample_rate,
+                    cancelled=cancelled,
+                    on_audio_start=started,
+                )
             if self.engine_type == "sarvam" or self.voice.lower() == "bf_lily" or reference is not None:
                 return engine.play_samples(samples, cancelled=cancelled, on_audio_start=started)
             return engine.play_samples(samples, cancelled=cancelled)
@@ -386,5 +394,8 @@ class TTSEngine:
 
     def stop(self) -> None:
         """Immediately cancel active speech synthesis and playback."""
+        native_session = getattr(self, "native_voice_session", None)
+        if native_session is not None and getattr(native_session, "active", False):
+            native_session.cancel()
         self.voice_manager.stop()
         self.sarvam_engine.stop()
