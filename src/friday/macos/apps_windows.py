@@ -42,8 +42,13 @@ APP_ALIASES = {
     "safari": "Safari",
     "finder": "Finder",
     "vscode": "Visual Studio Code",
+    "vs code": "Visual Studio Code",
+    "visual studio code": "Visual Studio Code",
     "code": "Visual Studio Code",
+    "iterm2": "iTerm",
+    "activity monitor": "Activity Monitor",
     "settings": "System Settings",
+    "system settings": "System Settings",
     "system preferences": "System Settings",
     "music": "Music",
     "spotify": "Spotify",
@@ -51,12 +56,114 @@ APP_ALIASES = {
     "textedit": "TextEdit",
     "preview": "Preview",
     "messages": "Messages",
+    "mail": "Mail",
+    "calendar": "Calendar",
+    "reminders": "Reminders",
+    "facetime": "FaceTime",
     "slack": "Slack",
     "discord": "Discord",
 }
 
 # Bundle identifier cache for stable app identification
 _BUNDLE_ID_CACHE: dict[str, str] = {}
+
+
+def _escape_applescript_string(value: str) -> str:
+    """Sanitize a string before embedding into a fixed AppleScript template."""
+    cleaned = "".join(ch for ch in str(value) if ord(ch) >= 32 and ch not in {'"', "\\"})
+    return cleaned.strip()
+
+
+def find_matching_apps(name_query: str) -> list[str]:
+    """Return installed app names matching a prefix when not an exact alias."""
+    if not name_query or not isinstance(name_query, str):
+        return []
+    cleaned = name_query.strip().lower()
+    if not cleaned or cleaned in APP_ALIASES:
+        return []
+    installed = discover_installed_apps()
+    if cleaned in installed:
+        return [installed[cleaned].stem]
+    prefix_matches = [path.stem for key, path in installed.items() if key.startswith(cleaned)]
+    if len(prefix_matches) > 1:
+        return sorted(set(prefix_matches))
+    return []
+
+
+def check_accessibility_permission() -> dict[str, Any]:
+    """Read-only macOS Accessibility (TCC) trust check without bypassing permissions."""
+    if os.getenv("FRIDAY_TEST_MODE") == "1":
+        return {"authorized": False, "status": "unavailable", "message": "Accessibility check disabled in FRIDAY_TEST_MODE=1."}
+    try:
+        import ctypes
+        import ctypes.util
+
+        lib_path = ctypes.util.find_library("ApplicationServices")
+        if not lib_path:
+            return {"authorized": False, "status": "unavailable", "message": "ApplicationServices framework unavailable."}
+        app_services = ctypes.CDLL(lib_path)
+        app_services.AXIsProcessTrusted.restype = ctypes.c_bool
+        trusted = bool(app_services.AXIsProcessTrusted())
+        return {
+            "authorized": trusted,
+            "status": "authorized" if trusted else "denied",
+            "message": "Accessibility permission granted." if trusted else "Accessibility permission required in System Settings.",
+        }
+    except Exception as exc:
+        return {"authorized": False, "status": "unavailable", "message": f"Accessibility check unavailable: {type(exc).__name__}"}
+
+
+def is_application_running(app_name: str) -> dict[str, Any]:
+    """Check whether a macOS application is currently running."""
+    if not app_name or not isinstance(app_name, str):
+        return {"error": "Application name required."}
+    matches = find_matching_apps(app_name)
+    if len(matches) > 1:
+        return {"error": f"Ambiguous application '{app_name}'. Did you mean: {', '.join(matches[:5])}?"}
+    resolved = _escape_applescript_string(resolve_app_name(app_name) or app_name)
+    script = f'tell application "System Events" to exists (process "{resolved}")'
+    try:
+        out = subprocess.check_output(["osascript", "-e", script], text=True, timeout=3.0).strip().lower()
+        return {"application": resolved, "running": out == "true", "verified": True}
+    except Exception as exc:
+        return {"error": f"Could not check running state for '{resolved}': {exc}"}
+
+
+def get_active_window() -> dict[str, Any]:
+    """Return non-sensitive structural metadata for the active frontmost window."""
+    script = '''
+    tell application "System Events"
+        set frontApp to first application process whose frontmost is true
+        set appName to name of frontApp
+        tell frontApp
+            if (count of windows) > 0 then
+                set w to front window
+                set wTitle to name of w
+                set wPos to position of w
+                set wSize to size of w
+                return appName & "||" & wTitle & "||" & (item 1 of wPos) & "," & (item 2 of wPos) & "||" & (item 1 of wSize) & "," & (item 2 of wSize)
+            else
+                return appName & "||||0,0||0,0"
+            end if
+        end tell
+    end tell
+    '''
+    try:
+        out = subprocess.check_output(["osascript", "-e", script], text=True, timeout=3.0).strip()
+        parts = out.split("||")
+        if len(parts) == 4:
+            px, py = (int(v) for v in parts[2].split(","))
+            sw, sh = (int(v) for v in parts[3].split(","))
+            return {
+                "application": parts[0],
+                "window_title": parts[1],
+                "position": {"x": px, "y": py},
+                "size": {"width": sw, "height": sh},
+                "verified": True,
+            }
+        return {"error": "Unexpected window metadata format."}
+    except Exception as exc:
+        return {"error": f"Active window metadata unavailable (Accessibility permission may be required): {exc}"}
 
 
 def discover_installed_apps() -> dict[str, Path]:
@@ -255,7 +362,11 @@ def launch_application(app_name: str, bundle_id: str | None = None) -> dict[str,
             return {"status": "unverified", "error": "The requested bundle did not report running."}
         return {"status": "launched", "application": app_name, "bundle_id": bundle_id, "verified": True}
 
-    resolved = resolve_app_name(app_name) or app_name
+    matches = find_matching_apps(app_name)
+    if len(matches) > 1:
+        return {"error": f"Ambiguous application '{app_name}'. Did you mean: {', '.join(matches[:5])}?"}
+
+    resolved = _escape_applescript_string(resolve_app_name(app_name) or app_name)
     try:
         subprocess.check_call(["open", "-a", resolved], timeout=5.0)
         return {"status": "launched", "application": resolved, "bundle_id": get_bundle_identifier(resolved)}
@@ -466,20 +577,43 @@ def zoom_window(app_name: str | None = None) -> dict[str, Any]:
         return {"error": f"Window zoom failed (Accessibility permission may be required): {e}"}
 
 
-def position_window(position: str, app_name: str | None = None) -> dict[str, Any]:
+def position_window(position: str, app_name: str | None = None, display_index: int | None = None) -> dict[str, Any]:
     """Position and snap front window (left_half, right_half, top_half, bottom_half, center, maximize, custom)."""
     valid_positions = {"left", "right", "left_half", "right_half", "top", "bottom", "top_half", "bottom_half", "center", "maximize", "max"}
     pos_clean = position.lower().strip()
     if pos_clean not in valid_positions:
         return {"error": f"Invalid position '{position}'. Supported: left, right, top, bottom, center, maximize."}
 
-    # Use AppleScript to query display desktop bounds and adjust window position/size
-    script = f'''
+    origin_x, origin_y, custom_w, custom_h = 0, 25, None, None
+    if display_index is not None:
+        if display_index < 1:
+            return {"error": "Display index must be 1 or greater."}
+        from friday.macos.media_capture import discover_displays
+
+        displays = discover_displays()
+        if display_index > len(displays):
+            return {"error": f"Display {display_index} not found ({len(displays)} display(s) available)."}
+        target_disp = displays[display_index - 1]
+        origin_x = int(target_disp.get("x", 0))
+        origin_y = int(target_disp.get("y", 0)) + 25
+        custom_w = int(target_disp.get("width", 1440))
+        custom_h = int(target_disp.get("height", 900)) - 25
+
+    if custom_w is not None and custom_h is not None:
+        bounds_setup = f"set screenX to {origin_x}\nset screenY to {origin_y}\nset screenW to {custom_w}\nset screenH to {custom_h}"
+    else:
+        bounds_setup = '''
     tell application "Finder"
         set screenBounds to bounds of window of desktop
+        set screenX to 0
+        set screenY to 25
         set screenW to item 3 of screenBounds
-        set screenH to item 4 of screenBounds
+        set screenH to (item 4 of screenBounds) - 25
     end tell
+        '''
+
+    script = f'''
+    {bounds_setup}
 
     tell application "System Events"
         set frontApp to first application process whose frontmost is true
@@ -487,24 +621,24 @@ def position_window(position: str, app_name: str | None = None) -> dict[str, Any
             if (count of windows) > 0 then
                 set frontWin to front window
                 if "{pos_clean}" = "left" or "{pos_clean}" = "left_half" then
-                    set position of frontWin to {{0, 25}}
-                    set size of frontWin to {{(screenW / 2), (screenH - 25)}}
+                    set position of frontWin to {{screenX, screenY}}
+                    set size of frontWin to {{(screenW / 2), screenH}}
                 else if "{pos_clean}" = "right" or "{pos_clean}" = "right_half" then
-                    set position of frontWin to {{(screenW / 2), 25}}
-                    set size of frontWin to {{(screenW / 2), (screenH - 25)}}
+                    set position of frontWin to {{screenX + (screenW / 2), screenY}}
+                    set size of frontWin to {{(screenW / 2), screenH}}
                 else if "{pos_clean}" = "top" or "{pos_clean}" = "top_half" then
-                    set position of frontWin to {{0, 25}}
+                    set position of frontWin to {{screenX, screenY}}
                     set size of frontWin to {{screenW, (screenH / 2)}}
                 else if "{pos_clean}" = "bottom" or "{pos_clean}" = "bottom_half" then
-                    set position of frontWin to {{0, (screenH / 2) + 25}}
+                    set position of frontWin to {{screenX, screenY + (screenH / 2)}}
                     set size of frontWin to {{screenW, (screenH / 2)}}
                 else if "{pos_clean}" = "maximize" or "{pos_clean}" = "max" then
-                    set position of frontWin to {{0, 25}}
-                    set size of frontWin to {{screenW, (screenH - 25)}}
+                    set position of frontWin to {{screenX, screenY}}
+                    set size of frontWin to {{screenW, screenH}}
                 else if "{pos_clean}" = "center" then
                     set winW to (screenW * 0.7)
                     set winH to (screenH * 0.7)
-                    set position of frontWin to {{((screenW - winW) / 2), (((screenH - winH) / 2) + 25)}}
+                    set position of frontWin to {{screenX + ((screenW - winW) / 2), screenY + ((screenH - winH) / 2)}}
                     set size of frontWin to {{winW, winH}}
                 end if
             end if
@@ -513,9 +647,14 @@ def position_window(position: str, app_name: str | None = None) -> dict[str, Any
     '''
     try:
         if app_name:
-            switch_application(app_name)
+            sw = switch_application(app_name)
+            if "error" in sw:
+                return sw
         subprocess.check_call(["osascript", "-e", script], timeout=4.0)
-        return {"status": "positioned", "position": pos_clean, "target": app_name or "frontmost"}
+        res: dict[str, Any] = {"status": "positioned", "position": pos_clean, "target": app_name or "frontmost"}
+        if display_index is not None:
+            res["display_index"] = display_index
+        return res
     except Exception as e:
         return {"error": f"Window positioning failed (Accessibility permission may be required): {e}"}
 

@@ -558,13 +558,23 @@ class CognitiveCore:
                     return respond(message)
                 return respond("Action cancelled or confirmation expired.")
             if pending["type"] == "macos_action":
+                import hashlib
+                import json
+
                 now = self._clock() if self._clock is not None else time.monotonic()
-                if _app.confirm_action(user_input) and now <= pending["expires"]:
+                session_ok = not pending.get("session_key") or pending.get("session_key") == getattr(session, "session_key", "")
+                expected_digest = hashlib.sha256(
+                    f"{pending.get('name', '')}:{json.dumps(pending.get('args', {}), sort_keys=True)}".encode("utf-8")
+                ).hexdigest()
+                digest_ok = not pending.get("arg_digest") or pending.get("arg_digest") == expected_digest
+                if _app.confirm_action(user_input) and now <= pending["expires"] and session_ok and digest_ok:
                     if "token" in pending and not pending.get("token"):
                         return respond("Action cancelled or confirmation expired.")
                     result = _app.default_registry.execute(
                         name=pending["name"], confirmed=True, dry_run=dry_run, **pending["args"],
                     )
+                    if result.success:
+                        session.last_action = {"name": pending["name"], "args": dict(pending["args"])}
                     return respond(_app.format_action_result(result))
                 return respond("Action cancelled or confirmation expired.")
             # Generic file/trash confirmation.
@@ -587,6 +597,51 @@ class CognitiveCore:
         }
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
+
+        # Conversational corrections and deictic follow-ups ("Actually, increase it by another 10 percent.")
+        corrected = re.sub(r"(?i)^(?:actually|sorry|wait|no)[, ]+\s*", "", user_input.strip()).strip()
+        if session.last_action:
+            last_name = session.last_action.get("name", "")
+            last_args = session.last_action.get("args", {})
+            m_rel = re.fullmatch(
+                r"(?i)(increase|decrease|raise|lower)\s+it\s+by\s+(?:another\s+)?(\d{1,3})\s*(?:percent|%)?[?!.]*",
+                corrected,
+            )
+            if m_rel and last_name in {"set_volume", "adjust_volume", "set_brightness", "adjust_brightness"}:
+                setting = "volume" if "volume" in last_name else "brightness"
+                delta = int(m_rel.group(2)) * (-1 if m_rel.group(1).lower() in {"decrease", "lower"} else 1)
+                mac_result = _app.default_registry.execute(f"adjust_{setting}", dry_run=dry_run, delta=delta)
+                if mac_result.success:
+                    session.last_action = {"name": f"adjust_{setting}", "args": {"delta": delta}}
+                return respond(_app.format_action_result(mac_result))
+            m_that_app = re.fullmatch(
+                r"(?i)(?:close|quit|hide|minimize)\s+(?:that|the)\s+(?:app|application)[?!.]*",
+                corrected,
+            )
+            if m_that_app and last_args.get("app_name"):
+                verb = corrected.split()[0].lower()
+                target_act = "quit_app" if verb in {"close", "quit"} else ("hide_app" if verb == "hide" else "minimize_window")
+                mac_result = _app.default_registry.execute(target_act, dry_run=dry_run, app_name=last_args["app_name"])
+                if mac_result.requires_confirmation:
+                    import hashlib
+                    import json
+                    from secrets import token_hex
+
+                    now = self._clock() if self._clock is not None else time.monotonic()
+                    args_copy = dict(mac_result.confirmation_args)
+                    effects.set_pending = {
+                        "type": "macos_action",
+                        "name": mac_result.action_name,
+                        "args": args_copy,
+                        "target": str(args_copy.get("app_name") or mac_result.action_name),
+                        "arg_digest": hashlib.sha256(
+                            f"{mac_result.action_name}:{json.dumps(args_copy, sort_keys=True)}".encode("utf-8")
+                        ).hexdigest(),
+                        "token": token_hex(12),
+                        "session_key": getattr(session, "session_key", ""),
+                        "expires": now + 30,
+                    }
+                return respond(_app.format_action_result(mac_result))
 
         phrase = strip_friday_address(lower_input)
         now = time.monotonic()
@@ -838,15 +893,20 @@ class CognitiveCore:
         # Store the strategy for the model request
         self._last_model_strategy = decision.strategy
 
+        from friday.macos.router import _settings_intent, desktop_read_action
+
+        explicit_mac_setting = bool(_settings_intent(user_input) or desktop_read_action(user_input))
+
         # Execute the selected strategy
         if decision.strategy == SelectionStrategy.DETERMINISTIC:
-            # Deterministic reasoning succeeded; return the answer without model call
-            # Re-use the existing reasoner for consistency with Phase 1.3 behavior
-            reasoning = self._reasoner.reason(user_input)
-            if reasoning.strategy == Strategy.DETERMINISTIC and (
-                reasoning.is_answerable or reasoning.quality == ResultQuality.ESTIMATE
-            ):
-                return reasoned(reasoning)
+            if not explicit_mac_setting:
+                # Deterministic reasoning succeeded; return the answer without model call
+                # Re-use the existing reasoner for consistency with Phase 1.3 behavior
+                reasoning = self._reasoner.reason(user_input)
+                if reasoning.strategy == Strategy.DETERMINISTIC and (
+                    reasoning.is_answerable or reasoning.quality == ResultQuality.ESTIMATE
+                ):
+                    return reasoned(reasoning)
             # Fall through if deterministic not answerable despite selector decision
 
         elif decision.strategy == SelectionStrategy.LIMITATION:
@@ -859,7 +919,7 @@ class CognitiveCore:
         # ── Bounded deterministic reasoning (Phase 1.3) ────────────────────
         # Falls through here if ModelSelector selected DETERMINISTIC but reasoner
         # found it not answerable; or for categories the selector didn't cover.
-        if interpretation_category in (
+        if not explicit_mac_setting and interpretation_category in (
             IntentCategory.MATHEMATICAL, IntentCategory.EDUCATIONAL_FACTUAL,
             IntentCategory.ORDINARY_CONVERSATION, IntentCategory.AMBIGUOUS,
         ):
@@ -906,6 +966,7 @@ class CognitiveCore:
                         "इसलिए मैं कुछ नहीं चलाऊँगी। अगर आप ऐप खोलना चाहते हैं, "
                         "तो स्पष्ट रूप से कहें।",
                     ))
+                session.last_action = {"name": "launch_app", "args": {"app_name": app}}
                 return respond(self._launch_app(app, dry_run=dry_run))
         if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
                 and interpretation.requested_operation:
@@ -1034,7 +1095,7 @@ class CognitiveCore:
             ))
 
         # Canonical session, app and resource handlers retain priority.
-        matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
+        matched_mac, mac_result = _app.route_macos_intent(corrected if corrected != user_input.strip() else user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
             from friday.macos.registry import (
                 LOCAL_AUTOMATION_ACTIONS,
@@ -1062,16 +1123,29 @@ class CognitiveCore:
                 elif not mac_result.success and not mac_result.requires_confirmation:
                     effects.public_speech = "I couldn’t verify that workspace operation."
             if mac_result.requires_confirmation:
+                import hashlib
+                import json
                 from secrets import token_hex
 
                 now = self._clock() if self._clock is not None else time.monotonic()
+                args_copy = dict(mac_result.confirmation_args)
                 effects.set_pending = {
                     "type": "macos_action",
                     "name": mac_result.action_name,
-                    "args": dict(mac_result.confirmation_args),
+                    "args": args_copy,
+                    "target": str(args_copy.get("app_name") or args_copy.get("path") or mac_result.action_name),
+                    "arg_digest": hashlib.sha256(
+                        f"{mac_result.action_name}:{json.dumps(args_copy, sort_keys=True)}".encode("utf-8")
+                    ).hexdigest(),
                     "token": token_hex(12),
+                    "session_key": getattr(session, "session_key", ""),
                     "expires": now + 30,
                 }
+            elif mac_result.success:
+                last_args = {}
+                if isinstance(mac_result.data, dict) and mac_result.data.get("application"):
+                    last_args["app_name"] = mac_result.data["application"]
+                session.last_action = {"name": mac_result.action_name, "args": last_args}
             receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
             return respond(_app.format_action_result(mac_result), verification=receipt)
 
