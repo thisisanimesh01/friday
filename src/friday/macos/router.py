@@ -1288,53 +1288,53 @@ def route_macos_intent(
     if read_action:
         return True, default_registry.execute(read_action, dry_run=dry_run)
 
-    if blocks_dispatch(cleaned):
-        return False, None
+    if not blocks_dispatch(cleaned):
+        stripped_cmd = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip()
+        # Multi-application open ("Open Safari and Visual Studio Code")
+        m_multi_open = re.fullmatch(
+            r"(?i)(?:please\s+|kindly\s+)?(?:open|launch|start)\s+([a-zA-Z0-9_.\s]+?)\s+and\s+([a-zA-Z0-9_.\s]+?)",
+            stripped_cmd,
+        )
+        if m_multi_open:
+            from friday.macos.apps_windows import APP_ALIASES
 
-    stripped_cmd = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip()
-    # Multi-application open ("Open Safari and Visual Studio Code")
-    m_multi_open = re.fullmatch(
-        r"(?i)(?:please\s+|kindly\s+)?(?:open|launch|start)\s+([a-zA-Z0-9_.\s]+?)\s+and\s+([a-zA-Z0-9_.\s]+?)",
-        stripped_cmd,
-    )
-    if m_multi_open:
-        from friday.macos.apps_windows import APP_ALIASES
+            apps = [m_multi_open.group(1).strip(), m_multi_open.group(2).strip()]
+            if all(a.lower() in APP_ALIASES for a in apps):
+                results = [default_registry.execute("launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
+                all_ok = all(r.success for r in results)
+                errors = [r.error for r in results if not r.success and r.error]
+                return True, ActionResult(
+                    success=all_ok,
+                    data={"applications": apps, "results": [r.data for r in results], "verified": all_ok},
+                    error="; ".join(errors) if errors else None,
+                    action_name="multi_launch_app",
+                    dry_run=dry_run,
+                )
 
-        apps = [m_multi_open.group(1).strip(), m_multi_open.group(2).strip()]
-        if all(a.lower() in APP_ALIASES for a in apps):
-            results = [default_registry.execute("launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
-            all_ok = all(r.success for r in results)
-            errors = [r.error for r in results if not r.success and r.error]
+        # Side-by-side split arrangement ("Put Safari on the left and VS Code on the right")
+        m_split = re.fullmatch(
+            r"(?i)(?:please\s+|kindly\s+)?(?:put|move|place|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom)(?:\s+half|\s+side)?\s+and\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom)(?:\s+half|\s+side)?",
+            stripped_cmd,
+        )
+        if m_split:
+            app1, pos1, app2, pos2 = m_split.group(1).strip(), f"{m_split.group(2).lower()}_half", m_split.group(3).strip(), f"{m_split.group(4).lower()}_half"
+            r1 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos1, app_name=app1)
+            r2 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos2, app_name=app2)
+            all_ok = r1.success and r2.success
+            errors = [r.error for r in (r1, r2) if not r.success and r.error]
             return True, ActionResult(
                 success=all_ok,
-                data={"applications": apps, "results": [r.data for r in results], "verified": all_ok},
+                data={"arrangements": [{"app": app1, "position": pos1}, {"app": app2, "position": pos2}], "verified": all_ok},
                 error="; ".join(errors) if errors else None,
-                action_name="multi_launch_app",
+                action_name="split_windows",
                 dry_run=dry_run,
             )
-
-    # Side-by-side split arrangement ("Put Safari on the left and VS Code on the right")
-    m_split = re.fullmatch(
-        r"(?i)(?:please\s+|kindly\s+)?(?:put|move|place|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom)(?:\s+half|\s+side)?\s+and\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom)(?:\s+half|\s+side)?",
-        stripped_cmd,
-    )
-    if m_split:
-        app1, pos1, app2, pos2 = m_split.group(1).strip(), f"{m_split.group(2).lower()}_half", m_split.group(3).strip(), f"{m_split.group(4).lower()}_half"
-        r1 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos1, app_name=app1)
-        r2 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos2, app_name=app2)
-        all_ok = r1.success and r2.success
-        errors = [r.error for r in (r1, r2) if not r.success and r.error]
-        return True, ActionResult(
-            success=all_ok,
-            data={"arrangements": [{"app": app1, "position": pos1}, {"app": app2, "position": pos2}], "verified": all_ok},
-            error="; ".join(errors) if errors else None,
-            action_name="split_windows",
-            dry_run=dry_run,
-        )
 
     matched_workflow, workflow_result = route_workflow_intent(cleaned, dry_run=dry_run)
     if matched_workflow:
         return True, workflow_result
+    if blocks_dispatch(cleaned):
+        return False, None
 
     bare_ambiguous = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip().casefold()
     if bare_ambiguous in {
