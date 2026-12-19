@@ -745,12 +745,37 @@ def _workspace_intent(text: str) -> tuple[str, dict] | None:
     ):
         return "list", {}
     folder = re.fullmatch(
-        r"(?:create a folder called (.+) in my workspace|workspace mein ek (.+) folder bana do"
+        r"(?:create a folder called (.+?) in (?:my |the )?(?:friday )?workspace|workspace mein ek (.+) folder bana do"
         r"|वर्कस्पेस में (.+) फ़ोल्डर बनाओ)",
         command, re.IGNORECASE,
     )
     if folder:
         return "mkdir", {"path": next(name for name in folder.groups() if name is not None)}
+    py_find = re.fullmatch(
+        r"find (?:the )?(python|py|markdown|md|pdf|csv|txt|json) files in (?:my |this |the )?(?:approved )?(?:project|workspace|folder)",
+        command, re.IGNORECASE,
+    )
+    if py_find:
+        ext_map = {"python": ".py", "py": ".py", "markdown": ".md", "md": ".md", "pdf": ".pdf", "csv": ".csv", "txt": ".txt", "json": ".json"}
+        return "find", {"query": ext_map[py_find[1].lower()]}
+    dup = re.fullmatch(
+        r"find duplicate files in (?:this |my |the )?(?:approved |authorized )?(?:folder|workspace|directory)(?: (.+))?",
+        command, re.IGNORECASE,
+    )
+    if dup:
+        return "duplicates", {"path": dup[1].strip()} if dup[1] else {}
+    recent = re.fullmatch(
+        r"(?:which (?:approved )?files were modified recently|show recently modified files|recent workspace files)",
+        command, re.IGNORECASE,
+    )
+    if recent:
+        return "recent", {}
+    organize = re.fullmatch(
+        r"organize (?:(?:these|selected|my)\s+)*files(?: in (.+?))? by extension",
+        command, re.IGNORECASE,
+    )
+    if organize:
+        return "organize", {"path": organize[1].strip()} if organize[1] else {}
     read = re.fullmatch(r"(read|inspect) (?:workspace )?file (.+)", command, re.IGNORECASE)
     if read:
         return ("read" if read[1].lower() == "read" else "metadata"), {"path": read[2]}
@@ -1340,12 +1365,13 @@ def route_macos_intent(
     if bare_ambiguous in {
         "open", "launch", "start", "close", "quit", "exit", "force quit",
         "switch to", "move window", "move the active window", "set volume", "set the volume",
-        "set brightness", "resize window",
+        "set brightness", "resize window", "rename this document", "summarize this authorized pdf",
+        "summarize this pdf", "show me the git status of this project",
     }:
         return True, ActionResult(
             success=False,
             action_name="clarify",
-            error="Please specify the target application, window direction, or setting value before I proceed.",
+            error="Please specify the exact target application, window direction, setting value, or authorized path before I proceed.",
         )
 
     automation_request = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).rstrip(".?!।").strip()
@@ -1705,6 +1731,16 @@ def format_action_result(action_result: ActionResult) -> str:
             return "Copy plan: " + "; ".join(f"{source} to {target}" for source, target in data["preview"]) + "."
         if act == "workspace_apply":
             return f"I verified {len(data.get('completed', []))} completed copies."
+        if act == "workspace_duplicates":
+            groups = data.get("duplicate_groups", [])
+            return f"Found {len(groups)} duplicate file group(s)." if groups else "No duplicate files found in the workspace."
+        if act == "workspace_recent":
+            entries = data.get("entries", [])
+            return "\n".join(f"{e['path']} ({e['modified_iso']})" for e in entries) or "No recently modified files found."
+        if act in {"workspace_organize_preview", "workspace_organize"}:
+            if "plan" in data:
+                return f"Organization preview: {len(data['plan'])} file(s) would be grouped by extension."
+            return f"Organized {data.get('count', 0)} file(s) by extension."
         return "The workspace operation completed."
 
     if act == "is_app_running" and isinstance(data, dict):

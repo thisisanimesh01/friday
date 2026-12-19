@@ -332,9 +332,18 @@ def review_new_directory(path: str, *, simulated: bool) -> tuple | None:
         raise FileExistsError("The workflow folder already exists.")
 
 
+_ORGANIZE_BUCKETS = {
+    ".txt": "documents", ".md": "documents", ".pdf": "documents", ".docx": "documents", ".rtf": "documents",
+    ".png": "images", ".jpg": "images", ".jpeg": "images", ".webp": "images", ".gif": "images",
+    ".py": "code", ".js": "code", ".ts": "code", ".json": "code", ".yaml": "code", ".yml": "code",
+    ".csv": "data", ".tsv": "data", ".sql": "data",
+    ".zip": "archives", ".tar": "archives", ".gz": "archives",
+}
+
+
 def operate(
     operation: str, path: str = ".", destination: str = "", content: str = "", query: str = "", *,
-    _expected: tuple | None = None, expected_parent: tuple | None = None,
+    _expected: tuple | None = None, expected_parent: tuple | None = None, limit: int = 20,
 ) -> dict:
     """Execute one specifically requested operation. Results stay local."""
     root = privacy_guard.WORKSPACE_ROOT
@@ -342,9 +351,54 @@ def operate(
         parts = _parts(path, root)
         target = str(Path(*parts))
         result = {"operation": operation, "target": target, "verified": True, "status": "success"}
-        if operation in {"list", "find", "search"}:
+        if operation in {"list", "find", "search", "duplicates", "recent", "organize_preview"}:
             budget = [MAX_ENTRIES, time.monotonic() + 2, False]
             matches = []
+            if operation == "duplicates":
+                import hashlib
+
+                by_hash: dict[str, list[str]] = {}
+                with _directory(root, parts) as directory:
+                    for relative, kind, parent, name in _entries(directory, root, budget, recursive=True):
+                        if kind != "file":
+                            continue
+                        try:
+                            digest = hashlib.sha256(_read(parent, name)).hexdigest()
+                            by_hash.setdefault(digest, []).append(relative)
+                        except (OSError, ValueError):
+                            continue
+                groups = [{"sha256": d[:12], "paths": paths} for d, paths in by_hash.items() if len(paths) > 1]
+                return {**result, "duplicate_groups": groups, "limited": budget[2]}
+            if operation == "recent":
+                dated: list[tuple[float, str]] = []
+                with _directory(root, parts) as directory:
+                    for relative, kind, parent, name in _entries(directory, root, budget, recursive=True):
+                        if kind != "file":
+                            continue
+                        try:
+                            with _file(parent, name) as (_, info):
+                                dated.append((info.st_mtime, relative))
+                        except (OSError, ValueError):
+                            continue
+                dated.sort(reverse=True)
+                entries = [
+                    {"path": rel, "modified_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))}
+                    for ts, rel in dated[: max(1, min(limit, MAX_RESULTS))]
+                ]
+                return {**result, "entries": entries, "limited": budget[2]}
+            if operation == "organize_preview":
+                plan = []
+                with _directory(root, parts) as directory:
+                    for relative, kind, _, name in _entries(directory, root, budget, recursive=False):
+                        if kind != "file":
+                            continue
+                        bucket = _ORGANIZE_BUCKETS.get(Path(name).suffix.casefold(), "other")
+                        dest_rel = f"{target}/{bucket}/{name}" if target != "." else f"{bucket}/{name}"
+                        plan.append({"source": relative, "destination": dest_rel, "bucket": bucket})
+                        if len(plan) >= MAX_RESULTS:
+                            budget[2] = True
+                            break
+                return {**result, "plan": plan, "limited": budget[2]}
             with _directory(root, parts) as directory:
                 for relative, kind, parent, name in _entries(directory, root, budget, recursive=operation != "list"):
                     if operation == "find":
@@ -367,6 +421,22 @@ def operate(
                         budget[2] = True
                         break
             return {**result, "entries": matches, "limited": budget[2]}
+        if operation == "organize":
+            budget = [MAX_ENTRIES, time.monotonic() + 2, False]
+            moved: list[dict[str, str]] = []
+            with _directory(root, parts) as directory:
+                top_files = [
+                    (relative, name)
+                    for relative, kind, _, name in _entries(directory, root, budget, recursive=False)
+                    if kind == "file"
+                ]
+                for relative, name in top_files[:MAX_RESULTS]:
+                    bucket = _ORGANIZE_BUCKETS.get(Path(name).suffix.casefold(), "other")
+                    os.makedirs(root / Path(*parts) / bucket, mode=0o700, exist_ok=True)
+                    dest_rel = f"{target}/{bucket}/{name}" if target != "." else f"{bucket}/{name}"
+                    dest_out = _transfer(root, directory, name, dest_rel, move=True)
+                    moved.append({"source": relative, "destination": dest_out})
+            return {**result, "moved": moved, "count": len(moved)}
         if not parts:
             raise ValueError("Specify a file or a new workspace directory.")
         with _directory(root, parts[:-1]) as directory:
@@ -395,6 +465,8 @@ def operate(
             elif operation == "metadata":
                 with _file(directory, name) as (_, info):
                     result["size_bytes"] = info.st_size
+                    result["modified_iso"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(info.st_mtime))
+                    result["extension"] = Path(name).suffix.casefold()
             elif operation in {"copy", "move"}:
                 result["destination"] = _transfer(
                     root, directory, name, destination, move=operation == "move", expected=_expected,

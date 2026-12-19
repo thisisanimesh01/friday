@@ -679,6 +679,10 @@ def create_default_registry() -> ActionRegistry:
         ("list", {"path": str}),
         ("find", {"path": str, "query": str}),
         ("search", {"path": str, "query": str}),
+        ("duplicates", {"path": str}),
+        ("recent", {"path": str, "limit": int}),
+        ("organize_preview", {"path": str}),
+        ("organize", {"path": str}),
         ("metadata", {"path": str}),
         ("read", {"path": str}),
         ("mkdir", {"path": str, "expected_parent": tuple}),
@@ -689,11 +693,20 @@ def create_default_registry() -> ActionRegistry:
         reg.register(ActionDefinition(
             name=f"workspace_{operation}",
             description=f"Perform local workspace {operation}.",
-            risk=RiskTier.LOW if operation in {"mkdir", "write", "copy", "move"} else RiskTier.READ_ONLY,
+            risk=RiskTier.HIGH if operation == "organize" else (
+                RiskTier.LOW if operation in {"mkdir", "write", "copy", "move"} else RiskTier.READ_ONLY
+            ),
             handler=partial(_workspace_action, operation),
             arg_schema=args,
-            required_args=frozenset(args) - {"expected_parent"} - ({"path"} if operation in {"list", "find", "search"} else set()),
+            required_args=frozenset(args) - {"expected_parent", "limit"} - (
+                {"path"} if operation in {"list", "find", "search", "duplicates", "recent", "organize_preview", "organize"} else set()
+            ),
+            requires_confirmation=(operation == "organize"),
             simulation_supported=True,
+            target_resource="friday_workspace",
+            side_effects="moves_files_into_buckets" if operation == "organize" else (
+                "mutates_workspace" if operation in {"mkdir", "write", "copy", "move"} else "none"
+            ),
         ))
 
     reg.register(ActionDefinition(
@@ -2121,6 +2134,27 @@ def create_default_registry() -> ActionRegistry:
             simulation_supported=True,
             required_permissions=frozenset({"filesystem_write", "image_processing"}),
             result_schema={"status": str, "redacted_image_path": str},
+        )
+    )
+
+    def _compare_documents_handler(file_path_a: str, file_path_b: str, dry_run: bool = False) -> dict[str, Any]:
+        from friday.macos.document_intelligence import compare_documents
+
+        return compare_documents(file_path_a, file_path_b, dry_run=dry_run)
+
+    reg.register(
+        ActionDefinition(
+            name="compare_documents",
+            description="Compare two authorized local documents without external transmission.",
+            risk=RiskTier.READ_ONLY,
+            handler=_compare_documents_handler,
+            required_args=frozenset({"file_path_a", "file_path_b"}),
+            arg_schema={"file_path_a": str, "file_path_b": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"filesystem_read"}),
+            target_resource="authorized_documents",
+            side_effects="none",
         )
     )
 
