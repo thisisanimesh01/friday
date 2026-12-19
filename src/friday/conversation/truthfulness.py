@@ -191,6 +191,20 @@ def grounded_stream(chunks, prompt):
                         return
                     emitted |= bool(segment.strip())
                     yield segment
+                # A provider can stall immediately after final punctuation.
+                # Release plain prose only after the same grounding check.
+                # Preserve lookahead for numbers, attribution, links, abbreviations
+                # and time-sensitive queries whose checks span punctuation.
+                if (len(pending) <= 512 and re.fullmatch(r" *[A-Za-z]+(?: [A-Za-z]+)* [a-z]{4,}[.!?]", pending)
+                        and not re.search(r"\b(?:currently|today|right now|latest|current|according|www|ceo)\b",
+                                          pending, re.I)):
+                    replacement = _replacement(pending, prompt)
+                    if replacement:
+                        yield " " + replacement
+                        return
+                    emitted = True
+                    yield pending
+                    pending = ""
                 if len(pending) > 512:
                     yield "I couldn’t verify that long passage."
                     return

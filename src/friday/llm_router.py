@@ -185,8 +185,10 @@ def route_command(user_input, *, deterministic_only=False):
     # Primary: Groq Qwen (skipped in offline mode or when cloud fallback is disabled)
     if client and not is_offline_mode() and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE) and cloud_fallback_allowed():
         try:
+            from friday.core.provider_selector import groq_model
+
             response = client.chat.completions.create(
-                model="qwen/qwen3.8-27b",
+                model=groq_model(),
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": user_input}

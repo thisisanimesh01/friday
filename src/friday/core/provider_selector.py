@@ -44,8 +44,17 @@ class SelectionDiagnostics:
     latency_ms: float = 0.0
 
 
+# Groq's documented replacement for the retired general-access Llama 3.3 model.
+GROQ_DEFAULT = "openai/gpt-oss-120b"
+
+
+def groq_model() -> str:
+    configured = os.getenv("GROQ_MODEL", "").strip()
+    return configured if configured in {GROQ_DEFAULT, "openai/gpt-oss-20b"} else GROQ_DEFAULT
+
+
 _PROFILES: dict[str, ProviderCapabilityProfile] = {
-    "groq": ProviderCapabilityProfile("groq", "GROQ_API", "llama-3.3-70b-versatile", IntelligenceLevel.FAST, 250.0),
+    "groq": ProviderCapabilityProfile("groq", "GROQ_API", GROQ_DEFAULT, IntelligenceLevel.FAST, 250.0),
     "gemini": ProviderCapabilityProfile("gemini", "GEMINI_API", "gemini-2.5-flash", IntelligenceLevel.ADVANCED, 450.0),
     "deepseek": ProviderCapabilityProfile(
         "deepseek", "DEEPSEEK_API", "deepseek-chat", IntelligenceLevel.DEEP, 650.0, paid_only=True

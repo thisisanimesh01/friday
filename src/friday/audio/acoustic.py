@@ -130,7 +130,9 @@ class AcousticEchoCanceller:
         """Find alignment offset in 16 kHz reference around expected playback pos."""
         if self._reference.size < mic.size:
             return 0
-        nominal = int((timestamp - self._playback_start) * self.sample_rate)
+        # Subtraction of two large stream times can land just below an
+        # integral sample, changing the phase of the decimated delay search.
+        nominal = round((timestamp - self._playback_start) * self.sample_rate)
         if self._delay_locked:
             # Once locked, track within +/- 20 ms to prevent pitch-period jumps.
             center = nominal + self._delay_samples
@@ -190,6 +192,10 @@ class AcousticEchoCanceller:
             return mic, np.zeros_like(mic), False, False, 0.0
 
         aligned_start = self._estimate_delay(mic, timestamp)
+        if not self._delay_locked:
+            # Without an observed echo path the adaptive filter would fit
+            # independent near-end speech to the nominal playback position.
+            return mic, np.zeros_like(mic), False, False, 0.0
         ref_end = aligned_start + n
         if ref_end > self._reference.size:
             return mic, np.zeros_like(mic), False, False, 0.0
@@ -307,7 +313,7 @@ class SpectralNoiseSuppressor:
         spec *= self._hp_mask
         psd = (np.abs(spec) ** 2).astype(np.float32)
 
-        if not self._initialized:
+        if not self._initialized and update_noise:
             self._noise_psd = np.maximum(psd * 0.5, 1e-8)
             self._initialized = True
         elif update_noise:
@@ -397,7 +403,7 @@ class AcousticProcessor:
 
         # Avoid updating noise PSD when active speech or double-talk is likely.
         prelim_rms = float(np.sqrt(np.mean(post_aec * post_aec)))
-        update_noise = not double_talk and prelim_rms < max(0.025, self._noise_rms * 2.5)
+        update_noise = not playback_active and not double_talk and prelim_rms < max(0.025, self._noise_rms * 2.5)
         cleaned, speech_rms, speech_ratio, flatness = self.ns.process(
             post_aec, update_noise=update_noise
         )

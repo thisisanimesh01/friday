@@ -2,6 +2,7 @@
 
 import re
 import runpy
+import struct
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ from friday.audio.engines import neural
 ENTRY_POINT = Path(__file__).resolve().parents[1] / "main.py"
 COMMAND = [
     "--mode", "online", "--continuous", "--speak", "--stream-speech",
-    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.05", "--diagnostics",
+    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.05", "--no-owner-voice", "--diagnostics",
 ]
 
 
@@ -33,6 +34,8 @@ class SyntheticAudio:
         self.completed = []
         self.cancelled = []
         self.premature = []
+        self.enter = threading.Event()
+        self.native = False
         self.interruption_started = set()
         self.threads = []
         self.speech = [
@@ -88,7 +91,16 @@ class SyntheticAudio:
             for frame in [echo] * 8 + [self.speech[1]] * 2 + [echo] * 4:
                 self.feed(frame)
                 time.sleep(0.005)
+            # Delayed CoreAudio callbacks contain a previous request, delivered
+            # during output. A new callback time must not make this speech fresh.
+            for i in range(20):
+                self.inputs[-1].callback(self.speech[0], 320, SimpleNamespace(
+                    currentTime=20.0, inputBufferAdcTime=17.0 + i * 0.02,
+                ), None)
+                time.sleep(0.003)
             if number < 2:
+                if not self.native:
+                    self.enter.set()
                 self.interruption_started.add(number)
                 for frame in [self.speech[number + 1]] * 20 + [self.silence] * 60:
                     self.feed(frame)
@@ -117,9 +129,66 @@ class SyntheticAudio:
         time.sleep(ms / 1000)
 
 
-@pytest.mark.parametrize(("lose_network", "retry"), [(False, False), (True, False), (False, True)])
-def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry):
+def native_transport(audio, monkeypatch, fail):
+    from friday.audio import native_voice
+    from tests.test_phase959_native_voice import (
+        _make_transport,
+        _pack_error,
+        _pack_play_finished,
+        _pack_play_started,
+        _pack_ready,
+    )
+
+    session_type = native_voice.NativeVoiceSession
+
+    def command(tag, playback_id, rate, payload):
+        if tag == native_voice.TAG_PLAY:
+            transport.stdout.push(_pack_play_started(playback_id))
+            audio.play(np.frombuffer(payload, "<f4"), samplerate=rate)
+            output = audio.output
+
+            def finish():
+                if not output.stop.wait(0.9):
+                    transport.stdout.push(_pack_play_finished(playback_id))
+
+            thread = threading.Thread(target=finish)
+            audio.threads.append(thread)
+            thread.start()
+        elif tag == native_voice.TAG_CANCEL:
+            audio.stop()
+            transport.stdout.push(_pack_play_finished(playback_id or len(audio.started), True))
+        elif tag == native_voice.TAG_QUIT:
+            if audio.inputs:
+                audio.inputs[-1].active = False
+
+    transport = _make_transport(command)
+    transport.stdout.push(_pack_error("stage=engine_start code=-10875") if fail else _pack_ready())
+    monkeypatch.setattr(native_voice, "is_native_voice_supported", lambda: (True, "mock"))
+    monkeypatch.setattr(native_voice, "NativeVoiceSession", lambda **kw: session_type(transport=transport, **kw))
+    if not fail:
+        audio.native = True
+
+        def frame(data, count, timing, status):
+            age = 2.0 if timing else 0.0
+            transport.stdout.push(struct.pack("<BddI", native_voice.TAG_MIC_FRAME, age, time.monotonic(),
+                                              count * 2) + data.tobytes())
+
+        audio.inputs.append(SimpleNamespace(active=True, callback=frame))
+        monkeypatch.setattr(audio, "InputStream", Mock(side_effect=AssertionError("Competing input")))
+        monkeypatch.setattr("friday.audio.devices.get_default_microphone",
+                            Mock(side_effect=AssertionError("PortAudio probe")))
+
+
+@pytest.mark.parametrize(("lose_network", "retry", "owner", "backend"), [
+    (False, False, False, "disabled"), (True, False, False, "disabled"),
+    (False, True, False, "disabled"), (False, False, True, "disabled"),
+    (False, False, False, "native"), (False, False, False, "failed"),
+])
+def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry, owner, backend):
+    monkeypatch.setenv("GROQ_STT_LANGUAGE", "auto")
     audio = SyntheticAudio(lose_network)
+    if backend != "disabled":
+        native_transport(audio, monkeypatch, backend == "failed")
     monkeypatch.setitem(sys.modules, "sounddevice", audio)
     monkeypatch.setattr(neural, "sd", audio)
     monkeypatch.setattr(neural, "AUDIO_PLAYBACK_AVAILABLE", True)
@@ -180,6 +249,17 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     monkeypatch.setattr(stt, "make_stt_engine", lambda *_args, **_kwargs: SimpleNamespace(
         is_available=lambda: True, prewarm=lambda: None, transcribe_pcm16=transcribe, language="en",
     ))
+    if owner:
+        monkeypatch.setenv("STT_PROVIDER", "groq")
+        verify = Mock(return_value=SimpleNamespace(accepted=True))
+        monkeypatch.setattr("friday.audio.speaker_verification.SpeakerVerifier", lambda **_: SimpleNamespace(
+            enabled=True, is_enrolled=True, verify=verify,
+        ))
+        cloud = Mock(side_effect=AssertionError("Owner audio requires local recognition"))
+        monkeypatch.setattr(stt, "make_stt_engine", cloud)
+        monkeypatch.setattr(stt, "ConfirmationWhisperEngine", lambda: SimpleNamespace(
+            is_available=lambda: True, transcribe_pcm16=transcribe, language="en",
+        ))
     prompts = []
     late = [threading.Event(), threading.Event()]
     closed = [threading.Event(), threading.Event()]
@@ -201,6 +281,8 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     deadline = time.monotonic() + 8
 
     def select_input(read, *_args):
+        if audio.enter.is_set():
+            return read, [], []
         frame = next(audio.initial, None)
         if frame is not None:
             audio.feed(frame)
@@ -210,8 +292,16 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
         return [], [], []
 
     monkeypatch.setattr("select.select", select_input)
-    monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=lambda: "quit\n"))
+    def readline():
+        if audio.enter.is_set():
+            audio.enter.clear()
+            return "\n"
+        return "quit\n"
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True, readline=readline))
     args = COMMAND if not retry else ["--mode", "online", "--continuous", "--stream-speech", "--diagnostics"]
+    if owner:
+        args = ["--owner-voice" if x == "--no-owner-voice" else x for x in args]
     monkeypatch.setattr(sys, "argv", [str(ENTRY_POINT), *args])
     try:
         with pytest.raises(SystemExit) as exit_result:
@@ -237,7 +327,20 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     if lose_network:
         assert len(audio.started) == 2
     output = capsys.readouterr().out
+    if audio.native:
+        assert "Degraded" not in output and "Backend: voice_processing_io" in output
+        assert not audio.enter.is_set()
+        audio.InputStream.assert_not_called()
+    else:
+        assert "Degraded" in output
+    if backend == "failed":
+        assert "stage=engine_start code=-10875" in output
+    assert "Language:         auto" not in output
     assert "obsolete sentence" not in output
+    if owner:
+        cloud.assert_not_called()
+        assert verify.call_count == 5  # three utterances and two interruptions
+        assert "Owner voice: local recognition only" in output
     retired.assert_not_called()
     assert len(attempts) == 3 + int(retry)
     assert len(re.findall(r"\[Audio\] First audio [0-9.]+ ms", output)) >= 2

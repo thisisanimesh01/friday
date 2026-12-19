@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import time
 from collections.abc import Generator
 
 import requests
@@ -8,6 +9,7 @@ from dotenv import load_dotenv
 
 from friday.adaptive_policy import get_policy_hints
 from friday.commands import execute_command
+from friday.core.provider_selector import ProviderSelector, groq_model
 from friday.intent_parser import detect_intent, extract_filename
 from friday.logger import get_logger
 from friday.macos.router import format_action_result, route_macos_intent
@@ -728,6 +730,9 @@ def ask_friday_stream(
 
     def _try_ollama() -> Generator[str, None, bool]:
         """Try Ollama streaming. Returns True if any content was emitted."""
+        from friday.diagnostics import get_collector
+
+        get_collector().mark_stage("ollama request")
         emitted = False
         state: dict[str, str] = {}
         partial: list[str] = []
@@ -920,6 +925,10 @@ def _stream_events(response):
             yield json.loads(payload)
 
 
+_selector = ProviderSelector()
+_selector_client = None
+
+
 def _ask_cloud_stream(
     prompt: str, system_prompt: str, *, messages: list[dict[str, str]] | None = None
 ) -> Generator[str, None, None]:
@@ -933,9 +942,11 @@ def _ask_cloud_stream(
     ]
 
     provider = os.getenv("LLM_PROVIDER", LLM_PROVIDER).strip().lower()
-    from friday.core.provider_selector import ProviderSelector
-
-    selector = ProviderSelector()
+    global _selector, _selector_client
+    if client is not _selector_client:
+        _selector = ProviderSelector()
+        _selector_client = client
+    selector = _selector
     configured = {
         "GROQ_API": GROQ_API_KEY or ("injected" if client else ""),
         "GEMINI_API": GEMINI_API_KEY or "",
@@ -945,10 +956,21 @@ def _ask_cloud_stream(
     for name in selector.rank(prompt, configured):
         if name == "ollama" or provider not in ("auto", name):
             continue
+        from friday.diagnostics import get_collector
+
+        collector = get_collector()
+        collector.mark_stage(f"{name} request")
+        started = time.monotonic()
         stream = _provider_chunks(name, messages)
         try:
             first = next(stream, None)
-            if first is not None:
+            collector.mark_stage(f"{name} first token" if first is not None else f"{name} unavailable")
+            if first is None:
+                selector.health.record_failure(name)
+                if get_last_llm_fallback_reason() is None:
+                    _set_last_llm(None, None, f"{name}:unavailable")
+            else:
+                selector.health.record_success(name, (time.monotonic() - started) * 1000)
                 yield first
                 yield from stream
                 return
@@ -962,7 +984,7 @@ def _provider_chunks(provider, messages):
         response = None
         try:
             response = client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
+                model=groq_model(),
                 messages=messages,
                 stream=True,
             )
@@ -971,7 +993,7 @@ def _provider_chunks(provider, messages):
                 if not content or (not emitted and not content.strip()):
                     continue
                 if not emitted:
-                    _set_last_llm("groq", "llama-3.3-70b-versatile")
+                    _set_last_llm("groq", groq_model())
                     emitted = True
                 yield content
         except Exception as e:
@@ -1010,7 +1032,7 @@ def _provider_chunks(provider, messages):
             }
 
             res = requests.post(url, headers={"x-goog-api-key": GEMINI_API_KEY},
-                                json=data, timeout=(3, 7), stream=True, allow_redirects=False)
+                                json=data, timeout=(2.5, 4.0), stream=True, allow_redirects=False)
             for event in _stream_events(res):
                 for candidate in event.get("candidates", [])[:1]:
                     for part in candidate.get("content", {}).get("parts", []):

@@ -12,6 +12,8 @@ Features:
 
 import logging
 import os
+import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from itertools import chain
@@ -141,6 +143,10 @@ class NeuralTTSEngine:
 
         return True
 
+    def prewarm_lily(self):
+        """Load the stock model once, without personal vectors or output."""
+        return self._ensure_loaded(stock_voice=True)
+
     def synthesize(
         self,
         text: str,
@@ -268,6 +274,37 @@ class NeuralTTSEngine:
         )
 
 
+_MLX_PROBE_LOCK = threading.Lock()
+_MLX_AVAILABLE_CACHE: Optional[bool] = None
+
+
+def _probe_mlx_available(timeout_s: float = 5.0) -> bool:
+    """Check whether ``mlx.core`` can initialize safely in an isolated subprocess.
+
+    In headless, sandboxed, or non-GPU macOS sessions, importing ``mlx.core``
+    in-process can abort the Python interpreter via SIGABRT (see
+    ml-explore/mlx#3148). Returns ``False`` immediately when
+    ``FRIDAY_TEST_MODE=1`` or ``FRIDAY_DISABLE_MLX=1``.
+    """
+    if os.environ.get("FRIDAY_TEST_MODE") == "1" or os.environ.get("FRIDAY_DISABLE_MLX") == "1":
+        return False
+    global _MLX_AVAILABLE_CACHE
+    with _MLX_PROBE_LOCK:
+        if _MLX_AVAILABLE_CACHE is not None:
+            return _MLX_AVAILABLE_CACHE
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-c", "import mlx.core"],
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+            )
+            _MLX_AVAILABLE_CACHE = proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _MLX_AVAILABLE_CACHE = False
+        return _MLX_AVAILABLE_CACHE
+
+
 class LibraTTSEngine:
     """Local Neural TTS Engine using Libra-TTS MLX (0.3B multilingual model).
 
@@ -346,6 +383,12 @@ class LibraTTSEngine:
 
         if not self.is_available():
             logger.warning("Libra-TTS weights not available at: %s", self.model_dir)
+            return False
+
+        if not _probe_mlx_available():
+            logger.warning(
+                "Skipping Libra-TTS MLX initialization: MLX is disabled in test mode or unavailable in this environment."
+            )
             return False
 
         with self._init_lock:

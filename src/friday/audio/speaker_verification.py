@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -268,7 +269,7 @@ class VoiceprintStore:
         return self.path.is_file()
 
     def load(self) -> VoiceprintRecord | None:
-        if not self.path.is_file():
+        if self.path.is_symlink() or not self.path.is_file():
             return None
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -288,11 +289,7 @@ class VoiceprintStore:
             return None
 
     def save(self, record: VoiceprintRecord) -> Path:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(self.path.parent, 0o700)
-        except OSError:
-            pass
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         payload = {
             "version": record.version,
             "backend": record.backend,
@@ -302,22 +299,20 @@ class VoiceprintStore:
             "threshold": record.threshold,
             "created_at": record.created_at,
         }
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        tmp.replace(self.path)
-        try:
-            os.chmod(self.path, 0o600)
-        except OSError:
-            pass
+        # Exclusive, private creation before writing any biometric data.
+        with tempfile.NamedTemporaryFile(mode="w", dir=self.path.parent, encoding="utf-8", delete=False) as stream:
+            tmp = Path(stream.name)
+            try:
+                json.dump(payload, stream)
+                stream.close()
+                tmp.replace(self.path)
+            finally:
+                tmp.unlink(missing_ok=True)
         return self.path
 
     def delete(self) -> bool:
         """Securely overwrite and remove the stored voiceprint."""
-        if not self.path.is_file():
+        if self.path.is_symlink() or not self.path.is_file():
             return False
         try:
             size = self.path.stat().st_size
@@ -443,11 +438,11 @@ class SpeakerVerifier:
             )
         if not self.is_enrolled or self._cached_vec is None:
             return SpeakerVerificationResult(
-                accepted=True,
+                accepted=False,
                 score=None,
                 threshold=thresh,
                 backend=self.backend.name,
-                reason="no_voiceprint_enrolled_fallback",
+                reason="no_voiceprint_enrolled",
                 owner_mode_active=False,
             )
         if self._cached_record is not None and self._cached_record.backend != self.backend.name:
