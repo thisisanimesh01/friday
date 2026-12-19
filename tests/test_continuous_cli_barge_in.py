@@ -2,6 +2,7 @@
 
 import re
 import runpy
+import struct
 import sys
 import threading
 import time
@@ -34,6 +35,7 @@ class SyntheticAudio:
         self.cancelled = []
         self.premature = []
         self.enter = threading.Event()
+        self.native = False
         self.interruption_started = set()
         self.threads = []
         self.speech = [
@@ -97,7 +99,8 @@ class SyntheticAudio:
                 ), None)
                 time.sleep(0.003)
             if number < 2:
-                self.enter.set()
+                if not self.native:
+                    self.enter.set()
                 self.interruption_started.add(number)
                 for frame in [self.speech[number + 1]] * 20 + [self.silence] * 60:
                     self.feed(frame)
@@ -126,12 +129,66 @@ class SyntheticAudio:
         time.sleep(ms / 1000)
 
 
-@pytest.mark.parametrize(("lose_network", "retry", "owner"), [
-    (False, False, False), (True, False, False), (False, True, False), (False, False, True),
+def native_transport(audio, monkeypatch, fail):
+    from friday.audio import native_voice
+    from tests.test_phase959_native_voice import (
+        _make_transport,
+        _pack_error,
+        _pack_play_finished,
+        _pack_play_started,
+        _pack_ready,
+    )
+
+    session_type = native_voice.NativeVoiceSession
+
+    def command(tag, playback_id, rate, payload):
+        if tag == native_voice.TAG_PLAY:
+            transport.stdout.push(_pack_play_started(playback_id))
+            audio.play(np.frombuffer(payload, "<f4"), samplerate=rate)
+            output = audio.output
+
+            def finish():
+                if not output.stop.wait(0.9):
+                    transport.stdout.push(_pack_play_finished(playback_id))
+
+            thread = threading.Thread(target=finish)
+            audio.threads.append(thread)
+            thread.start()
+        elif tag == native_voice.TAG_CANCEL:
+            audio.stop()
+            transport.stdout.push(_pack_play_finished(playback_id or len(audio.started), True))
+        elif tag == native_voice.TAG_QUIT:
+            if audio.inputs:
+                audio.inputs[-1].active = False
+
+    transport = _make_transport(command)
+    transport.stdout.push(_pack_error("stage=engine_start code=-10875") if fail else _pack_ready())
+    monkeypatch.setattr(native_voice, "is_native_voice_supported", lambda: (True, "mock"))
+    monkeypatch.setattr(native_voice, "NativeVoiceSession", lambda **kw: session_type(transport=transport, **kw))
+    if not fail:
+        audio.native = True
+
+        def frame(data, count, timing, status):
+            age = 2.0 if timing else 0.0
+            transport.stdout.push(struct.pack("<BddI", native_voice.TAG_MIC_FRAME, age, time.monotonic(),
+                                              count * 2) + data.tobytes())
+
+        audio.inputs.append(SimpleNamespace(active=True, callback=frame))
+        monkeypatch.setattr(audio, "InputStream", Mock(side_effect=AssertionError("Competing input")))
+        monkeypatch.setattr("friday.audio.devices.get_default_microphone",
+                            Mock(side_effect=AssertionError("PortAudio probe")))
+
+
+@pytest.mark.parametrize(("lose_network", "retry", "owner", "backend"), [
+    (False, False, False, "disabled"), (True, False, False, "disabled"),
+    (False, True, False, "disabled"), (False, False, True, "disabled"),
+    (False, False, False, "native"), (False, False, False, "failed"),
 ])
-def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry, owner):
+def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path, lose_network, retry, owner, backend):
     monkeypatch.setenv("GROQ_STT_LANGUAGE", "auto")
     audio = SyntheticAudio(lose_network)
+    if backend != "disabled":
+        native_transport(audio, monkeypatch, backend == "failed")
     monkeypatch.setitem(sys.modules, "sounddevice", audio)
     monkeypatch.setattr(neural, "sd", audio)
     monkeypatch.setattr(neural, "AUDIO_PLAYBACK_AVAILABLE", True)
@@ -270,7 +327,14 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     if lose_network:
         assert len(audio.started) == 2
     output = capsys.readouterr().out
-    assert "Degraded" in output
+    if audio.native:
+        assert "Degraded" not in output and "Backend: avaudioengine_vp" in output
+        assert not audio.enter.is_set()
+        audio.InputStream.assert_not_called()
+    else:
+        assert "Degraded" in output
+    if backend == "failed":
+        assert "stage=engine_start code=-10875" in output
     assert "Language:         auto" not in output
     assert "obsolete sentence" not in output
     if owner:

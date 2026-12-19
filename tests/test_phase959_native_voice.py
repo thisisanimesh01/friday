@@ -384,3 +384,79 @@ def test_mlx_probe_disabled_in_test_mode(monkeypatch):
     monkeypatch.setattr(engine, "is_available", lambda: True)
     assert engine._ensure_loaded() is False
     assert not called
+
+
+@pytest.mark.parametrize("failure", [None, "stage=enable_vp code=-10875", "unsafe detail", "invalid format"])
+def test_native_diagnostic_isolated(monkeypatch, capsys, failure):
+    from friday import cli
+    from friday.audio import native_voice
+
+    transport = _make_transport()
+    if failure == "invalid format":
+        transport.stdout.push(_pack_ready(input_rate=0))
+    else:
+        transport.stdout.push(_pack_error(failure) if failure else _pack_ready())
+    if failure is None:
+        transport.stdout.push(struct.pack("<BddI", native_voice.TAG_MIC_FRAME, 0, 1, 640) + bytes(640))
+    session = NativeVoiceSession(transport=transport)
+    monkeypatch.setattr(native_voice, "is_native_voice_supported", lambda: (True, "mock"))
+    monkeypatch.setattr(native_voice, "NativeVoiceSession", lambda: session)
+    assert cli.main(["--diagnose-native-audio"]) == int(bool(failure))
+    output = capsys.readouterr().out
+    assert "unsafe detail" not in output
+    if failure and failure.startswith("stage"):
+        assert failure in output
+    if not failure:
+        assert "backend=avaudioengine_vp voice_processing=true" in output
+    assert not session.active
+    assert all(cmd[0] == TAG_QUIT for cmd in transport.stdin.commands)
+
+
+def test_single_fallback_candidate_allows_late_keyboard_confirmation():
+    entered = False
+    mic = DuplexMicrophone(None, None, lambda _: None, confirm=lambda: entered)
+    coordinator = _FakeCoordinator()
+    speech = float32_to_pcm16_bytes(_synth_voice(140, (470, 1270, 2480), 0.02, amp=0.35))
+    with mic.speaking(coordinator):
+        mic.playback_started(np.zeros(32000), 16000)
+        for index in range(80):
+            assert mic._detect_interruption(mic._playback_start + index * 0.02, speech) is None
+        assert mic.candidates == mic.rejected == 1
+        entered = True
+        result = mic._detect_interruption(mic._playback_start + 1.6, speech)
+        mic._cancel_complete.set()
+        assert result is coordinator
+
+
+def test_groq_not_found_uses_eligible_gemini_and_cools_down(monkeypatch):
+    from friday import brain
+    from friday.core.provider_selector import ProviderSelector
+
+    class NotFoundError(Exception):
+        pass
+
+    requests = []
+
+    def complete(**kwargs):
+        requests.append(kwargs["model"])
+        raise NotFoundError("private provider details")
+
+    def post(*args, **kwargs):
+        return SimpleNamespace(json=lambda: {"candidates": [{"content": {"parts": [{"text": "reply"}]}}]})
+
+    monkeypatch.setenv("LLM_PROVIDER", "auto")
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.setattr(brain, "_selector", ProviderSelector())
+    monkeypatch.setattr(brain, "_selector_client", None)
+    monkeypatch.setattr(brain, "GROQ_API_KEY", None)
+    monkeypatch.setattr(brain, "GEMINI_API_KEY", "synthetic")
+    monkeypatch.setattr(brain, "cloud_fallback_allowed", lambda: True)
+    monkeypatch.setattr(brain, "client", SimpleNamespace(chat=SimpleNamespace(
+        completions=SimpleNamespace(create=complete))))
+    monkeypatch.setattr(brain.requests, "post", post)
+    for _ in range(2):
+        assert list(brain._ask_cloud_stream("hello", "system")) == ["reply"]
+        assert brain.get_last_llm_provider() == "gemini"
+    assert requests == ["openai/gpt-oss-120b"]
+    assert not brain._selector.health.is_available("groq")
+    assert brain.get_last_llm_fallback_reason() == "groq:NotFoundError"
