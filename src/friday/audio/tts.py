@@ -378,7 +378,9 @@ class TTSEngine:
 
         try:
             native_session = getattr(self, "native_voice_session", None)
-            if native_session is not None and getattr(native_session, "active", False):
+            if native_session is not None:
+                if not native_session.active:
+                    return False
                 return native_session.play_samples(
                     samples,
                     engine.sample_rate,
@@ -397,5 +399,6 @@ class TTSEngine:
         native_session = getattr(self, "native_voice_session", None)
         if native_session is not None and getattr(native_session, "active", False):
             native_session.cancel()
+            return
         self.voice_manager.stop()
         self.sarvam_engine.stop()

@@ -856,12 +856,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return False
         try:
             from friday.audio.devices import get_default_microphone
+            from friday.audio.native_voice import is_native_voice_supported
             from friday.audio.stt import make_stt_engine
             from friday.audio.vad import SpeechEndpointDetector
 
-            mic = get_default_microphone()
-            if mic is None:
-                return False
+            if cleanup is None or not is_native_voice_supported()[0]:
+                mic = get_default_microphone()
+                if mic is None:
+                    return False
             if speaker_verifier is not None and cloud_voice_input:
                 # A local similarity score cannot authorize sending a bystander's
                 # voice to a provider. Use only already-installed English weights.
@@ -910,8 +912,6 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         snapshot = collector.collect_snapshot(lifecycle=lifecycle, stt_engine=stt_engine, tts_engine=tts_engine)
         print(collector.format_snapshot(snapshot), flush=True)
     if cleanup is not None and mic_active:
-        print("[Audio] Degraded mode: software echo filtering only. "
-              "Press Enter while speaking to interrupt. Automatic barge-in unavailable.", flush=True)
         audio_event("Speaker verification " + ("enabled" if speaker_verifier is not None else "disabled"))
 
     def speech_available() -> bool:
@@ -1211,6 +1211,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     from friday.audio.native_voice import (
                         NativeVoiceSession,
                         is_native_voice_supported,
+                        safe_failure,
                     )
 
                     def confirm_interrupt():
@@ -1231,7 +1232,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             candidate.start()
                             native_session = candidate
                         except Exception as exc:  # noqa: BLE001 - fall back cleanly to sounddevice
-                            native_reason = str(exc) or type(exc).__name__
+                            candidate.close()
+                            native_reason = safe_failure(str(exc))
 
                     if native_session is not None and native_session.voice_processing_active:
                         audio_event("Backend: avaudioengine_vp (automatic hands-free interruption enabled)")
@@ -1244,11 +1246,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             native_session=native_session,
                         )
                     else:
+                        if mic is None:
+                            from friday.audio.devices import get_default_microphone
+
+                            fallback_mic = get_default_microphone()
+                            if fallback_mic is None:
+                                raise OSError("No microphone device")
+                        else:
+                            fallback_mic = mic
+                        print("[Audio] Degraded mode: press Enter while speaking to interrupt.", flush=True)
                         audio_event(
                             f"Backend: sounddevice (fallback; Enter confirmation required: {native_reason})"
                         )
                         microphone = DuplexMicrophone(
-                            lifecycle, mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
+                            lifecycle, fallback_mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
                         )
                     microphone.start()
                     cleanup.callback(microphone.close)

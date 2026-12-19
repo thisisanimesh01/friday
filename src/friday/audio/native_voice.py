@@ -17,6 +17,8 @@ import hashlib
 import json
 import logging
 import os
+import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -72,7 +74,7 @@ def is_native_voice_supported() -> tuple[bool, str]:
     if sys.platform != "darwin":
         return False, f"unsupported platform: {sys.platform}"
     if not SWIFT_SOURCE.is_file():
-        return False, f"missing helper source: {SWIFT_SOURCE}"
+        return False, "missing Swift source"
     prebuilt = os.environ.get("FRIDAY_NATIVE_VOICE_HELPER")
     if prebuilt and Path(prebuilt).is_file() and os.access(prebuilt, os.X_OK):
         return True, "prebuilt helper available"
@@ -101,7 +103,13 @@ def build_native_helper(
     if not swiftc:
         raise RuntimeError("swiftc compiler not found")
 
-    digest = hashlib.sha256(source_path.read_bytes()).hexdigest()[:16]
+    info = plistlib.dumps({
+        "CFBundleIdentifier": "org.friday.voice-io",
+        "CFBundleName": "FRIDAY Voice",
+        "CFBundleExecutable": "friday-voice-io",
+        "NSMicrophoneUsageDescription": "Use the microphone during a requested FRIDAY voice session or diagnostic.",
+    })
+    digest = hashlib.sha256(source_path.read_bytes() + info).hexdigest()[:16]
     target_dir = (cache_dir or _default_cache_dir()) / digest
     target_bin = target_dir / "friday-voice-io"
     if target_bin.is_file() and os.access(target_bin, os.X_OK):
@@ -111,7 +119,9 @@ def build_native_helper(
     fd, tmp_name = tempfile.mkstemp(prefix=".friday-voice-io-", dir=str(target_dir))
     os.close(fd)
     tmp_path = Path(tmp_name)
+    plist = tmp_path.with_suffix(".plist")
     try:
+        plist.write_bytes(info)
         proc = subprocess.run(
             [
                 swiftc,
@@ -120,6 +130,8 @@ def build_native_helper(
                 "AVFoundation",
                 "-framework",
                 "Foundation",
+                "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
+                "-Xlinker", "__info_plist", "-Xlinker", str(plist),
                 str(source_path),
                 "-o",
                 str(tmp_path),
@@ -142,6 +154,8 @@ def build_native_helper(
         except OSError:
             pass
         raise
+    finally:
+        plist.unlink(missing_ok=True)
 
 
 def _read_exact(stream, count: int) -> Optional[bytes]:
@@ -195,7 +209,7 @@ class NativeVoiceSession:
         on_error: Optional[Callable[[str], None]] = None,
         transport: Optional[object] = None,
         helper_path: Optional[Path] = None,
-        ready_timeout_s: float = 5.0,
+        ready_timeout_s: float = 40.0,
     ):
         self._on_mic_frame = on_mic_frame
         self._on_error = on_error
@@ -227,10 +241,12 @@ class NativeVoiceSession:
             return False
         if self._proc is not None and self._proc.poll() is not None:
             return False
-        return self._ready.is_set()
+        return self._ready.is_set() and self.voice_processing_active and self._reader is not None and self._reader.is_alive()
 
     def start(self) -> dict[str, object]:
         """Start the helper process (or injected transport) and wait for READY."""
+        if self._closed.is_set():
+            raise RuntimeError("Native session closed")
         if self._reader is not None:
             return dict(self.metadata)
 
@@ -238,12 +254,14 @@ class NativeVoiceSession:
             self._stdin = self._transport.stdin
             self._stdout = self._transport.stdout
         else:
+            if os.getenv("FRIDAY_TEST_MODE") == "1":
+                raise RuntimeError("disabled in FRIDAY_TEST_MODE=1")
             helper = self._helper_path or build_native_helper()
             self._proc = subprocess.Popen(
                 [str(helper)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 bufsize=0,
             )
             self._stdin = self._proc.stdin
@@ -261,7 +279,7 @@ class NativeVoiceSession:
             self.close()
             raise RuntimeError(err)
 
-        if self._last_error and not self.voice_processing_active:
+        if self._last_error:
             err = self._last_error
             self.close()
             raise RuntimeError(err)
@@ -277,7 +295,12 @@ class NativeVoiceSession:
             return False
         with self._write_lock:
             try:
-                self._stdin.write(payload)
+                pending = memoryview(payload)
+                while pending:
+                    written = self._stdin.write(pending)
+                    if not written:
+                        return False
+                    pending = pending[written:]
                 self._stdin.flush()
                 return True
             except (BrokenPipeError, OSError, ValueError):
@@ -298,6 +321,9 @@ class NativeVoiceSession:
                     if hdr is None:
                         break
                     (length,) = _READY_HDR.unpack(hdr)
+                    if length > 4096:
+                        self._last_error = "Invalid native message"
+                        break
                     raw = _read_exact(stdout, length)
                     if raw is None:
                         break
@@ -307,14 +333,22 @@ class NativeVoiceSession:
                         self._last_error = f"Invalid READY payload: {exc}"
                         self._ready.set()
                         break
+                    if (not isinstance(meta, dict) or meta.get("backend") != BACKEND_NAME
+                            or not all(type(meta.get(key)) in (int, float) and 0 < meta[key] <= 768000
+                                       for key in ("input_sample_rate", "output_sample_rate", "input_channels"))):
+                        self._last_error = "Invalid native audio format"
+                        break
                     self.metadata = meta
-                    self.voice_processing_active = bool(meta.get("voice_processing", False))
+                    self.voice_processing_active = meta.get("voice_processing") is True
                     self._ready.set()
                 elif tag == TAG_MIC_FRAME:
                     hdr = _read_exact(stdout, _MIC_HDR.size)
                     if hdr is None:
                         break
                     capture_age_s, adc_time_s, pcm_len = _MIC_HDR.unpack(hdr)
+                    if pcm_len != 640:
+                        self._last_error = "Invalid native frame"
+                        break
                     pcm = _read_exact(stdout, pcm_len)
                     if pcm is None:
                         break
@@ -351,15 +385,20 @@ class NativeVoiceSession:
                     if hdr is None:
                         break
                     (length,) = _READY_HDR.unpack(hdr)
+                    if length > 4096:
+                        self._last_error = "Invalid native message"
+                        break
                     raw = _read_exact(stdout, length)
                     if raw is None:
                         break
-                    message = raw.decode("utf-8", errors="replace")
+                    message = safe_failure(raw.decode("utf-8", errors="replace"))
                     self._last_error = message
                     if not self._ready.is_set():
                         self._ready.set()
                     if self._on_error is not None:
                         self._on_error(message)
+                    if message == "Audio device configuration changed":
+                        break
                 elif tag == TAG_STOPPED:
                     hdr = _read_exact(stdout, _READY_HDR.size)
                     if hdr is not None:
@@ -371,6 +410,7 @@ class NativeVoiceSession:
                     self._last_error = f"Unknown native voice protocol tag: {tag:#x}"
                     break
         finally:
+            self.voice_processing_active = False
             self._ready.set()
             with self._state_lock:
                 pending = list(self._playbacks.values())
@@ -461,3 +501,43 @@ class NativeVoiceSession:
                 self._proc.stderr.close()
             except OSError:
                 pass
+
+def safe_failure(message: str) -> str:
+    """Never print helper stderr, device identifiers or arbitrary exceptions."""
+    if message in {"No microphone device", "Audio device configuration changed",
+                   "Invalid native audio format", "Native AVAudioEngine voice processing did not activate",
+                   "Timed out waiting for native voice helper READY"}:
+        return message
+    if re.fullmatch(r"stage=(permission|hardware|enable_vp|vp_formats|connect_player|converter|"
+                    r"install_taps|prepare|engine_start|first_input) code=-?[0-9]{1,10}", message):
+        return message
+    if message.startswith("swiftc build failed"):
+        return "stage=compile"
+    return "stage=helper"
+
+
+def diagnose_native() -> int:
+    """Owner-operated, native only. No transcription, network or scheduled sound."""
+    if not is_native_voice_supported()[0]:
+        print("Native audio unavailable or disabled. Check macOS, swiftc and test mode.")
+        return 2
+    received = threading.Event()
+    session = NativeVoiceSession()
+    session.set_mic_callback(lambda *_: received.set())
+    try:
+        meta = session.start()
+        if not received.wait(timeout=2.0):
+            print("Native startup failed: stage=first_input")
+            return 1
+        if not session.active or not session.voice_processing_active:
+            print("Native audio inactive")
+            return 1
+        print(f"backend={BACKEND_NAME} voice_processing=true "
+              f"input_hz={meta['input_sample_rate']} output_hz={meta['output_sample_rate']} "
+              f"channels={meta['input_channels']}")
+        return 0
+    except Exception as exc:
+        print("Native startup failed:", safe_failure(str(exc)))
+        return 1
+    finally:
+        session.close()

@@ -954,6 +954,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Suppress startup banner and non-essential status messages.",
     )
+    parser.add_argument("--diagnose-native-audio", action="store_true", help="Open native voice I/O briefly without playback or STT.")
     parser.add_argument(
         "--diagnostics",
         action="store_true",
@@ -1137,6 +1138,11 @@ def _public_lookup(args):
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if list(sys.argv[1:] if argv is None else argv) == ["--diagnose-native-audio"]:
+        from friday.audio.native_voice import diagnose_native
+
+        return diagnose_native()
+
     # Load environment variables from .env file
     from dotenv import load_dotenv
     load_dotenv()
@@ -1149,6 +1155,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.diagnose_native_audio:
+        parser.error("--diagnose-native-audio must be used alone")
 
     if args.public_research_permission:
         if args.dry_run:

@@ -1,5 +1,6 @@
 """Session-owned microphone capture and playback interruption for the CLI."""
 
+import os
 from collections import deque
 from contextlib import contextmanager
 from enum import Enum
@@ -10,7 +11,7 @@ from time import monotonic
 
 import numpy as np
 
-from friday.audio.acoustic import AcousticProcessor
+from friday.audio.acoustic import AcousticProcessor, resample_audio
 from friday.audio.turn_interruption import TurnDetector
 
 
@@ -35,7 +36,10 @@ class DuplexMicrophone:
         self._emit = emit
         self._speaker_verifier = speaker_verifier
         self._confirm = confirm
+        self._last_candidate_log = -1.0
+        self._debug = os.getenv("FRIDAY_DEBUG") == "1"
         self._native_session = native_session
+        self._render = None
         self._cancel_complete = Event()
         self._cancel_complete.set()
         self._last_adc = None
@@ -136,7 +140,14 @@ class DuplexMicrophone:
             raise OSError("Microphone stopped")
 
     def transition(self, state):
+        previous = self.state
         self.state = VoiceState(state)
+        if not self._debug and (self.state == VoiceState.INTERRUPTION_CANDIDATE
+                               or (previous == VoiceState.INTERRUPTION_CANDIDATE and self.state == VoiceState.SPEAKING)):
+            now = monotonic()
+            if now - self._last_candidate_log < 1.0:
+                return
+            self._last_candidate_log = now
         self._emit(f"state={self.state.value} turn={self.turn} playback={self.playback} "
                    f"age_ms={self.age * 1000:.1f} depth={self._frames.qsize()} stale={self.stale} "
                    f"echo={self.echoes} candidates={self.candidates} confirmed={self.confirmed} "
@@ -214,6 +225,7 @@ class DuplexMicrophone:
         finally:
             with self._lock:
                 self._coordinator = None
+                self._render = None
                 self._acoustic.clear_playback_reference()
                 if self._playing:
                     # Give the acoustic tail time to decay after natural completion.
@@ -237,7 +249,9 @@ class DuplexMicrophone:
                 self.transition(VoiceState.SPEAKING)
                 self._hold_until = 0.0
                 self._playback_start = started
-                if not self.native_aec_active:
+                if self.native_aec_active:
+                    self._render = resample_audio(waveform, sample_rate, 16000)
+                else:
                     self._acoustic.set_playback_reference(waveform, sample_rate, self._playback_start)
                 self._candidate.clear()
                 self._detector = TurnDetector(echo_margin=0.0)
@@ -304,8 +318,24 @@ class DuplexMicrophone:
                 finally:
                     self._cancel_complete.set()
 
+    def _render_match(self, timestamp, chunk):
+        # Veto a nearly identical copy surviving VP, without fitting another
+        # adaptive filter to the already processed near-end speech.
+        offset = round((timestamp - self._playback_start) * 16000)
+        reference = self._render[max(0, offset - 7200):offset + 2240]
+        samples = np.frombuffer(chunk, dtype="<i2").astype(np.float32)
+        n = samples.size
+        if reference.size < n or not n:
+            return False
+        samples -= samples.mean()
+        dots = np.correlate(reference, samples, mode="valid")
+        sums = np.concatenate(([0.0], np.cumsum(reference * reference, dtype=np.float64)))
+        power = (sums[n:] - sums[:-n]) * float(samples @ samples)
+        return bool(np.any((power > 0) & (dots * dots > 0.90 ** 2 * power)))
+
     def _detect_interruption(self, timestamp, chunk):
-        if not self._playing or timestamp < self._playback_start or self._handoff:
+        if (not self._playing or timestamp < self._playback_start or self._handoff
+                or (self._native_session is not None and not self.native_aec_active)):
             self.stale += 1
             return None
         self._last_frame = timestamp
@@ -315,8 +345,10 @@ class DuplexMicrophone:
             # speech-band energy directly so automatic barge-in does not
             # depend on the software waveform correlator or Enter confirmation.
             res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
-            energy = res.speech_rms if res.is_speech else 0.0
-            out_chunk = chunk
+            echo = res.is_speech and self._render is not None and self._render_match(timestamp, chunk)
+            self.echoes += int(echo)
+            energy = res.speech_rms if res.is_speech and not echo else 0.0
+            out_chunk = bytes(len(chunk)) if echo else chunk
         else:
             # Process through software AEC + Noise Suppression + Speech-Band VAD.
             res = self._acoustic.process_frame(timestamp, chunk, playback_active=True)
@@ -340,18 +372,18 @@ class DuplexMicrophone:
             gate_energy, timestamp * 1000,
             self_playback_active=True,
         )
-        if event != "speech_start":
+        if event == "speech_start":
+            self.candidates += 1
+            self.transition(VoiceState.INTERRUPTION_CANDIDATE)
+        elif event != "speech_continue" or self.native_aec_active or self._confirm is None:
             return None
 
-        self.candidates += 1
-        self.transition(VoiceState.INTERRUPTION_CANDIDATE)
-        # In native AVAudioEngine voice-processing mode, hardware-synchronized
-        # AEC authorizes hands-free automatic interruption without Enter.
-        # In software fallback mode require independent intent, even for loud speech.
+        # Poll for independent intent throughout one speech episode. Resetting
+        # TurnDetector on rejection counted each 20 ms frame as a fresh start.
         if not self.native_aec_active and self._confirm is not None and not self._confirm():
-            self.rejected += 1
-            self._detector = TurnDetector(echo_margin=0.0)
-            self.transition(VoiceState.SPEAKING)
+            if event == "speech_start":
+                self.rejected += 1
+                self.transition(VoiceState.SPEAKING)
             return None
 
         # Optional owner-only speaker verification BEFORE playback cancellation.

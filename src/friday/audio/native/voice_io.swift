@@ -116,8 +116,13 @@ private final class NativeVoiceController: @unchecked Sendable {
     private let stateLock = NSLock()
 
     private var activePlaybackId: UInt64 = 0
-    private var cancelledIds = Set<UInt64>()
-    private var finishedIds = Set<UInt64>()
+    private var cancelledId: UInt64 = 0
+    private var renderedId: UInt64 = 0
+    private let firstInput = DispatchSemaphore(value: 0)
+    private var receivedInput = false
+    private(set) var stage = "permission"
+    private var tapped = false
+    private var renderTapped = false
     private var stopped = false
     private var playerFormat: AVAudioFormat?
     private var accumulator = Data()
@@ -132,13 +137,38 @@ private final class NativeVoiceController: @unchecked Sendable {
     )!
 
     func start() throws {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            let decided = DispatchSemaphore(value: 0)
+            AVCaptureDevice.requestAccess(for: .audio) { _ in decided.signal() }
+            guard decided.wait(timeout: .now() + 30) == .success else {
+                throw NSError(domain: "FridayNativeVoice", code: 10)
+            }
+        }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            throw NSError(domain: "FridayNativeVoice", code: 11)
+        }
+        stage = "hardware"
+        func valid(_ format: AVAudioFormat) -> Bool {
+            format.sampleRate.isFinite && format.sampleRate > 0 && format.channelCount > 0
+        }
+        guard valid(engine.inputNode.inputFormat(forBus: 0)),
+              valid(engine.outputNode.outputFormat(forBus: 0)) else {
+            throw NSError(domain: "FridayNativeVoice", code: 12)
+        }
+
+        // Changing I/O mode can replace both nodes and their negotiated formats.
+        stage = "enable_vp"
+        try engine.inputNode.setVoiceProcessingEnabled(true)
         let inputNode = engine.inputNode
         let outputNode = engine.outputNode
-
+        stage = "vp_formats"
+        guard inputNode.isVoiceProcessingEnabled, outputNode.isVoiceProcessingEnabled,
+              valid(inputNode.inputFormat(forBus: 0)), valid(inputNode.outputFormat(forBus: 0)),
+              valid(outputNode.outputFormat(forBus: 0)) else {
+            throw NSError(domain: "FridayNativeVoice", code: 13)
+        }
+        inputNode.isVoiceProcessingBypassed = false
         engine.attach(player)
-
-        // Enable macOS Voice Processing I/O (AEC + NS + AGC) before preparing/starting.
-        try inputNode.setVoiceProcessingEnabled(true)
 
         if #available(macOS 14.0, *) {
             var ducking = AVAudioVoiceProcessingOtherAudioDuckingConfiguration()
@@ -150,6 +180,7 @@ private final class NativeVoiceController: @unchecked Sendable {
         let inputFormat = inputNode.outputFormat(forBus: 0)
         let outputHwFormat = outputNode.outputFormat(forBus: 0)
 
+        stage = "connect_player"
         // Connect player node using Kokoro's default 24 kHz mono float32 format;
         // AVAudioEngine handles hardware sample-rate conversion to outputNode internally.
         guard let initialPlayerFormat = AVAudioFormat(
@@ -165,17 +196,45 @@ private final class NativeVoiceController: @unchecked Sendable {
         playerFormat = initialPlayerFormat
         engine.connect(player, to: engine.mainMixerNode, format: initialPlayerFormat)
 
+        stage = "converter"
         guard let converter = AVAudioConverter(from: inputFormat, to: outputFormat) else {
             throw NSError(domain: "FridayNativeVoice", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to create AVAudioConverter for input format"
             ])
         }
 
+        stage = "install_taps"
         let tapBufferSize: AVAudioFrameCount = 512
-        inputNode.installTap(onBus: 0, bufferSize: tapBufferSize, format: inputFormat) { [weak self] buffer, when in
+        inputNode.installTap(onBus: 0, bufferSize: tapBufferSize, format: nil) { [weak self] buffer, when in
             self?.handleInputBuffer(buffer, when: when, converter: converter)
         }
 
+        tapped = true
+        // Report the first non-silent rendered player buffer, never a schedule request.
+        player.installTap(onBus: 0, bufferSize: 512, format: nil) { [weak self] buffer, when in
+            guard let self, let channel = buffer.floatChannelData?[0],
+                  (0..<Int(buffer.frameLength)).contains(where: { channel[$0] != 0 }) else { return }
+            self.stateLock.lock()
+            let id = self.activePlaybackId
+            let notify = id != 0 && id != self.renderedId && self.cancelledId != id
+            if notify { self.renderedId = id }
+            self.stateLock.unlock()
+            if notify {
+                let host = when.isHostTimeValid ? when.hostTime : mach_absolute_time()
+                self.writer.sendPlayStarted(playbackId: id, renderTime: AVAudioTime.seconds(forHostTime: host))
+            }
+        }
+        renderTapped = true
+        stage = "prepare"
+        engine.prepare()
+        stage = "engine_start"
+        try engine.start()
+        stage = "first_input"
+        guard firstInput.wait(timeout: .now() + 3) == .success, engine.isRunning,
+              inputNode.isVoiceProcessingEnabled, outputNode.isVoiceProcessingEnabled,
+              !inputNode.isVoiceProcessingBypassed else {
+            throw NSError(domain: "FridayNativeVoice", code: 14)
+        }
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -184,9 +243,6 @@ private final class NativeVoiceController: @unchecked Sendable {
             self?.writer.sendError("Audio device configuration changed")
         }
 
-        engine.prepare()
-        try engine.start()
-        player.play()
 
         let meta = """
         {"backend":"avaudioengine_vp","voice_processing":\(inputNode.isVoiceProcessingEnabled),"input_sample_rate":\(inputFormat.sampleRate),"output_sample_rate":\(outputHwFormat.sampleRate),"input_channels":\(inputFormat.channelCount)}
@@ -225,7 +281,6 @@ private final class NativeVoiceController: @unchecked Sendable {
         } else {
             adcSec = nowSec
         }
-        let captureAge = max(0.0, nowSec - adcSec)
 
         let byteCount = Int(outBuffer.frameLength) * 2
         let chunk = Data(bytes: int16Ptr, count: byteCount)
@@ -236,16 +291,21 @@ private final class NativeVoiceController: @unchecked Sendable {
             stateLock.unlock()
             return
         }
+        let start = adcSec - Double(accumulator.count / 2) / targetSampleRate
+        var cursor = start
         accumulator.append(chunk)
         while accumulator.count >= targetFrameBytes {
             let frameData = accumulator.prefix(targetFrameBytes)
             accumulator.removeFirst(targetFrameBytes)
-            var frameAdc = adcSec
-            if frameAdc <= lastAdcTime {
-                frameAdc = lastAdcTime + 0.02
+            if cursor > lastAdcTime {
+                lastAdcTime = cursor
+                framesToSend.append((max(0, nowSec - cursor), cursor, Data(frameData)))
             }
-            lastAdcTime = frameAdc
-            framesToSend.append((captureAge, frameAdc, Data(frameData)))
+            cursor += Double(targetFrameSamples) / targetSampleRate
+        }
+        if !receivedInput && !framesToSend.isEmpty {
+            receivedInput = true
+            firstInput.signal()
         }
         stateLock.unlock()
 
@@ -313,16 +373,13 @@ private final class NativeVoiceController: @unchecked Sendable {
 
         stateLock.lock()
         activePlaybackId = playbackId
-        cancelledIds.remove(playbackId)
-        finishedIds.remove(playbackId)
+        cancelledId = 0
         stateLock.unlock()
 
         if !player.isPlaying {
             player.play()
         }
 
-        let renderTime = AVAudioTime.seconds(forHostTime: mach_absolute_time())
-        writer.sendPlayStarted(playbackId: playbackId, renderTime: renderTime)
 
         player.scheduleBuffer(bufferToSchedule, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             guard let self else { return }
@@ -332,15 +389,12 @@ private final class NativeVoiceController: @unchecked Sendable {
 
     private func finishPlaybackOnce(playbackId: UInt64, cancelled: Bool) {
         stateLock.lock()
-        if finishedIds.contains(playbackId) {
+        guard activePlaybackId == playbackId else {
             stateLock.unlock()
             return
         }
-        finishedIds.insert(playbackId)
-        let wasCancelled = cancelled || (cancelledIds.remove(playbackId) != nil)
-        if activePlaybackId == playbackId {
-            activePlaybackId = 0
-        }
+        let wasCancelled = cancelled || cancelledId == playbackId
+        activePlaybackId = 0
         stateLock.unlock()
         writer.sendPlayFinished(playbackId: playbackId, cancelled: wasCancelled)
     }
@@ -348,12 +402,11 @@ private final class NativeVoiceController: @unchecked Sendable {
     func cancel(playbackId: UInt64) {
         stateLock.lock()
         let target = playbackId != 0 ? playbackId : activePlaybackId
-        if target != 0 {
-            cancelledIds.insert(target)
+        guard target != 0 && target == activePlaybackId else {
+            stateLock.unlock()
+            return
         }
-        if activePlaybackId == target {
-            activePlaybackId = 0
-        }
+        cancelledId = target
         stateLock.unlock()
 
         // Stop scheduled player buffers immediately while keeping the AVAudioEngine
@@ -380,8 +433,9 @@ private final class NativeVoiceController: @unchecked Sendable {
             NotificationCenter.default.removeObserver(observer)
             configObserver = nil
         }
-        engine.inputNode.removeTap(onBus: 0)
-        player.stop()
+        if tapped { engine.inputNode.removeTap(onBus: 0) }
+        if renderTapped { player.removeTap(onBus: 0) }
+        if player.isPlaying { player.stop() }
         engine.stop()
         writer.sendStopped()
     }
@@ -419,11 +473,16 @@ if CommandLine.arguments.contains("--version") {
     exit(0)
 }
 
+if ProcessInfo.processInfo.environment["FRIDAY_TEST_MODE"] == "1" {
+    exit(2)
+}
+
 private let controller = NativeVoiceController()
 do {
     try controller.start()
 } catch {
-    ProtocolWriter().sendError("AVAudioEngine startup failed: \(error.localizedDescription)")
+    ProtocolWriter().sendError("stage=\(controller.stage) code=\((error as NSError).code)")
+    controller.stop()
     exit(1)
 }
 
