@@ -53,15 +53,15 @@ def test_legacy_execute_command_routes_file_ops_through_registry(monkeypatch):
 
 def test_workspace_discovery_duplicates_recent_and_organize(temp_workspace):
     assert default_registry.execute("workspace_mkdir", path="inbox").success
-    (temp_workspace / "inbox" / "app.py").write_text("print('hi')\n", encoding="utf-8")
+    assert default_registry.execute("workspace_write", path="inbox/config.json", content='{"ok": true}\n').success
     assert default_registry.execute("workspace_write", path="inbox/dup1.txt", content="same-content").success
     assert default_registry.execute("workspace_write", path="inbox/dup2.txt", content="same-content").success
 
-    meta = default_registry.execute("workspace_metadata", path="inbox/app.py")
-    assert meta.success and meta.data["extension"] == ".py" and "modified_iso" in meta.data
+    meta = default_registry.execute("workspace_metadata", path="inbox/config.json")
+    assert meta.success and meta.data["extension"] == ".json" and "modified_iso" in meta.data
 
-    found = default_registry.execute("workspace_find", path="inbox", query=".py")
-    assert found.success and [e["path"] for e in found.data["entries"]] == ["app.py"]
+    found = default_registry.execute("workspace_find", path="inbox", query=".json")
+    assert found.success and [e["path"] for e in found.data["entries"]] == ["config.json"]
 
     dups = default_registry.execute("workspace_duplicates", path="inbox")
     assert dups.success and len(dups.data["duplicate_groups"]) == 1
@@ -72,14 +72,14 @@ def test_workspace_discovery_duplicates_recent_and_organize(temp_workspace):
 
     preview = default_registry.execute("workspace_organize_preview", path="inbox")
     assert preview.success and len(preview.data["plan"]) == 3
-    assert (temp_workspace / "inbox" / "app.py").is_file()
+    assert (temp_workspace / "inbox" / "config.json").is_file()
 
     needs_conf = default_registry.execute("workspace_organize", path="inbox")
     assert not needs_conf.success and needs_conf.requires_confirmation
 
     done = default_registry.execute("workspace_organize", path="inbox", confirmed=True)
     assert done.success and done.data["count"] == 3
-    assert (temp_workspace / "inbox" / "code" / "app.py").is_file()
+    assert (temp_workspace / "inbox" / "code" / "config.json").is_file()
     assert (temp_workspace / "inbox" / "documents" / "dup1.txt").is_file()
 
 
