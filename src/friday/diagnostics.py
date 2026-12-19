@@ -144,12 +144,14 @@ class DiagnosticsCollector:
         if strategy == "CLOUD":
             # Cloud strategy prefers Groq
             if os.getenv("GROQ_API"):
-                return "qwen/qwen3.8-27b"
+                from friday.core.provider_selector import groq_model
+
+                return groq_model()
             if os.getenv("GEMINI_API"):
                 return "gemini-flash-latest"
             if os.getenv("DEEPSEEK_API"):
                 return "deepseek-chat"
-            return "qwen/qwen3.8-27b (preferred)"
+            return "unselected"
         if strategy == "LOCAL_OLLAMA":
             return os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
         if strategy in ("DETERMINISTIC", "LIMITATION"):
@@ -207,7 +209,7 @@ class DiagnosticsCollector:
                 from friday.runtime_mode import cloud_fallback_allowed
 
                 if (automatic or mode == "online") and cloud_fallback_allowed():
-                    llm_provider = "eligible turns: groq > gemini > ollama (planned)"
+                    llm_provider = "auto (subject to consent, availability and health)"
                 else:
                     llm_provider = "ollama"
 
@@ -348,7 +350,7 @@ class DiagnosticsCollector:
             effective_mode = {True: "online", False: "offline"}.get(internet, "unknown")
         lines = [
             "═══ FRIDAY Runtime Diagnostics ═══",
-            f"Python:             {sys.executable} ({sys.version.split()[0]})",
+            f"Python:             {sys.version.split()[0]}",
             f"Configured Mode:    {snapshot.operating_mode}",
             f"Effective Mode:     {effective_mode}",
             f"Internet:           {snapshot.connectivity.get('internet', 'unknown')}",
