@@ -152,11 +152,20 @@ def get_active_window() -> dict[str, Any]:
         out = subprocess.check_output(["osascript", "-e", script], text=True, timeout=3.0).strip()
         parts = out.split("||")
         if len(parts) == 4:
+            from friday.macos.desktop_context import filter_sensitive_title
+
+            app_name = parts[0]
+            raw_title = parts[1]
+            protected_apps = {"messages", "mail", "photos", "keychain access", "passwords"}
+            if app_name.strip().lower() in protected_apps:
+                safe_title = "[Redacted]"
+            else:
+                safe_title, _ = filter_sensitive_title(raw_title)
             px, py = (int(v) for v in parts[2].split(","))
             sw, sh = (int(v) for v in parts[3].split(","))
             return {
-                "application": parts[0],
-                "window_title": parts[1],
+                "application": app_name,
+                "window_title": safe_title,
                 "position": {"x": px, "y": py},
                 "size": {"width": sw, "height": sh},
                 "verified": True,

@@ -16,12 +16,7 @@ from friday.logger import get_logger
 from friday.maps import get_distance, get_location
 from friday.reminder import send_telegram_to, set_reminder
 from friday.sandbox.file_manager import (
-    create_file,
-    create_folder,
-    list_files,
     list_trash,
-    open_file,
-    read_file,
     restore_file,
 )
 from friday.security.action_guard import is_dangerous
@@ -190,14 +185,20 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
     if intent == "create_folder":
         folder_name = args.get("folder_name")
         if folder_name:
-            return create_folder(folder_name)
+            from friday.macos.registry import default_registry
+
+            res = default_registry.execute("workspace_mkdir", dry_run=dry_run, path=folder_name)
+            return f"Folder '{folder_name}' created in workspace." if res.success else (res.error or "Could not create folder.")
         return "Please specify folder name."
 
     elif intent == "create_file":
         filename = args.get("filename")
         if not filename:
             return "Invalid file name."
-        return create_file(filename, "Hello sir , its Friday v2")
+        from friday.macos.registry import default_registry
+
+        res = default_registry.execute("workspace_write", dry_run=dry_run, path=filename, content="Created by FRIDAY")
+        return f"File '{filename}' created in workspace." if res.success else (res.error or "Could not create file.")
 
     elif intent == "delete_file":
         filename = args.get("filename")
@@ -209,16 +210,18 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
         return "Folder removal is unavailable through FRIDAY."
 
     elif intent == "open_file":
-        filename = args.get("filename")
-        if not filename:
-            return "Please specify a file name."
-        return open_file(filename)
+        return "Use workspace read or specify an authorized workspace path."
 
     elif intent == "read_file":
         filename = args.get("filename")
         if not filename:
             return "Please specify a file name."
-        return read_file(filename)
+        from friday.macos.registry import default_registry
+
+        res = default_registry.execute("workspace_read", dry_run=dry_run, path=filename)
+        if res.success and isinstance(res.data, dict):
+            return res.data.get("content", "")
+        return res.error or "Could not read file."
 
     elif intent == "restore_file":
         filename = args.get("filename")
@@ -233,7 +236,13 @@ def execute_command(command, *, deterministic_only=False, confirmed=False, dry_r
         return "Trash purging is unavailable through FRIDAY."
 
     elif intent == "list_files":
-        return list_files()
+        from friday.macos.registry import default_registry
+
+        res = default_registry.execute("workspace_list", dry_run=dry_run, path=".")
+        if res.success and isinstance(res.data, dict):
+            entries = res.data.get("entries", [])
+            return "\n".join(e["path"] for e in entries) or "No files found in workspace."
+        return res.error or "Could not list workspace files."
 
     elif intent == "set_reminder":
         time_input = args.get("time")

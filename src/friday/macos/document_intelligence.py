@@ -727,6 +727,46 @@ def export_document_analysis(
                 pass
 
 
+def compare_documents(
+    file_path_a: str | Path,
+    file_path_b: str | Path,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Compare two authorized local documents without transmitting contents externally."""
+    if dry_run:
+        return {
+            "status": "dry_run",
+            "message": f"[DRY-RUN] Would compare local documents {Path(file_path_a).name} and {Path(file_path_b).name}",
+            "verified": True,
+        }
+    doc_a = process_document(file_path_a, dry_run=False)
+    if getattr(doc_a, "error", None):
+        return {"error": doc_a.error}
+    doc_b = process_document(file_path_b, dry_run=False)
+    if getattr(doc_b, "error", None):
+        return {"error": doc_b.error}
+
+    text_a = str(getattr(doc_a, "full_text", "") or "")
+    text_b = str(getattr(doc_b, "full_text", "") or "")
+    lines_a = [ln.strip() for ln in text_a.splitlines() if ln.strip()]
+    lines_b = [ln.strip() for ln in text_b.splitlines() if ln.strip()]
+    set_a, set_b = set(lines_a), set(lines_b)
+    return {
+        "status": "success",
+        "file_a": getattr(doc_a, "file_name", Path(file_path_a).name),
+        "file_b": getattr(doc_b, "file_name", Path(file_path_b).name),
+        "words_a": len(text_a.split()),
+        "words_b": len(text_b.split()),
+        "shared_lines": len(set_a & set_b),
+        "only_in_a": len(set_a - set_b),
+        "only_in_b": len(set_b - set_a),
+        "has_prompt_injection": bool(getattr(doc_a, "has_prompt_injection", False) or getattr(doc_b, "has_prompt_injection", False)),
+        "local_only": True,
+        "verified": True,
+    }
+
+
 def create_synthetic_pdf(
     text: str,
     output_filename: str,
