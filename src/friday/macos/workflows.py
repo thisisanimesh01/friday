@@ -20,10 +20,14 @@ logger = get_logger("WorkflowEngine")
 
 class WorkflowStatus(str, Enum):
     IDLE = "IDLE"
+    PLANNED = "PLANNED"
+    AWAITING_AUTHORIZATION = "AWAITING_AUTHORIZATION"
     RUNNING = "RUNNING"
+    PAUSED = "PAUSED"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     STOPPED = "STOPPED"
+    CANCELLED = "CANCELLED"
     ROLLED_BACK = "ROLLED_BACK"
     UNVERIFIED = "UNVERIFIED"
 
@@ -387,8 +391,19 @@ def delete_custom_workflow(wf_id: str) -> dict[str, Any]:
 MAX_STEPS = 5
 MAX_REVIEW_SECONDS = 45
 MAX_WORKFLOW_SECONDS = 30
-STEP_SECONDS = {"launch_app": 8, "set_volume": 9, "get_volume": 3, "workspace_mkdir": 2, "get_battery": 3}
-ACTIONS = frozenset({"launch_app", "set_volume", "get_volume", "workspace_mkdir", "get_battery"})
+STEP_SECONDS = {
+    "launch_app": 8,
+    "set_volume": 9,
+    "get_volume": 3,
+    "workspace_mkdir": 2,
+    "get_battery": 3,
+    "position_window": 4,
+    "set_appearance": 4,
+    "get_hardware_metrics": 3,
+    "workspace_organize_preview": 4,
+    "generate_health_report": 5,
+}
+ACTIONS = frozenset(STEP_SECONDS)
 READS = frozenset({"get_volume", "get_battery"})
 EXPECTED = {
     "launch_app": "The requested bundle reports running.",
@@ -396,6 +411,11 @@ EXPECTED = {
     "get_volume": "Current output volume is a valid percentage.",
     "workspace_mkdir": "A new directory exists at the requested workspace path.",
     "get_battery": "Current battery percentage is a valid reading.",
+    "position_window": "The target window reports positioned.",
+    "set_appearance": "System appearance is updated.",
+    "get_hardware_metrics": "Current hardware metrics are reported.",
+    "workspace_organize_preview": "Workspace organization preview is generated.",
+    "generate_health_report": "Health report is saved inside the workspace.",
 }
 
 
@@ -404,6 +424,8 @@ class WorkflowEngine:
         self._registry = registry
         self._plans: dict[str, tuple] = {}
         self._review_lock = threading.Lock()
+        self._active_progress: dict[str, Any] | None = None
+        self._last_execution: dict[str, Any] | None = None
 
     @property
     def registry(self):
@@ -412,7 +434,15 @@ class WorkflowEngine:
             self._registry = default_registry
         return self._registry
 
-    def propose(self, objective: str, steps: list, *, dry_run: bool = False, replace_token: str | None = None) -> dict:
+    def propose(
+        self,
+        objective: str,
+        steps: list,
+        *,
+        dry_run: bool = False,
+        replace_token: str | None = None,
+        session_key: str = "",
+    ) -> dict:
         """Treat textual or structured proposals as untrusted until reviewed."""
         if replace_token is not None:
             with self._review_lock:
@@ -436,7 +466,7 @@ class WorkflowEngine:
             self._plans = {k: plan for k, plan in self._plans.items() if plan[3] > now}
             if len(self._plans) >= 20:
                 return {"error": "Too many plans are awaiting review."}
-            self._plans[token] = (objective, canonical, metadata, now + MAX_REVIEW_SECONDS, dry_run)
+            self._plans[token] = (objective, canonical, metadata, now + MAX_REVIEW_SECONDS, dry_run, session_key)
         return self._preview(token, objective, canonical, metadata, dry_run)
 
     def _validate(self, steps: list, *, dry_run: bool) -> list[tuple]:
@@ -494,6 +524,13 @@ class WorkflowEngine:
                 resource = ("directory", unicodedata.normalize("NFKC", args["path"]).casefold())
             elif action == "set_volume":
                 resource = ("volume",)
+            elif action == "set_appearance":
+                resource = ("appearance",)
+            elif action == "position_window":
+                target_app = args.get("app_name") or "frontmost"
+                if args.get("app_name") is not None and args["app_name"] not in set(WORKFLOW_APP_BUNDLES.values()):
+                    raise ValueError("Specify a supported workflow window target.")
+                resource = ("window", target_app)
             else:
                 resource = None
             if resource is not None:
@@ -519,20 +556,35 @@ class WorkflowEngine:
             "failure_policy": "Stop on the first failed or unverified step. No retries or rollback.",
         }
 
+    def get_status(self) -> dict[str, Any]:
+        """Return sanitized live workflow progress or last completed workflow summary."""
+        with self._review_lock:
+            if self._active_progress is not None:
+                return {"status": WorkflowStatus.RUNNING.value, **dict(self._active_progress)}
+            if self._last_execution is not None:
+                return dict(self._last_execution)
+            pending = len(self._plans)
+        return {
+            "status": WorkflowStatus.AWAITING_AUTHORIZATION.value if pending else WorkflowStatus.IDLE.value,
+            "pending_reviews": pending,
+            "completed_steps": [],
+        }
+
     def followup(self, token: str, instruction: str) -> dict:
         text = instruction.strip().casefold().rstrip(".?!")
         with self._review_lock:
             plan = self._plans.get(token)
             if not plan or plan[3] <= time.monotonic():
                 return {"error": "The workflow review has expired."}
-            objective, canonical, metadata, _, dry_run = plan
+            objective, canonical, metadata, _, dry_run = plan[:5]
+            session_key = plan[5] if len(plan) > 5 else ""
             if text in {"show me the plan again", "show the plan", "show plan"}:
                 preview = self._preview(token, objective, canonical, metadata, dry_run)
                 preview["expires_in_seconds"] = max(0, int(plan[3] - time.monotonic()))
                 return preview
             del self._plans[token]
-        if text in {"cancel", "cancel this workflow", "cancel workflow", "no", "no, cancel it", "no cancel it",
-                    "rehne do", "रहने दो", "रद्द करो"}:
+        if text in {"cancel", "cancel this workflow", "cancel workflow", "cancel that task",
+                    "no", "no, cancel it", "no cancel it", "rehne do", "रहने दो", "रद्द करो"}:
             return {"status": "CANCELLED", "message": "Workflow review cancelled. No actions ran."}
         from friday.macos.router import _settings_level
 
@@ -543,15 +595,28 @@ class WorkflowEngine:
             for step in steps:
                 if step["action"] == "set_volume" and level is not None:
                     step["args"]["level"] = level
-                    return self.propose(objective, steps, dry_run=dry_run)
-        if text == "remove the folder creation step":
+                    return self.propose(objective, steps, dry_run=dry_run, session_key=session_key)
+        change_app = re.fullmatch(r"change the target application(?: to)? (.+)", text)
+        if change_app:
+            from friday.macos.apps_windows import WORKFLOW_APP_BUNDLES
+
+            requested = change_app[1].strip().casefold()
+            bundle = next((b for b, name in WORKFLOW_APP_BUNDLES.items() if name.casefold() == requested or (requested == "vs code" and name == "Visual Studio Code")), None)
+            if bundle is not None:
+                for step in steps:
+                    if step["action"] == "launch_app":
+                        step["args"]["bundle_id"] = bundle
+                        return self.propose(objective, steps, dry_run=dry_run, session_key=session_key)
+        if text in {"remove the folder creation step", "skip this optional step", "skip optional step"}:
             candidates = [step for step in steps if step["action"] == "workspace_mkdir"]
+            if not candidates and text in {"skip this optional step", "skip optional step"}:
+                candidates = [step for step in steps if step["action"] in READS | {"set_volume", "set_appearance"}]
             if len(candidates) == 1 and len(steps) > 1:
                 removed = candidates[0]["id"]
                 steps.remove(candidates[0])
                 for step in steps:
                     step["depends_on"] = [dep for dep in step["depends_on"] if dep != removed]
-                return self.propose(objective, steps, dry_run=dry_run)
+                return self.propose(objective, steps, dry_run=dry_run, session_key=session_key)
         return {"error": "I’ve cancelled the previous plan. No actions were performed. Please request a fresh plan."}
 
     def execute_workflow(self, workflow: WorkflowDefinition | str, dry_run=False, confirmed=False) -> dict:
@@ -570,7 +635,7 @@ class WorkflowEngine:
             steps.append({"id": step.id, "action": step.action, "args": args, "depends_on": step.depends_on})
         return self.propose(wf.name, steps, dry_run=dry_run)
 
-    def execute_reviewed(self, token: str, *, confirmed: bool = False, dry_run: bool = False) -> dict:
+    def execute_reviewed(self, token: str, *, confirmed: bool = False, dry_run: bool = False, session_key: str = "") -> dict:
         global _CANCELLATION_REQUESTED, _ACTIVE_WORKFLOW_NAME
 
         if not confirmed:
@@ -579,17 +644,36 @@ class WorkflowEngine:
             plan = self._plans.pop(token, None)
         if not plan or plan[3] <= time.monotonic() or plan[4] != dry_run:
             return {"error": "Workflow review expired, changed mode, or was already used."}
+        bound_session = plan[5] if len(plan) > 5 else ""
+        if bound_session and session_key and bound_session != session_key:
+            return {"error": "Workflow review belongs to a different session."}
         steps = json.loads(plan[1])
         with _ACTIVE_WORKFLOW_LOCK:
             if _ACTIVE_WORKFLOW_NAME is not None:
                 return {"error": "Another workflow is already running."}
             _ACTIVE_WORKFLOW_NAME = token
             _CANCELLATION_REQUESTED = False
+        with self._review_lock:
+            self._active_progress = {"workflow_id": token, "objective": plan[0], "completed_steps": [], "total_steps": len(steps)}
         try:
             result = self._execute_steps(token, steps, plan[2], dry_run)
             result["steps"] = steps
+            completed = [
+                sid for sid, sr in result.get("step_results", {}).items()
+                if sr.get("status") in {"verified", "simulated"}
+            ]
+            with self._review_lock:
+                self._last_execution = {
+                    "status": result["status"],
+                    "workflow_id": token,
+                    "objective": plan[0],
+                    "completed_steps": completed,
+                    "total_steps": len(steps),
+                }
             return result
         finally:
+            with self._review_lock:
+                self._active_progress = None
             with _ACTIVE_WORKFLOW_LOCK:
                 _ACTIVE_WORKFLOW_NAME = None
                 _CANCELLATION_REQUESTED = False
@@ -689,6 +773,12 @@ class WorkflowEngine:
             return "unverified", None
         if action == "launch_app" and data.get("bundle_id") != args["bundle_id"]:
             return "unverified", None
+        if action == "position_window":
+            return ("verified", None) if data.get("status") == "positioned" else ("unverified", None)
+        if action == "set_appearance":
+            return ("verified", None) if data.get("status") == "success" else ("unverified", None)
+        if action in {"get_hardware_metrics", "workspace_organize_preview", "generate_health_report"}:
+            return ("verified", None) if (data.get("verified") is True or data.get("status") == "success" or "file_path" in data or "cpu_percent" in data) else ("unverified", None)
         return ("verified", None) if data.get("verified") is True else ("unverified", None)
 
 
