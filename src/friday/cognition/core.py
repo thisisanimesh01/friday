@@ -505,7 +505,7 @@ class CognitiveCore:
                 token = pending["token"]
                 language = pending.get("language", "en")
                 normalized = re.sub(r"\s*,\s*", " ", lower_input.rstrip(".!?।").strip())
-                approval = r"(?:yes|yes proceed|go ahead|haan kar do|हाँ कर दो|हां कर दो|आगे बढ़ो)"
+                approval = r"(?:yes|yes proceed|go ahead|continue|continue the approved workflow|proceed|haan kar do|हाँ कर दो|हां कर दो|आगे बढ़ो)"
                 code = pending.get("code")
                 voice = session.input_source == "voice"
                 approved = (
@@ -514,7 +514,11 @@ class CognitiveCore:
                 )
                 if approved:
                     result = _app.default_registry.execute(
-                        "workflow_execute", token=token, confirmed=True, dry_run=dry_run,
+                        name="workflow_execute",
+                        token=token,
+                        confirmed=True,
+                        dry_run=dry_run,
+                        session_key=getattr(session, "session_key", ""),
                     )
                     return review_workflow(result, language=language)
                 if voice and re.match(approval, normalized):
@@ -1100,10 +1104,9 @@ class CognitiveCore:
             from friday.macos.registry import (
                 LOCAL_AUTOMATION_ACTIONS,
                 LOCAL_VISUAL_RESULTS,
-                LOCAL_WORKFLOW_ACTIONS,
             )
 
-            if mac_result.action_name in LOCAL_WORKFLOW_ACTIONS:
+            if mac_result.action_name in {"workflow_preview", "workflow_followup", "workflow_execute", "run_workflow"}:
                 return review_workflow(mac_result)
             effects.local_only = (
                 mac_result.action_name.startswith("workspace_")

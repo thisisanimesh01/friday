@@ -861,6 +861,55 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
     from friday.authorization_guard import blocks_dispatch
 
     objective = re.sub(r"(?i)^friday[, ]+\s*", "", text.strip()).rstrip(".?!।")
+    lower_obj = objective.casefold().strip()
+
+    # Stop / cancel / status workflow controls
+    if re.fullmatch(r"(?:stop (?:the )?(?:current )?workflow|cancel (?:that|this|the) (?:task|workflow))", lower_obj):
+        return True, default_registry.execute("stop_workflow", dry_run=dry_run)
+    if re.fullmatch(r"(?:show me what you are doing|what tasks have been completed|workflow status|task status)", lower_obj):
+        return True, default_registry.execute("workflow_status", dry_run=dry_run)
+
+    # Named practical workflows (Phase 10.4)
+    if re.fullmatch(r"prepare (?:my )?(?:coding|developer) (?:environment|workspace)", lower_obj):
+        steps = [
+            {"id": "s1", "action": "set_appearance", "args": {"dark_mode": True}, "depends_on": []},
+            {"id": "s2", "action": "launch_app", "args": {"bundle_id": "com.microsoft.VSCode"}, "depends_on": ["s1"]},
+            {"id": "s3", "action": "position_window", "args": {"position": "left_half", "app_name": "Visual Studio Code"}, "depends_on": ["s2"]},
+            {"id": "s4", "action": "set_volume", "args": {"level": 20}, "depends_on": ["s3"]},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
+    if re.fullmatch(r"prepare (?:my )?study (?:environment|workspace)", lower_obj):
+        steps = [
+            {"id": "s1", "action": "workspace_mkdir", "args": {"path": "Study"}, "depends_on": []},
+            {"id": "s2", "action": "launch_app", "args": {"bundle_id": "com.apple.Safari"}, "depends_on": ["s1"]},
+            {"id": "s3", "action": "set_volume", "args": {"level": 25}, "depends_on": ["s2"]},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
+    m_open_arrange = re.fullmatch(
+        r"(?:open|launch)\s+(vs code|visual studio code|safari)\s+and\s+(vs code|visual studio code|safari)\s*,?\s*(?:then\s+)?arrange\s+them\s+side\s+by\s+side",
+        lower_obj,
+    )
+    if m_open_arrange:
+        bundle_map = {"safari": ("com.apple.Safari", "Safari"), "vs code": ("com.microsoft.VSCode", "Visual Studio Code"), "visual studio code": ("com.microsoft.VSCode", "Visual Studio Code")}
+        b1, n1 = bundle_map[m_open_arrange[1]]
+        b2, n2 = bundle_map[m_open_arrange[2]]
+        steps = [
+            {"id": "s1", "action": "launch_app", "args": {"bundle_id": b1}, "depends_on": []},
+            {"id": "s2", "action": "launch_app", "args": {"bundle_id": b2}, "depends_on": ["s1"]},
+            {"id": "s3", "action": "position_window", "args": {"position": "left_half", "app_name": n1}, "depends_on": ["s2"]},
+            {"id": "s4", "action": "position_window", "args": {"position": "right_half", "app_name": n2}, "depends_on": ["s3"]},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
+
     clauses = re.split(r"(?i)\s*,\s*(?:then\s+|phir\s+|and\s+|फिर\s+)?|\s+(?:and then|and|then|aur|phir|और|फिर)\s+", objective)
     if len(clauses) < 2 or not any(
         re.search(r"(?i)^(?:open|launch|set|create|set karo|volume|workspace|pehle|पहले|खोलो|वॉल्यूम)\b"
@@ -1600,6 +1649,18 @@ def format_workflow_result(action_result: ActionResult, *, language: str = "en",
         if action == "workspace_mkdir":
             generic = {"en": "a new folder", "hi": "एक नया फ़ोल्डर", "hg": "ek naya folder"}[language]
             return labels[2].format(generic if public else str(args.get("path", generic)))
+        if action == "position_window":
+            target_app = args.get("app_name", "the active window")
+            pos = str(args.get("position", "position")).replace("_", " ")
+            return f"position {target_app} to {pos}"
+        if action == "set_appearance":
+            return f"switch to {'dark' if args.get('dark_mode') else 'light'} appearance"
+        if action == "get_hardware_metrics":
+            return "check system usage"
+        if action == "workspace_organize_preview":
+            return "preview workspace organization"
+        if action == "generate_health_report":
+            return "generate a system health report"
         return labels[3] if action == "get_volume" else labels[4]
 
     if data.get("status") == "PENDING":
@@ -2025,6 +2086,10 @@ def format_action_result(action_result: ActionResult) -> str:
             for w in data.get("custom", []):
                 lines.append(f"  • {w['name']} ({w['id']}) - {w['description']} [{w['steps_count']} steps]")
         return "\n".join(lines)
+
+    if act == "workflow_status" and isinstance(data, dict):
+        done = data.get("completed_steps", [])
+        return f"Workflow status: {data.get('status', 'IDLE')} (completed steps: {len(done)})."
 
     if act == "stop_workflow" and isinstance(data, dict):
         return f"Workflow Stop: {data.get('message')}"
