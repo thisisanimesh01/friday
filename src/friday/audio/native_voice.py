@@ -516,11 +516,50 @@ def safe_failure(message: str) -> str:
     return "stage=helper"
 
 
+def _run_probe(mode: str) -> tuple[int, bytes]:
+    if os.getenv("FRIDAY_TEST_MODE") == "1":
+        raise RuntimeError("disabled in test mode")
+    result = subprocess.run(
+        [str(build_native_helper()), "--probe-" + mode],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=40, check=False,
+    )
+    return result.returncode, result.stdout
+
+
+def _probe(mode: str) -> bool:
+    try:
+        status, raw = _run_probe(mode)
+        report = raw.decode("ascii").strip()
+    except Exception as exc:
+        print(f"probe={mode}", safe_failure(str(exc)))
+        return False
+    # Never echo arbitrary subprocess output, device names or process IDs.
+    if not re.fullmatch(
+        r"stage=(ready|permission|hardware|enable_vp|vp_formats|install_taps|engine_start|"
+        r"first_input|direct_init) code=-?[0-9]{1,10}"
+        r"(?: mic=[0-9]{1,6}x[0-9]{1,3} tap=[0-9]{1,6}x[0-9]{1,3}"
+        r" mixer=[0-9]{1,6}x[0-9]{1,3} out=[0-9]{1,6}x[0-9]{1,3}"
+        r" same=(-1|0|1) in_hog=(-1|0|1) out_hog=(-1|0|1))?", report,
+    ):
+        print(f"probe={mode} stage=helper")
+        return False
+    print(f"probe={mode}", report)
+    return status == 0 and report.startswith("stage=ready code=0 mic=")
+
+
 def diagnose_native() -> int:
     """Owner-operated, native only. No transcription, network or scheduled sound."""
     if not is_native_voice_supported()[0]:
         print("Native audio unavailable or disabled. Check macOS, swiftc and test mode.")
         return 2
+    # Each process exits and releases its device before starting the next graph.
+    if not _probe("basic"):
+        return 1
+    if not _probe("vp"):
+        _probe("direct")
+        return 1
+    print("probe=full")
     received = threading.Event()
     session = NativeVoiceSession()
     session.set_mic_callback(lambda *_: received.set())

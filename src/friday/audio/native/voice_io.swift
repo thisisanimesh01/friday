@@ -1,4 +1,6 @@
 import AVFoundation
+import AudioToolbox
+import CoreAudio
 import Foundation
 
 // Framed binary protocol over stdin/stdout (little-endian):
@@ -136,7 +138,27 @@ private final class NativeVoiceController: @unchecked Sendable {
         interleaved: true
     )!
 
-    func start() throws {
+    private(set) var formats = ""
+
+    // Never export device IDs, process IDs, or device names.
+    private func route(_ node: AVAudioIONode) -> (AudioDeviceID, Int) {
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard let unit = node.audioUnit,
+              AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                   kAudioUnitScope_Global, 0, &device, &size) == noErr,
+              device != 0 else { return (0, -1) }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyHogMode,
+                                                  mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: 0)
+        var owner = pid_t(-1)
+        size = UInt32(MemoryLayout<pid_t>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &owner) == noErr
+        else { return (device, -1) }
+        return (device, owner == -1 ? 0 : 1)
+    }
+
+    func start(probe: String? = nil) throws {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             let decided = DispatchSemaphore(value: 0)
             AVCaptureDevice.requestAccess(for: .audio) { _ in decided.signal() }
@@ -158,16 +180,49 @@ private final class NativeVoiceController: @unchecked Sendable {
 
         // Changing I/O mode can replace both nodes and their negotiated formats.
         stage = "enable_vp"
-        try engine.inputNode.setVoiceProcessingEnabled(true)
+        let processing = probe != "basic"
+        if processing { try engine.inputNode.setVoiceProcessingEnabled(true) }
         let inputNode = engine.inputNode
         let outputNode = engine.outputNode
         stage = "vp_formats"
-        guard inputNode.isVoiceProcessingEnabled, outputNode.isVoiceProcessingEnabled,
-              valid(inputNode.inputFormat(forBus: 0)), valid(inputNode.outputFormat(forBus: 0)),
-              valid(outputNode.outputFormat(forBus: 0)) else {
+        if processing {
+            guard inputNode.isVoiceProcessingEnabled, outputNode.isVoiceProcessingEnabled else {
+                throw NSError(domain: "FridayNativeVoice", code: 13)
+            }
+            inputNode.isVoiceProcessingBypassed = false
+        }
+        // Let AVAudioEngine establish its hardware-tracking mixer connection first.
+        let mixer = engine.mainMixerNode
+        let render = mixer.outputFormat(forBus: 0)
+        let inputFormat = inputNode.outputFormat(forBus: 0)
+        let outputHwFormat = outputNode.outputFormat(forBus: 0)
+        let hardware = inputNode.inputFormat(forBus: 0)
+        guard [hardware, inputFormat, outputHwFormat, render,
+               outputNode.inputFormat(forBus: 0)].allSatisfy(valid) else {
             throw NSError(domain: "FridayNativeVoice", code: 13)
         }
-        inputNode.isVoiceProcessingBypassed = false
+        if probe != nil {
+            let (mic, micHog) = route(inputNode)
+            let (speaker, speakerHog) = route(outputNode)
+            let same = mic == 0 || speaker == 0 ? -1 : (mic == speaker ? 1 : 0)
+            func pair(_ f: AVAudioFormat) -> String { "\(Int(f.sampleRate))x\(f.channelCount)" }
+            formats = " mic=\(pair(hardware)) tap=\(pair(inputFormat)) mixer=\(pair(render)) out=\(pair(outputHwFormat)) same=\(same) in_hog=\(micHog) out_hog=\(speakerHog)"
+            stage = "install_taps"
+            let signal = firstInput
+            inputNode.installTap(onBus: 0, bufferSize: 512, format: nil) { buffer, _ in
+                if buffer.frameLength > 0 { signal.signal() }
+            }
+            tapped = true
+            stage = "engine_start"
+            try engine.start()
+            stage = "first_input"
+            guard signal.wait(timeout: .now() + 3) == .success, engine.isRunning,
+                  !processing || (inputNode.isVoiceProcessingEnabled && outputNode.isVoiceProcessingEnabled
+                                  && !inputNode.isVoiceProcessingBypassed) else {
+                throw NSError(domain: "FridayNativeVoice", code: 14)
+            }
+            return
+        }
         engine.attach(player)
 
         if #available(macOS 14.0, *) {
@@ -177,15 +232,11 @@ private final class NativeVoiceController: @unchecked Sendable {
             inputNode.voiceProcessingOtherAudioDuckingConfiguration = ducking
         }
 
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        let outputHwFormat = outputNode.outputFormat(forBus: 0)
-
         stage = "connect_player"
-        // Connect player node using Kokoro's default 24 kHz mono float32 format;
-        // AVAudioEngine handles hardware sample-rate conversion to outputNode internally.
+        // Convert source PCM in play(), keeping the render tap at the mixer rate.
         guard let initialPlayerFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
-            sampleRate: 24000.0,
+            sampleRate: render.sampleRate,
             channels: 1,
             interleaved: false
         ) else {
@@ -194,7 +245,7 @@ private final class NativeVoiceController: @unchecked Sendable {
             ])
         }
         playerFormat = initialPlayerFormat
-        engine.connect(player, to: engine.mainMixerNode, format: initialPlayerFormat)
+        engine.connect(player, to: mixer, format: initialPlayerFormat)
 
         stage = "converter"
         guard let converter = AVAudioConverter(from: inputFormat, to: outputFormat) else {
@@ -341,8 +392,12 @@ private final class NativeVoiceController: @unchecked Sendable {
         buffer.frameLength = AVAudioFrameCount(sampleCount)
 
         let bufferToSchedule: AVAudioPCMBuffer
-        if let pf = playerFormat, abs(pf.sampleRate - requestedRate) > 1.0,
-           let conv = AVAudioConverter(from: fmt, to: pf) {
+        if let pf = playerFormat, pf.sampleRate != requestedRate {
+            guard let conv = AVAudioConverter(from: fmt, to: pf) else {
+                writer.sendError("Playback converter unavailable")
+                writer.sendPlayFinished(playbackId: playbackId, cancelled: true)
+                return
+            }
             let ratio = pf.sampleRate / requestedRate
             let outCap = AVAudioFrameCount(Double(sampleCount) * ratio + 64.0)
             guard let converted = AVAudioPCMBuffer(pcmFormat: pf, frameCapacity: outCap) else {
@@ -354,14 +409,14 @@ private final class NativeVoiceController: @unchecked Sendable {
             var consumed = false
             conv.convert(to: converted, error: &convErr) { _, outStatus in
                 if consumed {
-                    outStatus.pointee = .noDataNow
+                    outStatus.pointee = .endOfStream
                     return nil
                 }
                 consumed = true
                 outStatus.pointee = .haveData
                 return buffer
             }
-            if convErr != nil {
+            if convErr != nil || converted.frameLength == 0 {
                 writer.sendError("Playback resample failed")
                 writer.sendPlayFinished(playbackId: playbackId, cancelled: true)
                 return
@@ -420,7 +475,7 @@ private final class NativeVoiceController: @unchecked Sendable {
         }
     }
 
-    func stop() {
+    func stop(report: Bool = true) {
         stateLock.lock()
         if stopped {
             stateLock.unlock()
@@ -437,7 +492,7 @@ private final class NativeVoiceController: @unchecked Sendable {
         if renderTapped { player.removeTap(onBus: 0) }
         if player.isPlaying { player.stop() }
         engine.stop()
-        writer.sendStopped()
+        if report { writer.sendStopped() }
     }
 }
 
@@ -477,7 +532,45 @@ if ProcessInfo.processInfo.environment["FRIDAY_TEST_MODE"] == "1" {
     exit(2)
 }
 
+// Initialization only. Never start a second device stream or fall back silently.
+private func directProbe() -> OSStatus {
+    var desc = AudioComponentDescription(componentType: kAudioUnitType_Output,
+        componentSubType: kAudioUnitSubType_VoiceProcessingIO,
+        componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+    guard let component = AudioComponentFindNext(nil, &desc) else { return kAudio_ParamError }
+    var instance: AudioUnit?
+    let created = AudioComponentInstanceNew(component, &instance)
+    guard created == noErr, let unit = instance else { return created }
+    defer { AudioComponentInstanceDispose(unit) }
+    var enabled: UInt32 = 1
+    let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO,
+                                      kAudioUnitScope_Input, 1, &enabled, 4)
+    guard status == noErr else { return status }
+    let result = AudioUnitInitialize(unit)
+    if result == noErr { AudioUnitUninitialize(unit) }
+    return result
+}
+
+if CommandLine.arguments.contains("--probe-direct") {
+    guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { exit(2) }
+    let code = directProbe()
+    print("stage=direct_init code=\(code)")
+    exit(code == noErr ? 0 : 1)
+}
+
 private let controller = NativeVoiceController()
+if let probe = ["basic", "vp"].first(where: { CommandLine.arguments.contains("--probe-" + $0) }) {
+    do {
+        try controller.start(probe: probe)
+        controller.stop(report: false)
+        print("stage=ready code=0" + controller.formats)
+        exit(0)
+    } catch {
+        controller.stop(report: false)
+        print("stage=\(controller.stage) code=\((error as NSError).code)" + controller.formats)
+        exit(1)
+    }
+}
 do {
     try controller.start()
 } catch {

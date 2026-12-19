@@ -386,6 +386,38 @@ def test_mlx_probe_disabled_in_test_mode(monkeypatch):
     assert not called
 
 
+_PROBE_FORMATS = (b" mic=48000x1 tap=48000x1 mixer=48000x2 out=48000x2"
+                  b" same=0 in_hog=-1 out_hog=0")
+
+
+@pytest.mark.parametrize("failure", ["basic", "vp"])
+def test_native_probe_stops_before_full_graph(monkeypatch, capsys, failure):
+    from friday import cli
+    from friday.audio import native_voice
+
+    calls = []
+
+    def probe(mode):
+        calls.append(mode)
+        if mode == "direct":
+            return 0, b"stage=direct_init code=0"
+        if failure == mode:
+            if mode == "basic":
+                return 1, b"stage=permission code=11 private detail"
+            return 1, b"stage=engine_start code=-10875" + _PROBE_FORMATS
+        return 0, b"stage=ready code=0" + _PROBE_FORMATS
+
+    monkeypatch.setattr(native_voice, "is_native_voice_supported", lambda: (True, "mock"))
+    monkeypatch.setattr(native_voice, "_run_probe", probe)
+    assert cli.main(["--diagnose-native-audio"]) == 1
+    output = capsys.readouterr().out
+    assert "private" not in output and "probe=full" not in output
+    assert calls == (["basic"] if failure == "basic" else ["basic", "vp", "direct"])
+    if failure == "vp":
+        assert "probe=vp stage=engine_start code=-10875" in output
+        assert "probe=direct stage=direct_init code=0" in output
+
+
 @pytest.mark.parametrize("failure", [None, "stage=enable_vp code=-10875", "unsafe detail", "invalid format"])
 def test_native_diagnostic_isolated(monkeypatch, capsys, failure):
     from friday import cli
@@ -401,8 +433,10 @@ def test_native_diagnostic_isolated(monkeypatch, capsys, failure):
     session = NativeVoiceSession(transport=transport)
     monkeypatch.setattr(native_voice, "is_native_voice_supported", lambda: (True, "mock"))
     monkeypatch.setattr(native_voice, "NativeVoiceSession", lambda: session)
+    monkeypatch.setattr(native_voice, "_run_probe", lambda mode: (0, b"stage=ready code=0" + _PROBE_FORMATS))
     assert cli.main(["--diagnose-native-audio"]) == int(bool(failure))
     output = capsys.readouterr().out
+    assert output.index("probe=basic") < output.index("probe=vp") < output.index("probe=full")
     assert "unsafe detail" not in output
     if failure and failure.startswith("stage"):
         assert failure in output
