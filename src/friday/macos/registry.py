@@ -806,9 +806,12 @@ def create_default_registry() -> ActionRegistry:
 
     # ── Milestone 6.2 Actions ─────────────────────────────────────────────────
     from friday.macos.apps_windows import (
+        check_accessibility_permission,
         focus_window,
         get_active_application,
+        get_active_window,
         hide_application,
+        is_application_running,
         launch_application,
         list_application_windows,
         minimize_window,
@@ -904,6 +907,55 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    # 11b. Check whether application is running
+    reg.register(
+        ActionDefinition(
+            name="is_app_running",
+            description="Check whether a macOS application is currently running.",
+            risk=RiskTier.READ_ONLY,
+            handler=is_application_running,
+            required_args=frozenset({"app_name"}),
+            arg_schema={"app_name": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"system_info"}),
+            target_resource="application",
+            side_effects="none",
+        )
+    )
+
+    # 11c. Get active window metadata
+    reg.register(
+        ActionDefinition(
+            name="get_active_window",
+            description="Get non-sensitive metadata for the current frontmost window.",
+            risk=RiskTier.READ_ONLY,
+            handler=get_active_window,
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"window_management"}),
+            target_resource="active_window",
+            side_effects="none",
+        )
+    )
+
+    # 11d. Read-only Accessibility permission check
+    reg.register(
+        ActionDefinition(
+            name="check_accessibility",
+            description="Check macOS Accessibility authorization without bypassing TCC.",
+            risk=RiskTier.READ_ONLY,
+            handler=check_accessibility_permission,
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"system_info"}),
+            target_resource="accessibility_tcc",
+            side_effects="none",
+        )
+    )
+
     # 12. Minimize window
     reg.register(
         ActionDefinition(
@@ -911,7 +963,7 @@ def create_default_registry() -> ActionRegistry:
             description="Minimize the front window of an application or the active window.",
             risk=RiskTier.LOW,
             handler=minimize_window,
-            required_args=frozenset({"app_name"}),
+            required_args=frozenset(),
             arg_schema={"app_name": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
@@ -927,7 +979,7 @@ def create_default_registry() -> ActionRegistry:
             description="Restore/unminimize the window of an application.",
             risk=RiskTier.LOW,
             handler=restore_window,
-            required_args=frozenset({"app_name"}),
+            required_args=frozenset(),
             arg_schema={"app_name": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
@@ -960,8 +1012,11 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=position_window,
             required_args=frozenset({"position"}),
-            arg_schema={"position": str, "app_name": str},
-            arg_constraints={"position": lambda v: (v in {"left_half", "right_half", "top_half", "bottom_half", "center", "maximize", "left", "right", "top", "bottom", "max"}, "Invalid position value")},
+            arg_schema={"position": str, "app_name": str, "display_index": int},
+            arg_constraints={
+                "position": lambda v: (v in {"left_half", "right_half", "top_half", "bottom_half", "center", "maximize", "left", "right", "top", "bottom", "max"}, "Invalid position value"),
+                "display_index": lambda v: (v >= 1, "Display index must be >= 1"),
+            },
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"window_management"}),

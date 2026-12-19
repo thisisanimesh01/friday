@@ -96,6 +96,32 @@ ROUTING_PATTERNS = [
         "quit_app",
         lambda m, text: {"app_name": m.group(1).strip(), "force": False},
     ),
+    # Check if application is running ("Is Calculator running?")
+    (
+        re.compile(r"(?i)^(?:is\s+([a-zA-Z0-9_\s]+?)\s+(?:currently\s+)?running)$"),
+        "is_app_running",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    # Current active application ("What application am I currently using?")
+    (
+        re.compile(r"(?i)^(?:what\s+(?:application|app)\s+am\s+i\s+(?:currently\s+)?using|which\s+(?:application|app)\s+is\s+(?:active|open|in\s+front)|current\s+(?:active\s+)?(?:application|app))$"),
+        "get_active_app",
+        lambda m, text: {},
+    ),
+    # Active window metadata
+    (
+        re.compile(r"(?i)^(?:what\s+window\s+is\s+(?:active|focused)|current\s+window\s+(?:info|metadata)|active\s+window)$"),
+        "get_active_window",
+        lambda m, text: {},
+    ),
+    # Bring application to front ("Bring VS Code to the front")
+    (
+        re.compile(r"(?i)^(?:bring\s+([a-zA-Z0-9_\s]+?)\s+to\s+(?:the\s+)?front)$"),
+        "switch_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    # Minimize current/this application or window
+    # Restore previous/last/current window
     # Switch application (e.g., "switch to terminal", "focus notes", "terminal pe switch karo")
     (
         re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode|window\s+)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
@@ -119,6 +145,12 @@ ROUTING_PATTERNS = [
         lambda m, text: {},
     ),
     # ── Milestone 6.2 Window Patterns ─────────────────────────────────────────
+    # Minimize current/this application or window (must precede generic minimize_window)
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?minimize\s+(?:this|the\s+current|the\s+active)\s+(?:application|app|window)[?!.]*$"),
+        "minimize_window",
+        lambda m, text: {},
+    ),
     # Minimize window (e.g., "minimize window", "window minimize karo", "minimize calculator")
     (
         re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+))?|(?:minimize\s+karo)\b)(?:[?!.]*)$"),
@@ -133,6 +165,12 @@ ROUTING_PATTERNS = [
     (
         re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:chhoti\s+karo)\b)(?:[?!.]*)$"),
         "minimize_window",
+        lambda m, text: {},
+    ),
+    # Restore previous/last/current window (must precede generic restore_window)
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?restore\s+(?:the\s+)?(?:previous|last|current)\s+window[?!.]*$"),
+        "restore_window",
         lambda m, text: {},
     ),
     # Restore window (e.g., "restore window", "unminimize", "window wapas lao")
@@ -151,6 +189,21 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:fullscreen|full\s+screen|toggle\s+fullscreen)\b|(?:badi\s+screen)\b)(?:[?!.]*)$"),
         "fullscreen_window",
         lambda m, text: {},
+    ),
+    # Move specific app or active window ("Put Safari on the left", "Move Calculator to the center", "Maximize the current window")
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?maximize\s+(?:the\s+)?(?:current|active|this)\s+window$"),
+        "position_window",
+        lambda m, text: {"position": "maximize"},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+on\s+display\s+(\d+))?$"),
+        "position_window",
+        lambda m, text: {
+            "position": "center" if m.group(2).lower() == "center" else f"{m.group(2).lower()}_half",
+            **({} if m.group(1).strip().lower() in {"window", "the window", "active window", "the active window", "current window", "this window"} else {"app_name": m.group(1).strip()}),
+            **({"display_index": int(m.group(3))} if m.group(3) else {}),
+        },
     ),
     # Move active window ("Move the active window to the left", "Move window to right", etc.)
     (
@@ -607,6 +660,10 @@ _DESKTOP_READS = {
         r"(?:ram|memory) usage(?: batao)?",
         r"(?:रैम|ram) (?:का इस्तेमाल बताओ|कितनी इस्तेमाल हो रही है)",
         r"(?:show|get|check|what is) (?:my |the )?(?:mac'?s? )?(?:current )?(?:system|hardware|resource) (?:usage|metrics|stats|status)",
+    ),
+    "get_thermal": (
+        r"is (?:my )?mac overheating",
+        r"(?:what is (?:the )?|check )?thermal (?:status|state)",
     ),
 }
 
@@ -1231,11 +1288,50 @@ def route_macos_intent(
     if read_action:
         return True, default_registry.execute(read_action, dry_run=dry_run)
 
+    if blocks_dispatch(cleaned):
+        return False, None
+
+    stripped_cmd = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip()
+    # Multi-application open ("Open Safari and Visual Studio Code")
+    m_multi_open = re.fullmatch(
+        r"(?i)(?:please\s+|kindly\s+)?(?:open|launch|start)\s+([a-zA-Z0-9_.\s]+?)\s+and\s+([a-zA-Z0-9_.\s]+?)",
+        stripped_cmd,
+    )
+    if m_multi_open:
+        apps = [m_multi_open.group(1).strip(), m_multi_open.group(2).strip()]
+        results = [default_registry.execute("launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
+        all_ok = all(r.success for r in results)
+        errors = [r.error for r in results if not r.success and r.error]
+        return True, ActionResult(
+            success=all_ok,
+            data={"applications": apps, "results": [r.data for r in results], "verified": all_ok},
+            error="; ".join(errors) if errors else None,
+            action_name="multi_launch_app",
+            dry_run=dry_run,
+        )
+
+    # Side-by-side split arrangement ("Put Safari on the left and VS Code on the right")
+    m_split = re.fullmatch(
+        r"(?i)(?:please\s+|kindly\s+)?(?:put|move|place|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom)(?:\s+half|\s+side)?\s+and\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom)(?:\s+half|\s+side)?",
+        stripped_cmd,
+    )
+    if m_split:
+        app1, pos1, app2, pos2 = m_split.group(1).strip(), f"{m_split.group(2).lower()}_half", m_split.group(3).strip(), f"{m_split.group(4).lower()}_half"
+        r1 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos1, app_name=app1)
+        r2 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos2, app_name=app2)
+        all_ok = r1.success and r2.success
+        errors = [r.error for r in (r1, r2) if not r.success and r.error]
+        return True, ActionResult(
+            success=all_ok,
+            data={"arrangements": [{"app": app1, "position": pos1}, {"app": app2, "position": pos2}], "verified": all_ok},
+            error="; ".join(errors) if errors else None,
+            action_name="split_windows",
+            dry_run=dry_run,
+        )
+
     matched_workflow, workflow_result = route_workflow_intent(cleaned, dry_run=dry_run)
     if matched_workflow:
         return True, workflow_result
-    if blocks_dispatch(cleaned):
-        return False, None
 
     bare_ambiguous = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip().casefold()
     if bare_ambiguous in {
@@ -1388,19 +1484,29 @@ def route_macos_intent(
             )
             return True, result
 
-    # Match known macOS app launch/quit commands with trailing STT punctuation
+    # Match known macOS app/window/system commands with trailing STT punctuation
     # without capturing unknown/nonexistent app names.
     stripped = cleaned.rstrip(".?!।").strip()
     if stripped != cleaned:
         from friday.macos.apps_windows import APP_ALIASES
 
         for pat, action_name, arg_extractor in ROUTING_PATTERNS:
-            if action_name not in {"launch_app", "quit_app"}:
-                continue
-            match = pat.search(stripped)
-            if match:
-                kwargs = arg_extractor(match, stripped)
-                if str(kwargs.get("app_name", "")).strip().lower() in APP_ALIASES:
+            if action_name in {"launch_app", "quit_app", "switch_app", "is_app_running"}:
+                match = pat.search(stripped)
+                if match:
+                    kwargs = arg_extractor(match, stripped)
+                    if str(kwargs.get("app_name", "")).strip().lower() in APP_ALIASES:
+                        result = default_registry.execute(
+                            name=action_name,
+                            dry_run=dry_run,
+                            confirmed=confirmed,
+                            **kwargs,
+                        )
+                        return True, result
+            elif action_name in {"position_window", "minimize_window", "restore_window", "get_active_app", "get_active_window"}:
+                match = pat.search(stripped)
+                if match:
+                    kwargs = arg_extractor(match, stripped)
                     result = default_registry.execute(
                         name=action_name,
                         dry_run=dry_run,
@@ -1597,6 +1703,24 @@ def format_action_result(action_result: ActionResult) -> str:
         if act == "workspace_apply":
             return f"I verified {len(data.get('completed', []))} completed copies."
         return "The workspace operation completed."
+
+    if act == "is_app_running" and isinstance(data, dict):
+        state = "currently running" if data.get("running") else "not running"
+        return f"{data.get('application', 'The application')} is {state}."
+
+    if act == "get_active_app" and isinstance(data, dict):
+        return f"You are currently using {data.get('active_application', 'an unknown application')}."
+
+    if act == "get_active_window" and isinstance(data, dict):
+        title = data.get("window_title") or "untitled window"
+        return f"Active window: {data.get('application', 'Unknown')} — {title}."
+
+    if act == "multi_launch_app" and isinstance(data, dict):
+        return f"Opened {', '.join(data.get('applications', []))}."
+
+    if act == "split_windows" and isinstance(data, dict):
+        parts = [f"{a['app']} ({a['position'].replace('_', ' ')})" for a in data.get("arrangements", [])]
+        return "Arranged " + " and ".join(parts) + "."
 
     if act == "get_battery" and isinstance(data, dict):
         pct = data.get("percentage")
