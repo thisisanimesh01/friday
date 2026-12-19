@@ -558,7 +558,10 @@ class CognitiveCore:
                     return respond(message)
                 return respond("Action cancelled or confirmation expired.")
             if pending["type"] == "macos_action":
-                if _app.confirm_action(user_input) and time.monotonic() <= pending["expires"]:
+                now = self._clock() if self._clock is not None else time.monotonic()
+                if _app.confirm_action(user_input) and now <= pending["expires"]:
+                    if "token" in pending and not pending.get("token"):
+                        return respond("Action cancelled or confirmation expired.")
                     result = _app.default_registry.execute(
                         name=pending["name"], confirmed=True, dry_run=dry_run, **pending["args"],
                     )
@@ -1059,11 +1062,15 @@ class CognitiveCore:
                 elif not mac_result.success and not mac_result.requires_confirmation:
                     effects.public_speech = "I couldn’t verify that workspace operation."
             if mac_result.requires_confirmation:
+                from secrets import token_hex
+
+                now = self._clock() if self._clock is not None else time.monotonic()
                 effects.set_pending = {
                     "type": "macos_action",
                     "name": mac_result.action_name,
-                    "args": mac_result.confirmation_args,
-                    "expires": time.monotonic() + 30,
+                    "args": dict(mac_result.confirmation_args),
+                    "token": token_hex(12),
+                    "expires": now + 30,
                 }
             receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
             return respond(_app.format_action_result(mac_result), verification=receipt)

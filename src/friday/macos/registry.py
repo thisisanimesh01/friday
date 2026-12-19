@@ -80,6 +80,8 @@ class ActionDefinition:
     simulation_supported: bool = True
     required_permissions: frozenset[str] = field(default_factory=frozenset)
     result_schema: dict[str, type] | None = None
+    target_resource: str = ""
+    side_effects: str = ""
 
     def validate_args(self, kwargs: dict[str, Any]) -> tuple[bool, str | None]:
         for arg_name in self.required_args:
@@ -102,6 +104,19 @@ class ActionDefinition:
 
 
 _PUBLIC_READERS = frozenset({"web_search", "get_weather", "get_exchange_rate", "find_papers", "get_news"})
+
+
+def _contains_protected_reference(value: Any) -> bool:
+    """Recursively check action arguments against permanent privacy boundaries."""
+    from friday.security.privacy_guard import references_protected_location
+
+    if isinstance(value, (str, Path)):
+        return references_protected_location(value)
+    if isinstance(value, dict):
+        return any(_contains_protected_reference(k) or _contains_protected_reference(v) for k, v in value.items())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_contains_protected_reference(item) for item in value)
+    return False
 
 
 class ActionRegistry:
@@ -130,6 +145,8 @@ class ActionRegistry:
                 "platform_requirements": list(act.platform_requirements),
                 "simulation_supported": act.simulation_supported,
                 "required_permissions": list(act.required_permissions),
+                "target_resource": act.target_resource,
+                "side_effects": act.side_effects,
             }
             for act in self._actions.values()
         ]
@@ -208,6 +225,18 @@ class ActionRegistry:
                 success=False,
                 error=f"Unrecognized or disallowed macOS action '{name}'.",
                 action_name=name,
+            )
+
+        # 0. Permanent privacy boundary: takes precedence over all grants,
+        # confirmations, dry-runs, workflows, and model-generated arguments.
+        if _contains_protected_reference(kwargs):
+            record_audit_log(name, act.risk.value, kwargs, success=False, error="PrivacyViolationError")
+            return ActionResult(
+                success=False,
+                data={"status": "privacy_rejection", "error": "Access permanently denied to a protected path."},
+                error="Access permanently denied to a protected path.",
+                action_name=name,
+                risk=act.risk.value,
             )
 
         # 1. Argument validation

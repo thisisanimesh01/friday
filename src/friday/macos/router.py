@@ -152,6 +152,12 @@ ROUTING_PATTERNS = [
         "fullscreen_window",
         lambda m, text: {},
     ),
+    # Move active window ("Move the active window to the left", "Move window to right", etc.)
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?move\s+(?:the\s+)?(?:active\s+|current\s+)?window\s+to\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?[?!.]*$"),
+        "position_window",
+        lambda m, text: {"position": "center" if m.group(1).lower() == "center" else f"{m.group(1).lower()}_half"},
+    ),
     # Position window (e.g., "snap left", "left half karo", "maximize window", "center window")
     (
         re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:snap\s+left|left\s+half|left\s+side)\b|(?:left\s+(?:half\s+)?karo)\b)(?:[?!.]*)$"),
@@ -600,6 +606,7 @@ _DESKTOP_READS = {
         r"how much (?:ram|memory) (?:am i using|is in use|is being used)",
         r"(?:ram|memory) usage(?: batao)?",
         r"(?:रैम|ram) (?:का इस्तेमाल बताओ|कितनी इस्तेमाल हो रही है)",
+        r"(?:show|get|check|what is) (?:my |the )?(?:mac'?s? )?(?:current )?(?:system|hardware|resource) (?:usage|metrics|stats|status)",
     ),
 }
 
@@ -641,7 +648,7 @@ def _settings_intent(text: str) -> tuple[str, dict] | None:
     mute = re.fullmatch(r"(?:(mac )?(unmute|mute)(?: (?:the )?mac| kar do)?|awaaz (band|chalu) karo|shant ho jao)", text)
     if mute:
         return "set_mute", {"mute": mute[2] != "unmute" and mute[3] != "chalu"}
-    appearance = re.fullmatch(r"(?:(?:switch to|enable) (dark|light) mode|(dark|light) mode (?:on(?: karo)?|karo))", text)
+    appearance = re.fullmatch(r"(?:(?:switch to|enable) (dark|light) (?:mode|appearance)|(dark|light) (?:mode|appearance) (?:on(?: karo)?|karo))", text)
     if appearance:
         return "set_appearance", {"dark_mode": (appearance[1] or appearance[2]) == "dark"}
     relative = re.fullmatch(r"(increase|decrease|raise|lower) (?:the )?(volume|brightness)(?: by (.+?)(?: percent(?:age points)?|%| points)?)?", text)
@@ -1230,6 +1237,18 @@ def route_macos_intent(
     if blocks_dispatch(cleaned):
         return False, None
 
+    bare_ambiguous = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip().casefold()
+    if bare_ambiguous in {
+        "open", "launch", "start", "close", "quit", "exit", "force quit",
+        "switch to", "move window", "move the active window", "set volume", "set the volume",
+        "set brightness", "resize window",
+    }:
+        return True, ActionResult(
+            success=False,
+            action_name="clarify",
+            error="Please specify the target application, window direction, or setting value before I proceed.",
+        )
+
     automation_request = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).rstrip(".?!।").strip()
     for pattern, action, arguments in _AUTOMATION_PATTERNS:
         match = pattern.fullmatch(automation_request)
@@ -1368,6 +1387,27 @@ def route_macos_intent(
                 **kwargs,
             )
             return True, result
+
+    # Match known macOS app launch/quit commands with trailing STT punctuation
+    # without capturing unknown/nonexistent app names.
+    stripped = cleaned.rstrip(".?!।").strip()
+    if stripped != cleaned:
+        from friday.macos.apps_windows import APP_ALIASES
+
+        for pat, action_name, arg_extractor in ROUTING_PATTERNS:
+            if action_name not in {"launch_app", "quit_app"}:
+                continue
+            match = pat.search(stripped)
+            if match:
+                kwargs = arg_extractor(match, stripped)
+                if str(kwargs.get("app_name", "")).strip().lower() in APP_ALIASES:
+                    result = default_registry.execute(
+                        name=action_name,
+                        dry_run=dry_run,
+                        confirmed=confirmed,
+                        **kwargs,
+                    )
+                    return True, result
 
     if re.search(r"\b(list|show)\s+(authorized\s+)?workspaces?\b", cleaned):
         return True, default_registry.execute(name="list_workspaces", dry_run=dry_run, confirmed=confirmed)
@@ -1517,6 +1557,8 @@ def format_action_result(action_result: ActionResult) -> str:
         return " ".join(part for part in (action_result.error, details.get("guidance")) if part)
 
     if not action_result.success:
+        if action_result.action_name == "clarify":
+            return action_result.error or "Could you clarify which target you mean?"
         if action_result.action_name in DESKTOP_READ_SPEECH:
             return action_result.error or "That system reading is unavailable."
         if (action_result.action_name.startswith("workspace_") and action_result.action_name != "workspace_apply"

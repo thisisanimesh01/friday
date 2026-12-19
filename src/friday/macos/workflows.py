@@ -447,8 +447,12 @@ class WorkflowEngine:
         resources = set()
         metadata = []
         for step in steps:
-            if type(step) is not dict or set(step) != {"id", "action", "args", "depends_on"}:
+            required_keys = {"id", "action", "args", "depends_on"}
+            optional_keys = {"reversible", "rollback_action", "rollback_args"}
+            if type(step) is not dict or not required_keys.issubset(step) or not set(step).issubset(required_keys | optional_keys):
                 raise ValueError("Each step needs an ID, an action, arguments and dependencies.")
+            if step.get("rollback_action") is not None and step["rollback_action"] not in ACTIONS:
+                raise ValueError("Rollback action is unavailable in reviewed workflows.")
             step_id, action, args, dependencies = (step[key] for key in ("id", "action", "args", "depends_on"))
             if type(step_id) is not str or not re.fullmatch(r"[a-z][a-z0-9_]{0,23}", step_id) or step_id in reviewed:
                 raise ValueError("Workflow step IDs must be unique and valid.")
@@ -629,16 +633,35 @@ class WorkflowEngine:
             results[step_id] = entry
             if state not in {"verified", "simulated"}:
                 break
+        rolled_back = False
+        if not is_stop_requested() and any(r["status"] in {"failed", "unverified"} for r in results.values()):
+            completed_indices = [
+                i for i, s in enumerate(steps)
+                if results[s["id"]]["status"] in {"verified", "simulated"}
+                and s.get("reversible") and s.get("rollback_action")
+            ]
+            if completed_indices:
+                rb_ok = True
+                for i in reversed(completed_indices):
+                    s = steps[i]
+                    rb_res = self.registry.execute(
+                        s["rollback_action"], dry_run=dry_run, confirmed=True, **dict(s.get("rollback_args") or {}),
+                    )
+                    if not rb_res.success:
+                        rb_ok = False
+                rolled_back = rb_ok
         for entry in results.values():
             if entry["status"] == "pending":
                 entry["status"] = "skipped"
         status = (
             "COMPLETED" if all(result["status"] in {"verified", "simulated"} for result in results.values())
             else "STOPPED" if is_stop_requested()
+            else "ROLLED_BACK" if rolled_back
             else "UNVERIFIED" if any(result["status"] == "unverified" for result in results.values())
             else "FAILED"
         )
         return {"status": status, "workflow_id": token, "step_results": results, "simulated": dry_run,
+                "rolled_back": rolled_back,
                 **({"error": "Workflow stopped before all steps were verified."} if status != "COMPLETED" else {})}
 
     @staticmethod
