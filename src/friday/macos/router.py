@@ -11,6 +11,17 @@ import unicodedata
 
 from friday.macos.registry import ActionResult, default_registry
 
+
+def _normalize_spoken_workspace_path(raw: str) -> str:
+    """Normalize spoken slash/dot notation (e.g. 'test slash note dot txt') into a workspace path."""
+    cleaned = raw.strip().rstrip(".!?।,:")
+    cleaned = re.sub(r"(?i)\s+slash\s+", "/", cleaned)
+    cleaned = re.sub(r"(?i)\s+dot\s+", ".", cleaned)
+    cleaned = re.sub(r"\s*/\s*", "/", cleaned)
+    cleaned = re.sub(r"\s*\.\s*", ".", cleaned)
+    return cleaned.strip()
+
+
 ROUTING_PATTERNS = [
     # Battery checks
     (
@@ -325,7 +336,7 @@ ROUTING_PATTERNS = [
     ),
     # System Monitoring: CPU, RAM, Hardware metrics
     (
-        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+(?:metrics|information)|hardware\s+metrics|system\s+ram|ram\s+kitna\s+hai)[?!.]*$"),
+        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current|mac(?:'s)?)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+(?:metrics|information|usage|uses|stats|status)|hardware\s+metrics|system\s+ram|ram\s+kitna\s+hai)[?!.]*$"),
         "get_hardware_metrics",
         lambda m, text: {},
     ),
@@ -481,6 +492,11 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)\b(?:summarize\s+document|summarize\s+doc|summarize\s+pdf|document\s+summarize\s+karo)\s+([^\s]+)\b"),
         "summarize_document",
         lambda m, text: {"file_path": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?summarize\s+(?:the\s+(?:file|document)\s+)?([a-zA-Z0-9_.\-/\\\s]+?\.(?:txt|md|pdf|csv|json|py|log)|[a-zA-Z0-9_.\-\s]+\s+slash\s+[a-zA-Z0-9_.\-\s]+(?:\s+dot\s+[a-zA-Z0-9]+)?)[?!.]*$"),
+        "summarize_document",
+        lambda m, text: {"file_path": _normalize_spoken_workspace_path(m.group(1))},
     ),
     (
         re.compile(r"(?i)\b(?:inspect\s+document|inspect\s+doc|inspect\s+pdf|read\s+document|extract\s+document\s+text)\s+([^\s]+)\b"),
@@ -864,7 +880,11 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
     lower_obj = objective.casefold().strip()
 
     # Stop / cancel / status workflow controls
-    if re.fullmatch(r"(?:stop (?:the )?(?:current )?workflow|cancel (?:that|this|the) (?:task|workflow))", lower_obj):
+    if re.fullmatch(
+        r"(?:(?:stop|abort) (?:(?:the|this|that) )?(?:(?:current|active) )?workflow"
+        r"|cancel (?:(?:the|this|that) )?(?:(?:current|active|pending) )?(?:task|workflow))",
+        lower_obj,
+    ):
         return True, default_registry.execute("stop_workflow", dry_run=dry_run)
     if re.fullmatch(r"(?:show me what you are doing|what tasks have been completed|workflow status|task status)", lower_obj):
         return True, default_registry.execute("workflow_status", dry_run=dry_run)
@@ -883,7 +903,7 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
         )
     if re.fullmatch(r"prepare (?:my )?study (?:environment|workspace)", lower_obj):
         steps = [
-            {"id": "s1", "action": "workspace_mkdir", "args": {"path": "Study"}, "depends_on": []},
+            {"id": "s1", "action": "workspace_mkdir", "args": {"path": "Study", "exist_ok": True}, "depends_on": []},
             {"id": "s2", "action": "launch_app", "args": {"bundle_id": "com.apple.Safari"}, "depends_on": ["s1"]},
             {"id": "s3", "action": "set_volume", "args": {"level": 25}, "depends_on": ["s2"]},
         ]
@@ -912,7 +932,7 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
 
     clauses = re.split(r"(?i)\s*,\s*(?:then\s+|phir\s+|and\s+|फिर\s+)?|\s+(?:and then|and|then|aur|phir|और|फिर)\s+", objective)
     if len(clauses) < 2 or not any(
-        re.search(r"(?i)^(?:open|launch|set|create|set karo|volume|workspace|pehle|पहले|खोलो|वॉल्यूम)\b"
+        re.search(r"(?i)^(?:open|launch|switch|focus|bring|set|create|set karo|volume|workspace|pehle|पहले|खोलो|वॉल्यूम)\b"
                   r"|(?:kholo|bana do|kar do|खोलो|बनाओ|करो)$", clause.strip())
         for clause in clauses
     ):
@@ -938,9 +958,21 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
                 "safari": "com.apple.Safari",
                 "vs code": "com.microsoft.VSCode",
                 "visual studio code": "com.microsoft.VSCode",
+                "calculator": "com.apple.calculator",
             }.get(label)
             if bundle:
                 action, args = "launch_app", {"bundle_id": bundle}
+        elif re.fullmatch(r"(?i)(?:switch\s+to|focus|bring)\s+(.+?)(?:\s+to\s+the\s+front)?", clause):
+            sw_match = re.fullmatch(r"(?i)(?:switch\s+to|focus|bring)\s+(.+?)(?:\s+to\s+the\s+front)?", clause)
+            sw_label = sw_match.group(1).strip().casefold() if sw_match else ""
+            sw_target = {
+                "safari": "Safari",
+                "vs code": "Visual Studio Code",
+                "visual studio code": "Visual Studio Code",
+                "calculator": "Calculator",
+            }.get(sw_label)
+            if sw_target:
+                action, args = "switch_app", {"app_name": sw_target}
         elif re.fullmatch(
             r"(?i)(?:show(?: me)? (?:my |the )?battery(?: status| percentage)?|battery percentage batao|बैटरी प्रतिशत बताओ)",
             clause,
@@ -1536,6 +1568,20 @@ def route_macos_intent(
             confirmed=confirmed,
         )
 
+    m_repair = re.fullmatch(
+        r"(?i)(?:please\s+|kindly\s+)?repair\s+(?:my\s+)?(study|coding|dev|work)\s*(?:workspace|work\s*space|environment)[?!.]*",
+        cleaned,
+    )
+    if m_repair:
+        kind = m_repair.group(1).lower()
+        suggestion = "prepare my coding environment" if kind in {"coding", "dev"} else "prepare my study workspace"
+        return True, ActionResult(
+            success=False,
+            action_name="clarify",
+            data={"suggested_command": suggestion},
+            error=f"Did you mean '{suggestion}', or what specific repair did you want?",
+        )
+
     if re.search(r"(?i)\b(?:inspect\s+cache|cache\s+status|show\s+cache|cache\s+dikhao)\b", cleaned):
         return True, default_registry.execute(
             name="inspect_cache",
@@ -1641,6 +1687,13 @@ def format_workflow_result(action_result: ActionResult, *, language: str = "en",
         action = step["action"]
         if action == "launch_app":
             return labels[0].format(WORKFLOW_APP_BUNDLES.get(args.get("bundle_id"), "the selected app"))
+        if action == "switch_app":
+            target_app = args.get("app_name", "the selected app")
+            if language == "hi":
+                return f"{target_app} पर स्विच करना"
+            if language == "hg":
+                return f"{target_app} par switch karna"
+            return f"switch to {target_app}"
         if action == "set_volume":
             level = args.get("level")
             reference = {"en": "the earlier reading", "hi": "पहले मिली रीडिंग", "hg": "pehle wali reading"}[language]
@@ -1661,7 +1714,11 @@ def format_workflow_result(action_result: ActionResult, *, language: str = "en",
             return "preview workspace organization"
         if action == "generate_health_report":
             return "generate a system health report"
-        return labels[3] if action == "get_volume" else labels[4]
+        if action == "get_volume":
+            return labels[3]
+        if action == "get_battery":
+            return labels[4]
+        return "run the requested step"
 
     if data.get("status") == "PENDING":
         joiner = {"en": ", then ", "hi": ", फिर ", "hg": ", phir "}[language]
@@ -1755,6 +1812,8 @@ def format_action_result(action_result: ActionResult) -> str:
     if not action_result.success:
         if action_result.action_name == "clarify":
             return action_result.error or "Could you clarify which target you mean?"
+        if action_result.action_name in {"summarize_document", "inspect_document", "ask_document"}:
+            return action_result.error or "I couldn’t process that authorized workspace document."
         if action_result.action_name in DESKTOP_READ_SPEECH:
             return action_result.error or "That system reading is unavailable."
         if (action_result.action_name.startswith("workspace_") and action_result.action_name != "workspace_apply"

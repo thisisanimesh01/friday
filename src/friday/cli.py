@@ -1631,7 +1631,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.macos.document_intelligence import summarize_document
 
         summary = summarize_document(
-            file_path=args.summarize_doc,
+            document_input=args.summarize_doc,
             dry_run=args.dry_run,
             is_private_session=(os.environ.get("FRIDAY_MODE") == "private"),
         )
@@ -1643,7 +1643,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         doc_p, question = args.ask_doc
         ans = answer_document_question(
-            file_path=doc_p,
+            document_input=doc_p,
             question=question,
             dry_run=args.dry_run,
             is_private_session=(os.environ.get("FRIDAY_MODE") == "private"),

@@ -551,6 +551,12 @@ def summarize_document(
     else:
         analysis = process_document(document_input, dry_run=dry_run, is_private_session=is_private_session)
 
+    if analysis.status == "failed":
+        err_msg = analysis.error or f"Could not read document '{analysis.file_name}'."
+        if "does not exist" in err_msg.lower() or "not found" in err_msg.lower():
+            raise FileNotFoundError(err_msg)
+        raise ValueError(err_msg)
+
     if not analysis.full_text.strip():
         return f"Document '{analysis.file_name}' appears to be empty."
 

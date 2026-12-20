@@ -14,6 +14,7 @@ from __future__ import annotations
 import difflib
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -345,6 +346,7 @@ def focus_window(window_title: str, app_name: str | None = None) -> dict[str, An
 WORKFLOW_APP_BUNDLES = {
     "com.apple.Safari": "Safari",
     "com.microsoft.VSCode": "Visual Studio Code",
+    "com.apple.calculator": "Calculator",
 }
 
 
@@ -378,11 +380,25 @@ def launch_application(app_name: str, bundle_id: str | None = None) -> dict[str,
     resolved = _escape_applescript_string(resolve_app_name(app_name) or app_name)
     try:
         subprocess.check_call(["open", "-a", resolved], timeout=5.0)
-        return {"status": "launched", "application": resolved, "bundle_id": get_bundle_identifier(resolved)}
-    except subprocess.CalledProcessError as e:
-        return {"error": f"Failed to launch '{resolved}': {e}"}
-    except Exception as e:
-        return {"error": str(e)}
+        verified = False
+        for _ in range(10):
+            check = is_application_running(resolved)
+            if check.get("running") is True:
+                verified = True
+                break
+            if "error" in check:
+                break
+            time.sleep(0.15)
+        return {
+            "status": "launched",
+            "application": resolved,
+            "bundle_id": get_bundle_identifier(resolved),
+            "verified": verified,
+        }
+    except subprocess.CalledProcessError:
+        return {"error": f"Failed to launch '{resolved}'."}
+    except Exception:
+        return {"error": f"Failed to launch '{resolved}'."}
 
 
 def quit_application(app_name: str, force: bool = False, *, confirmed: bool = False) -> dict[str, Any]:
@@ -586,12 +602,39 @@ def zoom_window(app_name: str | None = None) -> dict[str, Any]:
         return {"error": f"Window zoom failed (Accessibility permission may be required): {e}"}
 
 
+def _resolve_exact_app_target(app_name: str) -> tuple[str | None, str | None]:
+    """Resolve an explicit app target without fuzzy-guessing unknown names."""
+    cleaned = app_name.strip().lower()
+    if not cleaned:
+        return None, "Application name required."
+    if cleaned in APP_ALIASES:
+        return APP_ALIASES[cleaned], None
+    matches = find_matching_apps(app_name)
+    if len(matches) > 1:
+        return None, f"Ambiguous application '{app_name}'. Did you mean: {', '.join(matches[:5])}?"
+    installed = discover_installed_apps()
+    if cleaned in installed:
+        return installed[cleaned].stem, None
+    return None, f"I couldn't uniquely identify the application '{app_name}'. Please clarify which application window you want to move."
+
+
 def position_window(position: str, app_name: str | None = None, display_index: int | None = None) -> dict[str, Any]:
     """Position and snap front window (left_half, right_half, top_half, bottom_half, center, maximize, custom)."""
     valid_positions = {"left", "right", "left_half", "right_half", "top", "bottom", "top_half", "bottom_half", "center", "maximize", "max"}
     pos_clean = position.lower().strip()
     if pos_clean not in valid_positions:
         return {"error": f"Invalid position '{position}'. Supported: left, right, top, bottom, center, maximize."}
+
+    target_app: str | None = None
+    if app_name is not None:
+        target_app, err = _resolve_exact_app_target(app_name)
+        if err:
+            return {"error": err}
+
+    if os.getenv("FRIDAY_TEST_MODE") != "1":
+        acc = check_accessibility_permission()
+        if acc.get("status") == "denied":
+            return {"error": "Accessibility permission is required to position windows. Enable it in System Settings."}
 
     origin_x, origin_y, custom_w, custom_h = 0, 25, None, None
     if display_index is not None:
@@ -621,12 +664,17 @@ def position_window(position: str, app_name: str | None = None, display_index: i
     end tell
         '''
 
+    target_selector = (
+        f'set targetProc to process "{_escape_applescript_string(target_app)}"'
+        if target_app
+        else "set targetProc to first application process whose frontmost is true"
+    )
     script = f'''
     {bounds_setup}
 
     tell application "System Events"
-        set frontApp to first application process whose frontmost is true
-        tell frontApp
+        {target_selector}
+        tell targetProc
             if (count of windows) > 0 then
                 set frontWin to front window
                 if "{pos_clean}" = "left" or "{pos_clean}" = "left_half" then
@@ -650,22 +698,26 @@ def position_window(position: str, app_name: str | None = None, display_index: i
                     set position of frontWin to {{screenX + ((screenW - winW) / 2), screenY + ((screenH - winH) / 2)}}
                     set size of frontWin to {{winW, winH}}
                 end if
+            else
+                error "No open window found."
             end if
         end tell
     end tell
     '''
     try:
-        if app_name:
-            sw = switch_application(app_name)
+        if target_app:
+            sw = switch_application(target_app)
             if "error" in sw:
-                return sw
+                return {"error": f"Could not focus '{target_app}' before positioning its window."}
         subprocess.check_call(["osascript", "-e", script], timeout=4.0)
-        res: dict[str, Any] = {"status": "positioned", "position": pos_clean, "target": app_name or "frontmost"}
+        res: dict[str, Any] = {"status": "positioned", "position": pos_clean, "target": target_app or "frontmost"}
         if display_index is not None:
             res["display_index"] = display_index
         return res
-    except Exception as e:
-        return {"error": f"Window positioning failed (Accessibility permission may be required): {e}"}
+    except subprocess.TimeoutExpired:
+        return {"error": "Window positioning timed out. Check Accessibility and Automation permissions."}
+    except Exception:
+        return {"error": "Window positioning failed (Accessibility permission or resizable window may be required)."}
 
 
 def set_window_bounds(x: int, y: int, width: int, height: int, app_name: str | None = None) -> dict[str, Any]:

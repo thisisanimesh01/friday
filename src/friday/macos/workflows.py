@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from pathlib import Path
 from secrets import token_hex
 from typing import Any
 
@@ -117,21 +120,89 @@ _ACTIVE_WORKFLOW_LOCK = threading.Lock()
 _ACTIVE_WORKFLOW_NAME: str | None = None
 
 
+def _control_dir() -> Path:
+    override = os.environ.get("FRIDAY_WORKFLOW_CONTROL_DIR")
+    return Path(override) if override else (Path(tempfile.gettempdir()) / "friday_workflow_control")
+
+
+def _pid_alive(pid: int) -> bool:
+    if type(pid) is not int or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _write_active_marker() -> None:
+    try:
+        ctrl = _control_dir()
+        ctrl.mkdir(parents=True, exist_ok=True)
+        (ctrl / "stop.signal").unlink(missing_ok=True)
+        (ctrl / "active.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _clear_active_marker() -> None:
+    try:
+        ctrl = _control_dir()
+        active_file = ctrl / "active.json"
+        if active_file.exists():
+            data = json.loads(active_file.read_text(encoding="utf-8"))
+            if data.get("pid") == os.getpid():
+                active_file.unlink(missing_ok=True)
+                (ctrl / "stop.signal").unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
 def request_workflow_stop() -> dict[str, Any]:
-    """Request a stop after the current action returns."""
+    """Request a stop after the current action returns (same-process or cross-process)."""
     global _CANCELLATION_REQUESTED, _ACTIVE_WORKFLOW_NAME
     with _ACTIVE_WORKFLOW_LOCK:
         if _ACTIVE_WORKFLOW_NAME:
             _CANCELLATION_REQUESTED = True
             name = _ACTIVE_WORKFLOW_NAME
             logger.info(f"Cancellation requested for workflow '{name}'.")
-            return {"status": "stopping", "message": f"Stop signal sent to active workflow '{name}'."}
+            try:
+                ctrl = _control_dir()
+                ctrl.mkdir(parents=True, exist_ok=True)
+                (ctrl / "stop.signal").write_text("1", encoding="utf-8")
+            except OSError:
+                pass
+            return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
+        # Check for an active workflow in another FRIDAY CLI process
+        try:
+            ctrl = _control_dir()
+            active_file = ctrl / "active.json"
+            if active_file.exists():
+                data = json.loads(active_file.read_text(encoding="utf-8"))
+                pid = data.get("pid")
+                if _pid_alive(pid):
+                    (ctrl / "stop.signal").write_text("1", encoding="utf-8")
+                    logger.info("Cross-process workflow cancellation requested for PID %s.", pid)
+                    return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
+                active_file.unlink(missing_ok=True)
+                (ctrl / "stop.signal").unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
         return {"status": "idle", "message": "No workflow is currently running."}
 
 
 def is_stop_requested() -> bool:
     global _CANCELLATION_REQUESTED
-    return _CANCELLATION_REQUESTED
+    if _CANCELLATION_REQUESTED:
+        return True
+    try:
+        if _ACTIVE_WORKFLOW_NAME and (_control_dir() / "stop.signal").exists():
+            return True
+    except OSError:
+        pass
+    return False
 
 
 # ── Built-in Workflows Definitions ───────────────────────────────────────────
@@ -393,6 +464,7 @@ MAX_REVIEW_SECONDS = 45
 MAX_WORKFLOW_SECONDS = 30
 STEP_SECONDS = {
     "launch_app": 8,
+    "switch_app": 3,
     "set_volume": 9,
     "get_volume": 3,
     "workspace_mkdir": 2,
@@ -407,6 +479,7 @@ ACTIONS = frozenset(STEP_SECONDS)
 READS = frozenset({"get_volume", "get_battery"})
 EXPECTED = {
     "launch_app": "The requested bundle reports running.",
+    "switch_app": "The target application reports activated.",
     "set_volume": "The requested output volume is read back.",
     "get_volume": "Current output volume is a valid percentage.",
     "workspace_mkdir": "A new directory exists at the requested workspace path.",
@@ -459,7 +532,7 @@ class WorkflowEngine:
                 raise ValueError("Workflow exceeds the argument size limit.")
             metadata = self._validate(json.loads(canonical), dry_run=dry_run)
         except (ValueError, TypeError, OSError, RecursionError) as exc:
-            return {"error": str(exc) if type(exc) is ValueError else "Workflow validation failed."}
+            return {"error": str(exc) if type(exc) in {ValueError, FileExistsError} else "Workflow validation failed."}
         token = token_hex(12)
         with self._review_lock:
             now = time.monotonic()
@@ -518,14 +591,21 @@ class WorkflowEngine:
                 bound = (args["bundle_id"], schema_args["app_name"])
                 resource = ("app", args["bundle_id"])
             elif action == "workspace_mkdir":
-                if set(args) != {"path"} or type(args["path"]) is not str:
+                if not {"path"}.issubset(args) or not set(args).issubset({"path", "exist_ok"}) or type(args["path"]) is not str:
                     raise ValueError("Specify an exact new workspace folder.")
-                bound = review_new_directory(args["path"], simulated=dry_run)
+                if "exist_ok" in args and type(args["exist_ok"]) is not bool:
+                    raise ValueError("Specify an exact new workspace folder.")
+                bound = review_new_directory(args["path"], simulated=dry_run, exist_ok=bool(args.get("exist_ok", False)))
                 resource = ("directory", unicodedata.normalize("NFKC", args["path"]).casefold())
             elif action == "set_volume":
                 resource = ("volume",)
             elif action == "set_appearance":
                 resource = ("appearance",)
+            elif action == "switch_app":
+                target_app = args.get("app_name")
+                if not isinstance(target_app, str) or target_app not in set(WORKFLOW_APP_BUNDLES.values()):
+                    raise ValueError("Specify a supported workflow application to switch to.")
+                resource = ("focus", target_app)
             elif action == "position_window":
                 target_app = args.get("app_name") or "frontmost"
                 if args.get("app_name") is not None and args["app_name"] not in set(WORKFLOW_APP_BUNDLES.values()):
@@ -555,6 +635,14 @@ class WorkflowEngine:
             "expires_in_seconds": MAX_REVIEW_SECONDS, "timeout_seconds": MAX_WORKFLOW_SECONDS,
             "failure_policy": "Stop on the first failed or unverified step. No retries or rollback.",
         }
+
+    def cancel_pending(self) -> int:
+        """Cancel any unexpired pending workflow reviews and return how many were cleared."""
+        with self._review_lock:
+            now = time.monotonic()
+            active_pending = sum(1 for plan in self._plans.values() if plan[3] > now)
+            self._plans.clear()
+            return active_pending
 
     def get_status(self) -> dict[str, Any]:
         """Return sanitized live workflow progress or last completed workflow summary."""
@@ -645,7 +733,7 @@ class WorkflowEngine:
         if not plan or plan[3] <= time.monotonic() or plan[4] != dry_run:
             return {"error": "Workflow review expired, changed mode, or was already used."}
         bound_session = plan[5] if len(plan) > 5 else ""
-        if bound_session and session_key and bound_session != session_key:
+        if bound_session and bound_session != session_key:
             return {"error": "Workflow review belongs to a different session."}
         steps = json.loads(plan[1])
         with _ACTIVE_WORKFLOW_LOCK:
@@ -653,6 +741,7 @@ class WorkflowEngine:
                 return {"error": "Another workflow is already running."}
             _ACTIVE_WORKFLOW_NAME = token
             _CANCELLATION_REQUESTED = False
+            _write_active_marker()
         with self._review_lock:
             self._active_progress = {"workflow_id": token, "objective": plan[0], "completed_steps": [], "total_steps": len(steps)}
         try:
@@ -677,6 +766,7 @@ class WorkflowEngine:
             with _ACTIVE_WORKFLOW_LOCK:
                 _ACTIVE_WORKFLOW_NAME = None
                 _CANCELLATION_REQUESTED = False
+                _clear_active_marker()
 
     def _execute_steps(self, token, steps, reviewed, dry_run):
         results = {step["id"]: {"status": "pending"} for step in steps}
@@ -715,6 +805,10 @@ class WorkflowEngine:
                 entry["value"] = value
                 values[step_id] = value
             results[step_id] = entry
+            if state in {"verified", "simulated"}:
+                with self._review_lock:
+                    if self._active_progress and self._active_progress.get("workflow_id") == token:
+                        self._active_progress["completed_steps"].append(step_id)
             if state not in {"verified", "simulated"}:
                 break
         rolled_back = False
@@ -773,6 +867,8 @@ class WorkflowEngine:
             return "unverified", None
         if action == "launch_app" and data.get("bundle_id") != args["bundle_id"]:
             return "unverified", None
+        if action == "switch_app":
+            return ("verified", None) if data.get("status") == "activated" else ("unverified", None)
         if action == "position_window":
             return ("verified", None) if data.get("status") == "positioned" else ("unverified", None)
         if action == "set_appearance":

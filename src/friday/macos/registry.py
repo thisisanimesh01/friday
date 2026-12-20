@@ -152,8 +152,8 @@ class ActionRegistry:
         ]
 
     def _check_duplicate_execution(self, name: str, kwargs: dict[str, Any], risk: RiskTier) -> str | None:
-        # Skip duplicate prevention for read-only actions (they are idempotent)
-        if risk == RiskTier.READ_ONLY:
+        # Skip duplicate prevention for read-only actions, idempotent stop signals, and idempotent folder checks
+        if risk == RiskTier.READ_ONLY or name == "stop_workflow" or (name == "workspace_mkdir" and kwargs.get("exist_ok")):
             return None
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         now = time.time()
@@ -382,7 +382,7 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS | LOCAL_VISUAL_RESULTS
                     or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
@@ -685,7 +685,7 @@ def create_default_registry() -> ActionRegistry:
         ("organize", {"path": str}),
         ("metadata", {"path": str}),
         ("read", {"path": str}),
-        ("mkdir", {"path": str, "expected_parent": tuple}),
+        ("mkdir", {"path": str, "expected_parent": tuple, "exist_ok": bool}),
         ("write", {"path": str, "content": str}),
         ("copy", {"path": str, "destination": str}),
         ("move", {"path": str, "destination": str}),
@@ -698,7 +698,7 @@ def create_default_registry() -> ActionRegistry:
             ),
             handler=partial(_workspace_action, operation),
             arg_schema=args,
-            required_args=frozenset(args) - {"expected_parent", "limit"} - (
+            required_args=frozenset(args) - {"expected_parent", "limit", "exist_ok"} - (
                 {"path"} if operation in {"list", "find", "search", "duplicates", "recent", "organize_preview", "organize"} else set()
             ),
             requires_confirmation=(operation == "organize"),
@@ -2028,8 +2028,13 @@ def create_default_registry() -> ActionRegistry:
     ) -> dict[str, Any]:
         from friday.macos.document_intelligence import summarize_document
 
-        summary = summarize_document(file_path=file_path, dry_run=dry_run, is_private_session=is_private_session)
-        return {"status": "success", "file_path": file_path, "summary": summary}
+        try:
+            summary = summarize_document(document_input=file_path, dry_run=dry_run, is_private_session=is_private_session)
+            return {"status": "success", "file_path": file_path, "summary": summary}
+        except FileNotFoundError:
+            return {"error": f"Authorized file '{file_path}' could not be found in the FRIDAY workspace."}
+        except ValueError as exc:
+            return {"error": str(exc)}
 
     def _ask_document_handler(
         file_path: str,
@@ -2039,7 +2044,7 @@ def create_default_registry() -> ActionRegistry:
     ) -> dict[str, Any]:
         from friday.macos.document_intelligence import answer_document_question
 
-        answer = answer_document_question(file_path=file_path, question=question, dry_run=dry_run, is_private_session=is_private_session)
+        answer = answer_document_question(document_input=file_path, question=question, dry_run=dry_run, is_private_session=is_private_session)
         return {"status": "success", "file_path": file_path, "question": question, "answer": answer}
 
     reg.register(
