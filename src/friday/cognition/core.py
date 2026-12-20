@@ -880,7 +880,13 @@ class CognitiveCore:
         # never executes or authorizes; it only refines the single decision path.
         interpretation = self._nlu.interpret(user_input)
         intent_category = interpretation.category
-        if interpretation.is_negated:
+        _is_workflow_stop_cmd = bool(
+            re.fullmatch(
+                r"(?i)(?:friday[, ]+\s*)?(?:stop|abort)\s+(?:(?:the|this|that)\s+)?(?:(?:current|active)\s+)?workflow[.?!।]*",
+                user_input.strip(),
+            )
+        )
+        if interpretation.is_negated and not _is_workflow_stop_cmd:
             return respond(_app.localized_ack(
                 user_input,
                 "Understood — I won't do that.",
@@ -926,6 +932,9 @@ class CognitiveCore:
 
         matched_workflow, proposal = route_workflow_intent(user_input, dry_run=dry_run)
         if matched_workflow and proposal is not None:
+            if proposal.action_name in {"stop_workflow", "workflow_status"}:
+                effects.local_only = True
+                return respond(_app.format_action_result(proposal))
             return review_workflow(proposal)
 
         if interpretation.is_compound and has_action_clause(

@@ -573,3 +573,103 @@ def test_recovery_active_workflow_cancellation_through_production_cli(monkeypatc
     assert exec_result["status"] == "STOPPED"
     assert executed_steps == ["get_volume"]
     assert exec_result["step_results"]["s2"]["status"] == "cancelled"
+
+
+def test_closure_idle_stop_workflow_reports_accurately():
+    """Closure #1: 'Stop the current workflow.' when idle reports no workflow is running (never negated refusal)."""
+    core = CognitiveCore()
+    session = SessionContext(session_key="closure-idle-stop")
+
+    out = core.process_turn("Stop the current workflow.", session, dry_run=False)
+    assert out.effects.local_only is True
+    assert "no workflow is currently running" in (out.response or "").lower()
+    assert "won't do that" not in (out.response or "").lower()
+    assert "couldn’t verify" not in (out.response or "").lower()
+
+    # Negated workflow phrasing must still be refused safely
+    neg = core.process_turn("Don't prepare my study workspace.", session, dry_run=True)
+    assert neg.effects.set_pending is None
+    assert "won't do that" in (neg.response or "").lower()
+
+
+def test_closure_independent_process_cli_workflow_cancellation(tmp_path):
+    """Closure #2: Independent-process cancellation via `python -m friday.cli --stop-workflow`."""
+    import json
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    ctrl_dir = tmp_path / "wf_ctrl"
+    ready_file = tmp_path / "step1.ready"
+    gate_file = tmp_path / "step1.gate"
+    step2_ran_file = tmp_path / "step2.ran"
+    result_file = tmp_path / "result.json"
+    worker_script = tmp_path / "worker.py"
+
+    worker_script.write_text(
+        "\n".join([
+            "import json, sys, time",
+            "from pathlib import Path",
+            "from friday.macos.registry import ActionResult, create_default_registry",
+            "from friday.macos.workflows import WorkflowEngine",
+            "reg = create_default_registry()",
+            "orig = reg.execute",
+            "def fake_exec(name, dry_run=False, confirmed=False, **kwargs):",
+            "    if name == 'get_volume':",
+            f"        Path({str(ready_file)!r}).write_text('1', encoding='utf-8')",
+            "        deadline = time.monotonic() + 10.0",
+            f"        while not Path({str(gate_file)!r}).exists() and time.monotonic() < deadline:",
+            "            time.sleep(0.05)",
+            "        return ActionResult(success=True, data={'volume': 40}, action_name=name, dry_run=dry_run)",
+            "    if name == 'set_volume':",
+            f"        Path({str(step2_ran_file)!r}).write_text('ran', encoding='utf-8')",
+            "        return ActionResult(success=True, data={'status': 'success', 'volume': 20}, action_name=name, dry_run=dry_run)",
+            "    return orig(name, dry_run=dry_run, confirmed=confirmed, **kwargs)",
+            "reg.execute = fake_exec",
+            "engine = WorkflowEngine(reg)",
+            "plan = engine.propose('Cross-process stop test', [",
+            "    {'id': 's1', 'action': 'get_volume', 'args': {}, 'depends_on': []},",
+            "    {'id': 's2', 'action': 'set_volume', 'args': {'level': 20}, 'depends_on': ['s1']},",
+            "], dry_run=False, session_key='proc-a')",
+            "res = engine.execute_reviewed(plan['workflow_id'], confirmed=True, dry_run=False, session_key='proc-a')",
+            f"Path({str(result_file)!r}).write_text(json.dumps(res), encoding='utf-8')",
+        ]),
+        encoding="utf-8",
+    )
+
+    repo_root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(repo_root / "src")
+    env["FRIDAY_TEST_MODE"] = "1"
+    env["FRIDAY_WORKFLOW_CONTROL_DIR"] = str(ctrl_dir)
+
+    proc = subprocess.Popen([sys.executable, str(worker_script)], env=env, cwd=str(repo_root))
+    try:
+        deadline = time.monotonic() + 10.0
+        while not ready_file.exists() and time.monotonic() < deadline:
+            assert proc.poll() is None
+            time.sleep(0.05)
+        assert ready_file.exists()
+
+        stop_proc = subprocess.run(
+            [sys.executable, "-m", "friday.cli", "--stop-workflow"],
+            env=env,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert stop_proc.returncode == 0
+        assert "Workflow Stop: Stop signal sent to the active workflow. Remaining steps will not run." in stop_proc.stdout
+    finally:
+        gate_file.write_text("go", encoding="utf-8")
+        proc.wait(timeout=10)
+
+    assert proc.returncode == 0
+    result = json.loads(result_file.read_text(encoding="utf-8"))
+    assert result["status"] == "STOPPED"
+    assert result["step_results"]["s2"]["status"] == "cancelled"
+    assert not step2_ran_file.exists()

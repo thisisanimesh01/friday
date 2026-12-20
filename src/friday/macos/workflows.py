@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from pathlib import Path
 from secrets import token_hex
 from typing import Any
 
@@ -117,21 +120,89 @@ _ACTIVE_WORKFLOW_LOCK = threading.Lock()
 _ACTIVE_WORKFLOW_NAME: str | None = None
 
 
+def _control_dir() -> Path:
+    override = os.environ.get("FRIDAY_WORKFLOW_CONTROL_DIR")
+    return Path(override) if override else (Path(tempfile.gettempdir()) / "friday_workflow_control")
+
+
+def _pid_alive(pid: int) -> bool:
+    if type(pid) is not int or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _write_active_marker() -> None:
+    try:
+        ctrl = _control_dir()
+        ctrl.mkdir(parents=True, exist_ok=True)
+        (ctrl / "stop.signal").unlink(missing_ok=True)
+        (ctrl / "active.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _clear_active_marker() -> None:
+    try:
+        ctrl = _control_dir()
+        active_file = ctrl / "active.json"
+        if active_file.exists():
+            data = json.loads(active_file.read_text(encoding="utf-8"))
+            if data.get("pid") == os.getpid():
+                active_file.unlink(missing_ok=True)
+                (ctrl / "stop.signal").unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
 def request_workflow_stop() -> dict[str, Any]:
-    """Request a stop after the current action returns."""
+    """Request a stop after the current action returns (same-process or cross-process)."""
     global _CANCELLATION_REQUESTED, _ACTIVE_WORKFLOW_NAME
     with _ACTIVE_WORKFLOW_LOCK:
         if _ACTIVE_WORKFLOW_NAME:
             _CANCELLATION_REQUESTED = True
             name = _ACTIVE_WORKFLOW_NAME
             logger.info(f"Cancellation requested for workflow '{name}'.")
+            try:
+                ctrl = _control_dir()
+                ctrl.mkdir(parents=True, exist_ok=True)
+                (ctrl / "stop.signal").write_text("1", encoding="utf-8")
+            except OSError:
+                pass
             return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
+        # Check for an active workflow in another FRIDAY CLI process
+        try:
+            ctrl = _control_dir()
+            active_file = ctrl / "active.json"
+            if active_file.exists():
+                data = json.loads(active_file.read_text(encoding="utf-8"))
+                pid = data.get("pid")
+                if _pid_alive(pid):
+                    (ctrl / "stop.signal").write_text("1", encoding="utf-8")
+                    logger.info("Cross-process workflow cancellation requested for PID %s.", pid)
+                    return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
+                active_file.unlink(missing_ok=True)
+                (ctrl / "stop.signal").unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
         return {"status": "idle", "message": "No workflow is currently running."}
 
 
 def is_stop_requested() -> bool:
     global _CANCELLATION_REQUESTED
-    return _CANCELLATION_REQUESTED
+    if _CANCELLATION_REQUESTED:
+        return True
+    try:
+        if _ACTIVE_WORKFLOW_NAME and (_control_dir() / "stop.signal").exists():
+            return True
+    except OSError:
+        pass
+    return False
 
 
 # ── Built-in Workflows Definitions ───────────────────────────────────────────
@@ -670,6 +741,7 @@ class WorkflowEngine:
                 return {"error": "Another workflow is already running."}
             _ACTIVE_WORKFLOW_NAME = token
             _CANCELLATION_REQUESTED = False
+            _write_active_marker()
         with self._review_lock:
             self._active_progress = {"workflow_id": token, "objective": plan[0], "completed_steps": [], "total_steps": len(steps)}
         try:
@@ -694,6 +766,7 @@ class WorkflowEngine:
             with _ACTIVE_WORKFLOW_LOCK:
                 _ACTIVE_WORKFLOW_NAME = None
                 _CANCELLATION_REQUESTED = False
+                _clear_active_marker()
 
     def _execute_steps(self, token, steps, reviewed, dry_run):
         results = {step["id"]: {"status": "pending"} for step in steps}
