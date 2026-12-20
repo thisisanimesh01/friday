@@ -152,8 +152,8 @@ class ActionRegistry:
         ]
 
     def _check_duplicate_execution(self, name: str, kwargs: dict[str, Any], risk: RiskTier) -> str | None:
-        # Skip duplicate prevention for read-only actions (they are idempotent)
-        if risk == RiskTier.READ_ONLY:
+        # Skip duplicate prevention for read-only actions, idempotent stop signals, and idempotent folder checks
+        if risk == RiskTier.READ_ONLY or name == "stop_workflow" or (name == "workspace_mkdir" and kwargs.get("exist_ok")):
             return None
         execution_key = f"{name}:{json.dumps(kwargs, sort_keys=True)}"
         now = time.time()
@@ -685,7 +685,7 @@ def create_default_registry() -> ActionRegistry:
         ("organize", {"path": str}),
         ("metadata", {"path": str}),
         ("read", {"path": str}),
-        ("mkdir", {"path": str, "expected_parent": tuple}),
+        ("mkdir", {"path": str, "expected_parent": tuple, "exist_ok": bool}),
         ("write", {"path": str, "content": str}),
         ("copy", {"path": str, "destination": str}),
         ("move", {"path": str, "destination": str}),
@@ -698,7 +698,7 @@ def create_default_registry() -> ActionRegistry:
             ),
             handler=partial(_workspace_action, operation),
             arg_schema=args,
-            required_args=frozenset(args) - {"expected_parent", "limit"} - (
+            required_args=frozenset(args) - {"expected_parent", "limit", "exist_ok"} - (
                 {"path"} if operation in {"list", "find", "search", "duplicates", "recent", "organize_preview", "organize"} else set()
             ),
             requires_confirmation=(operation == "organize"),

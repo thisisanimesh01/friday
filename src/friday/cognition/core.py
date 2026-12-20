@@ -419,6 +419,26 @@ class CognitiveCore:
             effects.local_only = effects.clear_last_input = True
             effects.retain_response = False
             return respond("No lookup is pending. Nothing was sent.", verification=session.previous_verification)
+        if (
+            not pending
+            and lower_input.rstrip(".!?। ") in {"yes", "yeah", "yep", "ok", "okay", "sure", "haan", "हाँ", "हां"}
+            and session.previous_verification
+            and session.previous_verification.requirement == Requirement.AMBIGUOUS
+        ):
+            effects.local_only = True
+            suggested = session.previous_verification.action
+            if suggested and suggested != "ram_ambiguous":
+                return respond(
+                    f"I kept your previous context, and I haven't run anything from 'yes' alone. "
+                    f"If you meant '{suggested}', please say '{suggested}' to review the plan, "
+                    "or tell me specifically what you need.",
+                    verification=session.previous_verification,
+                )
+            return respond(
+                "I kept your previous context, and I haven't run anything from 'yes' alone. "
+                "Please specify which option or detail you meant.",
+                verification=session.previous_verification,
+            )
 
         if pending and pending["type"] == "public_lookup":
             from friday.network.lookup import available
@@ -539,7 +559,10 @@ class CognitiveCore:
                         )
                     return respond("Say the confirmation with the code shown for this plan, type yes, or say cancel to discard it.")
                 if re.fullmatch(
-                    r"(?:cancel|stop|abort|discard|stop the current workflow|cancel that task|cancel the workflow|cancel it|never mind|rehne do|छोड़ो)",
+                    r"(?:cancel|stop|abort|discard|no|no cancel it|"
+                    r"stop (?:(?:the|this|that) )?(?:(?:current|active) )?workflow|"
+                    r"cancel (?:(?:the|this|that) )?(?:(?:current|active|pending) )?(?:task|workflow|plan)|"
+                    r"cancel it|never mind|rehne do|छोड़ो|रहने दो|रद्द करो)",
                     normalized,
                 ):
                     _app.default_registry.execute(
@@ -547,7 +570,7 @@ class CognitiveCore:
                     )
                     effects.local_only = True
                     effects.clear_last_input = True
-                    return respond("I cancelled the pending workflow plan.")
+                    return respond("I cancelled the pending workflow plan. No actions were executed.")
                 matched, replacement = route_workflow_intent(user_input, dry_run=dry_run, replace_token=token)
                 if matched and replacement is not None:
                     if replacement.action_name == "stop_workflow":
@@ -556,7 +579,7 @@ class CognitiveCore:
                         )
                         effects.local_only = True
                         effects.clear_last_input = True
-                        return respond("I cancelled the pending workflow plan.")
+                        return respond("I cancelled the pending workflow plan. No actions were executed.")
                     if replacement.success:
                         return review_workflow(replacement)
                     _app.default_registry.execute(
@@ -1014,8 +1037,11 @@ class CognitiveCore:
         if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
                 and interpretation.requested_operation:
             if interpretation.requested_operation == "ram_ambiguous":
-                return respond(interpretation.clarification
-                               or "Do you mean total RAM, available RAM, or current memory usage?")
+                return respond(
+                    interpretation.clarification
+                    or "Do you mean total RAM, available RAM, or current memory usage?",
+                    verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE, action="ram_ambiguous"),
+                )
             return respond(self._system_resource(interpretation.requested_operation))
 
         # Farewell ends a voice session cleanly (localized, H.5 §9).
@@ -1188,6 +1214,16 @@ class CognitiveCore:
                 if isinstance(mac_result.data, dict) and mac_result.data.get("application"):
                     last_args["app_name"] = mac_result.data["application"]
                 session.last_action = {"name": mac_result.action_name, "args": last_args}
+            if mac_result.action_name == "clarify":
+                suggested_cmd = (
+                    mac_result.data.get("suggested_command")
+                    if isinstance(mac_result.data, dict)
+                    else None
+                )
+                return respond(
+                    _app.format_action_result(mac_result),
+                    verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE, action=suggested_cmd),
+                )
             receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
             return respond(_app.format_action_result(mac_result), verification=receipt)
 

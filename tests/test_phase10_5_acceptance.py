@@ -396,3 +396,180 @@ def test_live_retest_uncertain_repair_study_workspace_requests_clarification():
     out = core.process_turn("repair my study work space", session, dry_run=True)
     assert out.effects.set_pending is None
     assert "prepare my study workspace" in (out.response or "").lower()
+
+
+def test_recovery_study_workspace_repeatable_without_overwrite_or_auth_bypass(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Recovery #1: Running 'Prepare my study workspace.' a second time succeeds safely without overwriting."""
+    from friday.macos.registry import default_registry
+    from friday.security import privacy_guard
+
+    workspace_root = tmp_path.resolve() / "workspace"
+    workspace_root.mkdir(parents=True)
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace_root)
+    monkeypatch.setattr(
+        default_registry.get("launch_app"),
+        "handler",
+        lambda app_name, dry_run=False: {"status": "launched", "application": app_name, "bundle_id": "com.apple.Safari", "verified": True},
+    )
+    monkeypatch.setattr(
+        default_registry.get("set_volume"),
+        "handler",
+        lambda level, dry_run=False: {"status": "success", "volume": level, "verified": True},
+    )
+
+    core = CognitiveCore()
+    session = SessionContext(session_key="recovery-study-repeat")
+
+    # First run creates Study/
+    out1 = core.process_turn("Prepare my study workspace.", session, dry_run=False)
+    assert out1.effects.set_pending is not None
+    session.pending_action = dict(out1.effects.set_pending)
+    out2 = core.process_turn("yes", session, dry_run=False)
+    assert "workflow validation failed" not in (out2.response or "").lower()
+    assert (workspace_root / "Study").is_dir()
+
+    # Existing file inside Study/ must be preserved untouched on second run
+    existing = workspace_root / "Study" / "existing_notes.txt"
+    existing.write_text("keep-me", encoding="utf-8")
+
+    session.pending_action = None
+    out3 = core.process_turn("Prepare my study workspace.", session, dry_run=False)
+    assert out3.effects.set_pending is not None
+    assert "workflow validation failed" not in (out3.response or "").lower()
+    session.pending_action = dict(out3.effects.set_pending)
+    out4 = core.process_turn("yes", session, dry_run=False)
+    assert "verified" in (out4.response or "").lower()
+    assert existing.read_text(encoding="utf-8") == "keep-me"
+
+    # Symlink replacement must still fail closed
+    existing.unlink()
+    (workspace_root / "Study").rmdir()
+    outside_dir = tmp_path.resolve() / "outside"
+    outside_dir.mkdir()
+    (workspace_root / "Study").symlink_to(outside_dir, target_is_directory=True)
+    session.pending_action = None
+    out5 = core.process_turn("Prepare my study workspace.", session, dry_run=False)
+    assert out5.effects.set_pending is None
+    assert "already exists" in (out5.response or "").lower() or "validation failed" in (out5.response or "").lower()
+
+
+def test_recovery_ambiguous_clarification_followed_by_yes_preserves_context():
+    """Recovery #3: 'yes' after ambiguous clarification preserves context and executes no unauthorized action."""
+    core = CognitiveCore()
+    session = SessionContext(session_key="recovery-clarify-yes")
+
+    out1 = core.process_turn("repair my study work space", session, dry_run=True)
+    assert out1.effects.set_pending is None
+    assert "prepare my study workspace" in (out1.response or "").lower()
+
+    session.previous_verification = out1.verification
+    out2 = core.process_turn("yes", session, dry_run=True)
+    assert out2.kind.value == "respond"
+    assert out2.effects.local_only is True
+    assert out2.effects.set_pending is None
+    assert "prepare my study workspace" in (out2.response or "").lower()
+    assert "haven't run anything" in (out2.response or "").lower()
+
+    # General ambiguous RAM clarification followed by 'yes'
+    session2 = SessionContext(session_key="recovery-ram-yes")
+    ram1 = core.process_turn("Check memory.", session2, dry_run=True)
+    session2.previous_verification = ram1.verification
+    ram2 = core.process_turn("yes", session2, dry_run=True)
+    assert ram2.kind.value == "respond"
+    assert ram2.effects.local_only is True
+    assert "haven't run anything" in (ram2.response or "").lower()
+
+
+def test_recovery_local_document_summarization_via_cli(monkeypatch: pytest.MonkeyPatch, tmp_path, capsys):
+    """Recovery #4: Verify successful local document summarization via production CLI using synthetic files."""
+    from friday import cli, runtime_mode
+    from friday.macos import document_intelligence
+
+    workspace_root = tmp_path.resolve() / "workspace"
+    (workspace_root / "test").mkdir(parents=True)
+    valid_doc = workspace_root / "test" / "note.txt"
+    valid_doc.write_text("Synthetic study note for Phase 10.5 CLI summarization.", encoding="utf-8")
+
+    monkeypatch.setattr(
+        document_intelligence,
+        "validate_workspace_path",
+        lambda p: (workspace_root / str(p)).resolve(),
+    )
+    monkeypatch.setattr(
+        runtime_mode,
+        "post_to_local_ollama",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("offline-test")),
+    )
+
+    rc = cli.main(["--summarize-doc", "test/note.txt"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "note.txt" in captured.out
+    assert "Synthetic study note" in captured.out
+
+
+def test_recovery_active_workflow_cancellation_through_production_cli(monkeypatch: pytest.MonkeyPatch, capsys):
+    """Recovery #2 & #5: Active, pending, and idle workflow cancellation verified through production CLI."""
+    from friday import cli
+    from friday.macos.registry import ActionResult, default_registry
+    from friday.macos.workflows import default_workflow_engine
+
+    # 1. Idle state via production CLI
+    rc_idle = cli.main(["--stop-workflow"])
+    out_idle = capsys.readouterr().out
+    assert rc_idle == 0
+    assert "Workflow Stop: No workflow is currently running." in out_idle
+
+    # 2. Active workflow cancelled through production CLI (--stop-workflow)
+    step1_started = threading.Event()
+    allow_step1_finish = threading.Event()
+    executed_steps: list[str] = []
+
+    orig_execute = default_registry.execute
+
+    def fake_execute(name: str, dry_run: bool = False, confirmed: bool = False, **kwargs: Any) -> ActionResult:
+        if name == "get_volume":
+            executed_steps.append("get_volume")
+            step1_started.set()
+            assert allow_step1_finish.wait(timeout=5.0)
+            return ActionResult(success=True, data={"volume": 40}, action_name=name, dry_run=dry_run)
+        if name == "set_volume":
+            executed_steps.append("set_volume")
+            return ActionResult(success=True, data={"status": "success", "volume": 20}, action_name=name, dry_run=dry_run)
+        return orig_execute(name, dry_run=dry_run, confirmed=confirmed, **kwargs)
+
+    monkeypatch.setattr(default_registry, "execute", fake_execute)
+
+    plan = default_workflow_engine.propose(
+        "CLI active cancellation test",
+        [
+            {"id": "s1", "action": "get_volume", "args": {}, "depends_on": []},
+            {"id": "s2", "action": "set_volume", "args": {"level": 20}, "depends_on": ["s1"]},
+        ],
+        dry_run=False,
+        session_key="cli-cancel",
+    )
+    token = plan["workflow_id"]
+    exec_result: dict[str, Any] = {}
+
+    def run_active():
+        exec_result.update(
+            default_workflow_engine.execute_reviewed(token, confirmed=True, dry_run=False, session_key="cli-cancel")
+        )
+
+    worker = threading.Thread(target=run_active, daemon=True)
+    worker.start()
+    try:
+        assert step1_started.wait(timeout=5.0)
+        rc_active = cli.main(["--stop-workflow"])
+        out_active = capsys.readouterr().out
+        assert rc_active == 0
+        assert "Workflow Stop: Stop signal sent to the active workflow." in out_active
+        assert token not in out_active
+    finally:
+        allow_step1_finish.set()
+        worker.join(timeout=5.0)
+
+    assert exec_result["status"] == "STOPPED"
+    assert executed_steps == ["get_volume"]
+    assert exec_result["step_results"]["s2"]["status"] == "cancelled"

@@ -880,7 +880,11 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
     lower_obj = objective.casefold().strip()
 
     # Stop / cancel / status workflow controls
-    if re.fullmatch(r"(?:stop (?:the )?(?:current )?workflow|cancel (?:that|this|the) (?:task|workflow))", lower_obj):
+    if re.fullmatch(
+        r"(?:(?:stop|abort) (?:(?:the|this|that) )?(?:(?:current|active) )?workflow"
+        r"|cancel (?:(?:the|this|that) )?(?:(?:current|active|pending) )?(?:task|workflow))",
+        lower_obj,
+    ):
         return True, default_registry.execute("stop_workflow", dry_run=dry_run)
     if re.fullmatch(r"(?:show me what you are doing|what tasks have been completed|workflow status|task status)", lower_obj):
         return True, default_registry.execute("workflow_status", dry_run=dry_run)
@@ -899,7 +903,7 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
         )
     if re.fullmatch(r"prepare (?:my )?study (?:environment|workspace)", lower_obj):
         steps = [
-            {"id": "s1", "action": "workspace_mkdir", "args": {"path": "Study"}, "depends_on": []},
+            {"id": "s1", "action": "workspace_mkdir", "args": {"path": "Study", "exist_ok": True}, "depends_on": []},
             {"id": "s2", "action": "launch_app", "args": {"bundle_id": "com.apple.Safari"}, "depends_on": ["s1"]},
             {"id": "s3", "action": "set_volume", "args": {"level": 25}, "depends_on": ["s2"]},
         ]
@@ -1574,6 +1578,7 @@ def route_macos_intent(
         return True, ActionResult(
             success=False,
             action_name="clarify",
+            data={"suggested_command": suggestion},
             error=f"Did you mean '{suggestion}', or what specific repair did you want?",
         )
 

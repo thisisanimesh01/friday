@@ -125,7 +125,7 @@ def request_workflow_stop() -> dict[str, Any]:
             _CANCELLATION_REQUESTED = True
             name = _ACTIVE_WORKFLOW_NAME
             logger.info(f"Cancellation requested for workflow '{name}'.")
-            return {"status": "stopping", "message": f"Stop signal sent to active workflow '{name}'."}
+            return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
         return {"status": "idle", "message": "No workflow is currently running."}
 
 
@@ -461,7 +461,7 @@ class WorkflowEngine:
                 raise ValueError("Workflow exceeds the argument size limit.")
             metadata = self._validate(json.loads(canonical), dry_run=dry_run)
         except (ValueError, TypeError, OSError, RecursionError) as exc:
-            return {"error": str(exc) if type(exc) is ValueError else "Workflow validation failed."}
+            return {"error": str(exc) if type(exc) in {ValueError, FileExistsError} else "Workflow validation failed."}
         token = token_hex(12)
         with self._review_lock:
             now = time.monotonic()
@@ -520,9 +520,11 @@ class WorkflowEngine:
                 bound = (args["bundle_id"], schema_args["app_name"])
                 resource = ("app", args["bundle_id"])
             elif action == "workspace_mkdir":
-                if set(args) != {"path"} or type(args["path"]) is not str:
+                if not {"path"}.issubset(args) or not set(args).issubset({"path", "exist_ok"}) or type(args["path"]) is not str:
                     raise ValueError("Specify an exact new workspace folder.")
-                bound = review_new_directory(args["path"], simulated=dry_run)
+                if "exist_ok" in args and type(args["exist_ok"]) is not bool:
+                    raise ValueError("Specify an exact new workspace folder.")
+                bound = review_new_directory(args["path"], simulated=dry_run, exist_ok=bool(args.get("exist_ok", False)))
                 resource = ("directory", unicodedata.normalize("NFKC", args["path"]).casefold())
             elif action == "set_volume":
                 resource = ("volume",)
@@ -562,6 +564,14 @@ class WorkflowEngine:
             "expires_in_seconds": MAX_REVIEW_SECONDS, "timeout_seconds": MAX_WORKFLOW_SECONDS,
             "failure_policy": "Stop on the first failed or unverified step. No retries or rollback.",
         }
+
+    def cancel_pending(self) -> int:
+        """Cancel any unexpired pending workflow reviews and return how many were cleared."""
+        with self._review_lock:
+            now = time.monotonic()
+            active_pending = sum(1 for plan in self._plans.values() if plan[3] > now)
+            self._plans.clear()
+            return active_pending
 
     def get_status(self) -> dict[str, Any]:
         """Return sanitized live workflow progress or last completed workflow summary."""
