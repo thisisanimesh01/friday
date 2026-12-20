@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Iterator, Optional, Sequence
 
 from friday.personality.profile import PersonalityConfig, get_personality_config
 from friday.personality.response_style import (
@@ -33,10 +33,43 @@ _ROBOTIC_OPENERS_RE = re.compile(
     re.IGNORECASE,
 )
 
-_EMOTION_CLAIM_RE = re.compile(
-    r"\b(?:i (?:truly|genuinely|really) feel|i have (?:real|genuine) (?:feelings|emotions)|"
-    r"i am (?:conscious|sentient|alive)|i(?:'m| am) feeling (?:sad|happy|hurt|lonely|angry) myself)\b",
-    re.IGNORECASE,
+_EMOTION_CLAIM_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(
+            r"\bI (?:truly|genuinely|really) feel (?:so )?(?:excited|happy|glad|thrilled|delighted) to\b",
+            re.IGNORECASE,
+        ),
+        "I'm glad to",
+    ),
+    (
+        re.compile(
+            r"\bI (?:truly|genuinely|really) feel (?:so )?(?:sad|bad|sorry) (?:that|about|for)\b",
+            re.IGNORECASE,
+        ),
+        "I understand",
+    ),
+    (
+        re.compile(
+            r"\bI (?:have|experience) (?:real|genuine) (?:human )?(?:feelings|emotions)\b",
+            re.IGNORECASE,
+        ),
+        "I don't have human feelings",
+    ),
+    (
+        re.compile(r"\bI(?:'m| am) (?:conscious|sentient|alive)\b", re.IGNORECASE),
+        "I'm an AI assistant",
+    ),
+    (
+        re.compile(
+            r"\bI(?:'m| am) feeling (?:sad|happy|hurt|lonely|angry) myself\b",
+            re.IGNORECASE,
+        ),
+        "I don't experience personal feelings",
+    ),
+    (
+        re.compile(r"\bI (?:truly|genuinely|really) feel\b", re.IGNORECASE),
+        "I want to help, and",
+    ),
 )
 
 _GREETING_RE = re.compile(
@@ -67,9 +100,47 @@ _TECHNICAL_HINTS_RE = re.compile(
 )
 
 _MILESTONE_HINTS_RE = re.compile(
-    r"\b(?:shipped|merged|released|passed all|milestone|finally fixed|we did it|accepted)\b",
+    r"\b(?:shipped|merged|released|passed all|milestone|finally fixed|we did it|accepted|i won|i passed|celebrat\w*)\b",
     re.IGNORECASE,
 )
+
+_EXCITEMENT_HINTS_RE = re.compile(
+    r"\b(?:excited|can'?t wait|so hyped|hyped|stoked|thrilled|pumped|looking forward)\b",
+    re.IGNORECASE,
+)
+
+_DISAPPOINTMENT_HINTS_RE = re.compile(
+    r"\b(?:disappointed|let down|discouraged|bummed|underwhelmed|nirash|निराश)\b",
+    re.IGNORECASE,
+)
+
+_URGENCY_HINTS_RE = re.compile(
+    r"\b(?:urgent(?:ly)?|asap|right now|immediately|deadline|time[- ]sensitive|hurry|quick(?:ly)?)\b",
+    re.IGNORECASE,
+)
+
+_NEGATED_EMOTION_RE = re.compile(
+    r"\b(?:i'?m not|i am not|not feeling|not actually)\s+(?:sad|angry|upset|stressed|frustrated|tired|confused|worried|anxious|happy|excited)\b",
+    re.IGNORECASE,
+)
+
+_FOLLOWUP_CONTINUATION_RE = re.compile(
+    r"^(?:and|also|what about|how about|why|still|yeah|yes|no|sorry|thanks|that|it)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class EmotionalContext:
+    """Structured, session-local emotional context (uncertain inference, never a diagnosis)."""
+
+    cue: str
+    confidence: float
+    source: str
+    relevant_context: str
+    recommended_style: ResponseStyle
+    is_ambiguous: bool = False
+    secondary_cue: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +158,7 @@ class PersonalityDecision:
     suppress_self_intro: bool
     language: str
     prompt_guidance: str
+    emotional_context: Optional[EmotionalContext] = None
 
 
 def _recent_assistant_replies(
@@ -102,8 +174,160 @@ def _recent_assistant_replies(
     return replies[-4:]
 
 
+def _rewrite_emotion_claims(text: str) -> str:
+    result = text
+    for pattern, replacement in _EMOTION_CLAIM_REWRITES:
+        result = pattern.sub(replacement, result)
+    return result
+
+
 class PersonalityEngine:
     """Coordinates FRIDAY's identity, contextual style, and anti-repetition."""
+
+    def analyze_emotional_context(
+        self,
+        user_input: str,
+        *,
+        local_context: str = "",
+        history: Sequence[tuple[str, str]] = (),
+        is_security: bool = False,
+    ) -> EmotionalContext:
+        """Analyze emotional context for a single turn without persisting emotional state."""
+        from friday.conversation import CueSource, EmotionalCue, interpret_emotional_cue
+
+        text = (user_input or "").strip()
+        signal = interpret_emotional_cue(text, local_context)
+
+        # Bounded relevant context only for short follow-ups; never carry stale emotion into unrelated topics.
+        relevant = ""
+        if history and len(text.split()) <= 8 and _FOLLOWUP_CONTINUATION_RE.search(text):
+            last_user, _ = history[-1]
+            relevant = str(last_user or "")[:120]
+        elif local_context and len(text.split()) <= 8 and _FOLLOWUP_CONTINUATION_RE.search(text):
+            relevant = local_context.splitlines()[-1][:120]
+
+        cue_val = signal.cue
+        source_val = signal.source.value
+        is_ambiguous = False
+        secondary: Optional[str] = signal.secondary.value if signal.secondary else None
+
+        # Non-user or suppressed sources (quoted, attributed, hypothetical, negated) -> neutral, low confidence.
+        if signal.source in {CueSource.QUOTED, CueSource.ATTRIBUTED}:
+            return EmotionalContext(
+                cue="neutral",
+                confidence=0.2,
+                source=source_val,
+                relevant_context=relevant,
+                recommended_style=ResponseStyle.CASUAL,
+                is_ambiguous=False,
+                secondary_cue=cue_val.value if cue_val != EmotionalCue.NEUTRAL else None,
+            )
+        if signal.source == CueSource.UNCERTAIN and cue_val != EmotionalCue.NEUTRAL:
+            return EmotionalContext(
+                cue="uncertainty",
+                confidence=0.25,
+                source="hypothetical",
+                relevant_context=relevant,
+                recommended_style=ResponseStyle.CASUAL,
+                is_ambiguous=True,
+                secondary_cue=cue_val.value,
+            )
+        if _NEGATED_EMOTION_RE.search(text) and cue_val == EmotionalCue.NEUTRAL:
+            return EmotionalContext(
+                cue="neutral",
+                confidence=0.8,
+                source="negated",
+                relevant_context=relevant,
+                recommended_style=ResponseStyle.CASUAL,
+                is_ambiguous=False,
+            )
+
+        # Sarcasm -> nonliteral frustration/uncertainty, never happiness
+        if cue_val == EmotionalCue.SARCASTIC:
+            return EmotionalContext(
+                cue="frustration",
+                confidence=0.45,
+                source="sarcastic",
+                relevant_context=relevant,
+                recommended_style=ResponseStyle.CONCISE_FACTUAL,
+                is_ambiguous=True,
+                secondary_cue="uncertainty",
+            )
+
+        # Map base cues + Phase 11.2 fine-grained contexts
+        if cue_val == EmotionalCue.HAPPY:
+            if _MILESTONE_HINTS_RE.search(text):
+                mapped_cue = "celebration"
+            elif _EXCITEMENT_HINTS_RE.search(text):
+                mapped_cue = "excitement"
+            else:
+                mapped_cue = "happiness"
+            rec_style = ResponseStyle.CASUAL
+        elif cue_val == EmotionalCue.SAD:
+            mapped_cue = "disappointment" if _DISAPPOINTMENT_HINTS_RE.search(text) else "sadness"
+            rec_style = ResponseStyle.SUPPORTIVE
+        elif cue_val == EmotionalCue.FRUSTRATED or cue_val == EmotionalCue.ANGRY:
+            mapped_cue = "frustration"
+            rec_style = ResponseStyle.SUPPORTIVE
+        elif cue_val == EmotionalCue.STRESSED:
+            if _URGENCY_HINTS_RE.search(text) and "stressed" not in text.lower():
+                mapped_cue = "urgency"
+                rec_style = ResponseStyle.CONCISE_FACTUAL
+            else:
+                mapped_cue = "stress"
+                rec_style = ResponseStyle.SUPPORTIVE
+        elif cue_val == EmotionalCue.TIRED:
+            mapped_cue = "fatigue"
+            rec_style = ResponseStyle.SUPPORTIVE
+        elif cue_val == EmotionalCue.CONFUSED:
+            mapped_cue = "confusion"
+            rec_style = ResponseStyle.TECHNICAL
+        elif cue_val in {EmotionalCue.MIXED, EmotionalCue.UNCERTAIN}:
+            mapped_cue = "uncertainty"
+            if signal.secondary in {
+                EmotionalCue.SAD,
+                EmotionalCue.FRUSTRATED,
+                EmotionalCue.STRESSED,
+                EmotionalCue.TIRED,
+                EmotionalCue.ANGRY,
+            }:
+                rec_style = ResponseStyle.SUPPORTIVE
+            else:
+                rec_style = ResponseStyle.CASUAL
+            is_ambiguous = True
+        elif cue_val == EmotionalCue.PLAYFUL:
+            mapped_cue = "happiness"
+            rec_style = ResponseStyle.CASUAL
+        elif _URGENCY_HINTS_RE.search(text) and not is_security:
+            mapped_cue = "urgency"
+            rec_style = ResponseStyle.CONCISE_FACTUAL
+            source_val = "inferred"
+        elif _MILESTONE_HINTS_RE.search(text):
+            mapped_cue = "celebration"
+            rec_style = ResponseStyle.CASUAL
+            source_val = "inferred"
+        else:
+            mapped_cue = "neutral"
+            rec_style = ResponseStyle.CASUAL
+
+        if mapped_cue == "neutral":
+            confidence = 0.5
+        elif source_val == "explicit":
+            confidence = 0.85
+        elif is_ambiguous:
+            confidence = 0.4
+        else:
+            confidence = 0.65
+
+        return EmotionalContext(
+            cue=mapped_cue,
+            confidence=confidence,
+            source=source_val,
+            relevant_context=relevant,
+            recommended_style=rec_style,
+            is_ambiguous=is_ambiguous,
+            secondary_cue=secondary,
+        )
 
     def decide(
         self,
@@ -130,11 +354,12 @@ class PersonalityEngine:
             detect_repetition,
             detect_style_feedback,
             get_preferences,
-            interpret_emotional_cue,
         )
 
         turn_type = classify_turn(text, local_context)
-        emo = interpret_emotional_cue(text, local_context)
+        emo_ctx = self.analyze_emotional_context(
+            text, local_context=local_context, history=history, is_security=is_security,
+        )
         hum_assessment = assess_humour(text, local_context)
         prefs = get_preferences()
         rep = detect_repetition(text, local_context)
@@ -144,14 +369,17 @@ class PersonalityEngine:
             is_serious
             or is_security
             or bool(_SERIOUS_HINTS_RE.search(text))
-            or getattr(emo, "is_serious", False)
-            or getattr(emo, "cue", None) is not None and str(getattr(emo.cue, "value", emo.cue)) in {"distressed", "grief", "crisis", "urgent"}
+            or emo_ctx.cue == "urgency"
         )
         supportive = (
             not is_security
+            and emo_ctx.source in {"explicit", "inferred"}
             and (
-                bool(_SUPPORTIVE_HINTS_RE.search(text))
-                or str(getattr(emo.cue, "value", emo.cue)) in {"frustrated", "tired", "anxious", "sad", "overwhelmed"}
+                emo_ctx.cue in {"frustration", "sadness", "stress", "fatigue", "disappointment"}
+                or (
+                    emo_ctx.cue == "uncertainty"
+                    and emo_ctx.secondary_cue in {"sad", "frustrated", "stressed", "tired", "angry"}
+                )
             )
         )
 
@@ -280,6 +508,7 @@ class PersonalityEngine:
             suppress_self_intro=suppress_self_intro,
             language=effective_lang,
             prompt_guidance=" ".join(parts),
+            emotional_context=emo_ctx,
         )
 
     def finalize_response(
@@ -301,17 +530,63 @@ class PersonalityEngine:
         )
 
         cleaned = fix_honorific_expressions(correct_unsupported_claims(cleaned))
-        if suppress_honorific or (decision and decision.address_mode == "none"):
-            # Only strip honorifics automatically when explicitly suppressed by user preference.
-            if suppress_honorific:
-                cleaned = suppress_honorifics(cleaned)
+        if suppress_honorific:
+            cleaned = suppress_honorifics(cleaned)
         if not preserve_exact:
             stripped = _ROBOTIC_OPENERS_RE.sub("", cleaned, count=1).strip()
             if stripped:
                 cleaned = stripped
-            if _EMOTION_CLAIM_RE.search(cleaned):
-                cleaned = _EMOTION_CLAIM_RE.sub("I'm here to help with", cleaned)
+            cleaned = _rewrite_emotion_claims(cleaned)
         return cleaned
+
+    def finalize_stream(
+        self,
+        chunks: Iterator[str],
+        *,
+        suppress_honorific: bool = False,
+    ) -> Iterator[str]:
+        """Finalize streamed text consistently with ask_friday() without stalling safe chunks."""
+        from friday.conversation import suppress_honorifics
+
+        _CANDIDATE_PREFIX_RE = re.compile(
+            r"^\s*(?:certainly|of course|sure|absolutely|great\b|excellent\b|wonderful\b|awesome\b|as an ai|"
+            r"i\s+(?:truly|genuinely|really)\s+feel|i\s+(?:have|experience)\s+(?:real|genuine)|"
+            r"i(?:'m| am)\s+(?:conscious|sentient|alive|feeling))",
+            re.IGNORECASE,
+        )
+        _PARTIAL_PREFIX_WORDS = ("certainly", "of", "sure", "absolutely", "great", "excellent", "wonderful", "awesome", "as", "i")
+
+        buffer = ""
+        boundary_re = re.compile(r"(?<=[.!?])\s+|\n+")
+        for chunk in chunks:
+            if not chunk:
+                continue
+            buffer += chunk
+            # Only hold buffer if it matches or is a short prefix of a robotic/emotion-claim phrase
+            stripped_lower = buffer.lstrip().lower()
+            is_short_partial = len(stripped_lower) < 24 and any(
+                w.startswith(stripped_lower) for w in _PARTIAL_PREFIX_WORDS
+            )
+            if _CANDIDATE_PREFIX_RE.match(buffer) or is_short_partial:
+                if len(buffer) < 120 and not boundary_re.search(buffer):
+                    continue
+            polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
+            if suppress_honorific:
+                polished = suppress_honorifics(polished)
+            # Preserve trailing space if buffer had trailing space and polished stripped it
+            if buffer.endswith(" ") and polished and not polished.endswith(" "):
+                polished += " "
+            if buffer.startswith(" ") and polished and not polished.startswith(" "):
+                polished = " " + polished
+            buffer = ""
+            if polished:
+                yield polished
+        if buffer:
+            polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
+            if buffer.startswith(" ") and polished and not polished.startswith(" "):
+                polished = " " + polished
+            if polished:
+                yield polished
 
     def format_offline_fallback(
         self,
