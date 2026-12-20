@@ -73,9 +73,10 @@ class NeuralVoiceInfo:
 
 
 class NeuralTTSEngine:
-    """Local Neural TTS Engine using Kokoro-82M ONNX and Hinata conditioning."""
+    """Local Neural TTS Engine using Kokoro-82M ONNX (bf_lily default, legacy Hinata optional)."""
 
     DEFAULT_VOICE_DIR = Path.home() / "Library" / "Application Support" / "Friday" / "voices" / "hinata"
+    PROJECT_KOKORO_DIR = Path(__file__).resolve().parents[4] / "models" / "kokoro"
     MODEL_FILENAME = "kokoro-v1.0.onnx"
     VOICES_FILENAME = "voices-v1.0.bin"
     DEFAULT_VECTOR_FILENAME = "hinata_voice.npy"
@@ -88,18 +89,31 @@ class NeuralTTSEngine:
         speed: Optional[float] = None,
         lang: str = "en-us",
     ):
-        self.model_dir = Path(model_dir) if model_dir else self.DEFAULT_VOICE_DIR
+        if model_dir:
+            self.model_dir = Path(model_dir)
+        else:
+            project_model = self.PROJECT_KOKORO_DIR / self.MODEL_FILENAME
+            project_voices = self.PROJECT_KOKORO_DIR / self.VOICES_FILENAME
+            if project_model.is_file() and project_voices.is_file():
+                self.model_dir = self.PROJECT_KOKORO_DIR
+            else:
+                self.model_dir = self.DEFAULT_VOICE_DIR
         self.model_path = self.model_dir / self.MODEL_FILENAME
         self.voices_path = self.model_dir / self.VOICES_FILENAME
         self.voice_vector_path = self.model_dir / (voice_vector_filename or self.DEFAULT_VECTOR_FILENAME)
         self.reference_wav_path = self.model_dir / self.REFERENCE_WAV_FILENAME
 
-        # Configurable speed: priority given to passed param -> env var TTS_SPEED -> 1.14 (+20% of baseline 0.95, user approved)
+        # Configurable speed: passed param -> env var TTS_SPEED -> runtime_profile (1.05x for bf_lily)
         if speed is not None:
             self.speed = float(speed)
         else:
             env_speed = os.getenv("TTS_SPEED")
-            self.speed = float(env_speed) if env_speed else 1.14
+            if env_speed:
+                self.speed = float(env_speed)
+            else:
+                from friday.core.runtime_profile import get_voice_profile
+                vp = get_voice_profile()
+                self.speed = 1.14 if os.getenv("TTS_VOICE", "").lower() == "hinata" else vp.speed
         self.lang = lang
         self.sample_rate = 24000
 
@@ -115,7 +129,10 @@ class NeuralTTSEngine:
         """Return True if kokoro-onnx is installed and model weights exist on disk."""
         if not KOKORO_AVAILABLE:
             return False
-        return self.model_path.is_file() and self.voices_path.is_file() and (stock_voice or self.voice_vector_path.is_file())
+        try:
+            return self.model_path.is_file() and self.voices_path.is_file() and (stock_voice or self.voice_vector_path.is_file())
+        except OSError:
+            return False
 
     def _ensure_loaded(self, *, stock_voice: bool = False) -> bool:
         """Lazily load ONNX model weights and voice style vector once."""

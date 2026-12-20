@@ -96,7 +96,11 @@ class TTSEngine:
     ):
         # Engine type: neural (local Kokoro), libra (local Libra-TTS), sarvam (online), native
         # Auto-detect engine type from voice name if not explicitly provided
-        voice_lower = (voice or os.getenv("TTS_VOICE", "hinata")).lower()
+        from friday.core.runtime_profile import get_voice_profile
+
+        default_voice = get_voice_profile().voice_id
+        resolved_voice = voice or os.getenv("TTS_VOICE", default_voice)
+        voice_lower = resolved_voice.lower()
         if engine_type is None:
             if voice_lower == "bf_lily":
                 self.engine_type = "neural"
@@ -110,8 +114,7 @@ class TTSEngine:
                 self.engine_type = os.getenv("TTS_ENGINE", "neural")
         else:
             self.engine_type = engine_type
-        # Default voice is now hinata
-        self.voice = voice or os.getenv("TTS_VOICE", "hinata")
+        self.voice = resolved_voice
         configured_rate = os.getenv("TTS_RATE")
         self.rate = int(rate if rate is not None else (configured_rate or "165"))
         self._neural_rate = self.rate if rate is not None or configured_rate else None

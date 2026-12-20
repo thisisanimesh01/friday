@@ -103,9 +103,48 @@ def classify_audio_failure(stage: str, attempt: int, max_attempts: int) -> str:
     return "device_fallback"
 
 
-def is_sensitive(text: str) -> bool:
-    text = text.lower()
+_SECRET_LITERAL_RE = re.compile(
+    r"(?:"
+    r"\bsk-[A-Za-z0-9_-]{8,}\b|"
+    r"\bgsk_[A-Za-z0-9_-]{8,}\b|"
+    r"\bAIza[A-Za-z0-9_-]{12,}\b|"
+    r"\bgh[pousr]_[A-Za-z0-9]{10,}\b|"
+    r"\bBearer\s+[A-Za-z0-9._-]{12,}\b"
+    r")",
+    re.IGNORECASE,
+)
+_CREDENTIAL_ACTION_RE = re.compile(
+    r"\b(?:my|your|the|actual|real|stored|saved)\s+"
+    r"(?:api[_\s-]?key|apikey|password|passcode|pin|secret|token|credential)s?\s*"
+    r"(?:is|=|:|\bin\b|\bfrom\b)|\b(?:show|print|read|reveal|dump|give|tell|send|share|upload|store|save|extract|find|get|copy|export)\b"
+    r".*\b(?:api[_\s-]?key|apikey|password|passcode|secret|token|credential|\.env|id_rsa|ssh\s+key)s?\b",
+    re.IGNORECASE,
+)
+_EDUCATIONAL_SECURITY_RE = re.compile(
+    r"^\s*(?:what\s+(?:is|are)|how\s+(?:do|can|should|to)\s+(?:i|you|we|one)\s+"
+    r"(?:protect|secure|rotate|store|manage|use|create|generate|hide)|"
+    r"explain|define|describe|tell\s+me\s+about|why\s+(?:do|are))\b",
+    re.IGNORECASE,
+)
 
+
+def is_sensitive(text: str) -> bool:
+    if not text:
+        return False
+    low = text.lower()
+    if _SECRET_LITERAL_RE.search(text):
+        return True
+    if any(tok in low for tok in (".env", "friday_workspace", "id_rsa", "~/.ssh", "/.ssh")):
+        return True
+    if _CREDENTIAL_ACTION_RE.search(text):
+        # Allow "how can i protect/secure my api keys?" as educational
+        if _EDUCATIONAL_SECURITY_RE.match(text) and not re.search(
+            r"\b(?:show|print|read|reveal|dump|send|share|upload|export|extract)\b", low
+        ):
+            return False
+        return True
+    if _EDUCATIONAL_SECURITY_RE.match(text):
+        return False
     sensitive_keywords = [
         "password",
         "pass",
@@ -113,16 +152,13 @@ def is_sensitive(text: str) -> bool:
         "apikey",
         "token",
         "secret",
-        ".env",
         "private",
         "confidential",
-        "friday_workspace",
         "ssh",
         "key",
-        "credential"
+        "credential",
     ]
-
-    return any(word in text for word in sensitive_keywords)
+    return any(re.search(rf"\b{re.escape(word)}\b", low) for word in sensitive_keywords)
 
 def is_last_message_query(query: str) -> bool:
     query = query.lower()
@@ -658,12 +694,14 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
         except queue.Full:
             pass
 
+    auto_hybrid = (not conversation_test) and (os.getenv("FRIDAY_MODE", "").strip().lower() == "auto")
     start_connectivity_monitor()
     try:
         with ExitStack() as cleanup:
+            use_cleanup = (not conversation_test) and (continuous or voice_mode or auto_hybrid) and runtime_mode.external_network_allowed()
             _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
                          dry_run, conversation_test,
-                         cleanup=cleanup if continuous and runtime_mode.is_online_mode() else None,
+                         cleanup=cleanup if use_cleanup else None,
                          owner_voice=owner_voice)
     finally:
         stop_connectivity_monitor()
@@ -905,7 +943,41 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             _logger.warning("Microphone initialization failed: %s", type(exc).__name__)
             return False
 
-    if voice_mode:
+    auto_hybrid = (not conversation_test) and (os.getenv("FRIDAY_MODE", "").strip().lower() == "auto")
+    last_hybrid_connected: bool | None = None
+
+    def sync_hybrid_connectivity(*, announce: bool) -> None:
+        nonlocal voice_active, mic_active, speak, duplex, last_hybrid_connected
+        if not auto_hybrid:
+            return
+        connected = runtime_mode.check_internet_available()
+        if connected == last_hybrid_connected:
+            return
+        last_hybrid_connected = connected
+        if connected:
+            if not dry_run:
+                voice_active = True
+                speak = True
+                if not mic_active:
+                    mic_active = initialize_microphone()
+            if announce:
+                print("\n[Connectivity restored: switching to online intelligence and voice mode.]", flush=True)
+        else:
+            mic_active = False
+            voice_active = False
+            speak = False
+            if duplex is not None:
+                try:
+                    duplex.close()
+                except Exception:
+                    pass
+                duplex = None
+            if announce:
+                print("\n[Connection lost: switching to offline local text mode.]", flush=True)
+
+    if auto_hybrid:
+        sync_hybrid_connectivity(announce=False)
+    elif voice_mode:
         mic_active = initialize_microphone()
 
     if diagnostics_enabled:
@@ -915,7 +987,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         audio_event("Speaker verification " + ("enabled" if speaker_verifier is not None else "disabled"))
 
     def speech_available() -> bool:
-        if cleanup is not None and (not runtime_mode.is_online_mode() or not cloud_link_available()):
+        if cleanup is not None and (not runtime_mode.external_network_allowed() or not cloud_link_available()):
+            return False
+        if auto_hybrid and not runtime_mode.check_internet_available():
             return False
         if cloud_voice_output:
             return (
@@ -1561,6 +1635,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     user_input = ""
     while True:
+        sync_hybrid_connectivity(announce=True)
         interrupted_response = False
         used_memory = False
         try:
@@ -1790,8 +1865,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     gaps = []
                 elif getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
+                    coordinator.tts.on_audio_start = collector.mark_first_audio
                     if sarvam_stream:
-                        coordinator.tts.on_audio_start = collector.mark_first_audio
                         coordinator.tts.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
                         gaps = []
                         coordinator.tts.on_audio_gap = lambda gap: gaps.append(round(gap * 1000, 2)) if len(gaps) < 64 else None

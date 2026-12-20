@@ -2501,11 +2501,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif getattr(args, "owner_voice", None):
         owner_voice_flag = True
 
+    # Interactive sessions default to automatic hybrid mode unless explicitly overridden.
+    def _ensure_interactive_mode() -> None:
+        if not args.mode and not args.private and not os.environ.get("FRIDAY_MODE"):
+            os.environ["FRIDAY_MODE"] = "auto"
+
     if args.voice_input:
         from friday.app import run_friday
 
+        _ensure_interactive_mode()
         run_friday(voice_mode=True, language=args.language, dry_run=args.dry_run,
-                   owner_voice=owner_voice_flag,
+                   owner_voice=owner_voice_flag, continuous=True,
                    **({"speak": True} if args.speak or args.stream_speech else {}))
         return 0
 
@@ -2513,8 +2519,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday.audio.wake_word import WakeWordEngine
 
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
-        status = "Available" if engine.supports_live_detection() else "Unavailable (no live wake-word backend)"
-        print(f"Wake-Word Engine: {status} (Backend: {engine.engine_type})")
+        if engine.supports_live_detection():
+            print(f"Wake-Word Engine: Available (Backend: {engine.engine_type})")
+        else:
+            print(f"Wake-Word Engine: Unavailable (Backend: {engine.engine_type})")
+            print(engine.diagnostic_message())
         print(f"Phrase: '{engine.phrase}' | Sensitivity: {engine.sensitivity}")
         return 0
 
@@ -2524,6 +2533,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not 1 <= args.session_timeout <= 600:
             print("Session timeout must be between 1 and 600 seconds.")
             return 1
+        _ensure_interactive_mode()
         run_friday(
             voice_mode=True, wake_engine=None, session_timeout=args.session_timeout,
             language=args.language, dry_run=args.dry_run, continuous=True,
@@ -2537,14 +2547,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
         if not engine.supports_live_detection():
-            print("Wake-word listening requires an installed local openWakeWord backend and model.")
+            print(engine.diagnostic_message())
             return 1
         if not 1 <= args.session_timeout <= 600:
             print("Session timeout must be between 1 and 600 seconds.")
             return 1
+        _ensure_interactive_mode()
         run_friday(
             voice_mode=True, wake_engine=engine, session_timeout=args.session_timeout,
-            language=args.language, dry_run=args.dry_run,
+            language=args.language, dry_run=args.dry_run, continuous=True,
             owner_voice=owner_voice_flag,
         )
         return 0
@@ -2751,12 +2762,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Defer heavy app/AI imports until after CLI flags (--help/--version) are handled.
     from friday.app import run_friday
 
+    if not args.mode and not args.private and not os.environ.get("FRIDAY_MODE"):
+        os.environ["FRIDAY_MODE"] = "auto"
+
     voice_mode = (args.activation == "m") or getattr(args, "voice_mode", False) or getattr(args, "voice_input", False)
     try:
         run_friday(
             voice_mode=voice_mode,
             language=args.language,
             dry_run=args.dry_run,
+            continuous=bool(voice_mode or args.continuous),
             owner_voice=owner_voice_flag,
             **({"speak": True} if args.speak or args.stream_speech else {}),
         )

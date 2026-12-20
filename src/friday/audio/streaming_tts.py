@@ -254,8 +254,14 @@ class StreamingTTSCoordinator:
         return samples
 
     def _play_audio_worker(self) -> None:
+        first_played = False
         for samples in self._items(self._audio_queue, self._synthesis_done):
             try:
+                if not first_played:
+                    cb = getattr(self.tts, "on_audio_start", None)
+                    if cb is not None:
+                        cb()
+                    first_played = True
                 if self.tts.play_segment(samples, self._cancelled) is False:
                     self._record_output_failure("playback failed for audio segment")
             except Exception as exc:
@@ -266,6 +272,9 @@ class StreamingTTSCoordinator:
 
     def _play_samples(self, samples) -> None:
         try:
+            cb = getattr(self.tts, "on_audio_start", None)
+            if cb is not None:
+                cb()
             if self.tts.play_segment(samples, self._cancelled) is False:
                 self._record_output_failure("playback failed for audio segment")
         except Exception as exc:
