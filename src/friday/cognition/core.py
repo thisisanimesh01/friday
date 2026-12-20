@@ -671,6 +671,7 @@ class CognitiveCore:
             effects.local_only = True
             effects.clear_last_input = True
             effects.retain_response = False
+            effects.public_speech = pref_response
             return respond(pref_response)
 
         # Conversational corrections and deictic follow-ups ("Actually, increase it by another 10 percent.")

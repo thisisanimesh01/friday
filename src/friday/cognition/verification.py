@@ -239,8 +239,11 @@ def public_request(text: str) -> str | None:
     if match := re.fullmatch(r"(?:आज की |ताज़ा )?(.+?) (?:न्यूज़|न्यूज|खबरें)(?: बताओ)?", query):
         topic = {"टेक्नोलॉजी": "technology", "प्रौद्योगिकी": "technology"}.get(match[1], match[1])
         return "latest news about " + topic
-    if re.fullmatch(r"(?:(?:what is|show me) (?:the )?)?(?:weather forecast|forecast|current\s+)?(?:humidity )?\s*(?:in|for|of)\s+.+", query):
-        return re.sub(r"^(?:(?:what is|show me) (?:the )?)", "", query)
+    if re.fullmatch(
+        r"(?:(?:what is|what's|show me|give me|tell me) (?:the )?)?(?:current\s+)?(?:weather forecast|weather|forecast|temperature|humidity)\s+(?:in|for|of)\s+.+",
+        query,
+    ):
+        return re.sub(r"^(?:(?:what is|what's|show me|give me|tell me) (?:the )?)", "", query)
     if match := _NEWS_REQUEST.fullmatch(query):
         topic = match.group(1) or match.group(2) or ""
         return "latest news about " + topic if topic else "latest news headlines"

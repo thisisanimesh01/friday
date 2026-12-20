@@ -340,24 +340,35 @@ _DELETE_PREF_RE = re.compile(
 
 def parse_turn_preference_overrides(text: str) -> dict[str, str]:
     """Extract temporary turn-level preference overrides from a user prompt."""
-    if not text or not _TURN_SCOPE_RE.search(text):
+    if not text:
         return {}
     low = text.lower()
+    has_scope = bool(_TURN_SCOPE_RE.search(text))
+    inline_concise = bool(
+        re.search(r"\b(?:briefly|concisely|in\s+short|in\s+brief|tl;?dr)\b", low)
+        or (
+            re.search(r"\bkeep\s+it\s+(?:short|brief|concise)\b", low)
+            and ("?" in text or len(low.split()) > 4)
+        )
+    )
+    if not has_scope and not inline_concise:
+        return {}
     overrides: dict[str, str] = {}
-    if re.search(r"\b(?:short|brief|concise|tl;?dr)\b", low):
+    if inline_concise or (has_scope and re.search(r"\b(?:short|brief|concise|tl;?dr)\b", low)):
         overrides["response_length"] = "concise"
-    elif re.search(r"\b(?:detail(?:ed)?|thorough|in[- ]depth|deep)\b", low):
+    elif has_scope and re.search(r"\b(?:detail(?:ed)?|thorough|in[- ]depth|deep)\b", low):
         overrides["response_length"] = "detailed"
-    if re.search(r"\b(?:formal|professional)\b", low):
-        overrides["formality"] = "formal"
-    elif re.search(r"\b(?:casual|relaxed|informal)\b", low):
-        overrides["formality"] = "casual"
-    if re.search(r"\b(?:serious|no\s+jokes|stop\s+joking)\b", low):
-        overrides["humour"] = "off"
-    elif re.search(r"\b(?:playful|witty|light\s+humou?r)\b", low):
-        overrides["humour"] = "light"
-    if re.search(r"\b(?:no\s+honorifics?|don'?t\s+call\s+me\s+(?:boss|sir))\b", low):
-        overrides["honorific_frequency"] = "suppress"
+    if has_scope:
+        if re.search(r"\b(?:formal|professional)\b", low):
+            overrides["formality"] = "formal"
+        elif re.search(r"\b(?:casual|relaxed|informal)\b", low):
+            overrides["formality"] = "casual"
+        if re.search(r"\b(?:serious|no\s+jokes|stop\s+joking)\b", low):
+            overrides["humour"] = "off"
+        elif re.search(r"\b(?:playful|witty|light\s+humou?r)\b", low):
+            overrides["humour"] = "light"
+        if re.search(r"\b(?:no\s+honorifics?|don'?t\s+call\s+me\s+(?:boss|sir))\b", low):
+            overrides["honorific_frequency"] = "suppress"
     return overrides
 
 

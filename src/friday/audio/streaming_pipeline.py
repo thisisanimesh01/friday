@@ -16,9 +16,13 @@ _SENTENCE_END_RE = re.compile(r"(?<!Dr)(?<!Mr)(?<!Ms)(?<!e\.g)(?<!i\.e)(?<!\d)[.
 
 
 def sanitize_speakable_text(text: str) -> str:
-    """Strip URLs and markdown formatting for natural speech synthesis."""
-    cleaned = _URL_RE.sub("", text)
+    """Strip URLs, markdown formatting, and emojis for natural speech synthesis."""
+    cleaned = re.sub(r"```[\s\S]*?```", " ", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", cleaned)
+    cleaned = _URL_RE.sub("", cleaned)
+    cleaned = re.sub(r"^#{1,6}\s+|^\s*>\s?|^\s*[-*+]\s+", "", cleaned, flags=re.MULTILINE)
     cleaned = _MARKDOWN_RE.sub("", cleaned)
+    cleaned = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", " ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 

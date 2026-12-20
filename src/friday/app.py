@@ -945,40 +945,71 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     auto_hybrid = (not conversation_test) and (os.getenv("FRIDAY_MODE", "").strip().lower() == "auto")
     last_hybrid_connected: bool | None = None
+    _hybrid_sync_lock = threading.Lock()
+    _active_coordinator = None
+
+    def _reset_lifecycle_idle() -> None:
+        if lifecycle.state in (AudioState.TRANSCRIBING, AudioState.THINKING, AudioState.RECOVERING):
+            lifecycle.transition(AudioState.LISTENING)
+        if lifecycle.state != AudioState.IDLE:
+            lifecycle.transition(AudioState.IDLE)
 
     def sync_hybrid_connectivity(*, announce: bool) -> None:
-        nonlocal voice_active, mic_active, speak, duplex, last_hybrid_connected
+        nonlocal voice_active, mic_active, speak, duplex, last_hybrid_connected, _active_coordinator
         if not auto_hybrid:
             return
-        connected = runtime_mode.check_internet_available()
-        if connected == last_hybrid_connected:
-            return
-        last_hybrid_connected = connected
-        if connected:
-            if not dry_run:
-                voice_active = True
-                speak = True
-                if not mic_active:
-                    mic_active = initialize_microphone()
-            if announce:
-                print("\n[Connectivity restored: switching to online intelligence and voice mode.]", flush=True)
-        else:
-            mic_active = False
-            voice_active = False
-            speak = False
-            if duplex is not None:
-                try:
-                    duplex.close()
-                except Exception:
-                    pass
-                duplex = None
-            if announce:
-                print("\n[Connection lost: switching to offline local text mode.]", flush=True)
+        with _hybrid_sync_lock:
+            connected = runtime_mode.check_internet_available()
+            if connected == last_hybrid_connected:
+                return
+            last_hybrid_connected = connected
+            if connected:
+                if not dry_run:
+                    voice_active = True
+                    speak = True
+                    if not mic_active:
+                        mic_active = initialize_microphone()
+                    if mic_active and lifecycle.state != AudioState.LISTENING:
+                        lifecycle.transition(AudioState.LISTENING)
+                if announce:
+                    print("\n[Connectivity restored: switching to online intelligence and voice mode.]", flush=True)
+            else:
+                mic_active = False
+                voice_active = False
+                speak = False
+                if _active_coordinator is not None:
+                    try:
+                        _active_coordinator.cancel()
+                    except Exception:
+                        pass
+                if tts_engine is not None:
+                    try:
+                        tts_engine.stop()
+                    except Exception:
+                        pass
+                if duplex is not None:
+                    try:
+                        duplex.close()
+                    except Exception:
+                        pass
+                    duplex = None
+                _reset_lifecycle_idle()
+                if announce:
+                    print("\n[Connection lost: switching to offline local text mode.]", flush=True)
+
+    def _on_hybrid_connectivity_change(_connected: bool) -> None:
+        sync_hybrid_connectivity(announce=True)
 
     if auto_hybrid:
         sync_hybrid_connectivity(announce=False)
+        runtime_mode.register_connectivity_listener(_on_hybrid_connectivity_change)
+        if cleanup is not None:
+            cleanup.callback(runtime_mode.unregister_connectivity_listener, _on_hybrid_connectivity_change)
     elif voice_mode:
         mic_active = initialize_microphone()
+
+    if (voice_active or speak) and not dry_run and not conversation_test and os.getenv("FRIDAY_TEST_MODE") != "1":
+        threading.Thread(target=lambda: speech_engine().warm_up(), name="friday-tts-warmup", daemon=True).start()
 
     if diagnostics_enabled:
         snapshot = collector.collect_snapshot(lifecycle=lifecycle, stt_engine=stt_engine, tts_engine=tts_engine)
@@ -1854,10 +1885,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     else _eng.decide(user_input, history=conversation_history).delivery
                 )
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
+                _active_coordinator = coordinator
                 if _turn_delivery is not None:
                     coordinator._explicit_style = _turn_delivery.speech_expression.value
                     coordinator._explicit_speed_ratio = round(
-                        _turn_delivery.effective_speed / (_turn_delivery.base_speed or 1.05), 4
+                        _turn_delivery.effective_speed / (_turn_delivery.base_speed or 1.15), 4
                     )
                 if duplex is not None and getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
@@ -1876,13 +1908,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 else:
                     chunks_iter = coordinator.stream_and_speak(stream_gen)
                 first_text_marked = False
-                for chunk in chunks_iter:
-                    clean_chunk = sanitize_terminal_text(chunk)
-                    if not first_text_marked and clean_chunk:
-                        collector.mark_first_text()
-                        first_text_marked = True
-                    print(clean_chunk, end="", flush=True)
-                    response_chunks.append(clean_chunk)
+                try:
+                    for chunk in chunks_iter:
+                        if auto_hybrid and runtime_mode.get_connectivity_status() == "unavailable":
+                            coordinator.cancel()
+                            sync_hybrid_connectivity(announce=True)
+                            break
+                        clean_chunk = sanitize_terminal_text(chunk)
+                        if not first_text_marked and clean_chunk:
+                            collector.mark_first_text()
+                            first_text_marked = True
+                        print(clean_chunk, end="", flush=True)
+                        response_chunks.append(clean_chunk)
+                finally:
+                    _active_coordinator = None
                 if sarvam_stream:
                     streaming_metrics = coordinator.streaming_metrics
                     if gaps:

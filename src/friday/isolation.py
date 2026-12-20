@@ -422,7 +422,7 @@ def _osascript_response(script: str) -> tuple[int, str, str]:
     if "set visible" in s and "false" in s:
         _SIMULATED.window_events.append("hide:" + script.strip())
         return 0, "", ""
-    if "miniaturized" in s:
+    if "miniaturized" in s or "axminimized" in s:
         _SIMULATED.window_events.append("minimize:" + script.strip())
         return 0, "", ""
     if "key code" in s:

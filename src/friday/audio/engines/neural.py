@@ -103,7 +103,7 @@ class NeuralTTSEngine:
         self.voice_vector_path = self.model_dir / (voice_vector_filename or self.DEFAULT_VECTOR_FILENAME)
         self.reference_wav_path = self.model_dir / self.REFERENCE_WAV_FILENAME
 
-        # Configurable speed: passed param -> env var TTS_SPEED -> runtime_profile (1.05x for bf_lily)
+        # Configurable speed: passed param -> env var TTS_SPEED -> runtime_profile (1.15x for bf_lily)
         if speed is not None:
             self.speed = float(speed)
         else:
@@ -141,6 +141,13 @@ class NeuralTTSEngine:
 
         if not (self.is_available(stock_voice=True) if stock_voice else self.is_available()):
             logger.warning("Neural TTS weights not available at: %s", self.model_dir)
+            return False
+
+    def warm_up(self, *, stock_voice: bool = True) -> bool:
+        """Pre-load ONNX model weights and stock voice style to reduce first-audio latency."""
+        try:
+            return self._ensure_loaded(stock_voice=stock_voice)
+        except Exception:
             return False
 
         with self._init_lock:
