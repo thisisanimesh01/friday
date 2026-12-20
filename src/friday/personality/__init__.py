@@ -10,6 +10,7 @@ Provides centralized single source of truth for:
 """
 
 from friday.personality.engine import (
+    EmotionalContext,
     PersonalityDecision,
     PersonalityEngine,
     get_personality_engine,
@@ -34,6 +35,7 @@ from friday.personality.response_style import (
 )
 
 __all__ = [
+    "EmotionalContext",
     "PersonalityConfig",
     "PersonalityDecision",
     "PersonalityEngine",

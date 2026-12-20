@@ -743,6 +743,26 @@ def ask_friday_stream(
     mode = get_mode()
     use_cloud_first = allow_cloud and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
 
+    def _run_stream_with_personality(gen_factory):
+        from friday.personality import get_personality_engine
+
+        gen = gen_factory()
+        emitted = False
+
+        def _capture():
+            nonlocal emitted
+            while True:
+                try:
+                    yield next(gen)
+                except StopIteration as stop:
+                    emitted = bool(stop.value)
+                    return
+
+        yield from get_personality_engine().finalize_stream(
+            _capture(), suppress_honorific=(_hon_filter is not None),
+        )
+        return emitted
+
     def _try_ollama() -> Generator[str, None, bool]:
         """Try Ollama streaming. Returns True if any content was emitted."""
         from friday.diagnostics import get_collector
@@ -836,7 +856,7 @@ def ask_friday_stream(
     if not use_cloud_first and allow_cloud and cloud_fallback_allowed():
         providers += (_try_cloud,)
     for provider in providers:
-        emitted = yield from provider()
+        emitted = yield from _run_stream_with_personality(provider)
         if emitted:
             return
     yield PROVIDER_UNAVAILABLE
