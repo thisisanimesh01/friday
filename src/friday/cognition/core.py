@@ -534,8 +534,8 @@ class CognitiveCore:
                     effects.clear_last_input = True
                     if code:
                         return respond(
-                            f"To confirm aloud, say 'yes' or 'continue' followed by {code}. "
-                            "You can also type yes, or say or type cancel to discard this plan."
+                            f"Say 'yes' or 'continue' with the code shown for this plan ({code}), "
+                            "type yes, or say or type cancel to discard it."
                         )
                     return respond("Say the confirmation with the code shown for this plan, type yes, or say cancel to discard it.")
                 matched, replacement = route_workflow_intent(user_input, dry_run=dry_run, replace_token=token)
