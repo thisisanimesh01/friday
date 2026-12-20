@@ -9,7 +9,9 @@ authorization, action receipts, or privacy boundaries.
 
 from __future__ import annotations
 
+import enum
 import re
+import threading
 from dataclasses import dataclass
 from typing import Iterator, Optional, Sequence
 
@@ -70,6 +72,13 @@ _EMOTION_CLAIM_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"\bI (?:truly|genuinely|really) feel\b", re.IGNORECASE),
         "I want to help, and",
     ),
+    (
+        re.compile(
+            r"\b(?:you(?:'re| are) abandoning me|you made me (?:feel )?sad|i need you emotionally)\b",
+            re.IGNORECASE,
+        ),
+        "whenever you're ready",
+    ),
 )
 
 _GREETING_RE = re.compile(
@@ -129,6 +138,73 @@ _FOLLOWUP_CONTINUATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CURIOUS_HINTS_RE = re.compile(
+    r"^(?:why\b|how\s+(?:does|do|can|would|should|is|are|did)\b|what\s+if\b|curious\b|i\s+wonder\b|tell\s+me\s+more\s+about\b)",
+    re.IGNORECASE,
+)
+
+
+class SimulatedState(str, enum.Enum):
+    """Bounded, ephemeral simulated conversational states (never genuine emotion)."""
+
+    CALM = "calm"
+    FOCUSED = "focused"
+    CHEERFUL = "cheerful"
+    SUPPORTIVE = "supportive"
+    CONCERNED = "concerned"
+    CURIOUS = "curious"
+    ALERT = "alert"
+    PLAYFUL = "playful"
+    DISAPPOINTED = "disappointed"
+
+
+@dataclass(frozen=True)
+class EmotionalStateSnapshot:
+    """Ephemeral state snapshot with bounded intensity and transition metadata."""
+
+    state: SimulatedState = SimulatedState.CALM
+    intensity: float = 0.0
+    reason: str = "baseline"
+    turn_count: int = 0
+    decayed: bool = False
+
+
+@dataclass(frozen=True)
+class ExpressiveDelivery:
+    """Delivery parameters mapped strictly to genuinely supported Kokoro bf_lily capabilities."""
+
+    speech_expression: SpeechExpression
+    base_speed: float
+    effective_speed: float
+    volume: float
+    pause_style: str
+    supports_acoustic_emotion: bool = False
+
+
+_STATE_TO_EXPRESSION: dict[SimulatedState, SpeechExpression] = {
+    SimulatedState.CALM: SpeechExpression.GENTLE,
+    SimulatedState.FOCUSED: SpeechExpression.FOCUSED,
+    SimulatedState.CHEERFUL: SpeechExpression.HAPPY,
+    SimulatedState.SUPPORTIVE: SpeechExpression.SUPPORTIVE,
+    SimulatedState.CONCERNED: SpeechExpression.CONCERNED,
+    SimulatedState.CURIOUS: SpeechExpression.FOCUSED,
+    SimulatedState.ALERT: SpeechExpression.CONCERNED,
+    SimulatedState.PLAYFUL: SpeechExpression.HAPPY,
+    SimulatedState.DISAPPOINTED: SpeechExpression.SUPPORTIVE,
+}
+
+_STATE_TO_PAUSE: dict[SimulatedState, str] = {
+    SimulatedState.CALM: "standard",
+    SimulatedState.FOCUSED: "crisp",
+    SimulatedState.CHEERFUL: "standard",
+    SimulatedState.SUPPORTIVE: "warm_measured",
+    SimulatedState.CONCERNED: "deliberate",
+    SimulatedState.CURIOUS: "standard",
+    SimulatedState.ALERT: "deliberate",
+    SimulatedState.PLAYFUL: "standard",
+    SimulatedState.DISAPPOINTED: "warm_measured",
+}
+
 
 @dataclass(frozen=True)
 class EmotionalContext:
@@ -159,6 +235,8 @@ class PersonalityDecision:
     language: str
     prompt_guidance: str
     emotional_context: Optional[EmotionalContext] = None
+    emotional_state: Optional[EmotionalStateSnapshot] = None
+    delivery: Optional[ExpressiveDelivery] = None
 
 
 def _recent_assistant_replies(
@@ -183,6 +261,173 @@ def _rewrite_emotion_claims(text: str) -> str:
 
 class PersonalityEngine:
     """Coordinates FRIDAY's identity, contextual style, and anti-repetition."""
+
+    def __init__(self) -> None:
+        self._state_lock = threading.Lock()
+        self._state = EmotionalStateSnapshot()
+
+    def get_emotional_state(self) -> EmotionalStateSnapshot:
+        """Return the current ephemeral simulated emotional state."""
+        with self._state_lock:
+            return self._state
+
+    def reset_emotional_state(self, reason: str = "session_reset") -> EmotionalStateSnapshot:
+        """Reset the simulated emotional state back to neutral calm baseline."""
+        with self._state_lock:
+            self._state = EmotionalStateSnapshot(
+                state=SimulatedState.CALM, intensity=0.0, reason=reason, turn_count=0, decayed=False,
+            )
+            return self._state
+
+    def _compute_delivery(
+        self,
+        state_snap: EmotionalStateSnapshot,
+        speech_expr: SpeechExpression,
+    ) -> ExpressiveDelivery:
+        """Map simulated state to genuinely supported Kokoro bf_lily delivery controls."""
+        base_speed = 1.05
+        rate_mult = 1.0
+        volume = 1.0
+        try:
+            from friday.audio.expression import EXPRESSION_PROFILES
+
+            tuning = EXPRESSION_PROFILES.get(speech_expr)
+            if tuning is not None:
+                rate_mult = float(tuning.rate_multiplier)
+                volume = float(tuning.volume)
+        except Exception:
+            pass
+        scaled = base_speed * (1.0 + (rate_mult - 1.0) * state_snap.intensity)
+        effective_speed = round(max(0.92, min(1.12, scaled)), 2)
+        return ExpressiveDelivery(
+            speech_expression=speech_expr,
+            base_speed=base_speed,
+            effective_speed=effective_speed,
+            volume=volume,
+            pause_style=_STATE_TO_PAUSE.get(state_snap.state, "standard"),
+            supports_acoustic_emotion=False,
+        )
+
+    def _transition_state(
+        self,
+        text: str,
+        *,
+        style: ResponseStyle,
+        emo_ctx: EmotionalContext,
+        outcome_status: Optional[str],
+        is_security: bool,
+        serious: bool,
+        humour: str,
+        neutral_mode: bool,
+    ) -> EmotionalStateSnapshot:
+        """Compute bounded, smooth state transition with decay toward CALM."""
+        import os
+
+        if neutral_mode or os.getenv("FRIDAY_NEUTRAL_STATE", "").strip().lower() in {"1", "true", "on"}:
+            return self.reset_emotional_state("neutral_mode")
+
+        with self._state_lock:
+            prev = self._state
+            target_state: Optional[SimulatedState] = None
+            target_intensity = 0.0
+            reason = "baseline"
+
+            # 1. Highest priority: security / serious / urgency -> ALERT or CONCERNED
+            if is_security or outcome_status == "security_warning":
+                target_state = SimulatedState.ALERT
+                target_intensity = 0.75
+                reason = "security_alert"
+            elif emo_ctx.cue == "urgency" or serious:
+                target_state = SimulatedState.ALERT if emo_ctx.cue == "urgency" else SimulatedState.CONCERNED
+                target_intensity = 0.65
+                reason = "urgency_or_serious"
+            # 2. Verified task outcomes
+            elif outcome_status in {"failed", "error", "blocked"}:
+                target_state = SimulatedState.DISAPPOINTED
+                target_intensity = 0.55
+                reason = "task_failure"
+            elif outcome_status in {"succeeded", "completed", "verified"}:
+                target_state = SimulatedState.CHEERFUL
+                target_intensity = 0.60
+                reason = "verified_success"
+            # 3. Expressive user emotional contexts (explicit / inferred only)
+            elif emo_ctx.source in {"explicit", "inferred"} and emo_ctx.cue != "neutral":
+                if emo_ctx.cue in {"celebration", "excitement", "happiness"}:
+                    target_state = SimulatedState.CHEERFUL
+                    target_intensity = 0.70 if emo_ctx.cue == "celebration" else 0.55
+                    reason = f"context_{emo_ctx.cue}"
+                elif emo_ctx.cue in {"frustration", "sadness", "stress", "fatigue", "disappointment"}:
+                    target_state = SimulatedState.SUPPORTIVE
+                    target_intensity = 0.70 if emo_ctx.source == "explicit" else 0.55
+                    reason = f"context_{emo_ctx.cue}"
+                elif emo_ctx.cue == "confusion":
+                    target_state = SimulatedState.FOCUSED
+                    target_intensity = 0.55
+                    reason = "context_confusion"
+                elif emo_ctx.cue == "uncertainty" and emo_ctx.secondary_cue in {"sad", "frustrated", "stressed", "tired", "angry"}:
+                    target_state = SimulatedState.SUPPORTIVE
+                    target_intensity = 0.50
+                    reason = "mixed_supportive"
+            # 4. Technical / exploratory / playful conversational turns
+            elif style == ResponseStyle.TECHNICAL:
+                target_state = SimulatedState.FOCUSED
+                target_intensity = 0.50
+                reason = "technical_focus"
+            elif _CURIOUS_HINTS_RE.search(text):
+                target_state = SimulatedState.CURIOUS
+                target_intensity = 0.45
+                reason = "exploratory_curiosity"
+            elif humour == "light" and style == ResponseStyle.CASUAL and prev.state not in {SimulatedState.SUPPORTIVE, SimulatedState.CONCERNED, SimulatedState.ALERT}:
+                target_state = SimulatedState.PLAYFUL
+                target_intensity = 0.45
+                reason = "light_playful"
+
+            # Anti-whiplash: do not jump from SUPPORTIVE/CONCERNED directly to PLAYFUL/CHEERFUL on ambiguous turns
+            if (
+                prev.state in {SimulatedState.SUPPORTIVE, SimulatedState.CONCERNED}
+                and prev.intensity >= 0.45
+                and target_state in {SimulatedState.PLAYFUL, SimulatedState.CHEERFUL}
+                and (emo_ctx.is_ambiguous or emo_ctx.confidence < 0.6)
+            ):
+                target_state = None
+
+            if target_state is not None:
+                # Smoothly clamp intensity within [0.0, 0.85]
+                bounded = round(max(0.0, min(0.85, target_intensity)), 2)
+                self._state = EmotionalStateSnapshot(
+                    state=target_state,
+                    intensity=bounded,
+                    reason=reason,
+                    turn_count=0 if target_state != prev.state else prev.turn_count + 1,
+                    decayed=False,
+                )
+                return self._state
+
+            # Unrelated neutral turn (no relevant_context): decay/reset cleanly so stale mood doesn't linger
+            if not emo_ctx.relevant_context and prev.state != SimulatedState.CALM:
+                next_intensity = round(max(0.0, prev.intensity - 0.35), 2)
+                if next_intensity < 0.2:
+                    self._state = EmotionalStateSnapshot(
+                        state=SimulatedState.CALM,
+                        intensity=0.0,
+                        reason="decay_toward_calm",
+                        turn_count=0,
+                        decayed=True,
+                    )
+                else:
+                    self._state = EmotionalStateSnapshot(
+                        state=prev.state,
+                        intensity=next_intensity,
+                        reason="decay_step",
+                        turn_count=prev.turn_count + 1,
+                        decayed=True,
+                    )
+                return self._state
+
+            self._state = EmotionalStateSnapshot(
+                state=SimulatedState.CALM, intensity=0.0, reason="baseline", turn_count=prev.turn_count + 1, decayed=False,
+            )
+            return self._state
 
     def analyze_emotional_context(
         self,
@@ -474,9 +719,30 @@ class PersonalityEngine:
         suppress_greeting = any(_GREETING_RE.match(r) for r in recent_replies) or getattr(rep, "has_repetition", False)
         suppress_self_intro = not bool(_IDENTITY_QUERY_RE.search(text))
 
-        # 7. Compact prompt guidance (subordinate to safety/truthfulness)
+        # 7. Simulated emotional state & expressive delivery (bounded, ephemeral)
+        state_snap = self._transition_state(
+            text,
+            style=style,
+            emo_ctx=emo_ctx,
+            outcome_status=outcome_status,
+            is_security=is_security,
+            serious=serious,
+            humour=humour,
+            neutral_mode=bool(prefs.tone == "serious" and cfg.personality_type == "professional"),
+        )
+        speech_expr = (
+            _STATE_TO_EXPRESSION[state_snap.state]
+            if state_snap.state != SimulatedState.CALM
+            else STYLE_TO_EXPRESSION_MAP.get(style, SpeechExpression.GENTLE)
+        )
+        if style == ResponseStyle.SECURITY_WARNING:
+            speech_expr = SpeechExpression.CONCERNED
+        delivery = self._compute_delivery(state_snap, speech_expr)
+
+        # 8. Compact prompt guidance (subordinate to safety/truthfulness)
         parts = [
-            f"Style={style.value}; length={length}; formality={formality}; warmth={warmth}; humour={humour}."
+            f"Style={style.value}; state={state_snap.state.value}({state_snap.intensity:.2f}); "
+            f"length={length}; formality={formality}; warmth={warmth}; humour={humour}."
         ]
         if address_mode == "boss_or_sir":
             parts.append("Use an occasional address only when natural, never on every turn.")
@@ -490,11 +756,10 @@ class PersonalityEngine:
         if suppress_self_intro:
             parts.append("Do not re-introduce yourself.")
         parts.append(
-            "Avoid flattery, robotic acknowledgements, and claims of genuine emotion or consciousness; "
+            "Avoid flattery, robotic acknowledgements, guilt-inducing phrasing, and claims of genuine emotion or consciousness; "
             "never assume the owner's feelings or encourage emotional dependency."
         )
 
-        speech_expr = STYLE_TO_EXPRESSION_MAP.get(style, SpeechExpression.NEUTRAL)
         effective_lang = (language or "en").strip().lower() or "en"
         return PersonalityDecision(
             style=style,
@@ -509,6 +774,8 @@ class PersonalityEngine:
             language=effective_lang,
             prompt_guidance=" ".join(parts),
             emotional_context=emo_ctx,
+            emotional_state=state_snap,
+            delivery=delivery,
         )
 
     def finalize_response(
