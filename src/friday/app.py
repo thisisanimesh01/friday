@@ -1631,6 +1631,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if fx.clear_history:
             conversation_history.clear()
             cloud_context_history.clear()
+            from friday.personality import get_personality_engine
+
+            get_personality_engine().reset_emotional_state("history_cleared")
         if fx.set_pending is not None:
             pending_action = fx.set_pending
             if pending_action["type"] == "screen_capture":

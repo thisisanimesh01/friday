@@ -11,8 +11,11 @@ Provides centralized single source of truth for:
 
 from friday.personality.engine import (
     EmotionalContext,
+    EmotionalStateSnapshot,
+    ExpressiveDelivery,
     PersonalityDecision,
     PersonalityEngine,
+    SimulatedState,
     get_personality_engine,
 )
 from friday.personality.profile import (
@@ -36,10 +39,13 @@ from friday.personality.response_style import (
 
 __all__ = [
     "EmotionalContext",
+    "EmotionalStateSnapshot",
+    "ExpressiveDelivery",
     "PersonalityConfig",
     "PersonalityDecision",
     "PersonalityEngine",
     "PersonalityProfile",
+    "SimulatedState",
     "get_personality_config",
     "get_personality_engine",
     "get_personality_profile",
