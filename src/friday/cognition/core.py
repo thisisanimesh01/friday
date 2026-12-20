@@ -1082,6 +1082,15 @@ class CognitiveCore:
             effects.set_pending = {"type": "memory_clear", "expires": time.monotonic() + 30}
             return respond("Confirm forgetting all memories and preferences by typing yes.")
 
+        from friday.personality import handle_preference_command
+
+        pref_response = handle_preference_command(user_input)
+        if pref_response:
+            effects.local_only = True
+            effects.clear_last_input = True
+            effects.retain_response = False
+            return respond(pref_response)
+
         if session.mode == "private" and re.fullmatch(r"(?:what is|what's) my (?:budget|goal|target|savings)[?.!]*", phrase):
             effects.local_only = effects.clear_last_input = True
             effects.retain_response = False

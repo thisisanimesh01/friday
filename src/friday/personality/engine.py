@@ -15,6 +15,12 @@ import threading
 from dataclasses import dataclass
 from typing import Iterator, Optional, Sequence
 
+from friday.personality.preferences import (
+    SPEECH_SPEED_DELTAS,
+    PersonalityPreferenceStore,
+    ResolvedPreferencesSnapshot,
+    parse_turn_preference_overrides,
+)
 from friday.personality.profile import PersonalityConfig, get_personality_config
 from friday.personality.response_style import (
     STYLE_TO_EXPRESSION_MAP,
@@ -277,6 +283,32 @@ class PersonalityEngine:
         self._state_lock = threading.Lock()
         self._state = EmotionalStateSnapshot()
         self._length_pref = "default"  # "default" | "concise" | "detailed"
+        self._pref_store = PersonalityPreferenceStore()
+
+    @property
+    def preference_store(self) -> PersonalityPreferenceStore:
+        """Return the three-tier personality preference store."""
+        return self._pref_store
+
+    def get_resolved_preferences(
+        self, config: Optional[PersonalityConfig] = None,
+    ) -> ResolvedPreferencesSnapshot:
+        """Resolve effective preferences across turn, session, persistent, and default tiers."""
+        return self._pref_store.resolve(config)
+
+    def set_preference(self, key: str, value: str, *, scope: str = "session") -> tuple[bool, str]:
+        """Set a validated personality preference in turn, session, or persistent scope."""
+        return self._pref_store.set_preference(key, value, scope=scope)
+
+    def delete_preference(self, key: str, *, include_persistent: bool = True) -> tuple[bool, str]:
+        """Delete a personality preference and restore default/lower-tier value."""
+        return self._pref_store.delete_preference(key, include_persistent=include_persistent)
+
+    def reset_preferences(self, *, include_persistent: bool = False) -> str:
+        """Reset session (and optionally persistent) personality preferences to defaults."""
+        with self._state_lock:
+            self._length_pref = "default"
+        return self._pref_store.reset(include_persistent=include_persistent)
 
     def get_emotional_state(self) -> EmotionalStateSnapshot:
         """Return the current ephemeral simulated emotional state."""
@@ -284,20 +316,22 @@ class PersonalityEngine:
             return self._state
 
     def reset_emotional_state(self, reason: str = "session_reset") -> EmotionalStateSnapshot:
-        """Reset the simulated emotional state and temporary length preference to neutral baseline."""
+        """Reset the simulated emotional state and temporary turn overrides to neutral baseline."""
         with self._state_lock:
             self._length_pref = "default"
             self._state = EmotionalStateSnapshot(
                 state=SimulatedState.CALM, intensity=0.0, reason=reason, turn_count=0, decayed=False,
             )
+            self._pref_store.clear_turn_overrides()
             return self._state
 
     def _compute_delivery(
         self,
         state_snap: EmotionalStateSnapshot,
         speech_expr: SpeechExpression,
+        speed_pref: str = "default",
     ) -> ExpressiveDelivery:
-        """Map simulated state to genuinely supported Kokoro bf_lily delivery controls."""
+        """Map simulated state and speed preference to genuinely supported Kokoro bf_lily delivery controls."""
         base_speed = 1.05
         rate_mult = 1.0
         volume = 1.0
@@ -310,7 +344,8 @@ class PersonalityEngine:
                 volume = float(tuning.volume)
         except Exception:
             pass
-        scaled = base_speed * (1.0 + (rate_mult - 1.0) * state_snap.intensity)
+        pref_delta = SPEECH_SPEED_DELTAS.get(speed_pref, 0.0)
+        scaled = base_speed * (1.0 + (rate_mult - 1.0) * state_snap.intensity) + pref_delta
         effective_speed = round(max(0.92, min(1.12, scaled)), 2)
         return ExpressiveDelivery(
             speech_expression=speech_expr,
@@ -632,14 +667,33 @@ class PersonalityEngine:
             )
         )
 
+        turn_overrides = parse_turn_preference_overrides(text)
+        if turn_overrides:
+            self._pref_store.set_turn_overrides(turn_overrides)
+
         with self._state_lock:
             if StyleFeedback.TALK_NORMALLY in style_fb:
                 self._length_pref = "default"
-            elif StyleFeedback.KEEP_SHORT in style_fb:
+                self._pref_store.delete_preference("response_length", include_persistent=False)
+            elif StyleFeedback.KEEP_SHORT in style_fb and "response_length" not in turn_overrides:
                 self._length_pref = "concise"
-            elif StyleFeedback.EXPLAIN_DETAIL in style_fb:
+                self._pref_store.set_preference("response_length", "concise", scope="session")
+            elif StyleFeedback.EXPLAIN_DETAIL in style_fb and "response_length" not in turn_overrides:
                 self._length_pref = "detailed"
+                self._pref_store.set_preference("response_length", "detailed", scope="session")
             active_length_pref = self._length_pref
+
+        resolved_prefs = self._pref_store.resolve(cfg)
+        if turn_overrides:
+            self._pref_store.clear_turn_overrides()
+
+        pref_length = resolved_prefs.get("response_length")
+        pref_tech_depth = resolved_prefs.get("technical_depth")
+        pref_formality = resolved_prefs.get("formality")
+        pref_humour = resolved_prefs.get("humour")
+        pref_warmth = resolved_prefs.get("warmth")
+        pref_honorific = resolved_prefs.get("honorific_frequency")
+        pref_speed = resolved_prefs.get("speech_delivery_speed")
 
         serious = (
             is_serious
@@ -679,31 +733,37 @@ class PersonalityEngine:
         else:
             style = ResponseStyle.CASUAL
 
-        # 2. Length adaptation (honors persistent session feedback + per-turn style)
-        if active_length_pref == "concise" or StyleFeedback.KEEP_SHORT in style_fb or cfg.verbosity == "concise" or style in {
+        # 2. Length adaptation (honors 3-tier preferences + per-turn style)
+        if pref_length == "concise" or active_length_pref == "concise" or StyleFeedback.KEEP_SHORT in style_fb or style in {
             ResponseStyle.TASK_ACK,
             ResponseStyle.TASK_SUCCESS,
             ResponseStyle.GREETING,
             ResponseStyle.SECURITY_WARNING,
         }:
             length = "concise"
-        elif active_length_pref == "detailed" or StyleFeedback.EXPLAIN_DETAIL in style_fb or cfg.verbosity == "detailed" or style == ResponseStyle.TECHNICAL:
+        elif pref_length == "detailed" or active_length_pref == "detailed" or StyleFeedback.EXPLAIN_DETAIL in style_fb or style == ResponseStyle.TECHNICAL:
             length = "detailed"
         else:
             length = "adaptive"
 
         # 3. Formality & warmth
-        if prefs.formality == "formal" or style in {ResponseStyle.SECURITY_WARNING, ResponseStyle.TECHNICAL}:
+        if is_security or style == ResponseStyle.SECURITY_WARNING:
+            formality = "formal"
+        elif pref_formality in {"formal", "casual", "balanced"}:
+            formality = pref_formality
+        elif prefs.formality == "formal" or style == ResponseStyle.TECHNICAL:
             formality = "formal"
         elif prefs.formality == "casual" or style == ResponseStyle.CASUAL:
             formality = "casual"
         else:
             formality = "balanced"
 
-        if style in {ResponseStyle.SUPPORTIVE, ResponseStyle.TASK_FAILURE}:
-            warmth = "supportive"
-        elif style in {ResponseStyle.SECURITY_WARNING, ResponseStyle.CONCISE_FACTUAL}:
+        if style in {ResponseStyle.SECURITY_WARNING, ResponseStyle.CONCISE_FACTUAL}:
             warmth = "calm"
+        elif pref_warmth in {"calm", "warm", "supportive"}:
+            warmth = pref_warmth
+        elif style in {ResponseStyle.SUPPORTIVE, ResponseStyle.TASK_FAILURE}:
+            warmth = "supportive"
         else:
             warmth = "warm" if cfg.friendliness != "neutral" else "calm"
 
@@ -712,7 +772,7 @@ class PersonalityEngine:
         if (
             prefs.stop_joking
             or prefs.tone == "serious"
-            or cfg.humor == "off"
+            or pref_humour == "off"
             or serious
             or correction_ack
             or style in {
@@ -725,10 +785,10 @@ class PersonalityEngine:
         ):
             humour = "none"
             humour_mode = "none"
-        elif hum_intent in {"playful_tone", "explicit_request"}:
+        elif hum_intent in {"playful_tone", "explicit_request"} or pref_humour == "light":
             humour = "light"
-            humour_mode = "playful"
-        elif (cfg.humor == "light" or prefs.tone == "playful" or hum_intent == "light_banter") and style == ResponseStyle.CASUAL:
+            humour_mode = "playful" if hum_intent in {"playful_tone", "explicit_request"} else "light_banter"
+        elif (prefs.tone == "playful" or hum_intent == "light_banter") and style == ResponseStyle.CASUAL:
             humour = "light"
             humour_mode = "light_banter"
         else:
@@ -738,7 +798,8 @@ class PersonalityEngine:
         # 5. Address policy: Boss/Sir occasionally; Animesh rarely and contextually
         recent_addressed = any(_ADDRESS_IN_TEXT_RE.search(r) for r in recent_replies[-2:])
         recent_animesh = any("animesh" in r.casefold() for r in recent_replies)
-        if prefs.honorific == "suppress" or recent_addressed or style in {
+        effective_honorific = pref_honorific if pref_honorific != "default" else prefs.honorific
+        if effective_honorific == "suppress" or recent_addressed or style in {
             ResponseStyle.SECURITY_WARNING,
             ResponseStyle.TASK_FAILURE,
         }:
@@ -748,7 +809,7 @@ class PersonalityEngine:
             and (style == ResponseStyle.SUPPORTIVE or bool(_MILESTONE_HINTS_RE.search(text)))
         ):
             address_mode = "animesh_rare"
-        elif prefs.honorific == "reduce":
+        elif effective_honorific == "reduce":
             address_mode = "none" if recent_replies else "boss_or_sir"
         else:
             address_mode = "boss_or_sir"
@@ -786,12 +847,13 @@ class PersonalityEngine:
         )
         if style == ResponseStyle.SECURITY_WARNING:
             speech_expr = SpeechExpression.CONCERNED
-        delivery = self._compute_delivery(state_snap, speech_expr)
+        delivery = self._compute_delivery(state_snap, speech_expr, speed_pref=pref_speed)
 
         # 8. Compact prompt guidance (subordinate to safety/truthfulness)
+        depth_part = f" technical_depth={pref_tech_depth};" if pref_tech_depth != "default" else ""
         parts = [
             f"Style={style.value}; state={state_snap.state.value}({state_snap.intensity:.2f}); "
-            f"length={length}; formality={formality}; warmth={warmth}; humour={humour_mode}."
+            f"length={length};{depth_part} formality={formality}; warmth={warmth}; humour={humour_mode}."
         ]
         if address_mode == "boss_or_sir":
             parts.append("Use an occasional address only when natural, never on every turn.")
