@@ -377,7 +377,7 @@ def _run_synthetic_launcher(main_path):
                     overflow_at = 10
                     samples = [3500] * 30 + [0] * 35 + samples
                 for index, amplitude in enumerate(samples):
-                    if self.stop.wait(0.006):
+                    if self.stop.wait(0.002):
                         break
                     frame = amplitude.to_bytes(2, "little", signed=True) * 320
                     status = SimpleNamespace(input_overflow=index == overflow_at)

@@ -673,3 +673,42 @@ def test_closure_independent_process_cli_workflow_cancellation(tmp_path):
     assert result["status"] == "STOPPED"
     assert result["step_results"]["s2"]["status"] == "cancelled"
     assert not step2_ran_file.exists()
+
+
+def test_stabilization_workflow_marker_symlink_and_stale_pid_safety(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Stabilization #3: Cancellation markers reject symlinks, enforce 0700/0600, and clean stale PIDs."""
+    import json
+    import stat
+
+    from friday.macos.workflows import request_workflow_stop
+
+    # 1. Symlink control dir fails closed
+    target = tmp_path / "outside"
+    target.mkdir()
+    symlink_ctrl = tmp_path / "ctrl_link"
+    symlink_ctrl.symlink_to(target, target_is_directory=True)
+    monkeypatch.setenv("FRIDAY_WORKFLOW_CONTROL_DIR", str(symlink_ctrl))
+    res = request_workflow_stop()
+    assert res["status"] == "idle"
+    assert not (target / "stop.signal").exists()
+
+    # 2. Stale PID in active.json is cleaned up and reports idle
+    real_ctrl = tmp_path / "ctrl_real"
+    real_ctrl.mkdir(mode=0o700)
+    (real_ctrl / "active.json").write_text(json.dumps({"pid": 99999999}), encoding="utf-8")
+    (real_ctrl / "stop.signal").write_text("1", encoding="utf-8")
+    monkeypatch.setenv("FRIDAY_WORKFLOW_CONTROL_DIR", str(real_ctrl))
+    res_stale = request_workflow_stop()
+    assert res_stale["status"] == "idle"
+    assert not (real_ctrl / "active.json").exists()
+    assert not (real_ctrl / "stop.signal").exists()
+    assert (stat.S_IMODE(real_ctrl.stat().st_mode) & 0o077) == 0
+
+
+def test_stabilization_libra_tts_is_available_false_in_test_mode(monkeypatch: pytest.MonkeyPatch):
+    """Stabilization #2: LibraTTSEngine.is_available() is deterministically False under FRIDAY_TEST_MODE=1."""
+    from friday.audio.engines.neural import LibraTTSEngine
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    engine = LibraTTSEngine()
+    assert engine.is_available() is False
