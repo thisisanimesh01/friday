@@ -35,6 +35,7 @@ from friday.personality.response_style import (
 _ROBOTIC_OPENERS_RE = re.compile(
     r"^(?:"
     r"(?:certainly|of course|sure|absolutely)[!,.]?\s+(?:i(?:'d| would) be happy to (?:help|assist)(?: with that)?[.!]?\s*)"
+    r"|(?:certainly|of course|absolutely)[!.]\s+"
     r"|(?:great|excellent|wonderful|awesome|brilliant)\s+(?:question|point)[!.]\s*"
     r"|you(?:'re| are)\s+(?:so\s+)?(?:smart|brilliant|amazing|genius)[!.]\s*"
     r"|(?:i(?:'m| am)\s+(?:so\s+|truly\s+|deeply\s+)?sorry\s+for\s+(?:the\s+)?(?:confusion|misunderstanding)[!.,]?\s*)"
@@ -677,12 +678,27 @@ class PersonalityEngine:
         turn_overrides = parse_turn_preference_overrides(text)
         if turn_overrides:
             self._pref_store.set_turn_overrides(turn_overrides)
+        turn_brief_hint = bool(
+            re.search(
+                r"\b(?:briefly|in\s+brief|concisely|short\s+answer|tl;?dr)\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
+        explicit_session_short = bool(
+            re.search(
+                r"\b(?:keep\s+(?:it|responses?|answers?|replies?)\s+(?:short|brief|concise)|"
+                r"be\s+(?:more\s+)?concise|shorter\s+(?:answers?|responses?|replies?))\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
 
         with self._state_lock:
             if StyleFeedback.TALK_NORMALLY in style_fb:
                 self._length_pref = "default"
                 self._pref_store.delete_preference("response_length", include_persistent=False)
-            elif StyleFeedback.KEEP_SHORT in style_fb and "response_length" not in turn_overrides:
+            elif StyleFeedback.KEEP_SHORT in style_fb and "response_length" not in turn_overrides and explicit_session_short:
                 self._length_pref = "concise"
                 self._pref_store.set_preference("response_length", "concise", scope="session")
             elif StyleFeedback.EXPLAIN_DETAIL in style_fb and "response_length" not in turn_overrides:
@@ -741,12 +757,18 @@ class PersonalityEngine:
             style = ResponseStyle.CASUAL
 
         # 2. Length adaptation (honors 3-tier preferences + per-turn style)
-        if pref_length == "concise" or active_length_pref == "concise" or StyleFeedback.KEEP_SHORT in style_fb or style in {
-            ResponseStyle.TASK_ACK,
-            ResponseStyle.TASK_SUCCESS,
-            ResponseStyle.GREETING,
-            ResponseStyle.SECURITY_WARNING,
-        }:
+        if (
+            pref_length == "concise"
+            or active_length_pref == "concise"
+            or turn_brief_hint
+            or StyleFeedback.KEEP_SHORT in style_fb
+            or style in {
+                ResponseStyle.TASK_ACK,
+                ResponseStyle.TASK_SUCCESS,
+                ResponseStyle.GREETING,
+                ResponseStyle.SECURITY_WARNING,
+            }
+        ):
             length = "concise"
         elif pref_length == "detailed" or active_length_pref == "detailed" or StyleFeedback.EXPLAIN_DETAIL in style_fb or style == ResponseStyle.TECHNICAL:
             length = "detailed"
@@ -878,7 +900,8 @@ class PersonalityEngine:
         if suppress_trailing_question:
             parts.append("Do not tack on unnecessary trailing questions.")
         parts.append(
-            "Avoid flattery, robotic acknowledgements, guilt-inducing phrasing, and claims of genuine emotion or consciousness; "
+            "Avoid flattery, generic chatbot phrasing, excessive enthusiasm, unnecessary emojis, "
+            "robotic acknowledgements, guilt-inducing phrasing, and claims of genuine emotion or consciousness; "
             "never assume the owner's feelings or encourage emotional dependency."
         )
 
@@ -957,34 +980,42 @@ class PersonalityEngine:
 
         buffer = ""
         boundary_re = re.compile(r"(?<=[.!?])\s+|\n+")
+        emitted_any = False
         for chunk in chunks:
             if not chunk:
                 continue
             buffer += chunk
             # Only hold buffer if it matches or is a short prefix of a robotic/emotion-claim phrase
-            stripped_lower = buffer.lstrip().lower()
-            is_short_partial = len(stripped_lower) < 24 and any(
-                w.startswith(stripped_lower) for w in _PARTIAL_PREFIX_WORDS
-            )
-            if _CANDIDATE_PREFIX_RE.match(buffer) or is_short_partial:
-                if len(buffer) < 120 and not boundary_re.search(buffer):
-                    continue
+            if not emitted_any:
+                stripped_lower = buffer.lstrip().lower()
+                is_short_partial = len(stripped_lower) < 24 and any(
+                    w.startswith(stripped_lower) for w in _PARTIAL_PREFIX_WORDS
+                )
+                if _CANDIDATE_PREFIX_RE.match(buffer) or is_short_partial:
+                    if len(buffer) < 120 and not boundary_re.search(buffer):
+                        continue
+            leading_ws = buffer[:len(buffer) - len(buffer.lstrip())]
+            trailing_ws = buffer[len(buffer.rstrip()):]
             polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
             if suppress_honorific:
                 polished = suppress_honorifics(polished)
-            # Preserve trailing space if buffer had trailing space and polished stripped it
-            if buffer.endswith(" ") and polished and not polished.endswith(" "):
-                polished += " "
-            if buffer.startswith(" ") and polished and not polished.startswith(" "):
-                polished = " " + polished
-            buffer = ""
             if polished:
+                if leading_ws and not polished[0].isspace():
+                    polished = leading_ws + polished
+                if trailing_ws and not polished[-1].isspace():
+                    polished = polished + trailing_ws
+                emitted_any = True
                 yield polished
+            buffer = ""
         if buffer:
+            leading_ws = buffer[:len(buffer) - len(buffer.lstrip())]
+            trailing_ws = buffer[len(buffer.rstrip()):]
             polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
-            if buffer.startswith(" ") and polished and not polished.startswith(" "):
-                polished = " " + polished
             if polished:
+                if leading_ws and not polished[0].isspace():
+                    polished = leading_ws + polished
+                if trailing_ws and not polished[-1].isspace():
+                    polished = polished + trailing_ws
                 yield polished
 
     def format_offline_fallback(

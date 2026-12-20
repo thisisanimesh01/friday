@@ -93,6 +93,22 @@ class WakeWordEngine:
         """Report a real backend separately from the synthetic detector."""
         return self.engine_type == "openwakeword" and self._backend is not None
 
+    def diagnostic_message(self) -> str:
+        """Return an actionable diagnostic explaining wake-word readiness or missing deps."""
+        if self.supports_live_detection():
+            return f"Wake-Word Engine: Available (Backend: {self.engine_type})"
+        has_pkg = importlib.util.find_spec("openwakeword") is not None
+        if not has_pkg:
+            return (
+                "Wake-word listening requires the local openWakeWord backend and model.\n"
+                "Install it in the active environment with: .venv/bin/pip install openwakeword\n"
+                "Optional custom model: set WAKE_WORD_MODEL_PATH=/path/to/hey_friday.onnx"
+            )
+        return (
+            "Wake-word package 'openwakeword' is installed, but no wake-word model could be loaded.\n"
+            "Ensure openWakeWord default models are downloaded or set WAKE_WORD_MODEL_PATH=/path/to/hey_friday.onnx"
+        )
+
     def is_available(self) -> bool:
         """Return True if local detection is configured and ready."""
         if self.engine_type in ("openwakeword", "sherpa-onnx") and self._backend is not None:

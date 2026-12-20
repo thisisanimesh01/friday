@@ -58,11 +58,10 @@ class VoiceManager:
     ):
         self._speech_lock = threading.Lock()
         self._speech_generation = 0
-        voices_dir = self.VOICES_DIR
+        self._injected_neural = neural_engine is not None
 
-        # Hinata neural engine (default) - Kokoro-82M ONNX
-        hinata_dir = voices_dir / "hinata"
-        self.neural_hinata = neural_engine or NeuralTTSEngine(model_dir=hinata_dir)
+        # Kokoro neural engine (default) - prefers project models/kokoro when available
+        self.neural_hinata = neural_engine or NeuralTTSEngine()
 
         # Libra-Nina neural engine (multilingual unified voice) - Libra-TTS MLX.
         # Project-local genuine Libra-TTS assets (models/libra-tts); the voice is
@@ -106,7 +105,32 @@ class VoiceManager:
         return self.neural_hinata
 
     def get_status(self, profile_id: Optional[str] = None) -> VoiceSystemStatus:
-        """Return comprehensive voice status matching milestone requirements."""
+        """Return comprehensive voice status matching active runtime profile."""
+        from friday.core.runtime_profile import get_voice_profile, is_english_only_runtime
+
+        explicit_voice = os.getenv("TTS_VOICE", "").strip().lower()
+        if (
+            not self._injected_neural
+            and profile_id is None
+            and is_english_only_runtime()
+            and explicit_voice not in {"hinata", "libra-nina", "sarvam"}
+        ):
+            vp = get_voice_profile()
+            kokoro_ready = self.neural_hinata.is_available(stock_voice=True)
+            is_fallback = not kokoro_ready or self.preferred_engine == "native"
+            return VoiceSystemStatus(
+                active_engine="native (CoreAudio say)" if is_fallback else f"Kokoro-82M ONNX ({vp.voice_id})",
+                active_model="Samantha" if is_fallback else self.neural_hinata.MODEL_FILENAME,
+                model_weights_path=str(self.neural_hinata.model_path) if not is_fallback else "N/A (Built-in macOS)",
+                reference_audio_status="Not required (stock Kokoro voice: bf_lily)",
+                voice_profile=f"Friday English ({vp.voice_id}, {vp.accent}) [Speed: {vp.speed:.2f}x]",
+                inference_device="macOS CoreAudio" if is_fallback else "CPU (ONNX Runtime)",
+                supported_languages=[vp.language],
+                is_fallback_active=is_fallback,
+                fallback_engine="native (CoreAudio say)",
+                fallback_voice="Samantha",
+            )
+
         profile = self.registry.get_profile(profile_id)
         engine = self._neural_engine_for_voice(profile.primary_voice if profile else None)
         neural_info = engine.get_info()
@@ -116,7 +140,11 @@ class VoiceManager:
         active_model = profile.primary_voice if is_fallback else neural_info.model_name
 
         ref_path = engine.reference_wav_path
-        if ref_path.is_file():
+        try:
+            ref_exists = ref_path.is_file()
+        except OSError:
+            ref_exists = False
+        if ref_exists:
             ref_status = f"Available ({ref_path})"
         else:
             ref_status = "Not found (using default style vector)"

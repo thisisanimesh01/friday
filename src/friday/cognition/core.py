@@ -664,6 +664,15 @@ class CognitiveCore:
         if _app.is_sensitive(user_input) and not private_mode_request:
             return respond("I can't process sensitive or private information.")
 
+        from friday.personality import handle_preference_command
+
+        pref_response = handle_preference_command(user_input)
+        if pref_response:
+            effects.local_only = True
+            effects.clear_last_input = True
+            effects.retain_response = False
+            return respond(pref_response)
+
         # Conversational corrections and deictic follow-ups ("Actually, increase it by another 10 percent.")
         corrected = re.sub(r"(?i)^(?:actually|sorry|wait|no)[, ]+\s*", "", user_input.strip()).strip()
         if session.last_action:
@@ -1081,15 +1090,6 @@ class CognitiveCore:
         if _app.is_memory_enabled() and _app.parse_memory_command(user_input)[0] == "forget_all":
             effects.set_pending = {"type": "memory_clear", "expires": time.monotonic() + 30}
             return respond("Confirm forgetting all memories and preferences by typing yes.")
-
-        from friday.personality import handle_preference_command
-
-        pref_response = handle_preference_command(user_input)
-        if pref_response:
-            effects.local_only = True
-            effects.clear_last_input = True
-            effects.retain_response = False
-            return respond(pref_response)
 
         if session.mode == "private" and re.fullmatch(r"(?:what is|what's) my (?:budget|goal|target|savings)[?.!]*", phrase):
             effects.local_only = effects.clear_last_input = True
