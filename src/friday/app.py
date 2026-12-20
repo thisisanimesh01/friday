@@ -1769,7 +1769,14 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             detail = f"Sarvam TTS error: {sarvam_error_category}"
                         print(describe_tts_failure_note("multilingual TTS playback", detail))
             elif speak_turn:
+                from friday.personality import get_personality_engine
+
+                _turn_delivery = get_personality_engine().decide(
+                    user_input, history=conversation_history,
+                ).delivery
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
+                if _turn_delivery is not None:
+                    coordinator._explicit_style = _turn_delivery.speech_expression.value
                 if duplex is not None and getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
                     chunks_iter = monitored_chunks(coordinator, stream_gen, synchronized=True)

@@ -29,9 +29,17 @@ from friday.personality.response_style import (
 _ROBOTIC_OPENERS_RE = re.compile(
     r"^(?:"
     r"(?:certainly|of course|sure|absolutely)[!,.]?\s+(?:i(?:'d| would) be happy to (?:help|assist)(?: with that)?[.!]?\s*)"
-    r"|(?:great|excellent|wonderful|awesome)\s+question[!.]\s*"
+    r"|(?:great|excellent|wonderful|awesome|brilliant)\s+(?:question|point)[!.]\s*"
+    r"|you(?:'re| are)\s+(?:so\s+)?(?:smart|brilliant|amazing|genius)[!.]\s*"
+    r"|(?:i(?:'m| am)\s+(?:so\s+|truly\s+|deeply\s+)?sorry\s+for\s+(?:the\s+)?(?:confusion|misunderstanding)[!.,]?\s*)"
     r"|as an ai(?: language model| assistant)?,?\s*"
     r")",
+    re.IGNORECASE,
+)
+
+_TRAILING_FILLER_RE = re.compile(
+    r"(?:\s+(?:anything else(?: i can help(?: you)? with)?|how else can i (?:help|assist)(?: you)?(?: today)?|"
+    r"let me know if you need anything else|is there anything else i can help with)[.?!]*)$",
     re.IGNORECASE,
 )
 
@@ -237,6 +245,9 @@ class PersonalityDecision:
     emotional_context: Optional[EmotionalContext] = None
     emotional_state: Optional[EmotionalStateSnapshot] = None
     delivery: Optional[ExpressiveDelivery] = None
+    humour_mode: str = "none"         # "none", "subtle_wit", "light_banter", "playful"
+    correction_ack: bool = False
+    suppress_trailing_question: bool = False
 
 
 def _recent_assistant_replies(
@@ -265,6 +276,7 @@ class PersonalityEngine:
     def __init__(self) -> None:
         self._state_lock = threading.Lock()
         self._state = EmotionalStateSnapshot()
+        self._length_pref = "default"  # "default" | "concise" | "detailed"
 
     def get_emotional_state(self) -> EmotionalStateSnapshot:
         """Return the current ephemeral simulated emotional state."""
@@ -272,8 +284,9 @@ class PersonalityEngine:
             return self._state
 
     def reset_emotional_state(self, reason: str = "session_reset") -> EmotionalStateSnapshot:
-        """Reset the simulated emotional state back to neutral calm baseline."""
+        """Reset the simulated emotional state and temporary length preference to neutral baseline."""
         with self._state_lock:
+            self._length_pref = "default"
             self._state = EmotionalStateSnapshot(
                 state=SimulatedState.CALM, intensity=0.0, reason=reason, turn_count=0, decayed=False,
             )
@@ -596,6 +609,7 @@ class PersonalityEngine:
             StyleFeedback,
             assess_humour,
             classify_turn,
+            detect_negative_feedback,
             detect_repetition,
             detect_style_feedback,
             get_preferences,
@@ -609,6 +623,23 @@ class PersonalityEngine:
         prefs = get_preferences()
         rep = detect_repetition(text, local_context)
         style_fb = set(detect_style_feedback(text))
+        neg_fb = detect_negative_feedback(text, local_context)
+        correction_ack = neg_fb is not None or bool(
+            re.search(
+                r"\b(?:you\s+misunderstood|not\s+what\s+i\s+(?:asked|meant)|you\s+got\s+that\s+wrong|that'?s\s+wrong)\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
+
+        with self._state_lock:
+            if StyleFeedback.TALK_NORMALLY in style_fb:
+                self._length_pref = "default"
+            elif StyleFeedback.KEEP_SHORT in style_fb:
+                self._length_pref = "concise"
+            elif StyleFeedback.EXPLAIN_DETAIL in style_fb:
+                self._length_pref = "detailed"
+            active_length_pref = self._length_pref
 
         serious = (
             is_serious
@@ -648,15 +679,15 @@ class PersonalityEngine:
         else:
             style = ResponseStyle.CASUAL
 
-        # 2. Length adaptation
-        if StyleFeedback.KEEP_SHORT in style_fb or cfg.verbosity == "concise" or style in {
+        # 2. Length adaptation (honors persistent session feedback + per-turn style)
+        if active_length_pref == "concise" or StyleFeedback.KEEP_SHORT in style_fb or cfg.verbosity == "concise" or style in {
             ResponseStyle.TASK_ACK,
             ResponseStyle.TASK_SUCCESS,
             ResponseStyle.GREETING,
             ResponseStyle.SECURITY_WARNING,
         }:
             length = "concise"
-        elif StyleFeedback.EXPLAIN_DETAIL in style_fb or cfg.verbosity == "detailed" or style == ResponseStyle.TECHNICAL:
+        elif active_length_pref == "detailed" or StyleFeedback.EXPLAIN_DETAIL in style_fb or cfg.verbosity == "detailed" or style == ResponseStyle.TECHNICAL:
             length = "detailed"
         else:
             length = "adaptive"
@@ -676,13 +707,14 @@ class PersonalityEngine:
         else:
             warmth = "warm" if cfg.friendliness != "neutral" else "calm"
 
-        # 4. Humour gating (never during serious, supportive, failure, security, or stop_joking)
+        # 4. Humour gating (never during serious, supportive, failure, security, correction, or stop_joking)
         hum_intent = str(getattr(getattr(hum_assessment, "intent", None), "value", "")).lower()
         if (
             prefs.stop_joking
             or prefs.tone == "serious"
             or cfg.humor == "off"
             or serious
+            or correction_ack
             or style in {
                 ResponseStyle.SECURITY_WARNING,
                 ResponseStyle.TASK_FAILURE,
@@ -692,10 +724,16 @@ class PersonalityEngine:
             or hum_intent == "suppress"
         ):
             humour = "none"
-        elif (cfg.humor == "light" or prefs.tone == "playful") and style == ResponseStyle.CASUAL:
+            humour_mode = "none"
+        elif hum_intent in {"playful_tone", "explicit_request"}:
             humour = "light"
+            humour_mode = "playful"
+        elif (cfg.humor == "light" or prefs.tone == "playful" or hum_intent == "light_banter") and style == ResponseStyle.CASUAL:
+            humour = "light"
+            humour_mode = "light_banter"
         else:
             humour = "subtle"
+            humour_mode = "subtle_wit"
 
         # 5. Address policy: Boss/Sir occasionally; Animesh rarely and contextually
         recent_addressed = any(_ADDRESS_IN_TEXT_RE.search(r) for r in recent_replies[-2:])
@@ -718,6 +756,7 @@ class PersonalityEngine:
         # 6. Anti-repetition flags
         suppress_greeting = any(_GREETING_RE.match(r) for r in recent_replies) or getattr(rep, "has_repetition", False)
         suppress_self_intro = not bool(_IDENTITY_QUERY_RE.search(text))
+        suppress_trailing_question = StyleFeedback.STOP_QUESTIONS in style_fb or not text.endswith("?")
 
         # 7. Simulated emotional state & expressive delivery (bounded, ephemeral)
         state_snap = self._transition_state(
@@ -730,6 +769,16 @@ class PersonalityEngine:
             humour=humour,
             neutral_mode=bool(prefs.tone == "serious" and cfg.personality_type == "professional"),
         )
+        if correction_ack and state_snap.state not in {SimulatedState.ALERT, SimulatedState.CONCERNED}:
+            state_snap = EmotionalStateSnapshot(
+                state=SimulatedState.FOCUSED,
+                intensity=0.45,
+                reason="user_correction",
+                turn_count=0,
+                decayed=False,
+            )
+            with self._state_lock:
+                self._state = state_snap
         speech_expr = (
             _STATE_TO_EXPRESSION[state_snap.state]
             if state_snap.state != SimulatedState.CALM
@@ -742,7 +791,7 @@ class PersonalityEngine:
         # 8. Compact prompt guidance (subordinate to safety/truthfulness)
         parts = [
             f"Style={style.value}; state={state_snap.state.value}({state_snap.intensity:.2f}); "
-            f"length={length}; formality={formality}; warmth={warmth}; humour={humour}."
+            f"length={length}; formality={formality}; warmth={warmth}; humour={humour_mode}."
         ]
         if address_mode == "boss_or_sir":
             parts.append("Use an occasional address only when natural, never on every turn.")
@@ -755,6 +804,10 @@ class PersonalityEngine:
             parts.append("Skip greetings; continue directly.")
         if suppress_self_intro:
             parts.append("Do not re-introduce yourself.")
+        if correction_ack:
+            parts.append("Acknowledge the misunderstanding directly without defensiveness or over-apologizing, and correct course.")
+        if suppress_trailing_question:
+            parts.append("Do not tack on unnecessary trailing questions.")
         parts.append(
             "Avoid flattery, robotic acknowledgements, guilt-inducing phrasing, and claims of genuine emotion or consciousness; "
             "never assume the owner's feelings or encourage emotional dependency."
@@ -776,6 +829,9 @@ class PersonalityEngine:
             emotional_context=emo_ctx,
             emotional_state=state_snap,
             delivery=delivery,
+            humour_mode=humour_mode,
+            correction_ack=correction_ack,
+            suppress_trailing_question=suppress_trailing_question,
         )
 
     def finalize_response(
@@ -804,6 +860,10 @@ class PersonalityEngine:
             if stripped:
                 cleaned = stripped
             cleaned = _rewrite_emotion_claims(cleaned)
+            if decision is None or decision.suppress_trailing_question:
+                without_filler = _TRAILING_FILLER_RE.sub("", cleaned).strip()
+                if without_filler:
+                    cleaned = without_filler
         return cleaned
 
     def finalize_stream(

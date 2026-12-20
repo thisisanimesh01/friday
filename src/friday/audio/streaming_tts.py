@@ -328,7 +328,7 @@ class StreamingTTSCoordinator:
                         style_probe += chunk[: 20 - len(style_probe)]
                         if len(style_probe) >= 20:
                             expression = select_expression_for_context(
-                                style_probe, explicit_style=explicit_style
+                                style_probe, explicit_style=explicit_style or getattr(self, "_explicit_style", None)
                             )
                             rate = int(self.profile.speech_rate * expression.rate_multiplier)
                     for segment in self.segmenter.add_chunk(chunk):
@@ -471,7 +471,9 @@ class StreamingTTSCoordinator:
                 if self.profile.primary_voice != "hinata" and len(style_probe) < 20:
                     style_probe += chunk[: 20 - len(style_probe)]
                     if len(style_probe) >= 20:
-                        expression = select_expression_for_context(style_probe, explicit_style=explicit_style)
+                        expression = select_expression_for_context(
+                            style_probe, explicit_style=explicit_style or getattr(self, "_explicit_style", None)
+                        )
                         rate = int(self.profile.speech_rate * expression.rate_multiplier)
                 for segment in self.segmenter.add_chunk(chunk):
                     self._stage("First speech segment available")
