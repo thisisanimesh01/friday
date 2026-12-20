@@ -521,9 +521,9 @@ def postprocess_model_response(text: str) -> str:
     """
     if not text:
         return text
-    from friday.conversation import correct_unsupported_claims, fix_honorific_expressions
+    from friday.personality import get_personality_engine
 
-    return fix_honorific_expressions(correct_unsupported_claims(text))
+    return get_personality_engine().finalize_response(text)
 
 
 _HINGLISH_HINT = re.compile(
