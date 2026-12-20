@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import tempfile
 import threading
 import time
@@ -122,7 +123,64 @@ _ACTIVE_WORKFLOW_NAME: str | None = None
 
 def _control_dir() -> Path:
     override = os.environ.get("FRIDAY_WORKFLOW_CONTROL_DIR")
-    return Path(override) if override else (Path(tempfile.gettempdir()) / "friday_workflow_control")
+    if override:
+        return Path(override)
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(tempfile.gettempdir()) / f"friday_workflow_control_{uid}"
+
+
+def _open_secure_control_dir(*, create: bool) -> int | None:
+    """Open the workflow control directory safely without following symlinks."""
+    ctrl = _control_dir()
+    if create:
+        os.makedirs(ctrl, mode=0o700, exist_ok=True)
+    elif not ctrl.exists():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        dir_fd = os.open(ctrl, flags)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(dir_fd)
+        if not stat.S_ISDIR(info.st_mode):
+            os.close(dir_fd)
+            return None
+        if hasattr(os, "getuid") and info.st_uid != os.getuid():
+            os.close(dir_fd)
+            return None
+        if (info.st_mode & 0o077) != 0:
+            os.fchmod(dir_fd, 0o700)
+        return dir_fd
+    except OSError:
+        os.close(dir_fd)
+        return None
+
+
+def _write_control_file(dir_fd: int, name: str, payload: str) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(name, flags, 0o600, dir_fd=dir_fd)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(payload)
+
+
+def _read_control_file(dir_fd: int, name: str) -> str | None:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(name, flags, dir_fd=dir_fd)
+    except OSError:
+        return None
+    with os.fdopen(fd, "r", encoding="utf-8") as handle:
+        return handle.read(512)
+
+
+def _unlink_control_file(dir_fd: int, name: str) -> None:
+    try:
+        os.unlink(name, dir_fd=dir_fd)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        pass
 
 
 def _pid_alive(pid: int) -> bool:
@@ -138,26 +196,33 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _write_active_marker() -> None:
+    dir_fd = _open_secure_control_dir(create=True)
+    if dir_fd is None:
+        return
     try:
-        ctrl = _control_dir()
-        ctrl.mkdir(parents=True, exist_ok=True)
-        (ctrl / "stop.signal").unlink(missing_ok=True)
-        (ctrl / "active.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+        _unlink_control_file(dir_fd, "stop.signal")
+        _write_control_file(dir_fd, "active.json", json.dumps({"pid": os.getpid()}))
     except OSError:
         pass
+    finally:
+        os.close(dir_fd)
 
 
 def _clear_active_marker() -> None:
+    dir_fd = _open_secure_control_dir(create=False)
+    if dir_fd is None:
+        return
     try:
-        ctrl = _control_dir()
-        active_file = ctrl / "active.json"
-        if active_file.exists():
-            data = json.loads(active_file.read_text(encoding="utf-8"))
+        raw = _read_control_file(dir_fd, "active.json")
+        if raw is not None:
+            data = json.loads(raw)
             if data.get("pid") == os.getpid():
-                active_file.unlink(missing_ok=True)
-                (ctrl / "stop.signal").unlink(missing_ok=True)
+                _unlink_control_file(dir_fd, "active.json")
+                _unlink_control_file(dir_fd, "stop.signal")
     except (OSError, ValueError):
         pass
+    finally:
+        os.close(dir_fd)
 
 
 def request_workflow_stop() -> dict[str, Any]:
@@ -168,28 +233,33 @@ def request_workflow_stop() -> dict[str, Any]:
             _CANCELLATION_REQUESTED = True
             name = _ACTIVE_WORKFLOW_NAME
             logger.info(f"Cancellation requested for workflow '{name}'.")
-            try:
-                ctrl = _control_dir()
-                ctrl.mkdir(parents=True, exist_ok=True)
-                (ctrl / "stop.signal").write_text("1", encoding="utf-8")
-            except OSError:
-                pass
+            dir_fd = _open_secure_control_dir(create=True)
+            if dir_fd is not None:
+                try:
+                    _write_control_file(dir_fd, "stop.signal", "1")
+                except OSError:
+                    pass
+                finally:
+                    os.close(dir_fd)
             return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
         # Check for an active workflow in another FRIDAY CLI process
-        try:
-            ctrl = _control_dir()
-            active_file = ctrl / "active.json"
-            if active_file.exists():
-                data = json.loads(active_file.read_text(encoding="utf-8"))
-                pid = data.get("pid")
-                if _pid_alive(pid):
-                    (ctrl / "stop.signal").write_text("1", encoding="utf-8")
-                    logger.info("Cross-process workflow cancellation requested for PID %s.", pid)
-                    return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
-                active_file.unlink(missing_ok=True)
-                (ctrl / "stop.signal").unlink(missing_ok=True)
-        except (OSError, ValueError):
-            pass
+        dir_fd = _open_secure_control_dir(create=False)
+        if dir_fd is not None:
+            try:
+                raw = _read_control_file(dir_fd, "active.json")
+                if raw is not None:
+                    data = json.loads(raw)
+                    pid = data.get("pid")
+                    if _pid_alive(pid):
+                        _write_control_file(dir_fd, "stop.signal", "1")
+                        logger.info("Cross-process workflow cancellation requested for PID %s.", pid)
+                        return {"status": "stopping", "message": "Stop signal sent to the active workflow. Remaining steps will not run."}
+                    _unlink_control_file(dir_fd, "active.json")
+                    _unlink_control_file(dir_fd, "stop.signal")
+            except (OSError, ValueError):
+                pass
+            finally:
+                os.close(dir_fd)
         return {"status": "idle", "message": "No workflow is currently running."}
 
 
@@ -197,12 +267,17 @@ def is_stop_requested() -> bool:
     global _CANCELLATION_REQUESTED
     if _CANCELLATION_REQUESTED:
         return True
+    if not _ACTIVE_WORKFLOW_NAME:
+        return False
+    dir_fd = _open_secure_control_dir(create=False)
+    if dir_fd is None:
+        return False
     try:
-        if _ACTIVE_WORKFLOW_NAME and (_control_dir() / "stop.signal").exists():
-            return True
+        return _read_control_file(dir_fd, "stop.signal") is not None
     except OSError:
-        pass
-    return False
+        return False
+    finally:
+        os.close(dir_fd)
 
 
 # ── Built-in Workflows Definitions ───────────────────────────────────────────

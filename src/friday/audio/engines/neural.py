@@ -362,10 +362,12 @@ class LibraTTSEngine:
         self._speech_lock = threading.Lock()
 
     def is_available(self) -> bool:
-        """Return True if libra_tts is installed and model weights exist on disk."""
+        """Return True if libra_tts is installed, model weights exist on disk, and MLX is usable."""
         if not LIBRA_TTS_AVAILABLE:
             return False
-        return self.model_path.is_file() and self.tokenizer_path.is_file() and self.config_path.is_file()
+        if not (self.model_path.is_file() and self.tokenizer_path.is_file() and self.config_path.is_file()):
+            return False
+        return _probe_mlx_available()
 
     def _resolve_lang(self, lang: str) -> str:
         """Map caller-facing language tags to Libra-TTS ISO codes.
