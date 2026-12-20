@@ -393,6 +393,7 @@ MAX_REVIEW_SECONDS = 45
 MAX_WORKFLOW_SECONDS = 30
 STEP_SECONDS = {
     "launch_app": 8,
+    "switch_app": 3,
     "set_volume": 9,
     "get_volume": 3,
     "workspace_mkdir": 2,
@@ -407,6 +408,7 @@ ACTIONS = frozenset(STEP_SECONDS)
 READS = frozenset({"get_volume", "get_battery"})
 EXPECTED = {
     "launch_app": "The requested bundle reports running.",
+    "switch_app": "The target application reports activated.",
     "set_volume": "The requested output volume is read back.",
     "get_volume": "Current output volume is a valid percentage.",
     "workspace_mkdir": "A new directory exists at the requested workspace path.",
@@ -526,6 +528,11 @@ class WorkflowEngine:
                 resource = ("volume",)
             elif action == "set_appearance":
                 resource = ("appearance",)
+            elif action == "switch_app":
+                target_app = args.get("app_name")
+                if not isinstance(target_app, str) or target_app not in set(WORKFLOW_APP_BUNDLES.values()):
+                    raise ValueError("Specify a supported workflow application to switch to.")
+                resource = ("focus", target_app)
             elif action == "position_window":
                 target_app = args.get("app_name") or "frontmost"
                 if args.get("app_name") is not None and args["app_name"] not in set(WORKFLOW_APP_BUNDLES.values()):
@@ -777,6 +784,8 @@ class WorkflowEngine:
             return "unverified", None
         if action == "launch_app" and data.get("bundle_id") != args["bundle_id"]:
             return "unverified", None
+        if action == "switch_app":
+            return ("verified", None) if data.get("status") == "activated" else ("unverified", None)
         if action == "position_window":
             return ("verified", None) if data.get("status") == "positioned" else ("unverified", None)
         if action == "set_appearance":

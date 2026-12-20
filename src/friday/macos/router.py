@@ -11,6 +11,17 @@ import unicodedata
 
 from friday.macos.registry import ActionResult, default_registry
 
+
+def _normalize_spoken_workspace_path(raw: str) -> str:
+    """Normalize spoken slash/dot notation (e.g. 'test slash note dot txt') into a workspace path."""
+    cleaned = raw.strip().rstrip(".!?।,:")
+    cleaned = re.sub(r"(?i)\s+slash\s+", "/", cleaned)
+    cleaned = re.sub(r"(?i)\s+dot\s+", ".", cleaned)
+    cleaned = re.sub(r"\s*/\s*", "/", cleaned)
+    cleaned = re.sub(r"\s*\.\s*", ".", cleaned)
+    return cleaned.strip()
+
+
 ROUTING_PATTERNS = [
     # Battery checks
     (
@@ -325,7 +336,7 @@ ROUTING_PATTERNS = [
     ),
     # System Monitoring: CPU, RAM, Hardware metrics
     (
-        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+(?:metrics|information)|hardware\s+metrics|system\s+ram|ram\s+kitna\s+hai)[?!.]*$"),
+        re.compile(r"(?i)^(?:(?:what is|show|get|check)\s+(?:(?:my|the|current|mac(?:'s)?)\s+)*)?(?:cpu\s+usage|ram\s+usage|memory\s+usage|system\s+(?:metrics|information|usage|uses|stats|status)|hardware\s+metrics|system\s+ram|ram\s+kitna\s+hai)[?!.]*$"),
         "get_hardware_metrics",
         lambda m, text: {},
     ),
@@ -481,6 +492,11 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)\b(?:summarize\s+document|summarize\s+doc|summarize\s+pdf|document\s+summarize\s+karo)\s+([^\s]+)\b"),
         "summarize_document",
         lambda m, text: {"file_path": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?summarize\s+(?:the\s+(?:file|document)\s+)?([a-zA-Z0-9_.\-/\\\s]+?\.(?:txt|md|pdf|csv|json|py|log)|[a-zA-Z0-9_.\-\s]+\s+slash\s+[a-zA-Z0-9_.\-\s]+(?:\s+dot\s+[a-zA-Z0-9]+)?)[?!.]*$"),
+        "summarize_document",
+        lambda m, text: {"file_path": _normalize_spoken_workspace_path(m.group(1))},
     ),
     (
         re.compile(r"(?i)\b(?:inspect\s+document|inspect\s+doc|inspect\s+pdf|read\s+document|extract\s+document\s+text)\s+([^\s]+)\b"),
@@ -912,7 +928,7 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
 
     clauses = re.split(r"(?i)\s*,\s*(?:then\s+|phir\s+|and\s+|फिर\s+)?|\s+(?:and then|and|then|aur|phir|और|फिर)\s+", objective)
     if len(clauses) < 2 or not any(
-        re.search(r"(?i)^(?:open|launch|set|create|set karo|volume|workspace|pehle|पहले|खोलो|वॉल्यूम)\b"
+        re.search(r"(?i)^(?:open|launch|switch|focus|bring|set|create|set karo|volume|workspace|pehle|पहले|खोलो|वॉल्यूम)\b"
                   r"|(?:kholo|bana do|kar do|खोलो|बनाओ|करो)$", clause.strip())
         for clause in clauses
     ):
@@ -938,9 +954,21 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
                 "safari": "com.apple.Safari",
                 "vs code": "com.microsoft.VSCode",
                 "visual studio code": "com.microsoft.VSCode",
+                "calculator": "com.apple.calculator",
             }.get(label)
             if bundle:
                 action, args = "launch_app", {"bundle_id": bundle}
+        elif re.fullmatch(r"(?i)(?:switch\s+to|focus|bring)\s+(.+?)(?:\s+to\s+the\s+front)?", clause):
+            sw_match = re.fullmatch(r"(?i)(?:switch\s+to|focus|bring)\s+(.+?)(?:\s+to\s+the\s+front)?", clause)
+            sw_label = sw_match.group(1).strip().casefold() if sw_match else ""
+            sw_target = {
+                "safari": "Safari",
+                "vs code": "Visual Studio Code",
+                "visual studio code": "Visual Studio Code",
+                "calculator": "Calculator",
+            }.get(sw_label)
+            if sw_target:
+                action, args = "switch_app", {"app_name": sw_target}
         elif re.fullmatch(
             r"(?i)(?:show(?: me)? (?:my |the )?battery(?: status| percentage)?|battery percentage batao|बैटरी प्रतिशत बताओ)",
             clause,

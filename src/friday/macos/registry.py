@@ -2028,8 +2028,11 @@ def create_default_registry() -> ActionRegistry:
     ) -> dict[str, Any]:
         from friday.macos.document_intelligence import summarize_document
 
-        summary = summarize_document(file_path=file_path, dry_run=dry_run, is_private_session=is_private_session)
-        return {"status": "success", "file_path": file_path, "summary": summary}
+        try:
+            summary = summarize_document(file_path=file_path, dry_run=dry_run, is_private_session=is_private_session)
+            return {"status": "success", "file_path": file_path, "summary": summary}
+        except FileNotFoundError:
+            return {"error": f"Authorized file '{file_path}' could not be found in the FRIDAY workspace."}
 
     def _ask_document_handler(
         file_path: str,

@@ -489,9 +489,12 @@ class CognitiveCore:
                 }
                 if mic_active or session.mic_active:
                     hint = {
-                        "en": f"To confirm aloud, say 'yes, proceed' followed by {code}. You can also type yes.",
-                        "hi": f"बोलकर पुष्टि के लिए 'हाँ, कर दो' के बाद {code} कहें।",
-                        "hg": f"Voice se confirm karne ke liye 'haan, kar do' ke baad {code} boliye.",
+                        "en": (
+                            f"To confirm aloud, say 'yes' or 'continue' followed by {code}. "
+                            "You can also type yes, or say or type cancel to discard this plan."
+                        ),
+                        "hi": f"बोलकर पुष्टि के लिए 'हाँ, कर दो' के बाद {code} कहें, या रद्द करने के लिए cancel कहें।",
+                        "hg": f"Voice se confirm karne ke liye 'haan, kar do' ke baad {code} boliye, ya cancel boliye.",
                     }[language]
                     text += " " + hint
             return respond(text)
@@ -529,7 +532,12 @@ class CognitiveCore:
                     effects.clear_pending = False
                     effects.local_only = True
                     effects.clear_last_input = True
-                    return respond("Say the confirmation with the code shown for this plan, or type yes.")
+                    if code:
+                        return respond(
+                            f"To confirm aloud, say 'yes' or 'continue' followed by {code}. "
+                            "You can also type yes, or say or type cancel to discard this plan."
+                        )
+                    return respond("Say the confirmation with the code shown for this plan, type yes, or say cancel to discard it.")
                 matched, replacement = route_workflow_intent(user_input, dry_run=dry_run, replace_token=token)
                 if matched and replacement is not None:
                     if replacement.success:

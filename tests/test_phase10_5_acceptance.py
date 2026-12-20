@@ -223,3 +223,100 @@ def test_acceptance_deterministic_shutdown():
     stop_res = request_workflow_stop()
     assert stop_res["status"] == "idle"
     time.sleep(0)
+
+
+def test_live_acceptance_launch_app_verification(monkeypatch: pytest.MonkeyPatch):
+    """P0: launch_application verifies running state after open -a without duplicating launch."""
+    from friday.macos import apps_windows
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(apps_windows, "find_matching_apps", lambda _q: ["Calculator"])
+    monkeypatch.setattr(apps_windows, "resolve_app_name", lambda _q: "Calculator")
+    monkeypatch.setattr(apps_windows, "get_bundle_identifier", lambda _n: "com.apple.calculator")
+    monkeypatch.setattr(apps_windows.subprocess, "check_call", lambda cmd, **_kw: calls.append(list(cmd)) or 0)
+    monkeypatch.setattr(apps_windows, "is_application_running", lambda _n: {"application": "Calculator", "running": True, "verified": True})
+
+    res = apps_windows.launch_application("Calculator")
+    assert len(calls) == 1
+    assert res["status"] == "launched"
+    assert res["verified"] is True
+
+
+def test_live_acceptance_multistep_open_then_switch(monkeypatch: pytest.MonkeyPatch):
+    """P0: 'Open Safari then switch to Calculator.' routes as a typed 2-step workflow."""
+    executed: list[tuple[str, dict[str, Any]]] = []
+    core = _make_mock_core(monkeypatch, executed)
+    session = SessionContext(session_key="acc-multi")
+
+    out = core.process_turn("Open Safari then switch to Calculator.", session, dry_run=True)
+    assert out.effects.set_pending is not None
+    assert out.effects.set_pending["type"] == "workflow_review"
+    preview_calls = [args for name, args in executed if name == "workflow_preview"]
+    assert preview_calls
+    steps = preview_calls[-1]["steps"]
+    assert [(s["action"], s["args"]) for s in steps] == [
+        ("launch_app", {"bundle_id": "com.apple.Safari"}),
+        ("switch_app", {"app_name": "Calculator"}),
+    ]
+
+
+def test_live_acceptance_window_position_rejects_unresolved_target(monkeypatch: pytest.MonkeyPatch):
+    """P0: 'Move calculated to the left.' refuses to fall back to foreground window."""
+    from friday.macos import apps_windows
+
+    monkeypatch.setattr(apps_windows, "discover_installed_apps", lambda: {})
+    monkeypatch.setattr(apps_windows, "find_matching_apps", lambda _q: [])
+
+    called = False
+
+    def _forbid_osascript(*_args: Any, **_kwargs: Any) -> int:
+        nonlocal called
+        called = True
+        return 0
+
+    monkeypatch.setattr(apps_windows.subprocess, "check_call", _forbid_osascript)
+
+    res = apps_windows.position_window("left_half", app_name="calculated")
+    assert "error" in res
+    assert "clarify" in res["error"].lower() or "identify" in res["error"].lower()
+    assert not called, "Unresolved target must never execute AppleScript against foreground window"
+
+
+def test_live_acceptance_system_uses_and_spoken_document_path(monkeypatch: pytest.MonkeyPatch):
+    """P1: 'Show my Mac's current system uses.' and 'Summarize test slash note dot txt.' route properly."""
+    executed: list[tuple[str, dict[str, Any]]] = []
+    core = _make_mock_core(monkeypatch, executed)
+    session = SessionContext(session_key="acc-p1")
+
+    out1 = core.process_turn("Show my Mac's current system uses.", session, dry_run=True)
+    assert out1.response
+    assert any(name == "get_hardware_metrics" for name, _ in executed)
+
+    out2 = core.process_turn("Summarize test slash note dot txt.", session, dry_run=True)
+    assert out2.response
+    doc_calls = [args for name, args in executed if name == "summarize_document"]
+    assert doc_calls and doc_calls[-1]["file_path"] == "test/note.txt"
+
+
+def test_live_acceptance_workflow_voice_confirmation_hints(monkeypatch: pytest.MonkeyPatch):
+    """P1: Voice 'Continue' without code preserves policy and gives clear code + cancel instructions."""
+    executed: list[tuple[str, dict[str, Any]]] = []
+    core = _make_mock_core(monkeypatch, executed)
+    session = SessionContext(session_key="acc-voice-confirm", input_source="voice", mic_active=True)
+
+    out1 = core.process_turn("Prepare my study workspace.", session, dry_run=True)
+    assert out1.effects.set_pending is not None
+    code = out1.effects.set_pending["code"]
+    assert code in (out1.response or "")
+    assert "cancel" in (out1.response or "").lower()
+
+    session.pending_action = dict(out1.effects.set_pending)
+    out2 = core.process_turn("Continue", session, dry_run=True)
+    assert out2.effects.clear_pending is False
+    assert code in (out2.response or "")
+    assert "cancel" in (out2.response or "").lower()
+    assert not any(name == "workflow_execute" for name, _ in executed)
+
+    out3 = core.process_turn(f"continue {code}", session, dry_run=True)
+    assert out3.effects.clear_pending is True
+    assert any(name == "workflow_execute" for name, _ in executed)
