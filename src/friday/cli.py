@@ -2511,7 +2511,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         _ensure_interactive_mode()
         run_friday(voice_mode=True, language=args.language, dry_run=args.dry_run,
-                   owner_voice=owner_voice_flag, continuous=True,
+                   owner_voice=owner_voice_flag, continuous=bool(args.continuous),
                    **({"speak": True} if args.speak or args.stream_speech else {}))
         return 0
 
@@ -2771,7 +2771,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             voice_mode=voice_mode,
             language=args.language,
             dry_run=args.dry_run,
-            continuous=bool(voice_mode or args.continuous),
+            continuous=bool(args.continuous),
             owner_voice=owner_voice_flag,
             **({"speak": True} if args.speak or args.stream_speech else {}),
         )

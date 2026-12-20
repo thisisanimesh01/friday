@@ -81,14 +81,18 @@ def test_tts_engine_defaults_to_bf_lily_and_105_speed(monkeypatch):
 
 
 def test_neural_tts_resolves_project_kokoro_weights(monkeypatch, tmp_path):
-    """NeuralTTSEngine must find repo models/kokoro even when HOME lacks hinata weights."""
+    """NeuralTTSEngine must resolve project models/kokoro when present, without crashing on missing HOME."""
     from friday.audio.engines.neural import NeuralTTSEngine
 
-    monkeypatch.setenv("HOME", str(tmp_path))
+    fake_kokoro = tmp_path / "models" / "kokoro"
+    fake_kokoro.mkdir(parents=True)
+    (fake_kokoro / "kokoro-v1.0.onnx").write_bytes(b"onnx")
+    (fake_kokoro / "voices-v1.0.bin").write_bytes(b"voices")
+
+    monkeypatch.setenv("HOME", str(tmp_path / "empty_home"))
+    monkeypatch.setattr(NeuralTTSEngine, "PROJECT_KOKORO_DIR", fake_kokoro)
     engine = NeuralTTSEngine()
-    # In this repo, models/kokoro/kokoro-v1.0.onnx exists
-    assert engine.model_path.name == "kokoro-v1.0.onnx"
-    assert "models/kokoro" in str(engine.model_path) or engine.is_available(stock_voice=True)
+    assert engine.model_path == fake_kokoro / "kokoro-v1.0.onnx"
 
 
 def test_cognitive_educational_api_key_questions_allowed():
@@ -184,21 +188,24 @@ def test_streaming_tts_marks_first_audio_without_duplex(monkeypatch):
     assert len(started) >= 1
 
 
-def test_mic_shortcut_m_enables_continuous_duplex(monkeypatch):
-    """`friday m` must enable continuous duplex capture so capture stays open across playback."""
+def test_mic_shortcut_m_enables_auto_hybrid_duplex(monkeypatch):
+    """`friday m` (without --mode) must enter auto hybrid mode so duplex capture stays open."""
     from friday import cli
 
+    monkeypatch.delenv("FRIDAY_MODE", raising=False)
+    monkeypatch.delenv("FRIDAY_PRIVATE_SESSION", raising=False)
     captured = {}
 
     def fake_run_friday(**kwargs):
         captured.update(kwargs)
+        captured["mode"] = os.environ.get("FRIDAY_MODE")
 
     with patch("friday.app.run_friday", side_effect=fake_run_friday):
         rc = cli.main(["m"])
 
     assert rc == 0
     assert captured["voice_mode"] is True
-    assert captured["continuous"] is True
+    assert captured["mode"] == "auto"
 
 
 def test_hybrid_connectivity_transitions_and_provider_outage(monkeypatch, capsys):
@@ -212,14 +219,30 @@ def test_hybrid_connectivity_transitions_and_provider_outage(monkeypatch, capsys
     monkeypatch.setenv("FRIDAY_MEMORY_ENABLED", "false")
     monkeypatch.setenv("FRIDAY_STARTUP_GREETING", "false")
 
-    states = iter([True, False, True])
+    connected = True
     monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda *a, **k: None)
     monkeypatch.setattr(runtime_mode, "stop_connectivity_monitor", lambda: None)
-    monkeypatch.setattr(runtime_mode, "check_internet_available", lambda *a, **k: next(states, True))
+    monkeypatch.setattr(runtime_mode, "check_internet_available", lambda *a, **k: connected)
     monkeypatch.setattr(runtime_mode, "cloud_provider_available", lambda *a, **k: False)
 
-    inputs = iter(["2 + 2", "2 + 3", "exit"])
-    monkeypatch.setattr(builtins, "input", lambda *a, **k: next(inputs))
+    turn = 0
+
+    def next_input(*a, **k):
+        nonlocal turn, connected
+        turn += 1
+        if turn == 1:
+            return "2 + 2"
+        if turn == 2:
+            connected = False
+            return ""
+        if turn == 3:
+            return "2 + 3"
+        if turn == 4:
+            connected = True
+            return ""
+        return "exit"
+
+    monkeypatch.setattr(builtins, "input", next_input)
 
     with patch("friday.audio.devices.get_default_microphone", return_value=None):
         run_friday(voice_mode=False, dry_run=False)

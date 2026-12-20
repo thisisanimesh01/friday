@@ -698,7 +698,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
     start_connectivity_monitor()
     try:
         with ExitStack() as cleanup:
-            use_cleanup = (not conversation_test) and (continuous or voice_mode or auto_hybrid) and runtime_mode.external_network_allowed()
+            use_cleanup = (not conversation_test) and (continuous or auto_hybrid) and runtime_mode.external_network_allowed()
             _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
                          dry_run, conversation_test,
                          cleanup=cleanup if use_cleanup else None,
