@@ -284,6 +284,12 @@ class PersonalityEngine:
         self._state = EmotionalStateSnapshot()
         self._length_pref = "default"  # "default" | "concise" | "detailed"
         self._pref_store = PersonalityPreferenceStore()
+        self._last_decision: Optional[PersonalityDecision] = None
+
+    def get_last_decision(self) -> Optional[PersonalityDecision]:
+        """Return the most recent PersonalityDecision without re-transitioning state."""
+        with self._state_lock:
+            return self._last_decision
 
     @property
     def preference_store(self) -> PersonalityPreferenceStore:
@@ -319,6 +325,7 @@ class PersonalityEngine:
         """Reset the simulated emotional state and temporary turn overrides to neutral baseline."""
         with self._state_lock:
             self._length_pref = "default"
+            self._last_decision = None
             self._state = EmotionalStateSnapshot(
                 state=SimulatedState.CALM, intensity=0.0, reason=reason, turn_count=0, decayed=False,
             )
@@ -876,7 +883,7 @@ class PersonalityEngine:
         )
 
         effective_lang = (language or "en").strip().lower() or "en"
-        return PersonalityDecision(
+        decision = PersonalityDecision(
             style=style,
             speech_expression=speech_expr,
             length=length,
@@ -895,6 +902,9 @@ class PersonalityEngine:
             correction_ack=correction_ack,
             suppress_trailing_question=suppress_trailing_question,
         )
+        with self._state_lock:
+            self._last_decision = decision
+        return decision
 
     def finalize_response(
         self,

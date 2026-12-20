@@ -330,7 +330,8 @@ class StreamingTTSCoordinator:
                             expression = select_expression_for_context(
                                 style_probe, explicit_style=explicit_style or getattr(self, "_explicit_style", None)
                             )
-                            rate = int(self.profile.speech_rate * expression.rate_multiplier)
+                            speed_ratio = max(0.85, min(1.15, float(getattr(self, "_explicit_speed_ratio", 1.0))))
+                            rate = int(self.profile.speech_rate * expression.rate_multiplier * speed_ratio)
                     for segment in self.segmenter.add_chunk(chunk):
                         self._enqueue(segment_queue, (segment, self._raw_len(raw_parts), rate))
                 if not self._cancelled.is_set():
@@ -474,7 +475,8 @@ class StreamingTTSCoordinator:
                         expression = select_expression_for_context(
                             style_probe, explicit_style=explicit_style or getattr(self, "_explicit_style", None)
                         )
-                        rate = int(self.profile.speech_rate * expression.rate_multiplier)
+                        speed_ratio = max(0.85, min(1.15, float(getattr(self, "_explicit_speed_ratio", 1.0))))
+                        rate = int(self.profile.speech_rate * expression.rate_multiplier * speed_ratio)
                 for segment in self.segmenter.add_chunk(chunk):
                     self._stage("First speech segment available")
                     self._enqueue(self._queue, (segment, rate))
