@@ -382,7 +382,7 @@ class ActionRegistry:
             res = act.handler(**handler_args)
             duration = time.time() - t0
 
-            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS
+            if (name in _SETTINGS_RESULTS | LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | {"launch_app", "capture_screen"} | LOCAL_OCR_ACTIONS | LOCAL_CONTEXT_ACTIONS | LOCAL_VISUAL_RESULTS
                     or name.startswith("workspace_")) and isinstance(res, dict):
                 error = res.get("error")
                 if res.get("status") == "unsupported":
@@ -2029,10 +2029,12 @@ def create_default_registry() -> ActionRegistry:
         from friday.macos.document_intelligence import summarize_document
 
         try:
-            summary = summarize_document(file_path=file_path, dry_run=dry_run, is_private_session=is_private_session)
+            summary = summarize_document(document_input=file_path, dry_run=dry_run, is_private_session=is_private_session)
             return {"status": "success", "file_path": file_path, "summary": summary}
         except FileNotFoundError:
             return {"error": f"Authorized file '{file_path}' could not be found in the FRIDAY workspace."}
+        except ValueError as exc:
+            return {"error": str(exc)}
 
     def _ask_document_handler(
         file_path: str,
@@ -2042,7 +2044,7 @@ def create_default_registry() -> ActionRegistry:
     ) -> dict[str, Any]:
         from friday.macos.document_intelligence import answer_document_question
 
-        answer = answer_document_question(file_path=file_path, question=question, dry_run=dry_run, is_private_session=is_private_session)
+        answer = answer_document_question(document_input=file_path, question=question, dry_run=dry_run, is_private_session=is_private_session)
         return {"status": "success", "file_path": file_path, "question": question, "answer": answer}
 
     reg.register(

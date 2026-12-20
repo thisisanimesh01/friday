@@ -538,14 +538,45 @@ class CognitiveCore:
                             "type yes, or say or type cancel to discard it."
                         )
                     return respond("Say the confirmation with the code shown for this plan, type yes, or say cancel to discard it.")
+                if re.fullmatch(
+                    r"(?:cancel|stop|abort|discard|stop the current workflow|cancel that task|cancel the workflow|cancel it|never mind|rehne do|छोड़ो)",
+                    normalized,
+                ):
+                    _app.default_registry.execute(
+                        "workflow_followup", token=token, instruction="cancel", dry_run=dry_run,
+                    )
+                    effects.local_only = True
+                    effects.clear_last_input = True
+                    return respond("I cancelled the pending workflow plan.")
                 matched, replacement = route_workflow_intent(user_input, dry_run=dry_run, replace_token=token)
                 if matched and replacement is not None:
+                    if replacement.action_name == "stop_workflow":
+                        _app.default_registry.execute(
+                            "workflow_followup", token=token, instruction="cancel", dry_run=dry_run,
+                        )
+                        effects.local_only = True
+                        effects.clear_last_input = True
+                        return respond("I cancelled the pending workflow plan.")
                     if replacement.success:
                         return review_workflow(replacement)
                     _app.default_registry.execute(
                         "workflow_followup", token=token, instruction="cancel", dry_run=dry_run,
                     )
                     return review_workflow(replacement)
+                matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
+                if matched_mac and mac_result is not None and mac_result.action_name not in {
+                    "workflow_preview", "workflow_followup", "workflow_execute", "run_workflow",
+                }:
+                    from friday.macos.router import format_action_result
+
+                    _app.default_registry.execute(
+                        "workflow_followup", token=token, instruction="cancel", dry_run=dry_run,
+                    )
+                    effects.local_only = True
+                    effects.clear_last_input = True
+                    if mac_result.requires_confirmation:
+                        return respond(format_action_result(mac_result))
+                    return respond(format_action_result(mac_result))
                 result = _app.default_registry.execute(
                     "workflow_followup", token=token, instruction=user_input, dry_run=dry_run,
                 )

@@ -320,3 +320,79 @@ def test_live_acceptance_workflow_voice_confirmation_hints(monkeypatch: pytest.M
     out3 = core.process_turn(f"continue {code}", session, dry_run=True)
     assert out3.effects.clear_pending is True
     assert any(name == "workflow_execute" for name, _ in executed)
+
+
+def test_live_retest_open_safari_then_switch_calculator_preview_text(monkeypatch: pytest.MonkeyPatch):
+    """P0: 'Open Safari then switch to Calculator.' plan and user-visible preview must match."""
+    executed: list[tuple[str, dict[str, Any]]] = []
+    core = _make_mock_core(monkeypatch, executed)
+    session = SessionContext(session_key="retest-preview")
+
+    out = core.process_turn("Open Safari then switch to Calculator.", session, dry_run=True)
+    assert out.effects.set_pending is not None
+    assert "open Safari, then switch to Calculator" in (out.response or "")
+    assert "battery" not in (out.response or "").lower()
+
+
+def test_live_retest_pending_workflow_transitions_to_new_command_and_cancels_cleanly(monkeypatch: pytest.MonkeyPatch):
+    """P0/P1: Pending workflow transitions cleanly on unrelated command or stop request."""
+    executed: list[tuple[str, dict[str, Any]]] = []
+    core = _make_mock_core(monkeypatch, executed)
+    session = SessionContext(session_key="retest-pending")
+
+    out1 = core.process_turn("Prepare my study workspace.", session, dry_run=True)
+    assert out1.effects.set_pending is not None
+    token = out1.effects.set_pending["token"]
+
+    # Unrelated command while pending cancels old plan and executes new command
+    session.pending_action = dict(out1.effects.set_pending)
+    out2 = core.process_turn("Move Calculator to the left.", session, dry_run=True)
+    assert out2.effects.clear_pending is True
+    assert any(name == "workflow_followup" and args.get("token") == token and args.get("instruction") == "cancel" for name, args in executed)
+    assert any(name == "position_window" and args.get("app_name") == "Calculator" for name, args in executed)
+
+    # Stopping while proposal is awaiting confirmation cancels cleanly without requiring approval
+    executed.clear()
+    out3 = core.process_turn("Prepare my study workspace.", session, dry_run=True)
+    session.pending_action = dict(out3.effects.set_pending)
+    out4 = core.process_turn("Stop the current workflow.", session, dry_run=True)
+    assert out4.effects.clear_pending is True
+    assert "cancelled the pending workflow plan" in (out4.response or "").lower()
+    assert "couldn't verify" not in (out4.response or "").lower()
+
+
+def test_live_retest_missing_and_valid_local_document_summarization(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """P1: Missing authorized document gives specific safe error; valid synthetic TXT summarizes locally."""
+    from friday.macos import document_intelligence
+
+    workspace_root = tmp_path / "workspace"
+    (workspace_root / "test").mkdir(parents=True)
+    valid_doc = workspace_root / "test" / "note.txt"
+    valid_doc.write_text("Phase 10 local document verification note.", encoding="utf-8")
+
+    monkeypatch.setattr(
+        document_intelligence,
+        "validate_workspace_path",
+        lambda p: (workspace_root / str(p)).resolve(),
+    )
+
+    # Missing file ("Summarize test slash not dot txt.") -> specific missing-file error, not generic visual error
+    res_missing = default_registry.execute("summarize_document", dry_run=False, file_path="test/not.txt")
+    assert not res_missing.success
+    assert "could not be found" in (res_missing.error or "").lower()
+    assert "local visual action" not in (res_missing.error or "").lower()
+
+    # Valid synthetic TXT fixture summarizes locally
+    res_ok = default_registry.execute("summarize_document", dry_run=False, file_path="test/note.txt")
+    assert res_ok.success
+    assert isinstance(res_ok.data, dict)
+    assert "note.txt" in res_ok.data.get("summary", "")
+
+
+def test_live_retest_uncertain_repair_study_workspace_requests_clarification():
+    """P1: 'repair my study work space' requests clarification instead of inferring a workflow."""
+    core = CognitiveCore()
+    session = SessionContext(session_key="retest-uncertain")
+    out = core.process_turn("repair my study work space", session, dry_run=True)
+    assert out.effects.set_pending is None
+    assert "prepare my study workspace" in (out.response or "").lower()

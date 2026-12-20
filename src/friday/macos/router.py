@@ -1564,6 +1564,19 @@ def route_macos_intent(
             confirmed=confirmed,
         )
 
+    m_repair = re.fullmatch(
+        r"(?i)(?:please\s+|kindly\s+)?repair\s+(?:my\s+)?(study|coding|dev|work)\s*(?:workspace|work\s*space|environment)[?!.]*",
+        cleaned,
+    )
+    if m_repair:
+        kind = m_repair.group(1).lower()
+        suggestion = "prepare my coding environment" if kind in {"coding", "dev"} else "prepare my study workspace"
+        return True, ActionResult(
+            success=False,
+            action_name="clarify",
+            error=f"Did you mean '{suggestion}', or what specific repair did you want?",
+        )
+
     if re.search(r"(?i)\b(?:inspect\s+cache|cache\s+status|show\s+cache|cache\s+dikhao)\b", cleaned):
         return True, default_registry.execute(
             name="inspect_cache",
@@ -1669,6 +1682,13 @@ def format_workflow_result(action_result: ActionResult, *, language: str = "en",
         action = step["action"]
         if action == "launch_app":
             return labels[0].format(WORKFLOW_APP_BUNDLES.get(args.get("bundle_id"), "the selected app"))
+        if action == "switch_app":
+            target_app = args.get("app_name", "the selected app")
+            if language == "hi":
+                return f"{target_app} पर स्विच करना"
+            if language == "hg":
+                return f"{target_app} par switch karna"
+            return f"switch to {target_app}"
         if action == "set_volume":
             level = args.get("level")
             reference = {"en": "the earlier reading", "hi": "पहले मिली रीडिंग", "hg": "pehle wali reading"}[language]
@@ -1689,7 +1709,11 @@ def format_workflow_result(action_result: ActionResult, *, language: str = "en",
             return "preview workspace organization"
         if action == "generate_health_report":
             return "generate a system health report"
-        return labels[3] if action == "get_volume" else labels[4]
+        if action == "get_volume":
+            return labels[3]
+        if action == "get_battery":
+            return labels[4]
+        return "run the requested step"
 
     if data.get("status") == "PENDING":
         joiner = {"en": ", then ", "hi": ", फिर ", "hg": ", phir "}[language]
@@ -1783,6 +1807,8 @@ def format_action_result(action_result: ActionResult) -> str:
     if not action_result.success:
         if action_result.action_name == "clarify":
             return action_result.error or "Could you clarify which target you mean?"
+        if action_result.action_name in {"summarize_document", "inspect_document", "ask_document"}:
+            return action_result.error or "I couldn’t process that authorized workspace document."
         if action_result.action_name in DESKTOP_READ_SPEECH:
             return action_result.error or "That system reading is unavailable."
         if (action_result.action_name.startswith("workspace_") and action_result.action_name != "workspace_apply"
