@@ -98,6 +98,12 @@ def _clean_conversational_reply(text: str) -> str:
 def handle_input(user_input):
     update_context(user_input)
 
+    from friday.personality import handle_preference_command
+
+    pref_response = handle_preference_command(user_input)
+    if pref_response:
+        return pref_response
+
     explicit_memory_response = handle_explicit_memory(user_input)
     if explicit_memory_response:
         return explicit_memory_response
