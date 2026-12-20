@@ -16,7 +16,7 @@ def test_default_voice_profile_is_kokoro_bf_lily(monkeypatch) -> None:
     assert profile.language == "en"
     assert profile.accent == "en-GB"
     assert profile.gender == "female"
-    assert profile.speed == 1.05
+    assert profile.speed == 1.15
     assert profile.auto_multilingual_switching is False
 
 

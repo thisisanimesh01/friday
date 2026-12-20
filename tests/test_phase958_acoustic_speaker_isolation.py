@@ -309,11 +309,11 @@ def test_p1_english_stt_diagnostics_short_commands_and_voice_profile() -> None:
         assert snap_eng.stt_model == "base"
         assert snap_eng.stt_language == "en"
 
-    # 3. Kokoro bf_lily at 1.05x preserved
+    # 3. Kokoro bf_lily at 1.15x preserved
     vp = get_voice_profile()
     assert vp.engine == "kokoro"
     assert vp.voice_id == "bf_lily"
-    assert vp.speed == 1.05
+    assert vp.speed == 1.15
 
     # 4. SpeechSegmenter first_min_chars=12 reduces first-audio wait for Kokoro
     coord = StreamingTTSCoordinator()

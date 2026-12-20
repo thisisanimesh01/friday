@@ -34,7 +34,7 @@ def test_realtime_voice_session_end_to_end_with_bf_lily(monkeypatch) -> None:
     chunk = session.queue.pop()
     assert chunk is not None
     assert chunk.voice_id == "bf_lily"
-    assert chunk.speed == 1.05
+    assert chunk.speed == 1.15
 
     stop_ms = session.barge_in()
     assert stop_ms < 250.0

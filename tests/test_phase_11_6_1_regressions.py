@@ -48,7 +48,7 @@ def test_explicit_mode_overrides_preserved(monkeypatch):
 
 
 def test_voice_info_matches_bf_lily_105_english_only(monkeypatch, capsys):
-    """--voice-info must report Kokoro bf_lily @ 1.05x English-only, not Hinata 1.14x."""
+    """--voice-info must report Kokoro bf_lily @ 1.15x English-only, not Hinata 1.14x."""
     from friday import cli
 
     monkeypatch.delenv("FRIDAY_MULTILINGUAL_MODE", raising=False)
@@ -60,14 +60,14 @@ def test_voice_info_matches_bf_lily_105_english_only(monkeypatch, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert "bf_lily" in out
-    assert "1.05" in out
+    assert "1.15" in out
     assert "Hinata" not in out
     assert "1.14" not in out
     assert "Supported Languages:    en\n" in out
 
 
 def test_tts_engine_defaults_to_bf_lily_and_105_speed(monkeypatch):
-    """Default TTSEngine in English-only runtime must use bf_lily and 1.05x."""
+    """Default TTSEngine in English-only runtime must use bf_lily and 1.15x."""
     from friday.audio.tts import TTSEngine
 
     monkeypatch.delenv("TTS_VOICE", raising=False)
@@ -77,7 +77,7 @@ def test_tts_engine_defaults_to_bf_lily_and_105_speed(monkeypatch):
     engine = TTSEngine()
     assert engine.voice == "bf_lily"
     assert engine.engine_type == "neural"
-    assert pytest.approx(engine.neural_engine.speed, rel=1e-3) == 1.05
+    assert pytest.approx(engine.neural_engine.speed, rel=1e-3) == 1.15
 
 
 def test_neural_tts_resolves_project_kokoro_weights(monkeypatch, tmp_path):

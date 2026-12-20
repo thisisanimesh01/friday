@@ -127,12 +127,12 @@ def test_kokoro_bf_lily_expressive_delivery_and_honest_capabilities():
 
     d_alert = engine.decide("Urgent security alert!", is_security=True)
     assert d_alert.delivery is not None
-    assert d_alert.delivery.base_speed == 1.05
-    assert 0.92 <= d_alert.delivery.effective_speed <= 1.12
+    assert d_alert.delivery.base_speed == 1.15
+    assert 0.96 <= d_alert.delivery.effective_speed <= 1.24
     assert d_alert.delivery.supports_acoustic_emotion is False
     assert d_alert.delivery.pause_style == "deliberate"
 
-    # Verify TTSEngine preserves bf_lily at 1.05x default speed
+    # Verify TTSEngine preserves bf_lily at 1.15x default speed
     mock_neural = MagicMock()
     mock_neural.is_available.return_value = True
     tts = TTSEngine(voice="bf_lily", engine_type="neural")
@@ -140,7 +140,7 @@ def test_kokoro_bf_lily_expressive_delivery_and_honest_capabilities():
     tts.synthesize_segment("System check complete.")
     mock_neural.synthesize.assert_called_once()
     assert mock_neural.synthesize.call_args.kwargs["stock_voice"] == "bf_lily"
-    assert mock_neural.synthesize.call_args.kwargs["speed"] == 1.05
+    assert mock_neural.synthesize.call_args.kwargs["speed"] == 1.15
 
 
 def test_non_manipulative_rewriting_and_authorization_invariance():
