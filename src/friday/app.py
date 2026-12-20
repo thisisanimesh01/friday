@@ -1771,12 +1771,19 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             elif speak_turn:
                 from friday.personality import get_personality_engine
 
-                _turn_delivery = get_personality_engine().decide(
-                    user_input, history=conversation_history,
-                ).delivery
+                _eng = get_personality_engine()
+                _last_dec = _eng.get_last_decision()
+                _turn_delivery = (
+                    _last_dec.delivery
+                    if _last_dec is not None
+                    else _eng.decide(user_input, history=conversation_history).delivery
+                )
                 coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
                 if _turn_delivery is not None:
                     coordinator._explicit_style = _turn_delivery.speech_expression.value
+                    coordinator._explicit_speed_ratio = round(
+                        _turn_delivery.effective_speed / (_turn_delivery.base_speed or 1.05), 4
+                    )
                 if duplex is not None and getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
                     lifecycle.transition(AudioState.SPEAKING)
                     chunks_iter = monitored_chunks(coordinator, stream_gen, synchronized=True)
