@@ -11,6 +11,7 @@ import requests
 
 from friday.core.provider_inventory import classify_env_value, select_llm_providers
 from friday.core.provider_selector import ProviderSelector
+from friday.privacy import cloud_processing_permitted
 from friday.runtime_mode import is_offline_mode
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -158,6 +159,26 @@ class MultiProviderLLMClient:
             order = [preferred_provider]
         else:
             order = self._selector.rank(req.prompt) or select_llm_providers()
+
+        # Fail-closed privacy gate (fix_issue_01 / F132): cloud processing is
+        # denied whenever privacy cannot be positively confirmed as ELIGIBLE.
+        # The original prompt, conversation history, retrieved memory and audio
+        # are never sent, and the request is not retried through another cloud
+        # provider on a denied or uncertain verdict.
+        if (
+            not is_offline_mode()
+            and not cloud_processing_permitted(req.prompt)
+        ):
+            order = [name for name in order if name == "ollama"]
+            if not any(self._adapters.get(name) is not None for name in order):
+                return LLMResponse(
+                    "none",
+                    req.model or "",
+                    "I'm unable to process this turn through cloud intelligence "
+                    "right now, so it will be handled locally.",
+                    ok=False,
+                    error="privacy_denied",
+                )
 
         last_err = "no_provider_available"
         for name in order:
