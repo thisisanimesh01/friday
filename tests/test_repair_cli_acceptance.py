@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -49,18 +50,26 @@ def test_interactive_native_confirmation_consumes_request_once(monkeypatch, caps
     sleep.assert_called_once_with(confirmed=True)
 
 
-def test_explicit_project_fact_survives_immediate_exit_and_forget(tmp_path):
+@pytest.fixture
+def restart_image(tmp_path):
+    with tempfile.TemporaryFile(dir=tmp_path) as image:
+        yield image.fileno()
+
+
+def test_explicit_project_fact_survives_immediate_exit_and_forget(tmp_path, restart_image):
     import shutil
 
     root = Path(__file__).resolve().parents[1]
     shutil.copy(root / "main.py", tmp_path / "main.py")
-    shutil.copytree(root / "src", tmp_path / "src", ignore=shutil.ignore_patterns("*.db", "__pycache__"))
+    shutil.copytree(root / "src", tmp_path / "src", ignore=shutil.ignore_patterns("*.db*", ".env*", "__pycache__"))
     home = tmp_path / "home"
     home.mkdir()
 
     def run(*turns):
         response = subprocess.run(
-            [sys.executable, str(tmp_path / "main.py"), "--mode", "offline"],
+            [sys.executable, str(Path(__file__).with_name("memory_restart_child.py")),
+             str(restart_image), str(tmp_path / "main.py"), "--mode", "offline"],
+            pass_fds=(restart_image,),
             input="\n".join((*turns, "exit", "")),
             text=True,
             capture_output=True,
@@ -170,18 +179,20 @@ def test_streaming_discards_role_markers_even_when_split_between_chunks():
     assert "".join(_clean_model_stream(chunks())) == "Hello there.\n"
 
 
-def test_multiple_explicit_facts_survive_independent_updates_and_forget(tmp_path):
+def test_multiple_explicit_facts_survive_independent_updates_and_forget(tmp_path, restart_image):
     import shutil
 
     root = Path(__file__).resolve().parents[1]
     shutil.copy(root / "main.py", tmp_path / "main.py")
-    shutil.copytree(root / "src", tmp_path / "src", ignore=shutil.ignore_patterns("*.db", "__pycache__"))
+    shutil.copytree(root / "src", tmp_path / "src", ignore=shutil.ignore_patterns("*.db*", ".env*", "__pycache__"))
     home = tmp_path / "home"
     home.mkdir()
 
     def run(*turns):
         result = subprocess.run(
-            [sys.executable, str(tmp_path / "main.py"), "--mode", "offline"],
+            [sys.executable, str(Path(__file__).with_name("memory_restart_child.py")),
+             str(restart_image), str(tmp_path / "main.py"), "--mode", "offline"],
+            pass_fds=(restart_image,),
             input="\n".join((*turns, "exit", "")), cwd=tmp_path,
             text=True, capture_output=True, timeout=10,
             env={**os.environ, "HOME": str(home), "OLLAMA_BASE_URL": "http://127.0.0.1:1"},

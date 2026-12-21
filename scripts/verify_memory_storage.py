@@ -319,6 +319,56 @@ class StorageTests(unittest.TestCase):
     def test_pty_real_expiration(self):
         self._terminal(expiry=True)
 
+    def test_anonymous_restart_transport(self):
+        src = self.root / "src"
+        src.mkdir()
+        (self.root / "friday").rename(src / "friday")
+        driver = self.root / "memory_restart_child.py"
+        shutil.copyfile(SOURCE.parents[1] / "tests" / driver.name, driver)
+        entry = self.root / "main.py"
+        entry.write_text(textwrap.dedent("""
+            import sys
+            from friday.memory import local as db
+            print(db.DB)
+            if sys.argv[1] == 'write':
+                db.save_local("first", "reply", [])
+            elif sys.argv[1] == 'delete':
+                assert db.get_all()[0][1] == 'first'
+                assert db.clear_all_memory() == 1
+            else:
+                assert db.get_all() == []
+            raise SystemExit(0)
+        """))
+        paths = set()
+        with tempfile.TemporaryFile(dir=self.root) as image:
+            fd = image.fileno()
+            for step in ("write", "delete", "verify"):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", str(driver), str(fd), str(entry), step],
+                    cwd=self.root, env={"FRIDAY_TEST_MODE": "1"}, pass_fds=(fd,),
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                paths.add(result.stdout.strip())
+                self.assertGreater(os.fstat(fd).st_size, 0)
+        self.assertEqual(len(paths), 3)
+        self.assertFalse((src / "friday/memory.db").exists())
+
+    def test_concurrent_transactions(self):
+        self.probe("""
+            from concurrent.futures import ThreadPoolExecutor
+            db.init_db()
+            def worker(i):
+                db.save_local(f'fact {i}', 'reply', [])
+                db.set_preference(str(i), 'synthetic')
+                assert db.get_all_preferences()[str(i)] == 'synthetic'
+                assert db.get_all()
+                assert db.delete_preference(str(i))
+            with ThreadPoolExecutor(max_workers=12) as pool:
+                list(pool.map(worker, range(36)))
+            assert len(db.get_all()) == 36 and not db.get_all_preferences()
+        """)
+
     def test_manager_import(self):
         for mode in ("test", "dry", "production"):
             with self.subTest(mode=mode):
