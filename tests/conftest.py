@@ -21,9 +21,18 @@ and requires separate, explicit, supervised user authorization.
 from __future__ import annotations
 
 import os
+import tempfile
+from pathlib import Path
 
-# Enable isolation before the friday package (or any adapter) is imported.
+# ── Verified disposable state root (fix_issue_01) ──────────────────────────
+# This MUST be set before any friday module that can initialize persistent
+# storage is imported, so import-time database initialization (memory_manager
+# and memory.local) never targets the owner's real memory.db. Child processes
+# inherit these variables through the environment.
+_ISO_STATE_ROOT = Path(tempfile.mkdtemp(prefix="friday-fix-issue-01-isolation-"))
+os.environ.setdefault("FRIDAY_TEST_STATE_ROOT", str(_ISO_STATE_ROOT))
 os.environ["FRIDAY_TEST_MODE"] = "1"
+os.environ["FRIDAY_DB"] = str(_ISO_STATE_ROOT / "memory.db")
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
 import pytest  # noqa: E402

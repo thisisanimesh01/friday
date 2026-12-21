@@ -1,7 +1,10 @@
 import os
 import sqlite3
+import tempfile
 import threading
 from contextlib import closing
+
+from friday.security.privacy_guard import references_protected_location
 
 db_lock = threading.Lock()      # ensure thread safety when accessing the database
 
@@ -18,11 +21,165 @@ SCHEMA_VERSION = 2
 # unavailable) rather than silently downgrading or corrupting a future database.
 _schema_unsupported = False
 
+_TRUTHY = {"1", "true", "yes", "on"}
+
+# Production database locations. ``local.py`` lives at
+# src/friday/memory/local.py, so two levels up is src/friday and three levels
+# up is the repository root. Both repository-root memory databases are treated
+# as production storage that tests must never target.
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(os.path.dirname(_PROJECT_ROOT))
+_PRODUCTION_DB = os.path.join(_PROJECT_ROOT, "memory.db")
+_REPO_MEMORY_DB = os.path.join(_REPO_ROOT, "memory.db")
+_PRODUCTION_DBS = (_PRODUCTION_DB, _REPO_MEMORY_DB)
+
+
+class StorageIsolationError(PermissionError):
+    """Raised when the memory database cannot be verified as isolated storage.
+
+    Fail-closed guard: tests and dry runs must run against verified disposable
+    (temp) storage and must never touch the owner's production memory database.
+    """
+
+
+def _is_test_mode() -> bool:
+    return os.getenv("FRIDAY_TEST_MODE", "").strip().lower() in _TRUTHY
+
+
+def _default_disposable_db() -> str:
+    root = os.getenv("FRIDAY_TEST_STATE_ROOT") or tempfile.gettempdir()
+    return os.path.join(root, "friday_disposable_memory.db")
+
+
+def _has_symlink_escape(path: str) -> bool:
+    """Return True if the database path itself is a symbolic link (a swap
+    escape), or if its fully resolved target is the production database or a
+    protected location. Ordinary temp-directory symlinks (e.g. /tmp -> /private/
+    tmp on macOS) are not escapes as long as the resolved target is safe."""
+    if os.path.islink(path):
+        return True
+    try:
+        real = os.path.realpath(path)
+    except OSError:
+        return True
+    if any(os.path.normcase(real) == os.path.normcase(db) for db in _PRODUCTION_DBS):
+        return True
+    return bool(references_protected_location(real))
+
+
+def _system_temp_roots() -> frozenset[str]:
+    roots = set()
+    try:
+        roots.add(os.path.realpath(tempfile.gettempdir()))
+    except OSError:
+        pass
+    for root in ("/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"):
+        try:
+            roots.add(os.path.realpath(root))
+        except OSError:
+            pass
+    return frozenset(roots)
+
+
+_SYSTEM_TEMP_ROOTS = _system_temp_roots()
+
+
+def _parent_is_safe(parent: str) -> bool:
+    """Return True if the parent directory is owned/writable disposable storage."""
+    try:
+        info = os.stat(parent)
+    except OSError:
+        return False
+    if not os.access(parent, os.W_OK):
+        return False
+    if info.st_uid == os.getuid():
+        return True
+    # World-writable sticky system temp directories are acceptable disposable
+    # storage even when root-owned.
+    real_parent = os.path.realpath(parent)
+    for root in _SYSTEM_TEMP_ROOTS:
+        if real_parent == root or real_parent.startswith(root + os.sep):
+            return True
+    return False
+
+
+def _verify_creatable(path: str) -> None:
+    """Best-effort non-destructive check that the database file can be created."""
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_WRONLY, 0o600)
+        os.close(fd)
+    except OSError as exc:
+        raise StorageIsolationError(
+            f"Test database is not creatable: {exc}"
+        ) from exc
+
+
+def validate_db_path(path: str) -> None:
+    """Raise :class:`StorageIsolationError` if ``path`` is not verified
+    disposable test storage.
+
+    In test mode the database must never be the production memory database,
+    never a symlink escape, never a protected or personal location, and must be
+    creatable in owned/writable disposable storage. Outside test mode this is a
+    no-op so production storage remains the intended default.
+    """
+    if not _is_test_mode():
+        return
+    real = os.path.abspath(os.path.expanduser(path))
+    if any(os.path.normcase(real) == os.path.normcase(db) for db in _PRODUCTION_DBS):
+        raise StorageIsolationError(
+            "Refusing production database path in test mode."
+        )
+    if _has_symlink_escape(path):
+        raise StorageIsolationError(
+            "Refusing symlink or protected database path in test mode."
+        )
+    parent = os.path.dirname(real) or "/"
+    check_dir = parent if os.path.isdir(parent) else os.path.dirname(parent)
+    if not _parent_is_safe(check_dir):
+        raise StorageIsolationError(
+            "Test database parent is not owned/writable disposable storage."
+        )
+    _verify_creatable(real)
+
+
+def resolve_db_path(raw: str | None) -> str:
+    """Resolve and validate the memory database path.
+
+    In test mode the database MUST live in verified disposable (temp) storage:
+    never the production memory database, never a symlink escape, never a
+    protected or personal location, and always creatable and owned/writable by
+    the current user. Fail closed (raise :class:`StorageIsolationError`) when
+    storage isolation cannot be verified.
+
+    Outside test mode the default remains the production memory database so the
+    stable installation is unaffected.
+    """
+    candidate = raw or os.getenv("FRIDAY_DB")
+    test_mode = _is_test_mode()
+    if not candidate:
+        candidate = _default_disposable_db() if test_mode else _PRODUCTION_DB
+    candidate = os.path.abspath(os.path.expanduser(candidate))
+    validate_db_path(candidate)
+    return candidate
+
+
+def require_disposable_storage() -> None:
+    """Fail closed unless the configured database is verified disposable storage.
+
+    Called by destructive memory operations so they can never run against the
+    production database outside of verified disposable (test) storage.
+    """
+    if not _is_test_mode():
+        return
+    validate_db_path(DB)
+
+
 # DB path anchored to project root (parent of memory/) — works regardless of CWD.
 # FRIDAY_DB overrides it for isolated runtime storage (H.5 manual testing); the
-# default is unchanged so the stable installation is unaffected.
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.getenv("FRIDAY_DB") or os.path.join(_PROJECT_ROOT, "memory.db")
+# default is unchanged so the stable installation is unaffected. In test mode the
+# resolved path is always verified disposable storage, never the real memory.db.
+DB = resolve_db_path(None)
 
 
 def _apply_schema_migrations(c, current_version: int) -> int:
@@ -258,7 +415,9 @@ def delete_memory_by_id(memory_id: int) -> bool:
 
     Structured memory records linked to this conversation are soft-deleted in the
     same transaction so a deleted memory cannot reappear through the record index.
+    Refuses to run outside verified disposable (test) storage.
     """
+    require_disposable_storage()
     conn = _connect()
     c = conn.cursor()
     c.execute("DELETE FROM conversations WHERE id = ?", (memory_id,))
@@ -279,7 +438,9 @@ def delete_memory_by_text(query: str) -> int:
     """Delete memories matching a specific substring in user or bot text.
 
     Matching structured records are soft-deleted in the same transaction.
+    Refuses to run outside verified disposable (test) storage.
     """
+    require_disposable_storage()
     conn = _connect()
     c = conn.cursor()
     pattern = f"%{query}%"
@@ -298,7 +459,11 @@ def delete_memory_by_text(query: str) -> int:
 
 
 def prune_memories_older_than(days: int) -> int:
-    """Delete conversation memories created older than N days."""
+    """Delete conversation memories created older than N days.
+
+    Refuses to run outside verified disposable (test) storage.
+    """
+    require_disposable_storage()
     if days <= 0:
         return 0
     conn = _connect()
@@ -323,7 +488,12 @@ def prune_memories_older_than(days: int) -> int:
 
 
 def clear_all_memory() -> int:
-    """Clear all records from local memory database and preferences table."""
+    """Clear all records from local memory database and preferences table.
+
+    Refuses to run outside verified disposable (test) storage so the owner's
+    production memory database can never be cleared by a test or dry run.
+    """
+    require_disposable_storage()
     conn = _connect()
     c = conn.cursor()
     c.execute("DELETE FROM conversations")
@@ -510,6 +680,7 @@ def soft_delete_records_by_content(query: str) -> int:
 
 def delete_all_memory_records() -> int:
     """Hard-delete every structured record (used by clear-all)."""
+    require_disposable_storage()
     if _schema_unsupported:
         return 0
     with db_lock, closing(_connect()) as conn:
