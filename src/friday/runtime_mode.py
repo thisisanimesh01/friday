@@ -21,6 +21,31 @@ _provider_sample: tuple[str, float, bool] | None = None
 _sample_generation = 0
 _monitor_thread: threading.Thread | None = None
 _monitor_stop: threading.Event | None = None
+_connectivity_listeners: list = []
+
+
+def register_connectivity_listener(callback) -> None:
+    """Register a callback invoked with ``(connected: bool)`` on connectivity transitions."""
+    with _connectivity_lock:
+        if callback not in _connectivity_listeners:
+            _connectivity_listeners.append(callback)
+
+
+def unregister_connectivity_listener(callback) -> None:
+    """Remove a previously registered connectivity transition callback."""
+    with _connectivity_lock:
+        if callback in _connectivity_listeners:
+            _connectivity_listeners.remove(callback)
+
+
+def _notify_connectivity_listeners(connected: bool) -> None:
+    with _connectivity_lock:
+        listeners = list(_connectivity_listeners)
+    for cb in listeners:
+        try:
+            cb(connected)
+        except Exception:
+            pass
 
 
 def validate_local_ollama_url(url: str) -> bool:
@@ -188,12 +213,17 @@ def _probe_connectivity(
             reachable = True
     except OSError:
         reachable = False
+    transitioned: bool = False
     with _connectivity_lock:
         if mode != get_mode() or generation != _sample_generation:
             return False
         if endpoint == _PROBE_ENDPOINT and (stop is None or not stop.is_set()):
+            prev_reachable = _sample[2] if _sample is not None and _sample[0] == mode else None
             if _sample is None or started >= _sample[1]:
                 _sample = (mode, started, reachable)
+                transitioned = prev_reachable is not None and prev_reachable != reachable
+    if transitioned:
+        _notify_connectivity_listeners(reachable)
     return reachable
 
 
@@ -208,7 +238,7 @@ def check_internet_available(ttl_seconds: float = _STATUS_TTL, timeout: float = 
     return _probe_connectivity(_PROBE_ENDPOINT, timeout)
 
 
-def start_connectivity_monitor(interval_seconds: float = 5.0) -> None:
+def start_connectivity_monitor(interval_seconds: float = 2.0) -> None:
     """Start at most one background connectivity monitor for this session."""
     global _monitor_thread, _monitor_stop
     if interval_seconds <= 0:

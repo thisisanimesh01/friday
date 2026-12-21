@@ -25,6 +25,26 @@ def answer_calendar_question(text: str, *, clock=None) -> str | None:
         if year >= 1:
             return f"{year} is {'a' if calendar.isleap(year) else 'not a'} leap year."
     now = (clock() if clock else datetime.now().astimezone())
+    if re.fullmatch(
+        r"(?:(?:what(?: is|'s)|tell me|give me|check) (?:the )?)?(?:current )?(?:date and time|time and date)",
+        query,
+    ):
+        return now.strftime("Today is %A, %d %B %Y, and the current time is %I:%M %p.")
+    if re.fullmatch(
+        r"(?:(?:what(?: is|'s)|tell me|give me|check) (?:the )?)?(?:current )?time(?: is it| right now| now)?",
+        query,
+    ) or query in {"what time is it", "what time is it right now", "time"}:
+        return now.strftime("Current time is %I:%M %p.")
+    if re.fullmatch(
+        r"(?:(?:what(?: is|'s)|tell me|give me|check) (?:the )?)?(?:today(?:'s)? |current )?date(?: today| is it)?",
+        query,
+    ) or query in {"what is today", "what's today"}:
+        return now.strftime("Today's date is %d %B %Y.")
+    if re.fullmatch(
+        r"(?:(?:what(?: is|'s)|tell me) (?:the )?)?(?:day(?: of the week)?(?: is it| today)?|today(?:'s)? day)",
+        query,
+    ) or query in {"what day is it", "what day is today"}:
+        return now.strftime("Today is %A.")
     if re.fullmatch(r"(?:what is (?:the )?current month|what month is it|current month)", query):
         return now.strftime("The current month is %B.")
     if re.fullmatch(r"(?:what is (?:the )?current year|what year is it|current year)", query):

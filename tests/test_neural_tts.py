@@ -104,11 +104,11 @@ def test_voice_manager_neural_speech_execution():
 
 
 def test_neural_engine_speed_configuration(monkeypatch):
-    # Default speed should be 1.05x (approved bf_lily base speed)
+    # Default speed should be 1.15x (approved bf_lily base speed)
     monkeypatch.delenv("TTS_SPEED", raising=False)
     monkeypatch.delenv("TTS_VOICE", raising=False)
     engine_default = NeuralTTSEngine()
-    assert abs(engine_default.speed - 1.05) < 0.01
+    assert abs(engine_default.speed - 1.15) < 0.01
 
     # Legacy Hinata voice retains 1.14x when explicitly selected
     monkeypatch.setenv("TTS_VOICE", "hinata")

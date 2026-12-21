@@ -503,25 +503,37 @@ def get_active_application() -> dict[str, Any]:
 # ── Window Management Handlers ────────────────────────────────────────────────
 
 def minimize_window(app_name: str | None = None) -> dict[str, Any]:
-    """Minimize the front window of target app or active app."""
-    if app_name:
-        resolved = resolve_app_name(app_name) or app_name
-        script = f'''
-        tell application "System Events"
-            tell process "{resolved}"
-                set miniaturized of front window to true
-            end tell
+    """Minimize the front window of target app or active app using Accessibility attributes with button/property fallbacks."""
+    if os.getenv("FRIDAY_TEST_MODE") != "1":
+        acc = check_accessibility_permission()
+        if acc.get("status") == "denied":
+            return {"error": "Accessibility permission is required to minimize windows. Enable it in System Settings."}
+
+    target_selector = (
+        f'set targetProc to process "{_escape_applescript_string(resolve_app_name(app_name) or app_name)}"'
+        if app_name
+        else "set targetProc to first application process whose frontmost is true"
+    )
+    script = f'''
+    tell application "System Events"
+        {target_selector}
+        tell targetProc
+            if (count of windows) = 0 then
+                error "No open window found."
+            end if
+            set targetWin to front window
+            try
+                set value of attribute "AXMinimized" of targetWin to true
+            on error
+                try
+                    click (first button of targetWin whose subrole is "AXMinimizeButton")
+                on error
+                    set miniaturized of targetWin to true
+                end try
+            end try
         end tell
-        '''
-    else:
-        script = '''
-        tell application "System Events"
-            set frontApp to first application process whose frontmost is true
-            tell frontApp
-                set miniaturized of front window to true
-            end tell
-        end tell
-        '''
+    end tell
+    '''
     try:
         subprocess.check_call(["osascript", "-e", script], timeout=3.0)
         return {"status": "minimized", "target": app_name or "frontmost"}
@@ -530,26 +542,44 @@ def minimize_window(app_name: str | None = None) -> dict[str, Any]:
 
 
 def restore_window(app_name: str | None = None) -> dict[str, Any]:
-    """Unminimize/restore the front window of target app or active app."""
-    if app_name:
-        resolved = resolve_app_name(app_name) or app_name
-        script = f'''
-        tell application "{resolved}" to activate
-        tell application "System Events"
-            tell process "{resolved}"
-                set miniaturized of front window to false
-            end tell
+    """Unminimize/restore a minimized window of target app or active app."""
+    if os.getenv("FRIDAY_TEST_MODE") != "1":
+        acc = check_accessibility_permission()
+        if acc.get("status") == "denied":
+            return {"error": "Accessibility permission is required to restore windows. Enable it in System Settings."}
+
+    resolved = (resolve_app_name(app_name) or app_name) if app_name else None
+    activate_line = f'tell application "{_escape_applescript_string(resolved)}" to activate' if resolved else ""
+    target_selector = (
+        f'set targetProc to process "{_escape_applescript_string(resolved)}"'
+        if resolved
+        else "set targetProc to first application process whose frontmost is true"
+    )
+    script = f'''
+    {activate_line}
+    tell application "System Events"
+        {target_selector}
+        tell targetProc
+            if (count of windows) = 0 then
+                error "No window found to restore."
+            end if
+            set targetWin to window 1
+            repeat with w in windows
+                try
+                    if (value of attribute "AXMinimized" of w) is true then
+                        set targetWin to w
+                        exit repeat
+                    end if
+                end try
+            end repeat
+            try
+                set value of attribute "AXMinimized" of targetWin to false
+            on error
+                set miniaturized of targetWin to false
+            end try
         end tell
-        '''
-    else:
-        script = '''
-        tell application "System Events"
-            set frontApp to first application process whose frontmost is true
-            tell frontApp
-                set miniaturized of front window to false
-            end tell
-        end tell
-        '''
+    end tell
+    '''
     try:
         subprocess.check_call(["osascript", "-e", script], timeout=3.0)
         return {"status": "restored", "target": app_name or "frontmost"}
@@ -679,24 +709,36 @@ def position_window(position: str, app_name: str | None = None, display_index: i
                 set frontWin to front window
                 if "{pos_clean}" = "left" or "{pos_clean}" = "left_half" then
                     set position of frontWin to {{screenX, screenY}}
-                    set size of frontWin to {{(screenW / 2), screenH}}
+                    try
+                        set size of frontWin to {{(screenW / 2), screenH}}
+                    end try
                 else if "{pos_clean}" = "right" or "{pos_clean}" = "right_half" then
                     set position of frontWin to {{screenX + (screenW / 2), screenY}}
-                    set size of frontWin to {{(screenW / 2), screenH}}
+                    try
+                        set size of frontWin to {{(screenW / 2), screenH}}
+                    end try
                 else if "{pos_clean}" = "top" or "{pos_clean}" = "top_half" then
                     set position of frontWin to {{screenX, screenY}}
-                    set size of frontWin to {{screenW, (screenH / 2)}}
+                    try
+                        set size of frontWin to {{screenW, (screenH / 2)}}
+                    end try
                 else if "{pos_clean}" = "bottom" or "{pos_clean}" = "bottom_half" then
                     set position of frontWin to {{screenX, screenY + (screenH / 2)}}
-                    set size of frontWin to {{screenW, (screenH / 2)}}
+                    try
+                        set size of frontWin to {{screenW, (screenH / 2)}}
+                    end try
                 else if "{pos_clean}" = "maximize" or "{pos_clean}" = "max" then
                     set position of frontWin to {{screenX, screenY}}
-                    set size of frontWin to {{screenW, screenH}}
+                    try
+                        set size of frontWin to {{screenW, screenH}}
+                    end try
                 else if "{pos_clean}" = "center" then
                     set winW to (screenW * 0.7)
                     set winH to (screenH * 0.7)
                     set position of frontWin to {{screenX + ((screenW - winW) / 2), screenY + ((screenH - winH) / 2)}}
-                    set size of frontWin to {{winW, winH}}
+                    try
+                        set size of frontWin to {{winW, winH}}
+                    end try
                 end if
             else
                 error "No open window found."

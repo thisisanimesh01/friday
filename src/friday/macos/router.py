@@ -164,7 +164,7 @@ ROUTING_PATTERNS = [
     ),
     # Minimize window (e.g., "minimize window", "window minimize karo", "minimize calculator")
     (
-        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+))?|(?:minimize\s+karo)\b)(?:[?!.]*)$"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?)?|(?:minimize\s+karo)\b)(?:[?!.]*)$"),
         "minimize_window",
         lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
     ),
@@ -186,7 +186,7 @@ ROUTING_PATTERNS = [
     ),
     # Restore window (e.g., "restore window", "unminimize", "window wapas lao")
     (
-        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:restore\s+window|restore|unminimize)\b(?:\s+([a-zA-Z0-9_\s]+))?|(?:restore\s+karo)\b)(?:[?!.]*)$"),
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:restore\s+window|restore|unminimize)\b(?:\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?)?|(?:restore\s+karo)\b)(?:[?!.]*)$"),
         "restore_window",
         lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
     ),
@@ -208,7 +208,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {"position": "maximize"},
     ),
     (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+on\s+display\s+(\d+))?$"),
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+of\s+(?:the\s+)?screen)?(?:\s+on\s+display\s+(\d+))?[?!.]*$"),
         "position_window",
         lambda m, text: {
             "position": "center" if m.group(2).lower() == "center" else f"{m.group(2).lower()}_half",
@@ -218,7 +218,7 @@ ROUTING_PATTERNS = [
     ),
     # Move active window ("Move the active window to the left", "Move window to right", etc.)
     (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?move\s+(?:the\s+)?(?:active\s+|current\s+)?window\s+to\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?[?!.]*$"),
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?move\s+(?:the\s+)?(?:active\s+|current\s+)?window\s+to\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+of\s+(?:the\s+)?screen)?[?!.]*$"),
         "position_window",
         lambda m, text: {"position": "center" if m.group(1).lower() == "center" else f"{m.group(1).lower()}_half"},
     ),

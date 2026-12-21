@@ -1061,8 +1061,10 @@ def _provider_chunks(provider, messages):
                 "generationConfig": {"response_mime_type": "text/plain"}
             }
 
+            _connect_to = float(os.getenv("GEMINI_CONNECT_TIMEOUT", "1.2"))
+            _read_to = float(os.getenv("GEMINI_READ_TIMEOUT", "2.0"))
             res = requests.post(url, headers={"x-goog-api-key": GEMINI_API_KEY},
-                                json=data, timeout=(2.5, 4.0), stream=True, allow_redirects=False)
+                                json=data, timeout=(_connect_to, _read_to), stream=True, allow_redirects=False)
             for event in _stream_events(res):
                 for candidate in event.get("candidates", [])[:1]:
                     for part in candidate.get("content", {}).get("parts", []):

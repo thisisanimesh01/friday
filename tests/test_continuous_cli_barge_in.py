@@ -20,7 +20,7 @@ from friday.audio.engines import neural
 ENTRY_POINT = Path(__file__).resolve().parents[1] / "main.py"
 COMMAND = [
     "--mode", "online", "--continuous", "--speak", "--stream-speech",
-    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.05", "--no-owner-voice", "--diagnostics",
+    "--language", "en", "--voice", "bf_lily", "--voice-speed", "1.15", "--no-owner-voice", "--diagnostics",
 ]
 
 
@@ -203,7 +203,7 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     for key, value in {
         "FRIDAY_MODE": "offline", "FRIDAY_MEMORY_ENABLED": "false", "FRIDAY_PRIVATE_SESSION": "0",
         "STT_PROVIDER": "", "TTS_PROVIDER": "", "TTS_ENGINE": "neural", "TTS_VOICE": "",
-        "TTS_SPEED": "1.05", "TTS_ENABLED": "false", "TTS_STREAM_ENABLED": "false",
+        "TTS_SPEED": "1.15", "TTS_ENABLED": "false", "TTS_STREAM_ENABLED": "false",
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(diagnostics, "_collector", diagnostics.DiagnosticsCollector())
@@ -322,7 +322,7 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     assert all(signal.wait(1) for signal in closed)
     assert len(audio.inputs) == 1 and not audio.inputs[0].active
     assert not any(t.name == "FridayDuplexMic" for t in threading.enumerate())
-    assert all(voice == "bf_lily" and speed == 1.05 and lang == "en-gb" for _, voice, speed, lang in voice_calls)
+    assert all(voice == "bf_lily" and speed == 1.15 and lang == "en-gb" for _, voice, speed, lang in voice_calls)
     assert not any("obsolete" in text for text, *_ in voice_calls)
     if lose_network:
         assert len(audio.started) == 2

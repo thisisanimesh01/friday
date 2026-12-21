@@ -39,5 +39,5 @@ def test_native_streaming_pipeline_uses_bf_lily_at_105_speed(monkeypatch) -> Non
     assert first_ms < 50.0
     c0 = pipeline.queue.pop()
     c1 = pipeline.queue.pop()
-    assert c0 is not None and c0.voice_id == "bf_lily" and c0.speed == 1.05
-    assert c1 is not None and c1.audio == b"bf_lily:1.05:Systems online."
+    assert c0 is not None and c0.voice_id == "bf_lily" and c0.speed == 1.15
+    assert c1 is not None and c1.audio == b"bf_lily:1.15:Systems online."

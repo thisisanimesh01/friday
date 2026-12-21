@@ -189,9 +189,9 @@ def test_provider_consistency_and_kokoro_delivery_bounds(isolated_pref_db):
     eng.set_preference("technical_depth", "deep", scope="session")
 
     dec = eng.decide("Explain async generators in Python.")
-    assert dec.delivery.base_speed == 1.05
-    assert 0.92 <= dec.delivery.effective_speed <= 1.12
-    assert dec.delivery.effective_speed < 1.05
+    assert dec.delivery.base_speed == 1.15
+    assert 0.96 <= dec.delivery.effective_speed <= 1.24
+    assert dec.delivery.effective_speed < 1.15
     assert "technical_depth=deep" in dec.prompt_guidance
 
     from unittest.mock import MagicMock

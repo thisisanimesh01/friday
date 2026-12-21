@@ -80,11 +80,13 @@ def classify_task(prompt: str) -> IntelligenceLevel:
 
 
 class ProviderHealthTracker:
-    """Bounded cooldown and latency tracker for LLM providers."""
+    """Bounded cooldown and latency tracker with exponential backoff for LLM providers."""
 
-    def __init__(self, cooldown_seconds: float = 30.0) -> None:
+    def __init__(self, cooldown_seconds: float = 30.0, max_cooldown_seconds: float = 300.0) -> None:
         self._cooldown_seconds = cooldown_seconds
+        self._max_cooldown_seconds = max_cooldown_seconds
         self._cooldown_until: dict[str, float] = {}
+        self._failure_counts: dict[str, int] = {}
         self._latency_ms: dict[str, float] = {}
 
     def is_available(self, provider: str, now: float | None = None) -> bool:
@@ -93,10 +95,14 @@ class ProviderHealthTracker:
 
     def record_failure(self, provider: str, now: float | None = None) -> None:
         ts = time.monotonic() if now is None else now
-        self._cooldown_until[provider] = ts + self._cooldown_seconds
+        count = self._failure_counts.get(provider, 0) + 1
+        self._failure_counts[provider] = count
+        backoff = min(self._max_cooldown_seconds, self._cooldown_seconds * (2 ** (count - 1)))
+        self._cooldown_until[provider] = ts + backoff
 
     def record_success(self, provider: str, latency_ms: float) -> None:
         self._cooldown_until.pop(provider, None)
+        self._failure_counts.pop(provider, None)
         self._latency_ms[provider] = latency_ms
 
     def latency(self, provider: str, default_ms: float) -> float:

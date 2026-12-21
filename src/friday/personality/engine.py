@@ -340,7 +340,7 @@ class PersonalityEngine:
         speed_pref: str = "default",
     ) -> ExpressiveDelivery:
         """Map simulated state and speed preference to genuinely supported Kokoro bf_lily delivery controls."""
-        base_speed = 1.05
+        base_speed = 1.15
         rate_mult = 1.0
         volume = 1.0
         try:
@@ -354,7 +354,7 @@ class PersonalityEngine:
             pass
         pref_delta = SPEECH_SPEED_DELTAS.get(speed_pref, 0.0)
         scaled = base_speed * (1.0 + (rate_mult - 1.0) * state_snap.intensity) + pref_delta
-        effective_speed = round(max(0.92, min(1.12, scaled)), 2)
+        effective_speed = round(max(0.96, min(1.24, scaled)), 2)
         return ExpressiveDelivery(
             speech_expression=speech_expr,
             base_speed=base_speed,
@@ -891,6 +891,8 @@ class PersonalityEngine:
         else:
             parts.append("Omit personal forms of address on this turn.")
 
+        if length == "concise":
+            parts.append("Keep the reply concise (1 to 2 short sentences; no preamble or filler).")
         if suppress_greeting:
             parts.append("Skip greetings; continue directly.")
         if suppress_self_intro:
@@ -994,6 +996,13 @@ class PersonalityEngine:
                 if _CANDIDATE_PREFIX_RE.match(buffer) or is_short_partial:
                     if len(buffer) < 120 and not boundary_re.search(buffer):
                         continue
+            if not buffer.strip():
+                # Preserve whitespace-only chunks (e.g. " " between "Alan" and "Turing"
+                # or "the" and "1950s") instead of letting finalize_response strip them.
+                if emitted_any or not _CANDIDATE_PREFIX_RE.match(buffer):
+                    yield buffer
+                    buffer = ""
+                continue
             leading_ws = buffer[:len(buffer) - len(buffer.lstrip())]
             trailing_ws = buffer[len(buffer.rstrip()):]
             polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
@@ -1008,15 +1017,20 @@ class PersonalityEngine:
                 yield polished
             buffer = ""
         if buffer:
-            leading_ws = buffer[:len(buffer) - len(buffer.lstrip())]
-            trailing_ws = buffer[len(buffer.rstrip()):]
-            polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
-            if polished:
-                if leading_ws and not polished[0].isspace():
-                    polished = leading_ws + polished
-                if trailing_ws and not polished[-1].isspace():
-                    polished = polished + trailing_ws
-                yield polished
+            if not buffer.strip():
+                yield buffer
+            else:
+                leading_ws = buffer[:len(buffer) - len(buffer.lstrip())]
+                trailing_ws = buffer[len(buffer.rstrip()):]
+                polished = self.finalize_response(buffer, suppress_honorific=suppress_honorific)
+                if suppress_honorific:
+                    polished = suppress_honorifics(polished)
+                if polished:
+                    if leading_ws and not polished[0].isspace():
+                        polished = leading_ws + polished
+                    if trailing_ws and not polished[-1].isspace():
+                        polished = polished + trailing_ws
+                    yield polished
 
     def format_offline_fallback(
         self,

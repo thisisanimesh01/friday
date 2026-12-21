@@ -141,7 +141,7 @@ def test_english_only_kokoro_bf_lily_105_and_streaming_speed_boundary(isolated_e
     real_tts.neural_engine = mock_neural
     real_tts.synthesize_segment("English readiness check.")
     assert mock_neural.synthesize.call_args.kwargs["stock_voice"] == "bf_lily"
-    assert mock_neural.synthesize.call_args.kwargs["speed"] == 1.05
+    assert mock_neural.synthesize.call_args.kwargs["speed"] == 1.15
 
     mock_tts = MagicMock(spec=TTSEngine)
     mock_tts.voice = "bf_lily"
@@ -151,8 +151,8 @@ def test_english_only_kokoro_bf_lily_105_and_streaming_speed_boundary(isolated_e
     isolated_env.set_preference("speech_delivery_speed", "slower", scope="session")
     dec = isolated_env.decide("Explain async mutexes.")
     assert dec.language == "en"
-    assert dec.delivery.base_speed == 1.05
-    assert 0.92 <= dec.delivery.effective_speed < 1.05
+    assert dec.delivery.base_speed == 1.15
+    assert 0.96 <= dec.delivery.effective_speed < 1.15
 
     # get_last_decision() reuses decision without re-incrementing state turn_count
     assert isolated_env.get_last_decision() is dec
@@ -176,7 +176,7 @@ def test_english_only_kokoro_bf_lily_105_and_streaming_speed_boundary(isolated_e
 
     non_none_rates = [r for r in captured_rates if r is not None]
     assert non_none_rates
-    assert all(r < int(coord.profile.speech_rate * 1.05) for r in non_none_rates)
+    assert all(r < int(coord.profile.speech_rate * 1.15) for r in non_none_rates)
 
 
 def test_m1_8gb_performance_and_memory_stability_benchmark(isolated_env):

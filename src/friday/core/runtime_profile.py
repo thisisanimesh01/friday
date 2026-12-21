@@ -17,7 +17,7 @@ class VoiceProfile:
     engine: str = "kokoro"
     voice_id: str = "bf_lily"
     accent: str = "en-GB"
-    speed: float = 1.05
+    speed: float = 1.15
     fallback_provider: str = "kokoro"
     auto_multilingual_switching: bool = False
 
@@ -44,9 +44,9 @@ def get_voice_profile() -> VoiceProfile:
     """Return the active voice profile for FRIDAY v1.0."""
     voice_id = os.environ.get("FRIDAY_TTS_VOICE", "bf_lily").strip() or "bf_lily"
     try:
-        speed = float(os.environ.get("FRIDAY_TTS_SPEED", "1.05"))
+        speed = float(os.environ.get("FRIDAY_TTS_SPEED", "1.15"))
     except ValueError:
-        speed = 1.05
+        speed = 1.15
     return VoiceProfile(
         language=DEFAULT_RUNTIME_LANGUAGE,
         gender="female",

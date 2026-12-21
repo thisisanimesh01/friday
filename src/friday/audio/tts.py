@@ -62,25 +62,32 @@ def get_shared_sarvam_engine() -> SarvamTTSEngine:
 
 
 def prepare_speech_text(text: str) -> str:
-    """Clean markdown, code blocks, URLs, and excess whitespace for natural speech synthesis."""
+    """Clean markdown, code blocks, URLs, emojis, and excess whitespace for natural speech synthesis."""
     if not text:
         return ""
 
     # 1. Remove markdown code blocks ``` ... ```
     cleaned = re.sub(r"```[\s\S]*?```", " [code block omitted] ", text)
 
-    # 2. Remove inline code `...`
+    # 2. Convert markdown links [label](url) -> label
+    cleaned = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", cleaned)
+
+    # 3. Remove inline code `...`
     cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
 
-    # 3. Replace URLs with readable placeholder
+    # 4. Replace remaining bare URLs with readable placeholder
     cleaned = re.sub(r"https?://\S+", "link", cleaned)
 
-    # 4. Remove markdown headers, bold, italics, bullets
+    # 5. Remove markdown headers, blockquotes, bold, italics, bullets
     cleaned = re.sub(r"^#{1,6}\s+", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\s*>\s?", "", cleaned, flags=re.MULTILINE)
     cleaned = re.sub(r"[*_~]{1,3}", "", cleaned)
     cleaned = re.sub(r"^\s*[-*+]\s+", "", cleaned, flags=re.MULTILINE)
 
-    # 5. Collapse excessive whitespace
+    # 6. Strip emoji / pictograph symbols so TTS never spells or stumbles on them
+    cleaned = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", " ", cleaned)
+
+    # 7. Collapse excessive whitespace
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
@@ -132,6 +139,12 @@ class TTSEngine:
         self._say_bin = shutil.which("say")
         self._active_proc: Optional[subprocess.Popen[bytes]] = None
         self._lock = threading.Lock()
+
+    def warm_up(self) -> bool:
+        """Pre-warm local neural TTS model if active."""
+        if self.engine_type == "neural" and self.neural_engine is not None:
+            return self.neural_engine.warm_up(stock_voice=self.voice.lower() == "bf_lily")
+        return False
 
     def is_available(self) -> bool:
         """Return True if speech synthesis backend is available."""
@@ -222,7 +235,7 @@ class TTSEngine:
             )
         speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
         if (voice or self.voice).lower() == "bf_lily":
-            speed = round(rate / 175.0, 2) if rate else float(os.getenv("TTS_SPEED") or "1.05")
+            speed = round(rate / 175.0, 2) if rate else float(os.getenv("TTS_SPEED") or "1.15")
             return self.neural_engine.synthesize(clean_text, speed=speed, lang="en-gb", stock_voice="bf_lily")
         return self.neural_engine.synthesize(clean_text, speed=speed)
 

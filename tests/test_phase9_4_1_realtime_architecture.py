@@ -13,7 +13,7 @@ def test_production_lily_profile_and_voice_router_consistency(monkeypatch) -> No
     monkeypatch.delenv("FRIDAY_TTS_SPEED", raising=False)
     profile = get_voice_profile()
     assert profile.voice_id == "bf_lily"
-    assert profile.speed == 1.05
+    assert profile.speed == 1.15
     assert profile.engine == "kokoro"
 
     router = VoiceRouter()
