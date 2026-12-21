@@ -22,24 +22,14 @@ from __future__ import annotations
 
 import os
 import tempfile
-from pathlib import Path
 
-# ── Verified disposable state root (fix_issue_01 Stage 01-A) ─────────────────
-# This MUST be set before any friday module that can initialize persistent
-# storage is imported, so import-time database initialization (memory_manager
-# and memory.local) never targets the owner's real memory.db. Child processes
-# inherit these variables through the environment.
-_ISO_STATE_ROOT = Path(tempfile.mkdtemp(prefix="friday-fix-issue-01-isolation-"))
-os.environ.setdefault("FRIDAY_TEST_STATE_ROOT", str(_ISO_STATE_ROOT))
 os.environ["FRIDAY_TEST_MODE"] = "1"
-os.environ["FRIDAY_DB"] = str(_ISO_STATE_ROOT / "memory.db")
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
-# Establish the verified disposable root before any friday memory module is
-# imported, so DB = resolve_db_path(None) targets disposable storage.
-from friday.memory.local import _establish_verified_disposable_root  # noqa: E402
+from friday import _storage  # noqa: E402
 
-_establish_verified_disposable_root()
+_storage.check_mode()
+tempfile.tempdir = str(_storage.ROOT)
 
 import pytest  # noqa: E402
 
@@ -59,6 +49,7 @@ install()
 
 def pytest_configure(config):
     """Ensure the guard is active once pytest has fully configured."""
+    config.option.basetemp = str(_storage.ROOT / "pytest")
     install()
 
 

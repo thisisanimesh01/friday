@@ -33,7 +33,6 @@ from friday.memory.local import (
     delete_preference,
     get_all,
     get_all_preferences,
-    init_db,
     prune_memories_older_than,
     save_local,
     set_preference,
@@ -54,7 +53,7 @@ memory_store = []
 
 def reload_memory_store():
     """Reload in-memory cache directly from SQLite."""
-    global memory_store
+    global memory_store, _loaded
     memory_store = []
     rows = get_all() if is_memory_enabled() else []
     for row in rows:
@@ -65,6 +64,7 @@ def reload_memory_store():
             memory_store.append((row_id, text, emb))
         except Exception:
             continue
+    _loaded = True
     logger.info(f"Reloaded {len(memory_store)} memory entries from DB.")
 
 
@@ -132,9 +132,7 @@ def set_private_session(private: bool):
     logger.info(f"Private session mode set to: {_private_session}")
 
 
-if is_memory_enabled():
-    init_db()
-    reload_memory_store()
+_loaded = False
 
 
 def load_personality() -> dict:
@@ -210,6 +208,8 @@ def store_memory(
             logger.debug(f"Intelligent filter skipped storing turn: reason='{reason}' ")
             return None
 
+    if not _loaded:
+        reload_memory_store()
     embedding = embed(user_clean)
     try:
         emb_arr = np.array(embedding)
@@ -594,6 +594,8 @@ def search_memory(query: str, min_score: float = 0.25) -> list:
     """Return top-5 most semantically similar stored user messages."""
     if not is_memory_enabled():
         return []
+    if not _loaded:
+        reload_memory_store()
     query_embedding = embed(query)
     try:
         query_embedding = np.array(query_embedding)

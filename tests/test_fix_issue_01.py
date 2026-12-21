@@ -89,10 +89,18 @@ def test_disposable_state_root_active_before_memory_import():
 
 
 def test_import_does_not_touch_production_memory_db(monkeypatch, tmp_path):
-    """Capture the production DB mtime before and after importing the memory
+    """Check SQLite opens and synthetic sentinel mtime before and after importing the memory
     layer; it must remain byte-identical (never opened, migrated, or cleared)."""
-    prod = Path(_PRODUCTION_DBS[0])
-    before = prod.stat() if prod.exists() else None
+    prod = tmp_path / "synthetic-production.db"
+    prod.write_bytes(b"synthetic production sentinel")
+    before = prod.stat()
+    original = local.sqlite3.connect
+
+    def checked_connect(path, *args, **kwargs):
+        assert str(path).startswith(Path(os.environ["FRIDAY_TEST_STATE_ROOT"]).as_uri() + "/")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(local.sqlite3, "connect", checked_connect)
     # Force a fresh disposable DB for this import.
     db = tmp_path / "import_isolation.db"
     monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
@@ -103,9 +111,8 @@ def test_import_does_not_touch_production_memory_db(monkeypatch, tmp_path):
     importlib.reload(L)
     assert os.path.normcase(L.DB) == os.path.normcase(str(db))
     assert os.path.normcase(L.DB) not in (os.path.normcase(p) for p in _PRODUCTION_DBS)
-    after = prod.stat() if prod.exists() else None
-    if before is not None:
-        assert after == before, "production memory database was modified by import"
+    after = prod.stat()
+    assert after == before, "production memory database was modified by import"
 
 
 # ── 2. Unsafe inherited database paths ─────────────────────────────────────
@@ -151,21 +158,29 @@ def test_synthetic_sentinel_unrelated_storage_unchanged(monkeypatch, tmp_path):
     sentinel file kept outside it, nor the production database."""
     sentinel = tmp_path / "sentinel.txt"
     sentinel.write_text("sentinel-untouched")
-    prod = Path(_PRODUCTION_DBS[0])
-    before = prod.stat() if prod.exists() else None
+    prod = tmp_path / "synthetic-production.db"
+    prod.write_bytes(b"synthetic production sentinel")
+    before = prod.stat()
+    original = local.sqlite3.connect
+
+    def checked_connect(path, *args, **kwargs):
+        assert str(path).startswith(Path(os.environ["FRIDAY_TEST_STATE_ROOT"]).as_uri() + "/")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(local.sqlite3, "connect", checked_connect)
     before_sentinel = sentinel.read_text()
 
     db = tmp_path / "isolated.db"
     monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
     monkeypatch.setenv("FRIDAY_DB", str(db))
+    monkeypatch.setattr(local, "DB", str(db))
     local.validate_db_path(str(db))
     local.init_db()
     memory_manager.store_memory("synthetic turn one", "synthetic reply one")
     clear_all_memory()
 
     assert sentinel.read_text() == before_sentinel, "sentinel file was modified"
-    if before is not None:
-        assert prod.stat() == before, "production database was modified"
+    assert prod.stat() == before, "production database was modified"
 
 
 # ── 4. Subprocess isolation ───────────────────────────────────────────────
@@ -182,7 +197,11 @@ def test_subprocess_inherits_isolated_db_config(tmp_path):
         "from friday.memory.local import _PRODUCTION_DBS as P, DB as D\n"
         "db = os.path.normcase(D)\n"
         "prod = [os.path.normcase(p) for p in P]\n"
-        "assert db == %r, db\n"
+        "assert db != %r, db\n"
+        "assert os.path.dirname(db) == os.environ['FRIDAY_TEST_STATE_ROOT']\n"
+        "from friday.memory.local import init_db, clear_all_memory\n"
+        "init_db()\n"
+        "clear_all_memory()\n"
         "assert db not in prod, db\n"
         "print('ISOLATED_OK', db)" % os.path.normcase(str(db))
     )
@@ -196,10 +215,11 @@ def test_subprocess_inherits_isolated_db_config(tmp_path):
     result = subprocess.run(
         [sys.executable, str(script)],
         capture_output=True, text=True, env=env,
-        cwd="/Users/animeshyadav/Desktop/project/friday",
+        cwd=Path(__file__).resolve().parents[1],
     )
     assert result.returncode == 0, result.stderr
     assert "ISOLATED_OK" in result.stdout
+    assert not db.exists()
 
 
 # ── 5. Memory clear refusal outside disposable storage ─────────────────────
@@ -226,6 +246,7 @@ def test_memory_clear_works_on_disposable_storage(monkeypatch, tmp_path):
     db = tmp_path / "clear_ok.db"
     monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
     monkeypatch.setenv("FRIDAY_DB", str(db))
+    monkeypatch.setattr(local, "DB", str(db))
     local.validate_db_path(str(db))
     local.init_db()
     memory_manager.store_memory("keep me", "reply")
@@ -688,14 +709,20 @@ def test_database_isolation_across_entry_points(monkeypatch, tmp_path):
     importlib.reload(local)
     assert os.path.normcase(local.DB) not in (os.path.normcase(p) for p in prod_dbs)
 
-    # Production DB is never opened: mtime unchanged after memory operations.
-    for p in prod_dbs:
-        if os.path.exists(p):
-            mtime = os.stat(p).st_mtime
-            local.init_db()
-            from friday.memory.memory_manager import store_memory as _sm
-            _sm("synthetic entry-point test", "synthetic reply")
-            assert os.stat(p).st_mtime == mtime, f"production DB {p} was modified"
+    active = Path(local.DB)
+    assert active.parent == tmp_path
+    original = local.sqlite3.connect
+
+    def checked_connect(path, *args, **kwargs):
+        assert str(path) == active.as_uri() + "?mode=rw"
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(local.sqlite3, "connect", checked_connect)
+    local.init_db()
+    from friday.memory.memory_manager import store_memory as _sm
+    _sm("synthetic entry-point test", "synthetic reply")
+    assert active.is_file()
+
 
 
 def test_connectivity_loss_cancels_active_operations(monkeypatch, tmp_path, simulated_macos):

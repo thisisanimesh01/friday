@@ -41,14 +41,12 @@ def enable_isolation() -> bool:
     src = os.path.join(root, "src")
     if src not in sys.path:
         sys.path.insert(0, src)
-    from friday import isolation
+    os.environ.setdefault("FRIDAY_DISPOSABLE_MODE", "dry-run")
+    from friday import _storage, isolation
 
-    # Establish the verified disposable root before any friday memory module
-    # is imported, so DB = resolve_db_path(None) targets disposable storage.
-    from friday.memory.local import _establish_verified_disposable_root
-
-    _establish_verified_disposable_root()
-
+    _storage.check_mode()
+    import tempfile
+    tempfile.tempdir = str(_storage.ROOT)
     return isolation.install()
 
 
