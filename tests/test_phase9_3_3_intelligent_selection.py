@@ -12,6 +12,10 @@ from friday.core.provider_selector import (
     ProviderSelector,
     classify_task,
 )
+from friday.privacy import authorize_provider
+
+# Authorize providers for test use (providers are disabled by default per F132).
+authorize_provider("gemini")
 
 
 def test_task_classification_levels() -> None:

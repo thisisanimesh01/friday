@@ -6,6 +6,7 @@ import os
 import socket
 import threading
 import time
+import uuid
 from enum import Enum
 from urllib.parse import urlparse
 
@@ -456,34 +457,198 @@ def _notify_mode_transition_listeners(from_mode: str, to_mode: str, reason: str)
             pass
 
 
-# ── Executed-action idempotency (never replay an executed action) ───────────
+# ── Action execution registry (fix_issue_01 Stage 01-C) ─────────────────────
+# Replaces the simple SHA-256 idempotency with a proper turn-scoped action
+# execution system: unique turn IDs, stable per-action identifiers within each
+# turn, atomic execution reservations, verified execution receipts, safe retry
+# handling, separate preview/real execution states, and bounded registry
+# retention. Never reports success without a verified execution receipt. Never
+# blindly retries an action whose execution outcome is uncertain.
 
-def record_executed_action(action_id: str) -> bool:
-    """Record an executed action id for idempotency.
+_ACTION_REGISTRY_TTL_SECONDS = 300.0
+_action_registry_lock = threading.Lock()
+_action_registry: dict[str, dict] = {}  # action_id -> {turn_id, seq, name, state, receipt, timestamp, dry_run}
 
-    Returns ``True`` when the action is recorded, ``False`` when the same action
-    id was already executed (prevents duplicate/replayed actions).
+
+class ActionState(str, Enum):
+    """Action execution lifecycle states."""
+    PENDING = "pending"        # Reserved but not yet executed
+    EXECUTED = "executed"      # Successfully executed with verified receipt
+    FAILED = "failed"          # Execution failed (known error)
+    UNCERTAIN = "uncertain"    # Outcome unknown — must not be blindly retried
+    PREVIEW = "preview"        # Dry-run only, no real side effects
+
+
+def new_turn_id() -> str:
+    """Generate a unique turn identifier for action execution tracking."""
+    return uuid.uuid4().hex
+
+
+def _make_action_id(turn_id: str, action_seq: int) -> str:
+    """Create a stable action identifier within a turn."""
+    return f"{turn_id}:{action_seq:04d}"
+
+
+def reserve_action(turn_id: str, action_seq: int, action_name: str, dry_run: bool = False) -> str | None:
+    """Atomically reserve an action identifier for execution.
+
+    Returns the action ID if the reservation succeeded (action not previously
+    executed or reserved). Returns None if the same action was already
+    executed (duplicate prevention). Never overwrites an existing reservation.
+
+    This is the atomic gate: only one caller can reserve a given (turn_id,
+    action_seq) pair. All subsequent callers get None (duplicate).
+    """
+    action_id = _make_action_id(turn_id, action_seq)
+    now = time.monotonic()
+    with _action_registry_lock:
+        _purge_action_registry_locked(now)
+        existing = _action_registry.get(action_id)
+        if existing is not None:
+            # Already reserved/executed — prevent duplicate.
+            # PENDING (reserved, not yet executed) also blocks re-reservation:
+            # you cannot reserve the same action twice, even before execution.
+            if existing["state"] in (ActionState.EXECUTED, ActionState.PREVIEW, ActionState.PENDING):
+                return None
+            # If previous state was FAILED or UNCERTAIN, allow re-reservation
+            # (retry is permitted only for known-failed or uncertain outcomes,
+            # but the caller must explicitly re-authorize).
+            if existing["state"] in (ActionState.FAILED, ActionState.UNCERTAIN):
+                # Allow re-reservation but mark as retry.
+                pass
+        _action_registry[action_id] = {
+            "turn_id": turn_id,
+            "seq": action_seq,
+            "name": action_name,
+            "state": ActionState.PENDING,
+            "receipt": None,
+            "timestamp": now,
+            "dry_run": dry_run,
+        }
+        return action_id
+
+
+def record_receipt(action_id: str, outcome: ActionState, receipt_data: dict | None = None) -> bool:
+    """Record a verified execution receipt for a reserved action.
+
+    Returns True if the receipt was recorded, False if the action ID was not
+    found or was already in a terminal state (EXECUTED, FAILED, UNCERTAIN,
+    PREVIEW). Never overwrites an existing terminal receipt.
+
+    This is the verification step: an action is not considered executed until
+    a receipt is recorded. Without a receipt, the action outcome is uncertain
+    and must not be blindly retried.
     """
     now = time.monotonic()
-    with _executed_actions_lock:
-        _purge_executed_actions_locked(now)
-        if action_id in _executed_actions:
+    with _action_registry_lock:
+        entry = _action_registry.get(action_id)
+        if entry is None:
             return False
-        _executed_actions[action_id] = now
+        if entry["state"] in (ActionState.EXECUTED, ActionState.FAILED, ActionState.UNCERTAIN, ActionState.PREVIEW):
+            return False  # Already terminal — never overwrite
+        entry["state"] = outcome
+        entry["receipt"] = receipt_data or {}
+        entry["timestamp"] = now
         return True
 
 
-def was_action_executed(action_id: str) -> bool:
-    """Return True when ``action_id`` was already executed (within the TTL)."""
-    with _executed_actions_lock:
-        _purge_executed_actions_locked(time.monotonic())
-        return action_id in _executed_actions
+def get_receipt(action_id: str) -> dict | None:
+    """Retrieve the execution receipt for an action, if any."""
+    with _action_registry_lock:
+        entry = _action_registry.get(action_id)
+        if entry is None:
+            return None
+        return {
+            "action_id": action_id,
+            "turn_id": entry["turn_id"],
+            "seq": entry["seq"],
+            "name": entry["name"],
+            "state": entry["state"],
+            "receipt": entry["receipt"],
+            "timestamp": entry["timestamp"],
+            "dry_run": entry["dry_run"],
+        }
 
 
-def _purge_executed_actions_locked(now: float) -> None:
-    cutoff = now - _ACTION_ID_TTL_SECONDS
-    for action_id in [k for k, v in _executed_actions.items() if v < cutoff]:
-        del _executed_actions[action_id]
+def is_action_executed(turn_id: str, action_seq: int) -> bool:
+    """Return True when the action has a terminal EXECUTED receipt."""
+    action_id = _make_action_id(turn_id, action_seq)
+    with _action_registry_lock:
+        _purge_action_registry_locked(time.monotonic())
+        entry = _action_registry.get(action_id)
+        return entry is not None and entry["state"] == ActionState.EXECUTED
+
+
+def is_action_uncertain(turn_id: str, action_seq: int) -> bool:
+    """Return True when the action outcome is uncertain (must not be blindly retried)."""
+    action_id = _make_action_id(turn_id, action_seq)
+    with _action_registry_lock:
+        _purge_action_registry_locked(time.monotonic())
+        entry = _action_registry.get(action_id)
+        return entry is not None and entry["state"] == ActionState.UNCERTAIN
+
+
+def mark_preview(turn_id: str, action_seq: int, action_name: str) -> str | None:
+    """Mark an action as preview-only (dry-run). No real side effects.
+
+    Returns the action ID if marked, None if already executed/previewed.
+    If the action is in PENDING state (reserved but not executed), it is
+    transitioned to PREVIEW.
+    """
+    action_id = _make_action_id(turn_id, action_seq)
+    now = time.monotonic()
+    with _action_registry_lock:
+        _purge_action_registry_locked(now)
+        entry = _action_registry.get(action_id)
+        if entry is None:
+            # Not yet reserved — create as preview.
+            _action_registry[action_id] = {
+                "turn_id": turn_id,
+                "seq": action_seq,
+                "name": action_name,
+                "state": ActionState.PREVIEW,
+                "receipt": {"preview": True},
+                "timestamp": now,
+                "dry_run": True,
+            }
+            return action_id
+        if entry["state"] in (ActionState.EXECUTED, ActionState.PREVIEW):
+            return None  # Already terminal — cannot change
+        if entry["state"] == ActionState.PENDING:
+            # Transition reserved action to preview.
+            entry["state"] = ActionState.PREVIEW
+            entry["receipt"] = {"preview": True}
+            entry["timestamp"] = now
+            entry["dry_run"] = True
+            return action_id
+        if entry["state"] in (ActionState.FAILED, ActionState.UNCERTAIN):
+            # Allow re-marking from failed/uncertain.
+            entry["state"] = ActionState.PREVIEW
+            entry["receipt"] = {"preview": True}
+            entry["timestamp"] = now
+            entry["dry_run"] = True
+            return action_id
+        return None
+
+
+def is_preview_only(turn_id: str, action_seq: int) -> bool:
+    """Return True when the action was preview-only (dry-run, no real effects)."""
+    action_id = _make_action_id(turn_id, action_seq)
+    with _action_registry_lock:
+        entry = _action_registry.get(action_id)
+        return entry is not None and entry["state"] == ActionState.PREVIEW
+
+
+def reset_action_registry() -> None:
+    """Clear all action registry entries (test isolation)."""
+    with _action_registry_lock:
+        _action_registry.clear()
+
+
+def _purge_action_registry_locked(now: float) -> None:
+    cutoff = now - _ACTION_REGISTRY_TTL_SECONDS
+    for action_id in [k for k, v in _action_registry.items() if v["timestamp"] < cutoff]:
+        del _action_registry[action_id]
 
 
 def refresh_connectivity(timeout: float = _PROBE_TIMEOUT) -> bool:

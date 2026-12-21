@@ -29,13 +29,25 @@ import sys
 
 
 def enable_isolation() -> bool:
-    """Force ``FRIDAY_TEST_MODE`` on and install the guard. Idempotent."""
+    """Force ``FRIDAY_TEST_MODE`` on, establish the verified disposable state
+    root, and install the guard. Idempotent.
+
+    Must be called before importing ``friday`` so that import-time database
+    initialization targets verified disposable storage, never the owner's real
+    memory database.
+    """
     os.environ["FRIDAY_TEST_MODE"] = "1"
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src = os.path.join(root, "src")
     if src not in sys.path:
         sys.path.insert(0, src)
     from friday import isolation
+
+    # Establish the verified disposable root before any friday memory module
+    # is imported, so DB = resolve_db_path(None) targets disposable storage.
+    from friday.memory.local import _establish_verified_disposable_root
+
+    _establish_verified_disposable_root()
 
     return isolation.install()
 

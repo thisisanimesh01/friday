@@ -19,6 +19,11 @@ from friday.cognition.verification import public_request
 from friday.memory import local, memory_manager
 from friday.network import lookup, newsdata
 from friday.network.realtime import rate_endpoint
+from friday.privacy import authorize_provider
+
+# Authorize providers for test use (providers are disabled by default per F132).
+authorize_provider("gemini")
+authorize_provider("deepseek")
 
 
 @pytest.fixture

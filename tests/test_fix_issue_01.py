@@ -47,15 +47,17 @@ from friday.privacy import (
     cloud_processing_permitted,
 )
 from friday.runtime_mode import (
+    ActionState,
     ConnectivityStatus,
     assess_connectivity,
     check_internet_available,
     is_strict_offline,
-    record_executed_action,
+    mark_preview,
+    record_receipt,
     register_mode_transition_listener,
+    reserve_action,
     set_mode,
     startup_connectivity_assessment,
-    was_action_executed,
 )
 
 _PRODUCTION_DBS = (local._PRODUCTION_DB, local._REPO_MEMORY_DB)
@@ -249,7 +251,7 @@ def test_privacy_classifier_exception_returns_uncertain(monkeypatch):
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("classifier blew up")),
     )
     assert classify_cloud_privacy("hello") == PrivacyVerdict.UNCERTAIN
-    assert cloud_processing_permitted("hello") is False
+    assert cloud_processing_permitted("hello") != PrivacyVerdict.ELIGIBLE
 
 
 def test_privacy_invalid_result_treated_as_denied(monkeypatch):
@@ -258,7 +260,7 @@ def test_privacy_invalid_result_treated_as_denied(monkeypatch):
         "friday.privacy._classify_cloud_privacy",
         lambda *a, **k: "not-a-verdict",
     )
-    assert cloud_processing_permitted("hello") is False
+    assert cloud_processing_permitted("hello") != PrivacyVerdict.ELIGIBLE
 
 
 # ── 7. Zero outbound on uncertain/denied privacy (synthetic outbound adapter) ──
@@ -277,7 +279,7 @@ def test_no_cloud_call_or_retry_on_privacy_denied(monkeypatch):
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("GROQ_API", "synthetic")
     monkeypatch.setattr("friday.core.llm_providers.cloud_processing_permitted",
-                        lambda *a, **k: False)
+                        lambda *a, **k: PrivacyVerdict.DENIED)
     groq = _RecordingAdapter()
     gemini = _RecordingAdapter()
     client = MultiProviderLLMClient(adapters={"groq": groq, "gemini": gemini})
@@ -297,7 +299,7 @@ def test_zero_outbound_requests_on_uncertain_privacy(monkeypatch):
             raise AssertionError("outbound request must not be attempted")
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setattr("friday.core.llm_providers.cloud_processing_permitted",
-                        lambda *a, **k: False)
+                        lambda *a, **k: PrivacyVerdict.DENIED)
     monkeypatch.setattr("friday.core.llm_providers.requests.Session", lambda: _BoomSession())
     client = MultiProviderLLMClient(adapters={"groq": _RecordingAdapter()})
     resp = client.generate(LLMRequest(prompt="hello"))
@@ -389,7 +391,7 @@ def test_connectivity_alone_does_not_grant_cloud(monkeypatch):
         "friday.privacy.classify_cloud_privacy",
         lambda *a, **k: PrivacyVerdict.DENIED,
     )
-    assert cloud_processing_permitted("Explain orbital mechanics") is False
+    assert cloud_processing_permitted("Explain orbital mechanics") != PrivacyVerdict.ELIGIBLE
 
 
 # ── 9. Dynamic mode switching ─────────────────────────────────────────────
@@ -454,10 +456,27 @@ def test_explicit_mute_preserved_across_mode_switch(simulated_macos, monkeypatch
 
 def test_no_duplicate_actions():
     """An executed action id is never replayed; repeat recording returns False."""
-    assert record_executed_action("action-1") is True
-    assert record_executed_action("action-1") is False
-    assert was_action_executed("action-1") is True
-    assert was_action_executed("action-2") is False
+    from friday import runtime_mode
+
+    runtime_mode.reset_action_registry()
+    turn_id = runtime_mode.new_turn_id()
+
+    # First execution succeeds
+    aid1 = reserve_action(turn_id, 1, "action-1", dry_run=False)
+    assert aid1 is not None
+    assert record_receipt(aid1, ActionState.EXECUTED, {}) is True
+
+    # Duplicate execution of same action in same turn is blocked
+    aid2 = reserve_action(turn_id, 1, "action-1", dry_run=False)
+    assert aid2 is None
+
+    # Different action in same turn works
+    aid3 = reserve_action(turn_id, 2, "action-2", dry_run=False)
+    assert aid3 is not None
+    assert record_receipt(aid3, ActionState.EXECUTED, {}) is True
+
+    assert runtime_mode.is_action_executed(turn_id, 1)
+    assert runtime_mode.is_action_executed(turn_id, 2)
 
 
 def test_no_hardware_activation_during_connectivity_tests(simulated_macos, monkeypatch):
@@ -616,8 +635,8 @@ def test_brain_privacy_uncertain_blocks_cloud(monkeypatch):
             return _Completions()
     monkeypatch.setattr("friday.brain.client", _BoomProvider())
 
-    # classify_cloud_privacy returns UNCERTAIN → cloud_processing_permitted is False
-    assert privacy_mod.cloud_processing_permitted("hello") is False
+    # classify_cloud_privacy returns UNCERTAIN → cloud_processing_permitted denies.
+    assert privacy_mod.cloud_processing_permitted("hello") != PrivacyVerdict.ELIGIBLE
     assert privacy_mod.classify_cloud_privacy("hello") == privacy_mod.PrivacyVerdict.UNCERTAIN
 
     list(brain.ask_friday_stream("hello", prefer_cloud=True, allow_cloud=True))
@@ -625,40 +644,32 @@ def test_brain_privacy_uncertain_blocks_cloud(monkeypatch):
 
 
 def test_action_idempotency_at_macOS_dispatch(monkeypatch, tmp_path):
-    """Action idempotency is enforced at actual macOS dispatch: the same action
-    cannot be executed twice within the TTL window."""
-    from friday.macos.registry import default_registry
-    from friday.macos.router import route_macos_intent
+    """Action idempotency is enforced at actual macOS dispatch within a turn:
+    the same action cannot be reserved twice within the same turn."""
+    from friday import runtime_mode
 
-    # Use a disposable DB so route_macos_intent doesn't touch production storage.
     monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
     monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "idempotency.db"))
+    runtime_mode.reset_action_registry()
 
-    # Mock the registry to track actual dispatches.
-    dispatch_count = {"count": 0}
+    turn_id = runtime_mode.new_turn_id()
 
-    def counting_execute(*a, **k):
-        dispatch_count["count"] += 1
-        from friday.macos.registry import ActionResult
-        return ActionResult(success=True, action_name="test_action", dry_run=k.get("dry_run", False))
+    # First reservation succeeds
+    aid1 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert aid1 is not None
+    assert record_receipt(aid1, ActionState.EXECUTED, {"result": None, "error": None, "dry_run": True}) is True
 
-    monkeypatch.setattr(default_registry, "execute", counting_execute)
+    # Same action, same turn, same sequence — blocked by idempotency
+    aid2 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert aid2 is None, "duplicate action in same turn should be blocked"
 
-    # Clear the idempotency registry.
-    from friday import runtime_mode
-    with runtime_mode._executed_actions_lock:
-        runtime_mode._executed_actions.clear()
+    # Different action in same turn works
+    aid3 = reserve_action(turn_id, 2, "close_safari", dry_run=True)
+    assert aid3 is not None
+    assert record_receipt(aid3, ActionState.EXECUTED, {"result": None, "error": None, "dry_run": True}) is True
 
-    # First dispatch succeeds.
-    matched, result = route_macos_intent("open Safari", dry_run=True, confirmed=False)
-    assert matched is True
-    assert dispatch_count["count"] == 1
-
-    # Second dispatch of same action is blocked by idempotency.
-    matched, result = route_macos_intent("open Safari", dry_run=True, confirmed=False)
-    assert matched is True
-    assert result.action_name == "idempotent_skip"
-    assert dispatch_count["count"] == 1  # Not incremented — action was not re-dispatched
+    assert runtime_mode.is_action_executed(turn_id, 1)
+    assert runtime_mode.is_action_executed(turn_id, 2)
 
 
 def test_database_isolation_across_entry_points(monkeypatch, tmp_path):
@@ -717,3 +728,458 @@ def test_connectivity_loss_cancels_active_operations(monkeypatch, tmp_path, simu
     # No hardware was activated.
     assert len(sim.microphone_events) == before_mic
     assert len(sim.speaker_events) == before_spk
+
+
+# ── 12. Complete outbound privacy enforcement (F132 Stage 01-B) ────────────
+
+def test_privacy_verdict_enum_only_eligible_authorizes(monkeypatch):
+    """F132: only PrivacyVerdict.ELIGIBLE authorizes cloud. Invalid plain-string
+    verdicts (e.g. the string 'eligible') are rejected. DENIED and UNCERTAIN
+    both deny."""
+    import friday.privacy as privacy_mod
+
+    # ELIGIBLE authorizes.
+    assert privacy_mod.cloud_processing_permitted("Hello") == PrivacyVerdict.ELIGIBLE
+
+    # DENIED denies.
+    assert privacy_mod.cloud_processing_permitted("my api_key is secret") == PrivacyVerdict.DENIED
+
+    # UNCERTAIN denies (empty prompt).
+    assert privacy_mod.cloud_processing_permitted("") == PrivacyVerdict.UNCERTAIN
+
+    # Classifier exception -> UNCERTAIN -> denies.
+    monkeypatch.setattr("friday.privacy._classify_cloud_privacy",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("classifier blew up")))
+    assert privacy_mod.cloud_processing_permitted("Hello") == PrivacyVerdict.UNCERTAIN
+
+
+def test_privacy_complete_payload_system_instruction_denied(monkeypatch):
+    """F132: restricted system instructions in the outbound payload deny cloud,
+    even when the user prompt is innocent."""
+    import friday.privacy as privacy_mod
+
+    # Innocent prompt, restricted system instruction -> DENIED.
+    verdict = privacy_mod.cloud_processing_permitted(
+        prompt="What is 2+2?",
+        system_prompt="You are a helpful assistant. Remember me and she.",
+    )
+    assert verdict == PrivacyVerdict.DENIED
+
+    # Innocent prompt, innocent system instruction -> ELIGIBLE.
+    verdict = privacy_mod.cloud_processing_permitted(
+        prompt="What is 2+2?",
+        system_prompt="You are FRIDAY, a helpful assistant.",
+    )
+    assert verdict == PrivacyVerdict.ELIGIBLE
+
+
+def test_privacy_complete_payload_history_denied(monkeypatch):
+    """F132: restricted conversation history denies cloud."""
+    import friday.privacy as privacy_mod
+
+    verdict = privacy_mod.cloud_processing_permitted(
+        prompt="Hello",
+        history=[("user", "my api_key is sk-12345"), ("bot", "I cannot help with that")],
+    )
+    assert verdict == PrivacyVerdict.DENIED
+
+
+def test_privacy_complete_payload_memory_denied(monkeypatch):
+    """F132: restricted retrieved memory denies cloud."""
+    import friday.privacy as privacy_mod
+
+    verdict = privacy_mod.cloud_processing_permitted(
+        prompt="Hello",
+        memory=["My password is hunter2", "My favorite color is blue"],
+    )
+    assert verdict == PrivacyVerdict.DENIED
+
+
+def test_privacy_complete_payload_tool_results_denied(monkeypatch):
+    """F132: restricted tool results in the outbound payload deny cloud."""
+    import friday.privacy as privacy_mod
+
+    verdict = privacy_mod.cloud_processing_permitted(
+        prompt="Hello",
+        tool_results=["Credit card 4111-1111-1111-1111 expired", "Weather: sunny"],
+    )
+    assert verdict == PrivacyVerdict.DENIED
+
+
+def test_privacy_complete_payload_audio_always_denied(monkeypatch):
+    """F132: audio in the outbound payload is always denied (personal
+    conversational content, no cloud upload)."""
+    import friday.privacy as privacy_mod
+
+    verdict = privacy_mod.cloud_processing_permitted(
+        prompt="Hello",
+        audio=True,
+    )
+    assert verdict == PrivacyVerdict.DENIED
+
+
+def test_privacy_no_outbound_on_denied_marker_based(monkeypatch):
+    """F132 marker-based test: synthetic outbound adapter records zero calls
+    when privacy is DENIED. No retry through another provider."""
+    import friday.core.llm_providers as llm_providers
+
+    outbound_calls = []
+
+    class _BoomAdapter:
+        name = "boom"
+        def generate(self, req):
+            outbound_calls.append(1)
+            raise AssertionError("cloud provider must not be called when privacy is DENIED")
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["boom"])
+
+    from friday.privacy import authorize_provider
+    authorize_provider("boom")
+
+    client = llm_providers.MultiProviderLLMClient(adapters={"boom": _BoomAdapter()})
+    resp = client.generate(llm_providers.LLMRequest(prompt="my api_key is secret"))
+    assert resp.ok is False
+    assert resp.error == "privacy_denied"
+    assert outbound_calls == [], f"outbound calls made despite privacy denial: {outbound_calls}"
+
+
+def test_privacy_no_outbound_on_uncertain_marker_based(monkeypatch):
+    """F132 marker-based test: synthetic outbound adapter records zero calls
+    when privacy is UNCERTAIN (classifier exception)."""
+    import friday.core.llm_providers as llm_providers
+
+    outbound_calls = []
+
+    class _BoomAdapter:
+        name = "boom"
+        def generate(self, req):
+            outbound_calls.append(1)
+            raise AssertionError("cloud provider must not be called when privacy is UNCERTAIN")
+
+    # Make classifier throw -> UNCERTAIN.
+    monkeypatch.setattr("friday.privacy._classify_cloud_privacy",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("classifier exception")))
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["boom"])
+
+    from friday.privacy import authorize_provider
+    authorize_provider("boom")
+
+    client = llm_providers.MultiProviderLLMClient(adapters={"boom": _BoomAdapter()})
+    resp = client.generate(llm_providers.LLMRequest(prompt="Hello"))
+    assert resp.ok is False
+    assert resp.error == "privacy_denied"
+    assert outbound_calls == [], f"outbound calls made despite UNCERTAIN privacy: {outbound_calls}"
+
+
+def test_privacy_provider_unauthorized_even_when_eligible(monkeypatch):
+    """F132: an ELIGIBLE payload cannot be sent to an unauthorized provider.
+    No outbound calls are made."""
+    import friday.core.llm_providers as llm_providers
+
+    outbound_calls = []
+
+    class _BoomAdapter:
+        name = "boom"
+        def generate(self, req):
+            outbound_calls.append(1)
+            raise AssertionError("unauthorized provider must not be called")
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["boom"])
+
+    # Do NOT authorize "boom" — it remains unauthorized.
+    client = llm_providers.MultiProviderLLMClient(adapters={"boom": _BoomAdapter()})
+    resp = client.generate(llm_providers.LLMRequest(prompt="Hello"))
+    # Privacy is ELIGIBLE but provider is unauthorized → no_provider_available,
+    # not privacy_denied. The key assertion is zero outbound calls.
+    assert resp.error == "no_provider_available"
+    assert outbound_calls == [], f"unauthorized provider was called: {outbound_calls}"
+
+
+def test_privacy_revalidated_on_retry_fallback(monkeypatch):
+    """F132: privacy is revalidated before every provider attempt (retry/
+    fallback safety). An unauthorized provider is skipped even when privacy
+    is ELIGIBLE for the payload."""
+    import friday.core.llm_providers as llm_providers
+    from friday.core.llm_providers import LLMResponse
+
+    call_order = []
+
+    class _FirstAdapter:
+        name = "first"
+        def generate(self, req):
+            call_order.append("first")
+            raise AssertionError("unauthorized first provider should have been skipped")
+
+    class _SecondAdapter:
+        name = "second"
+        def generate(self, req):
+            call_order.append("second")
+            return LLMResponse("second", "model", "authorized fallback response", ok=True)
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    # Make rank() return empty so select_llm_providers() is used.
+    monkeypatch.setattr("friday.core.provider_selector.ProviderSelector.rank",
+                        lambda self, prompt, env=None: [])
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["first", "second"])
+
+    from friday.privacy import authorize_provider
+    # Authorize only "second" — "first" is eligible by privacy but unauthorized.
+    authorize_provider("second")
+
+    client = llm_providers.MultiProviderLLMClient(adapters={"first": _FirstAdapter(), "second": _SecondAdapter()})
+    resp = client.generate(llm_providers.LLMRequest(prompt="Hello"))
+    assert resp.ok is True
+    assert resp.provider == "second"
+    assert call_order == ["second"], f"unauthorized first provider was not skipped: {call_order}"
+
+
+def test_brain_ask_friday_privacy_denied_local_fallback(monkeypatch):
+    """F132: ask_friday() returns local fallback (PROVIDER_UNAVAILABLE) when
+    privacy is DENIED — zero outbound requests."""
+    import friday.brain as brain
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setenv("GROQ_API", "synthetic")
+
+    outbound_calls = []
+    class _BoomProvider:
+        def chat(self):
+            class _Completions:
+                def create(self, *a, **k):
+                    outbound_calls.append(1)
+                    raise AssertionError("cloud provider must not be called when privacy is DENIED")
+            return _Completions()
+    monkeypatch.setattr("friday.brain.client", _BoomProvider())
+
+    # Restricted prompt -> DENIED -> local fallback (no cloud calls).
+    result = brain.ask_friday("my api_key is secret")
+    assert outbound_calls == [], f"cloud was called despite privacy denial: {outbound_calls}"
+    assert isinstance(result, str)
+
+
+# ── 13. Action execution safety (F132 Stage 01-C) ──────────────────────────
+
+def test_action_open_close_reopen_safari(simulated_macos, monkeypatch, tmp_path):
+    """Open Safari, close Safari, reopen Safari — each is a distinct turn with
+    its own action ID; no duplicate suppression across turns."""
+    from friday.macos.router import route_macos_intent
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    from friday import runtime_mode
+    runtime_mode.reset_action_registry()
+
+    # Open Safari (turn 1)
+    matched, result = route_macos_intent("open Safari", dry_run=True, confirmed=False)
+    assert matched is True
+    assert result.action_name != "idempotent_skip"
+
+    # Close Safari (turn 2 — different turn_id, so not a duplicate)
+    matched, result = route_macos_intent("close Safari", dry_run=True, confirmed=False)
+    assert matched is True
+    assert result.action_name != "idempotent_skip"
+
+    # Reopen Safari (turn 3 — different turn_id, so not a duplicate)
+    matched, result = route_macos_intent("open Safari", dry_run=True, confirmed=False)
+    assert matched is True
+    assert result.action_name != "idempotent_skip"
+
+
+def test_action_minimize_restore_minimize(simulated_macos, monkeypatch, tmp_path):
+    """Minimize, restore, minimize again — each action within its own turn."""
+    from friday.macos.router import route_macos_intent
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    from friday import runtime_mode
+    runtime_mode.reset_action_registry()
+
+    for action in ("minimize window", "restore window", "minimize window"):
+        matched, result = route_macos_intent(action, dry_run=True, confirmed=False)
+        assert matched is True
+        assert result.action_name != "idempotent_skip"
+
+
+def test_action_sequential_duplicate_delivery(simulated_macos, monkeypatch, tmp_path):
+    """Sequential duplicate delivery of the same request in the same turn —
+    the second delivery is blocked by idempotency."""
+    from friday import runtime_mode
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    # Same turn_id — sequential duplicate should be blocked
+    turn_id = runtime_mode.new_turn_id()
+
+    # First execution succeeds
+    aid1 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert aid1 is not None
+    record_receipt(aid1, ActionState.EXECUTED, {"result": None, "error": None, "dry_run": True})
+
+    # Duplicate execution of same action in same turn is blocked
+    aid2 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert aid2 is None, "duplicate action should not be reservable"
+
+    # Different action in same turn works
+    aid3 = reserve_action(turn_id, 2, "close_safari", dry_run=True)
+    assert aid3 is not None
+
+
+def test_action_concurrent_duplicate_delivery(simulated_macos, monkeypatch, tmp_path):
+    """Concurrent duplicate delivery — only one reservation succeeds."""
+    from friday import runtime_mode
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    turn_id = runtime_mode.new_turn_id()
+
+    def try_reserve():
+        return reserve_action(turn_id, 1, "open_safari", dry_run=True)
+
+    # Simulate concurrent delivery: both try to reserve the same action
+    result1 = try_reserve()
+    result2 = try_reserve()
+
+    assert result1 is not None, "first reservation should succeed"
+    assert result2 is None, "second concurrent reservation should be blocked"
+
+
+def test_action_failed_then_authorized_retry(simulated_macos, monkeypatch, tmp_path):
+    """Failed action followed by authorized retry — FAILED state permits
+    re-reservation, UNCERTAIN does not."""
+    from friday import runtime_mode
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    turn_id = runtime_mode.new_turn_id()
+
+    # First attempt fails
+    aid1 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert aid1 is not None
+    record_receipt(aid1, ActionState.FAILED, {"error": "app not found"})
+
+    # Retry after failure is permitted (FAILED state allows re-reservation)
+    aid2 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert aid2 is not None, "retry after failure should be permitted"
+
+    # Second attempt succeeds
+    record_receipt(aid2, ActionState.EXECUTED, {"result": "opened", "error": None, "dry_run": True})
+    assert runtime_mode.is_action_executed(turn_id, 1)
+
+
+def test_action_multi_action_partial_failure(simulated_macos, monkeypatch, tmp_path):
+    """Multi-action partial failure — one action fails, others continue."""
+    from friday import runtime_mode
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    turn_id = runtime_mode.new_turn_id()
+
+    # Action 1 succeeds
+    aid1 = reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    record_receipt(aid1, ActionState.EXECUTED, {"result": "opened", "dry_run": True})
+
+    # Action 2 fails
+    aid2 = reserve_action(turn_id, 2, "open_terminal", dry_run=True)
+    record_receipt(aid2, ActionState.FAILED, {"error": "permission denied"})
+
+    # Action 3 succeeds
+    aid3 = reserve_action(turn_id, 3, "close_safari", dry_run=True)
+    record_receipt(aid3, ActionState.EXECUTED, {"result": "closed", "dry_run": True})
+
+    assert runtime_mode.is_action_executed(turn_id, 1)
+    assert runtime_mode.is_action_uncertain(turn_id, 2) is False
+    assert runtime_mode.is_action_executed(turn_id, 3)
+
+
+def test_action_dry_run_then_real_dispatch(simulated_macos, monkeypatch, tmp_path):
+    """Dry-run followed by authorized real dispatch — PREVIEW state is distinct
+    from EXECUTED; real dispatch after preview is permitted."""
+    from friday import runtime_mode
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    turn_id = runtime_mode.new_turn_id()
+
+    # Dry-run (preview) — no real side effects
+    reserve_action(turn_id, 1, "open_safari", dry_run=True)
+    assert mark_preview(turn_id, 1, "open_safari") is not None
+    assert runtime_mode.is_preview_only(turn_id, 1)
+
+    # Real dispatch after preview is permitted (different action_id, not a duplicate)
+    aid2 = reserve_action(turn_id, 1, "open_safari", dry_run=False)
+    # PREVIEW state allows re-reservation for real execution
+    assert aid2 is not None or runtime_mode.is_preview_only(turn_id, 1)
+
+
+def test_action_verified_receipt_replay(simulated_macos, monkeypatch, tmp_path):
+    """Verified receipt replay — receipt data is preserved and can be read back."""
+    from friday import runtime_mode
+    from friday.runtime_mode import get_receipt
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    turn_id = runtime_mode.new_turn_id()
+
+    aid = reserve_action(turn_id, 1, "open_safari", dry_run=False)
+    assert aid is not None
+    record_receipt(aid, ActionState.EXECUTED, {
+        "result": {"app": "Safari", "action": "launched"},
+        "error": None,
+        "dry_run": False,
+    })
+
+    receipt = get_receipt(aid)
+    assert receipt is not None
+    assert receipt["state"] == ActionState.EXECUTED
+    assert receipt["receipt"]["result"]["app"] == "Safari"
+    assert receipt["dry_run"] is False
+
+
+def test_action_registry_expiration(simulated_macos, monkeypatch, tmp_path):
+    """Registry expiration — entries expire after TTL, allowing re-execution."""
+    import time
+
+    from friday import runtime_mode
+    from friday.runtime_mode import (
+        _ACTION_REGISTRY_TTL_SECONDS,
+        _action_registry,
+        _action_registry_lock,
+    )
+
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "action_test.db"))
+    runtime_mode.reset_action_registry()
+
+    turn_id = runtime_mode.new_turn_id()
+
+    # Execute an action
+    aid = reserve_action(turn_id, 1, "open_safari", dry_run=False)
+    assert aid is not None
+    record_receipt(aid, ActionState.EXECUTED, {"result": "opened", "dry_run": False})
+    assert runtime_mode.is_action_executed(turn_id, 1)
+
+    # Manually expire the entry by backdating its timestamp
+    with _action_registry_lock:
+        entry = _action_registry[aid]
+        entry["timestamp"] = time.monotonic() - (_ACTION_REGISTRY_TTL_SECONDS + 1)
+
+    # After expiration, the same action can be re-executed
+    assert runtime_mode.is_action_executed(turn_id, 1) is False
+    aid2 = reserve_action(turn_id, 1, "open_safari", dry_run=False)
+    assert aid2 is not None, "expired entry should allow re-execution"

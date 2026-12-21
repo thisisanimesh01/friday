@@ -11,7 +11,7 @@ import requests
 
 from friday.core.provider_inventory import classify_env_value, select_llm_providers
 from friday.core.provider_selector import ProviderSelector
-from friday.privacy import cloud_processing_permitted
+from friday.privacy import PrivacyVerdict, cloud_processing_permitted, is_provider_authorized
 from friday.runtime_mode import is_offline_mode
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -160,31 +160,41 @@ class MultiProviderLLMClient:
         else:
             order = self._selector.rank(req.prompt) or select_llm_providers()
 
-        # Fail-closed privacy gate (fix_issue_01 / F132): cloud processing is
-        # denied whenever privacy cannot be positively confirmed as ELIGIBLE.
-        # The original prompt, conversation history, retrieved memory and audio
-        # are never sent, and the request is not retried through another cloud
-        # provider on a denied or uncertain verdict.
-        if (
-            not is_offline_mode()
-            and not cloud_processing_permitted(req.prompt)
-        ):
-            order = [name for name in order if name == "ollama"]
-            if not any(self._adapters.get(name) is not None for name in order):
-                return LLMResponse(
-                    "none",
-                    req.model or "",
-                    "I'm unable to process this turn through cloud intelligence "
-                    "right now, so it will be handled locally.",
-                    ok=False,
-                    error="privacy_denied",
-                )
+        # Fail-closed privacy gate (fix_issue_01 Stage 01-B / F132): cloud
+        # processing is denied whenever privacy cannot be positively confirmed
+        # as ELIGIBLE for the complete outbound payload. The original prompt,
+        # conversation history, retrieved memory and audio are never sent, and
+        # the request is not retried through another cloud provider on a
+        # denied or uncertain verdict.
+        if not is_offline_mode():
+            _cloud_verdict = cloud_processing_permitted(prompt=req.prompt)
+            if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
+                order = [name for name in order if name == "ollama"]
+                if not any(self._adapters.get(name) is not None for name in order):
+                    return LLMResponse(
+                        "none",
+                        req.model or "",
+                        "I'm unable to process this turn through cloud intelligence "
+                        "right now, so it will be handled locally.",
+                        ok=False,
+                        error="privacy_denied",
+                    )
 
         last_err = "no_provider_available"
         for name in order:
             adapter = self._adapters.get(name)
             if adapter is None:
                 continue
+            # Revalidate privacy before each provider attempt (retry/fallback
+            # safety). An ELIGIBLE verdict at the start does not authorize a
+            # later attempt if the payload has changed or classification
+            # becomes uncertain.
+            if name != "ollama":
+                _cloud_verdict = cloud_processing_permitted(prompt=req.prompt)
+                if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
+                    continue
+                if not is_provider_authorized(name):
+                    continue
             res = adapter.generate(req)
             if res.ok:
                 self._selector.health.record_success(name, 100.0)

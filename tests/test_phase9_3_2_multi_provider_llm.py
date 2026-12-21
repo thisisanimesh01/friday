@@ -12,6 +12,11 @@ from friday.core.llm_providers import (
     LLMRequest,
     MultiProviderLLMClient,
 )
+from friday.privacy import authorize_provider
+
+# Authorize providers for test use (providers are disabled by default per F132).
+authorize_provider("gemini")
+authorize_provider("deepseek")
 
 
 def test_gemini_adapter_success_and_error_handling() -> None:

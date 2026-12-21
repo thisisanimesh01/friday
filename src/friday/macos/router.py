@@ -6,12 +6,48 @@ prior to or without running arbitrary LLM shell commands.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import unicodedata
 
 from friday.macos.registry import ActionResult, default_registry
-from friday.runtime_mode import record_executed_action, was_action_executed
+from friday.runtime_mode import (
+    ActionState,
+    new_turn_id,
+    record_receipt,
+    reserve_action,
+)
+
+
+def _tracked_execute(
+    turn_id: str,
+    action_seq: list[int],
+    action_name: str,
+    exec_fn,
+    *args,
+    dry_run: bool = False,
+    **kwargs,
+):
+    """Execute a macOS action with turn-scoped tracking, reservation, and
+    verified receipt. Returns the ActionResult from exec_fn.
+
+    Atomic reservation prevents duplicate execution. Receipt recording is the
+    verification step — without a receipt, the outcome is uncertain and must
+    not be blindly retried.
+    """
+    seq = action_seq[0] + 1
+    action_seq[0] = seq
+    action_id = reserve_action(turn_id, seq, action_name, dry_run=dry_run)
+    if action_id is None:
+        return ActionResult(
+            success=False,
+            action_name="idempotent_skip",
+            error="This action was already executed in this turn and will not be replayed.",
+            dry_run=dry_run,
+        )
+    result = exec_fn(*args, **kwargs)
+    outcome = ActionState.EXECUTED if (result is not None and getattr(result, "success", False)) else ActionState.FAILED
+    record_receipt(action_id, outcome, {"result": result.data, "error": result.error, "dry_run": result.dry_run})
+    return result
 
 
 def _normalize_spoken_workspace_path(raw: str) -> str:
@@ -1376,17 +1412,30 @@ def route_macos_intent(
 
     cleaned = user_input.strip()
 
-    # fix_issue_01: action idempotency at dispatch — never replay an executed
-    # action. A deterministic action id is derived from the normalized input so
-    # the same action cannot be executed twice within the TTL window.
-    _action_id = hashlib.sha256(cleaned.casefold().encode("utf-8")).hexdigest()[:32]
-    if was_action_executed(_action_id):
-        return True, ActionResult(
-            success=False,
-            action_name="idempotent_skip",
-            error="This action was already executed in this session and will not be replayed.",
-            dry_run=dry_run,
-        )
+    # fix_issue_01 Stage 01-C: turn-scoped action execution tracking — never
+    # replay an executed action. Each call gets a unique turn_id; each action
+    # within the turn gets a stable action_id. Reservation is atomic; receipt
+    # recording is the verification step. Never blindly retries uncertain
+    # outcomes.
+    _turn_id = new_turn_id()
+    _action_seq = [0]
+
+    def _exec(action_name: str, exec_fn, *args, dry_run: bool = False, **kwargs):
+        """Execute with turn-scoped reservation and verified receipt."""
+        _action_seq[0] += 1
+        action_id = reserve_action(_turn_id, _action_seq[0], action_name, dry_run=dry_run)
+        if action_id is None:
+            return ActionResult(
+                success=False,
+                action_name="idempotent_skip",
+                error="This action was already executed in this turn and will not be replayed.",
+                dry_run=dry_run,
+            )
+        kwargs["dry_run"] = dry_run
+        result = exec_fn(*args, **kwargs)
+        outcome = ActionState.EXECUTED if (result is not None and getattr(result, "success", False)) else ActionState.FAILED
+        record_receipt(action_id, outcome, {"result": result.data, "error": result.error, "dry_run": result.dry_run})
+        return result
 
     # H.1/H.3 authorization guard (defense in depth at the dispatch boundary):
     # a non-executable phrasing that merely mentions an action in *any* category
@@ -1396,29 +1445,17 @@ def route_macos_intent(
     from friday.authorization_guard import blocks_dispatch
 
     if context_query := classify_context_query(cleaned):
-        _result = dispatch_context_query(context_query, dry_run=dry_run)
-        if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+        return True, _exec("context_query", dispatch_context_query, context_query, dry_run=dry_run)
 
     ocr_selection = classify_ocr_intent(cleaned)
     if ocr_selection is not None:
-        _result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
-        if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+        return True, _exec("ocr_intent", dispatch_ocr_intent, ocr_selection, dry_run=dry_run)
     if screenshot_intent := classify_screenshot_intent(cleaned):
-        _result = review_screenshot_intent(screenshot_intent, dry_run=dry_run)
-        if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+        return True, _exec("screenshot_intent", review_screenshot_intent, screenshot_intent, dry_run=dry_run)
 
     read_action = desktop_read_action(cleaned)
     if read_action:
-        _result = default_registry.execute(read_action, dry_run=dry_run)
-        if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+        return True, _exec(read_action, default_registry.execute, read_action, dry_run=dry_run)
 
     if not blocks_dispatch(cleaned):
         stripped_cmd = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!。").strip()
@@ -1432,10 +1469,8 @@ def route_macos_intent(
 
             apps = [m_multi_open.group(1).strip(), m_multi_open.group(2).strip()]
             if all(a.lower() in APP_ALIASES for a in apps):
-                results = [default_registry.execute("launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
+                results = [_exec(f"launch_app:{a}", default_registry.execute, "launch_app", dry_run=dry_run, confirmed=confirmed, app_name=a) for a in apps]
                 all_ok = all(r.success for r in results)
-                if all_ok:
-                    record_executed_action(_action_id)
                 errors = [r.error for r in results if not r.success and r.error]
                 return True, ActionResult(
                     success=all_ok,
@@ -1452,11 +1487,9 @@ def route_macos_intent(
         )
         if m_split:
             app1, pos1, app2, pos2 = m_split.group(1).strip(), f"{m_split.group(2).lower()}_half", m_split.group(3).strip(), f"{m_split.group(4).lower()}_half"
-            r1 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos1, app_name=app1)
-            r2 = default_registry.execute("position_window", dry_run=dry_run, confirmed=confirmed, position=pos2, app_name=app2)
+            r1 = _exec("position_window:app1", default_registry.execute, "position_window", dry_run=dry_run, confirmed=confirmed, position=pos1, app_name=app1)
+            r2 = _exec("position_window:app2", default_registry.execute, "position_window", dry_run=dry_run, confirmed=confirmed, position=pos2, app_name=app2)
             all_ok = r1.success and r2.success
-            if all_ok:
-                record_executed_action(_action_id)
             errors = [r.error for r in (r1, r2) if not r.success and r.error]
             return True, ActionResult(
                 success=all_ok,
@@ -1489,28 +1522,26 @@ def route_macos_intent(
     for pattern, action, arguments in _AUTOMATION_PATTERNS:
         match = pattern.fullmatch(automation_request)
         if match:
-            _result = default_registry.execute(
-                action, dry_run=dry_run, confirmed=confirmed, **arguments(match, automation_request),
+            return True, _exec(
+                action, default_registry.execute, action,
+                dry_run=dry_run, confirmed=confirmed, **arguments(match, automation_request),
             )
-            if _result is not None and getattr(_result, "success", False):
-                record_executed_action(_action_id)
-            return True, _result
 
     workspace = _workspace_intent(cleaned)
     if workspace:
         operation, arguments = workspace
-        _result = default_registry.execute(f"workspace_{operation}", dry_run=dry_run, confirmed=confirmed, **arguments)
-        if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+        return True, _exec(
+            f"workspace_{operation}", default_registry.execute, f"workspace_{operation}",
+            dry_run=dry_run, confirmed=confirmed, **arguments,
+        )
 
     settings = _settings_intent(cleaned)
     if settings:
         action, arguments = settings
-        _result = default_registry.execute(action, dry_run=dry_run, confirmed=confirmed, **arguments)
-        if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+        return True, _exec(
+            action, default_registry.execute, action,
+            dry_run=dry_run, confirmed=confirmed, **arguments,
+        )
 
     # Milestone 8.5: Plugin framework intents (high precedence before generic app launch/quit)
     m_list_plugin = re.search(r"(?i)\b(?:list\s+plugins|show\s+(?:all\s+)?plugins|plugins\s+list|plugins\s+dikhao|kaun\s+se\s+plugins\s+hain)\b", cleaned)
@@ -1521,8 +1552,8 @@ def route_macos_intent(
             confirmed=confirmed,
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_enable_plugin = re.search(r"(?i)\b(?:enable\s+plugin|turn\s+on\s+plugin|activate\s+plugin)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
                       re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:enable\s+karo|chalu\s+karo|activate\s+karo)\b", cleaned)
@@ -1534,8 +1565,8 @@ def route_macos_intent(
             plugin_id=m_enable_plugin.group(1).lower(),
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_disable_plugin = re.search(r"(?i)\b(?:disable\s+plugin|turn\s+off\s+plugin|deactivate\s+plugin)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
                        re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:disable\s+karo|band\s+karo|deactivate\s+karo)\b", cleaned)
@@ -1547,8 +1578,8 @@ def route_macos_intent(
             plugin_id=m_disable_plugin.group(1).lower(),
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_plugin_info = re.search(r"(?i)\b(?:plugin\s+info|describe\s+plugin|inspect\s+plugin)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
                     re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:info|details|kya\s+hai)\b", cleaned)
@@ -1560,8 +1591,8 @@ def route_macos_intent(
             plugin_id=m_plugin_info.group(1).lower(),
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_plugin_health = re.search(r"(?i)\b(?:plugin\s+health|check\s+plugin\s+health)\s+([a-zA-Z0-9_\-]+)\b", cleaned) or \
                       re.search(r"(?i)\bplugin\s+([a-zA-Z0-9_\-]+)\s+(?:health|status)\b", cleaned)
@@ -1573,8 +1604,8 @@ def route_macos_intent(
             plugin_id=m_plugin_health.group(1).lower(),
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     # Milestone 8.6: Hybrid Mode, Routing, Cache, and Provider Intents
     if re.search(r"(?i)\b(?:work\s+offline|switch\s+to\s+offline|go\s+offline|enable\s+offline\s+mode|internet\s+band\s+karo|offline\s+mode)\b", cleaned):
@@ -1585,8 +1616,8 @@ def route_macos_intent(
             mode="offline",
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
     if re.search(r"(?i)\b(?:work\s+online|switch\s+to\s+online|go\s+online|enable\s+online\s+mode|internet\s+chalu\s+karo|online\s+mode)\b", cleaned):
         _result = default_registry.execute(
             name="set_network_mode",
@@ -1595,8 +1626,8 @@ def route_macos_intent(
             mode="online",
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
     if re.search(r"(?i)\b(?:switch\s+to\s+hybrid|work\s+in\s+hybrid|hybrid\s+mode|return\s+to\s+automatic\s+hybrid\s+mode|automatic\s+hybrid\s+mode|switch\s+to\s+automatic\s+hybrid)\b", cleaned):
         _result = default_registry.execute(
             name="set_network_mode",
@@ -1605,8 +1636,8 @@ def route_macos_intent(
             mode="hybrid",
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
     if re.search(r"(?i)\b(?:start\s+a\s+private\s+session|go\s+private|private\s+mode|incognito\s+mode|enter\s+private\s+mode)\b", cleaned):
         _result = default_registry.execute(
             name="set_network_mode",
@@ -1615,8 +1646,8 @@ def route_macos_intent(
             mode="private",
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_inspect_route = re.search(r"(?i)\b(?:why\s+did\s+you\s+choose\s+this|inspect\s+route|route\s+info|explain\s+route)\s+(.+)$", cleaned)
     if m_inspect_route:
@@ -1627,8 +1658,8 @@ def route_macos_intent(
             query=m_inspect_route.group(1).strip(),
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     if re.search(r"(?i)\b(?:provider\s+availability|check\s+providers|circuit\s+status|network\s+providers)\b", cleaned):
         _result = default_registry.execute(
@@ -1637,8 +1668,8 @@ def route_macos_intent(
             confirmed=confirmed,
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_repair = re.fullmatch(
         r"(?i)(?:please\s+|kindly\s+)?repair\s+(?:my\s+)?(study|coding|dev|work)\s*(?:workspace|work\s*space|environment)[?!.]*",
@@ -1661,8 +1692,8 @@ def route_macos_intent(
             confirmed=confirmed,
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     if re.search(r"(?i)\b(?:clear\s+cache|empty\s+cache|flush\s+cache|cache\s+saaf\s+karo)\b", cleaned):
         _result = default_registry.execute(
@@ -1671,8 +1702,8 @@ def route_macos_intent(
             confirmed=confirmed,
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     for pat, action_name, arg_extractor in ROUTING_PATTERNS:
         match = pat.search(cleaned)
@@ -1684,8 +1715,6 @@ def route_macos_intent(
                 confirmed=confirmed,
                 **kwargs,
             )
-            if result is not None and getattr(result, "success", False):
-                record_executed_action(_action_id)
             return True, result
 
     # Match known macOS app/window/system commands with trailing STT punctuation
@@ -1706,9 +1735,8 @@ def route_macos_intent(
                             confirmed=confirmed,
                             **kwargs,
                         )
-                        if result is not None and getattr(result, "success", False):
-                            record_executed_action(_action_id)
                         return True, result
+
             elif action_name in {"position_window", "minimize_window", "restore_window", "get_active_app", "get_active_window"}:
                 match = pat.search(stripped)
                 if match:
@@ -1719,15 +1747,14 @@ def route_macos_intent(
                         confirmed=confirmed,
                         **kwargs,
                     )
-                    if result is not None and getattr(result, "success", False):
-                        record_executed_action(_action_id)
                     return True, result
+
 
     if re.search(r"\b(list|show)\s+(authorized\s+)?workspaces?\b", cleaned):
         _result = default_registry.execute(name="list_workspaces", dry_run=dry_run, confirmed=confirmed)
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_auth_ws = re.match(r"^(?:authorize|allow)\s+(?:workspace|project)\s+(.+)$", cleaned, re.IGNORECASE)
     if m_auth_ws:
@@ -1736,8 +1763,8 @@ def route_macos_intent(
             name="authorize_workspace", dry_run=dry_run, confirmed=confirmed, path=ws_path
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     m_analyze_ws = re.match(r"^(?:analyze|inspect|summarize)\s+(?:workspace|project)\s+(.+)$", cleaned, re.IGNORECASE)
     if m_analyze_ws:
@@ -1746,8 +1773,8 @@ def route_macos_intent(
             name="analyze_workspace", dry_run=dry_run, confirmed=confirmed, path=ws_path
         )
         if _result is not None and getattr(_result, "success", False):
-            record_executed_action(_action_id)
-        return True, _result
+            return True, _result
+
 
     return False, None
 

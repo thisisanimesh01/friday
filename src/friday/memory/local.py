@@ -83,6 +83,119 @@ def _system_temp_roots() -> frozenset[str]:
 
 _SYSTEM_TEMP_ROOTS = _system_temp_roots()
 
+# ── Verified disposable state root (fix_issue_01 Stage 01-A) ─────────────────
+# Established at module import time, before any database path is resolved.
+# This is the EXCLUSIVE root for all automated test and dry-run storage.
+# Every DB path must be contained within this root; paths outside are rejected
+# regardless of FRIDAY_TEST_MODE. Child processes inherit it via the environment.
+_VERIFIED_DISPOSABLE_ROOT: str | None = None
+
+
+def _establish_verified_disposable_root() -> str:
+    """Establish and return the verified disposable root for test/dry-run storage.
+
+    Called at module import time. The root comes from FRIDAY_TEST_STATE_ROOT if
+    set; otherwise a fresh temp directory is created. The root is verified to be
+    non-production, non-protected, and not a symlink escape.
+    """
+    global _VERIFIED_DISPOSABLE_ROOT
+    if _VERIFIED_DISPOSABLE_ROOT is not None:
+        return _VERIFIED_DISPOSABLE_ROOT
+
+    root = os.getenv("FRIDAY_TEST_STATE_ROOT")
+    if root:
+        root = os.path.abspath(os.path.expanduser(root))
+        # Reject production database locations as the state root.
+        if any(os.path.normcase(root) == os.path.normcase(db) for db in _PRODUCTION_DBS):
+            raise StorageIsolationError(
+                "FRIDAY_TEST_STATE_ROOT cannot point at the production memory database."
+            )
+        # Reject protected/personal locations.
+        if references_protected_location(root):
+            raise StorageIsolationError(
+                "FRIDAY_TEST_STATE_ROOT cannot be a protected or personal location."
+            )
+        # Reject symlink escapes at the root itself.
+        if os.path.islink(root):
+            raise StorageIsolationError(
+                "FRIDAY_TEST_STATE_ROOT cannot be a symbolic link."
+            )
+        try:
+            os.makedirs(root, exist_ok=True)
+        except OSError as exc:
+            raise StorageIsolationError(
+                f"Cannot create verified disposable state root: {exc}"
+            ) from exc
+    else:
+        # Auto-generate a disposable root so isolation is active even when the
+        # caller did not explicitly set FRIDAY_TEST_STATE_ROOT.
+        root = tempfile.mkdtemp(prefix="friday-isolation-")
+        os.environ["FRIDAY_TEST_STATE_ROOT"] = root
+
+    _VERIFIED_DISPOSABLE_ROOT = root
+    return root
+
+
+def _is_within_disposable_root(path: str) -> bool:
+    """Return True if ``path`` is contained within the verified disposable root
+    or a system temporary directory.
+
+    System temporary directories (tempfile.gettempdir() and its realpath) are
+    inherently disposable and safe for test/dry-run storage. The verified
+    disposable root (from FRIDAY_TEST_STATE_ROOT) is also accepted. All other
+    locations — including the production memory database, protected paths, and
+    arbitrary writable directories — are rejected.
+    """
+    real_path = os.path.realpath(path)
+
+    # Accept paths within the verified disposable root.
+    if _VERIFIED_DISPOSABLE_ROOT is not None:
+        real_root = os.path.realpath(_VERIFIED_DISPOSABLE_ROOT)
+        if (
+            os.path.normcase(real_path) == os.path.normcase(real_root)
+            or real_path.startswith(real_root + os.sep)
+        ):
+            return True
+
+    # Accept paths within system temporary directories (inherently disposable).
+    for temp_root in _SYSTEM_TEMP_ROOTS:
+        if (
+            os.path.normcase(real_path) == os.path.normcase(temp_root)
+            or real_path.startswith(temp_root + os.sep)
+        ):
+            return True
+
+    return False
+
+
+# ── Production memory deletion authorization (separate verified path) ────────
+
+_PRODUCTION_DELETE_AUTHORIZED = False
+
+
+def authorize_production_deletion(token: str) -> bool:
+    """Explicitly authorize production memory deletion through a verified path.
+
+    This is the ONLY authorized path for production memory deletion outside
+    the verified disposable root. It requires both the
+    FRIDAY_AUTHORIZE_PRODUCTION_DELETE environment variable and a matching
+    verification token. Intended for legitimate owner-authorized memory
+    management, never for tests or dry runs.
+    """
+    global _PRODUCTION_DELETE_AUTHORIZED
+    if os.getenv("FRIDAY_AUTHORIZE_PRODUCTION_DELETE", "").strip().lower() not in _TRUTHY:
+        return False
+    expected = os.getenv("FRIDAY_PRODUCTION_DELETE_TOKEN", "")
+    if not expected or token != expected:
+        return False
+    _PRODUCTION_DELETE_AUTHORIZED = True
+    return True
+
+
+def is_production_delete_authorized() -> bool:
+    """Return True if production memory deletion has been explicitly authorized."""
+    return _PRODUCTION_DELETE_AUTHORIZED
+
 
 def _parent_is_safe(parent: str) -> bool:
     """Return True if the parent directory is owned/writable disposable storage."""
@@ -118,47 +231,65 @@ def validate_db_path(path: str) -> None:
     """Raise :class:`StorageIsolationError` if ``path`` is not verified
     disposable test storage.
 
-    In test mode the database must never be the production memory database,
-    never a symlink escape, never a protected or personal location, and must be
-    creatable in owned/writable disposable storage. Outside test mode this is a
-    no-op so production storage remains the intended default.
+    Enforces exclusive containment within the verified disposable root
+    (established at module import time). Rejects the production memory
+    database, symlink escapes, protected/personal locations, and any path
+    outside the disposable root. This enforcement is active regardless of
+    FRIDAY_TEST_MODE — isolation does not rely on that flag alone.
     """
-    if not _is_test_mode():
-        return
+    # Establish the verified disposable root if not yet established.
+    root = _establish_verified_disposable_root()
     real = os.path.abspath(os.path.expanduser(path))
+
+    # Never target the production memory database.
     if any(os.path.normcase(real) == os.path.normcase(db) for db in _PRODUCTION_DBS):
         raise StorageIsolationError(
-            "Refusing production database path in test mode."
+            "Refusing production database path: memory.db is protected storage."
         )
-    if _has_symlink_escape(path):
+    # Reject symlink escapes (the path itself being a symlink).
+    if os.path.islink(path):
         raise StorageIsolationError(
-            "Refusing symlink or protected database path in test mode."
+            "Refusing symbolic link database path: symlink escape detected."
         )
-    parent = os.path.dirname(real) or "/"
-    check_dir = parent if os.path.isdir(parent) else os.path.dirname(parent)
-    if not _parent_is_safe(check_dir):
+    # Reject protected/personal locations.
+    real_resolved = os.path.realpath(path)
+    if references_protected_location(real_resolved):
         raise StorageIsolationError(
-            "Test database parent is not owned/writable disposable storage."
+            "Refusing protected or personal location for database path."
         )
-    _verify_creatable(real)
+    # Resolved target must not be the production database.
+    if any(os.path.normcase(real_resolved) == os.path.normcase(db) for db in _PRODUCTION_DBS):
+        raise StorageIsolationError(
+            "Resolved database path points at the production memory database."
+        )
+    # EXCLUSIVE containment: the path must be within the verified disposable root.
+    if not _is_within_disposable_root(real_resolved):
+        raise StorageIsolationError(
+            "Database path is outside the verified disposable state root. "
+            "All test and dry-run storage must be contained within "
+            f"{root}."
+        )
+    # Parent directory must exist and be creatable.
+    parent = os.path.dirname(real_resolved) or "/"
+    if not os.path.isdir(parent):
+        parent = os.path.dirname(parent)
+    _verify_creatable(real_resolved)
 
 
 def resolve_db_path(raw: str | None) -> str:
     """Resolve and validate the memory database path.
 
-    In test mode the database MUST live in verified disposable (temp) storage:
-    never the production memory database, never a symlink escape, never a
-    protected or personal location, and always creatable and owned/writable by
-    the current user. Fail closed (raise :class:`StorageIsolationError`) when
-    storage isolation cannot be verified.
-
-    Outside test mode the default remains the production memory database so the
-    stable installation is unaffected.
+    The resolved path MUST be contained within the verified disposable root
+    (established at module import time). Never the production memory database,
+    never a symlink escape, never outside the disposable root. Fail closed
+    (raise :class:`StorageIsolationError`) when storage isolation cannot be
+    verified. This enforcement is active regardless of FRIDAY_TEST_MODE.
     """
     candidate = raw or os.getenv("FRIDAY_DB")
-    test_mode = _is_test_mode()
+    # Establish the verified disposable root before resolving any path.
+    root = _establish_verified_disposable_root()
     if not candidate:
-        candidate = _default_disposable_db() if test_mode else _PRODUCTION_DB
+        candidate = os.path.join(root, "friday_disposable_memory.db")
     candidate = os.path.abspath(os.path.expanduser(candidate))
     validate_db_path(candidate)
     return candidate
@@ -168,17 +299,25 @@ def require_disposable_storage() -> None:
     """Fail closed unless the configured database is verified disposable storage.
 
     Called by destructive memory operations so they can never run against the
-    production database outside of verified disposable (test) storage.
+    production database outside of verified disposable (test) storage. This
+    enforcement is active regardless of FRIDAY_TEST_MODE.
     """
-    if not _is_test_mode():
-        return
+    _establish_verified_disposable_root()
     validate_db_path(DB)
 
 
+def _is_production_delete_authorized() -> bool:
+    """Return True if production memory deletion has been explicitly authorized
+    through the separate verified path (FRIDAY_AUTHORIZE_PRODUCTION_DELETE +
+    FRIDAY_PRODUCTION_DELETE_TOKEN)."""
+    return _PRODUCTION_DELETE_AUTHORIZED
+
+
 # DB path anchored to project root (parent of memory/) — works regardless of CWD.
-# FRIDAY_DB overrides it for isolated runtime storage (H.5 manual testing); the
-# default is unchanged so the stable installation is unaffected. In test mode the
-# resolved path is always verified disposable storage, never the real memory.db.
+# FRIDAY_DB overrides it for isolated runtime storage; the resolved path is
+# always contained within the verified disposable state root, never the real
+# memory.db. Production storage is only reachable through the separate
+# authorize_production_deletion() path.
 DB = resolve_db_path(None)
 
 
@@ -346,6 +485,70 @@ def _connect():
     return sqlite3.connect(DB, check_same_thread=False)
 
 
+def _connect_for_path(path: str):
+    """Connect to a specific database path, initializing schema if needed."""
+    if not os.path.isfile(path):
+        # Initialize schema at this path using a temporary DB override.
+        _init_db_at_path(path)
+    return sqlite3.connect(path, check_same_thread=False)
+
+
+def _init_db_at_path(path: str) -> None:
+    """Initialize the schema at a specific path (for clear_memory_at_path)."""
+    import sqlite3 as _sqlite3
+
+    with closing(_sqlite3.connect(path, check_same_thread=False)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        c = conn.cursor()
+        c.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user TEXT,
+            bot TEXT,
+            embedding TEXT,
+            synced INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        c.execute("""
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT UNIQUE,
+            value TEXT,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        c.execute("""
+        CREATE TABLE IF NOT EXISTS memory_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content TEXT,
+            status TEXT DEFAULT 'active',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        c.execute("""
+        CREATE TABLE IF NOT EXISTS memory_entities (
+            eid TEXT PRIMARY KEY,
+            entity_type TEXT,
+            canonical_name TEXT,
+            aliases TEXT,
+            record_uid TEXT,
+            confidence REAL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        c.execute("""
+        CREATE TABLE IF NOT EXISTS memory_links (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_eid TEXT,
+            target_eid TEXT,
+            link_type TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+        conn.commit()
+
+
 def save_local(user, bot, embedding):
     import json
     import threading
@@ -490,11 +693,46 @@ def prune_memories_older_than(days: int) -> int:
 def clear_all_memory() -> int:
     """Clear all records from local memory database and preferences table.
 
-    Refuses to run outside verified disposable (test) storage so the owner's
-    production memory database can never be cleared by a test or dry run.
+    Operates on the verified disposable database (DB). Refuses to run outside
+    verified disposable storage so the owner's production memory database can
+    never be cleared by a test or dry run. Production memory deletion requires
+    the separate authorize_production_deletion() path via clear_memory_at_path().
     """
     require_disposable_storage()
-    conn = _connect()
+    return clear_memory_at_path(DB)
+
+
+def clear_memory_at_path(path: str, token: str | None = None) -> int:
+    """Clear all records at a specific database path.
+
+    If ``path`` is within the verified disposable root, no authorization is
+    required (safe for tests and dry runs). If ``path`` is the production
+    memory database, explicit authorization via
+    authorize_production_deletion(token) is required. Any other path outside
+    the disposable root is rejected.
+    """
+    real = os.path.abspath(os.path.expanduser(path))
+
+    # Production memory database: requires explicit authorization.
+    if any(os.path.normcase(real) == os.path.normcase(db) for db in _PRODUCTION_DBS):
+        if not _PRODUCTION_DELETE_AUTHORIZED:
+            raise StorageIsolationError(
+                "Production memory deletion requires explicit authorization via "
+                "authorize_production_deletion() with FRIDAY_AUTHORIZE_PRODUCTION_DELETE=1 "
+                "and FRIDAY_PRODUCTION_DELETE_TOKEN."
+            )
+        # Additional safety: confirm the path is actually a production DB we
+        # recognize, not an arbitrary path the caller is trying to delete.
+        if not any(os.path.normcase(real) == os.path.normcase(db) for db in _PRODUCTION_DBS):
+            raise StorageIsolationError("Refusing to clear unrecognized database path.")
+    # Non-production path: must be within the verified disposable root.
+    elif not _is_within_disposable_root(os.path.realpath(real)):
+        raise StorageIsolationError(
+            "Database path is outside the verified disposable state root. "
+            "Use authorize_production_deletion() for production memory deletion."
+        )
+
+    conn = _connect_for_path(real)
     c = conn.cursor()
     c.execute("DELETE FROM conversations")
     deleted_count = c.rowcount

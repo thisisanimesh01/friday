@@ -24,7 +24,7 @@ import os
 import tempfile
 from pathlib import Path
 
-# ── Verified disposable state root (fix_issue_01) ──────────────────────────
+# ── Verified disposable state root (fix_issue_01 Stage 01-A) ─────────────────
 # This MUST be set before any friday module that can initialize persistent
 # storage is imported, so import-time database initialization (memory_manager
 # and memory.local) never targets the owner's real memory.db. Child processes
@@ -35,6 +35,12 @@ os.environ["FRIDAY_TEST_MODE"] = "1"
 os.environ["FRIDAY_DB"] = str(_ISO_STATE_ROOT / "memory.db")
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
+# Establish the verified disposable root before any friday memory module is
+# imported, so DB = resolve_db_path(None) targets disposable storage.
+from friday.memory.local import _establish_verified_disposable_root  # noqa: E402
+
+_establish_verified_disposable_root()
+
 import pytest  # noqa: E402
 
 from friday.isolation import (  # noqa: E402
@@ -44,8 +50,7 @@ from friday.isolation import (  # noqa: E402
     uninstall,
 )
 from friday.runtime_mode import (  # noqa: E402
-    _executed_actions,
-    _executed_actions_lock,
+    reset_action_registry,
 )
 
 # Install the execution-boundary guard for the whole session.
@@ -67,10 +72,9 @@ def _isolation_reset():
     """Reset simulated macOS state around every test for order independence."""
     reset_simulated_state()
     install()
-    # Reset the action-idempotency registry so the same action can be executed
+    # Reset the action-execution registry so the same action can be executed
     # in different tests (order independence).
-    with _executed_actions_lock:
-        _executed_actions.clear()
+    reset_action_registry()
     # Reset bounded session-local conversational preferences too, so no preference
     # leaks between tests (order independence).
     try:
@@ -81,8 +85,7 @@ def _isolation_reset():
         pass
     yield
     reset_simulated_state()
-    with _executed_actions_lock:
-        _executed_actions.clear()
+    reset_action_registry()
     try:
         from friday.conversation import reset_preferences
 
