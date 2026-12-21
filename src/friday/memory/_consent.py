@@ -11,6 +11,8 @@ from friday._storage import StorageIsolationError
 
 def _confirm(operation, target, deadline):
     # Do not use stdin, model responses, CLI flags or inherited secrets.
+    if not os.isatty(0) or os.tcgetpgrp(0) != os.getpgrp():
+        return False
     code = secrets.token_hex(4)
     fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
     try:
@@ -27,6 +29,9 @@ def _confirm(operation, target, deadline):
         os.close(fd)
 
 
+_prompt = threading.Lock()
+
+
 def request(operation, target, path):
     _storage.check_mode()
     if _storage.MODE != "production" or threading.current_thread() is not threading.main_thread():
@@ -34,11 +39,15 @@ def request(operation, target, path):
     identity = _storage.validate(path)
     if identity is None:
         raise StorageIsolationError("No existing database to delete from")
+    if not _prompt.acquire(blocking=False):
+        raise StorageIsolationError("Confirmation already pending")
     deadline = time.monotonic() + 30
     try:
         accepted = _confirm(operation, target, deadline)
     except OSError:
         accepted = False
+    finally:
+        _prompt.release()
     if not accepted:
         raise StorageIsolationError("Deletion cancelled or owner terminal unavailable")
 

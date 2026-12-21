@@ -1,27 +1,49 @@
 """Standalone synthetic Stage 01-A diagnostics. Run with Python -I -S -B."""
+import json
 import os
 from pathlib import Path
+import re
+import select
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 BASE = Path("/private/tmp" if sys.platform == "darwin" else "/tmp")
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "friday"
+HITS = {}
 BOOT = '''
 import os, sys
 from pathlib import Path
 from unittest.mock import patch
 from unittest import TestCase
 check = TestCase()
+isolated_pty = False
 sandbox = Path.cwd()
 sys.path.insert(0, str(sandbox))
+import atexit, json
+hits = {}
+prefix = str(sandbox / "friday") + os.sep
+def trace_lines(frame, event, arg):
+    name = frame.f_code.co_filename
+    if not name.startswith(prefix):
+        return None
+    if event == 'line':
+        hits.setdefault(name[len(prefix):], set()).add(frame.f_lineno)
+    return trace_lines
+@atexit.register
+def report_lines():
+    sys.settrace(None)
+    (sandbox / f"{os.getpid()}.hits").write_text(json.dumps({k: sorted(v) for k,v in hits.items()}))
+sys.settrace(trace_lines)
 def guard(event, args):
     if event == "open" and args[0] == "/dev/tty":
-        raise AssertionError("No terminal access")
+        assert isolated_pty and os.getsid(0) == os.getpid() and os.isatty(0)
+        assert os.tcgetpgrp(0) == os.getpgrp()
     if event.startswith(("socket.", "ctypes.")) or event == "os.system":
         raise AssertionError(event)
     if event == "sqlite3.connect":
@@ -61,6 +83,9 @@ class StorageTests(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.sentinel.read_bytes(), self.before)
+        for result in self.root.glob("*.hits"):
+            for name, lines in json.loads(result.read_text()).items():
+                HITS.setdefault(name, set()).update(lines)
 
     def probe(self, code, mode="test", reject=False, flag=None, **env):
         script = self.root / "probe.py"
@@ -69,7 +94,8 @@ class StorageTests(unittest.TestCase):
             env["FRIDAY_TEST_MODE" if mode == "test" else "FRIDAY_DRY_RUN"] = "1"
         result = subprocess.run(
             [sys.executable, "-I", "-S", "-B", str(script), *([flag] if flag else [])], cwd=self.root,
-            env=env, capture_output=True, text=True, timeout=15,
+            env=env, capture_output=True, text=True, timeout=15, start_new_session=True,
+            input="DELETE model-generated-response\\n",
         )
         if reject:
             self.assertNotEqual(result.returncode, 0)
@@ -199,6 +225,99 @@ class StorageTests(unittest.TestCase):
                                     env={'HOME': str(sandbox)}, capture_output=True, text=True)
             assert result.returncode == 0, result.stderr
         """)
+
+    def test_noninteractive_model_input(self):
+        self.probe("""
+            db.save_local('keep','reply',[])
+            with patch.object(consent.secrets, 'token_hex', return_value='model-generated-response'):
+                check.assertRaises(denied, db.clear_all_memory)
+            assert len(db.get_all()) == 1
+        """, "production")
+
+    def _terminal(self, expiry=False):
+        import termios
+        master, slave = os.openpty()
+        attrs = termios.tcgetattr(slave)
+        attrs[3] &= ~termios.ECHO
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        script = self.root / "terminal.py"
+        script.write_text(BOOT + textwrap.dedent("""
+            import fcntl, termios, threading, time
+            assert os.getsid(0) == os.getpid()
+            assert os.ttyname(0) == sys.argv[1]
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+            os.tcsetpgrp(0, os.getpgrp())
+            isolated_pty = True
+            fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+            assert os.tcgetpgrp(fd) == os.getpgrp()
+            os.close(fd)
+            db.save_local('original','reply',[])
+            if sys.argv[2] == 'expiry':
+                start = time.monotonic()
+                check.assertRaises(denied, db.clear_all_memory)
+                assert time.monotonic() - start >= 29
+            else:
+                attempts = []
+                def competing():
+                    until = time.monotonic() + 5
+                    while not consent._prompt.locked() and time.monotonic() < until:
+                        time.sleep(0.005)
+                    if consent._prompt.locked():
+                        check.assertRaises(denied, db.clear_all_memory)
+                        attempts.append('refused')
+                thread = threading.Thread(target=competing)
+                thread.start()
+                check.assertRaises(denied, db.clear_all_memory)
+                thread.join()
+                assert attempts == ['refused']
+                check.assertRaises(denied, db.clear_all_memory)
+                assert len(db.get_all()) == 1
+                assert db.clear_all_memory() == 1
+                db.save_local('second','reply',[])
+                check.assertRaises(denied, db.clear_all_memory)
+            assert len(db.get_all()) == 1
+        """))
+        cmd = [sys.executable, "-I", "-S", "-B", str(script), os.ttyname(slave),
+               "expiry" if expiry else "responses"]
+        with subprocess.Popen(cmd, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              cwd=self.root, env={}, start_new_session=True) as child:
+            try:
+                previous = None
+                for reply in (["timeout"] if expiry else ["wrong", "cancel", "approve", "replay"]):
+                    data = b""
+                    until = time.monotonic() + 6
+                    while b"Enter to cancel" not in data:
+                        if child.poll() is not None:
+                            self.fail(child.communicate()[1].decode())
+                        self.assertLess(time.monotonic(), until)
+                        if select.select([master], [], [], 0.1)[0]:
+                            data += os.read(master, 2048)
+                    challenge = re.search(rb"Type (DELETE [0-9a-f]{8}) within", data).group(1)
+                    if reply == "timeout":
+                        break
+                    if reply == "wrong":
+                        time.sleep(0.15)
+                    if reply == "approve":
+                        previous = challenge
+                    if reply == "replay":
+                        self.assertNotEqual(previous, challenge)
+                    answer = {"wrong": b"DELETE wrong", "cancel": b"", "approve": challenge,
+                              "replay": previous}[reply]
+                    os.write(master, answer + bytes([10]))
+                _, error = child.communicate(timeout=36 if expiry else 6)
+                self.assertEqual(child.returncode, 0, error.decode())
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=3)
+
+    def test_pty_concurrent_wrong_cancel_approve_replay(self):
+        self._terminal()
+
+    def test_pty_real_expiration(self):
+        self._terminal(expiry=True)
 
     def test_manager_import(self):
         for mode in ("test", "dry", "production"):
@@ -428,4 +547,9 @@ class StorageTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    if not (__debug__ and sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
+        raise SystemExit("Run unoptimized with -I -S -B")
+    result = unittest.main(verbosity=2, exit=False).result
+    for name in ("_storage.py", "memory/_consent.py", "memory/local.py", "memory/memory_manager.py"):
+        print(name, len(HITS.get(name, set())), "distinct lines executed")
+    raise SystemExit(not result.wasSuccessful())

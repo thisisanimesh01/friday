@@ -140,3 +140,18 @@ The rejected candidate trusted inherited directories, used temporary storage in 
 ## Readiness for Astra Independent Verification
 
 Only Stage 01-A has been revisited. Do not start fix_issue_02.
+
+## Stage 01-A independent reproduction after 730a74c
+
+Use a clean disposable checkout containing no owner data, an existing Python 3.11 interpreter and a POSIX host with private pseudo-terminal support. Do not source any environment file or start the application. Review scripts/verify_memory_storage.py first. From the repository root run
+
+```sh
+git rev-parse HEAD
+env -i PATH=/usr/bin:/bin python3 -I -S -B scripts/verify_memory_storage.py
+```
+
+Substitute the absolute path of an installed Python 3.11 if necessary. The driver creates private scratch packages, copies named source files only and creates an unrelated SQLite sentinel per test. Its fresh interpreters run real memory SQL. External manager imports are stubbed. The PTY cases create their own session and controlling terminal. No human response is needed. A host that denies access to the newly allocated controlling PTY cannot verify these cases. Never substitute a personal terminal.
+
+Expect 28 tests and no skips, including a real 30-second wait, followed by distinct line-event counts from the copied modules. Inspect the individual test outcomes and process exit status. Recheck the equality assertions against sentinel bytes and the retained rows. Mutation tests interleave file changes at open, after approval, before SQL and before commit. They do not prove atomic protection inside SQLite's native pathname operations. A preexisting journal, WAL or shared-memory file stops access pending safe recovery. Never delete such files to force startup.
+
+For independent integration evidence use the isolated CI workflow at the same SHA. Check the full Pytest job and the focused Privacy and Isolation job. Verify collection of both Phase 1.6 modules and all database cases in tests/test_fix_issue_01.py. Inspect network preview cases 0 through 10 and all failed test names. The static gate should have no B108 or B608 findings. Compare publication scan offsets against runs 50873912961 and 50884878053. Historical offsets remain visible without rewriting history. Do not run the general application suite on an unisolated personal machine.
