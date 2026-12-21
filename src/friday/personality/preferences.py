@@ -448,6 +448,16 @@ def handle_preference_command(
         snap = store.resolve()
         return snap.format_summary(memory_enabled=mm.is_memory_enabled())
 
+    if re.fullmatch(
+        r"(?:change|update|set|adjust)\s+(?:my\s+)?(?:personality|style|tone|response)\s+(?:preference|preferences|setting|settings)[?.!]*",
+        cleaned,
+        re.IGNORECASE,
+    ):
+        return (
+            "Which style preference would you like to update: "
+            "response length, formality, warmth, humour, or speech speed?"
+        )
+
     if _RESET_RE.match(cleaned):
         include_persistent = bool(re.search(r"\b(?:all|saved|persistent|defaults?)\b", cleaned, re.IGNORECASE))
         return store.reset(include_persistent=include_persistent)

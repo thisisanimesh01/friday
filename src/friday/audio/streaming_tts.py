@@ -236,22 +236,47 @@ class StreamingTTSCoordinator:
             for _, future in self._items(self._audio_queue, self._synthesis_done):
                 future.cancel()
 
+    @staticmethod
+    def _is_valid_audio(samples: object) -> bool:
+        if samples is None:
+            return False
+        try:
+            if len(samples) == 0:  # type: ignore[arg-type]
+                return False
+        except TypeError:
+            return False
+        if isinstance(samples, np.ndarray):
+            return bool(np.isfinite(samples).all() and np.any(np.abs(samples) > 1e-6))
+        return True
+
     def _synthesize_segment(self, segment: str) -> np.ndarray | None:
         if not any(character.isalnum() for character in segment):
             return None
-        try:
-            self._stage("Synthesis started")
-            samples = self.tts.synthesize_segment(segment)
-        except Exception as exc:
-            self._record_output_failure("synthesis exception: " + type(exc).__name__)
-            self._recovery_count += 1
-            return None
-        if samples is None or len(samples) == 0:
-            self._record_output_failure("segment synthesis returned no audio")
-            self._recovery_count += 1
-            return None
-        self._stage("First synthesized audio")
-        return samples
+        last_error: str | None = None
+        max_attempts = 1 if self._simran else 2
+        for attempt in range(max_attempts):
+            if self._cancelled.is_set():
+                return None
+            try:
+                if attempt == 0:
+                    self._stage("Synthesis started")
+                samples = self.tts.synthesize_segment(segment)
+            except Exception as exc:
+                last_error = "synthesis exception: " + type(exc).__name__
+                self._recovery_count += 1
+                continue
+            if samples is None or len(samples) == 0:
+                last_error = "segment synthesis returned no audio"
+                self._recovery_count += 1
+                continue
+            if not self._simran and not self._is_valid_audio(samples):
+                last_error = "segment synthesis returned silent or non-finite audio"
+                self._recovery_count += 1
+                continue
+            self._stage("First synthesized audio")
+            return samples
+        self._record_output_failure(last_error or "segment synthesis failed")
+        return None
 
     def _play_audio_worker(self) -> None:
         first_played = False
@@ -272,6 +297,7 @@ class StreamingTTSCoordinator:
 
     def _play_samples(self, samples) -> None:
         try:
+            self._stage("Output submission")
             cb = getattr(self.tts, "on_audio_start", None)
             if cb is not None:
                 cb()

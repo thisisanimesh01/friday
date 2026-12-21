@@ -143,13 +143,6 @@ class NeuralTTSEngine:
             logger.warning("Neural TTS weights not available at: %s", self.model_dir)
             return False
 
-    def warm_up(self, *, stock_voice: bool = True) -> bool:
-        """Pre-load ONNX model weights and stock voice style to reduce first-audio latency."""
-        try:
-            return self._ensure_loaded(stock_voice=stock_voice)
-        except Exception:
-            return False
-
         with self._init_lock:
             if self._kokoro is None:
                 try:
@@ -170,6 +163,21 @@ class NeuralTTSEngine:
     def prewarm_lily(self):
         """Load the stock model once, without personal vectors or output."""
         return self._ensure_loaded(stock_voice=True)
+
+    def warm_up(self, *, stock_voice: bool = True) -> bool:
+        """Pre-load ONNX model weights and stock voice style to reduce first-audio latency."""
+        try:
+            if not self._ensure_loaded(stock_voice=stock_voice):
+                return False
+            if stock_voice and self._kokoro is not None and hasattr(self._kokoro, "get_voice_style"):
+                with self._synthesis_lock:
+                    if self._lily_style is None:
+                        style = self._kokoro.get_voice_style("bf_lily")
+                        if np.isfinite(style).all() and np.any(style):
+                            self._lily_style = style
+            return True
+        except Exception:
+            return False
 
     def synthesize(
         self,
@@ -207,7 +215,16 @@ class NeuralTTSEngine:
                     speed=target_speed,
                     lang=target_lang,
                 )
-                self.sample_rate = sr
+                if samples is None or len(samples) == 0:
+                    logger.error("Neural TTS synthesis produced empty audio buffer.")
+                    return None
+                if not isinstance(sr, (int, float)) or sr <= 0:
+                    logger.error("Neural TTS synthesis returned invalid sample rate: %r", sr)
+                    return None
+                if not np.isfinite(samples).all() or not np.any(np.abs(samples) > 1e-6):
+                    logger.error("Neural TTS synthesis produced non-finite or silent audio.")
+                    return None
+                self.sample_rate = int(sr)
             return samples
         except Exception as e:
             logger.error("Neural TTS synthesis failed: %s", type(e).__name__)
