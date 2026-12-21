@@ -286,7 +286,7 @@ def _destructive(function):
         path = DB
         if params.get("path", path) != path or params.get("token") is not None:
             raise StorageIsolationError("Only the active database can be cleared")
-        validate_db_path(path)
+        identity = _storage.validate(path)
         if any(type(v) not in (str, int, type(None)) for v in params.values()):
             raise StorageIsolationError("Invalid deletion scope")
         if "status" in params and params["status"] != "deleted":
@@ -298,7 +298,7 @@ def _destructive(function):
         consume = None
         if _storage.MODE == "production":
             consume = _consent.request(operation, scope, path)
-        with db_lock:
+        with db_lock, _storage.mutation(path, identity):
             if DB != path:
                 raise StorageIsolationError("Active database changed")
             if consume is not None:

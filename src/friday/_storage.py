@@ -6,6 +6,8 @@ import sqlite3
 import stat
 import sys
 import tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 
@@ -50,6 +52,7 @@ if MODE == "production":
     if any(k in os.environ for k in ("FRIDAY_DB", "FRIDAY_TEST_STATE_ROOT")):
         raise StorageIsolationError("Unbound database override")
     ROOT = PRODUCTION.parent
+    _ROOT_ID = _identity(ROOT)
 else:
     # Never follow TMPDIR, inherited DB or state-root hints, even in children.
     base = (Path(os.sep) / "tmp").resolve(strict=True)
@@ -77,9 +80,9 @@ def check_mode():
         raise StorageIsolationError("Disposable root changed")
 
 
-def _file(path):
+def _file(directory, name):
     try:
-        info = path.lstat()
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
     except FileNotFoundError:
         return None
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
@@ -88,36 +91,122 @@ def _file(path):
     return info.st_dev, info.st_ino
 
 
-def validate(raw):
+_mutation = ContextVar("memory_mutation", default=None)
+
+
+@contextmanager
+def mutation(path, identity):
+    """Carry the approved object identity through schema checks and SQL."""
+    token = _mutation.set((path, identity))
+    try:
+        yield
+    finally:
+        _mutation.reset(token)
+
+
+@contextmanager
+def _parent(path):
+    # Walk from the filesystem root one component at a time, never following
+    # a symlink. Retain the actual directory during relative lookup/creation.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(os.sep, flags)
+    try:
+        for component in path.parent.parts[1:]:
+            child = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        yield fd, (info.st_dev, info.st_ino)
+    finally:
+        os.close(fd)
+
+
+def _inspect(raw, *, create=False, transaction=False):
     check_mode()
     path = Path(raw)
     if (str(path) != os.fspath(raw) or ".." in path.parts or ROOT not in path.parents
             or (MODE == "production" and path != PRODUCTION)):
         raise StorageIsolationError("Database outside storage policy")
-    parents = list(path.parents)
-    for directory in reversed(parents[:parents.index(ROOT) + 1]):
-        _identity(directory)
-        if directory.resolve(strict=True) != directory:
-            raise StorageIsolationError("Aliased database directory")
-    for suffix in ("-journal", "-wal", "-shm"):
-        _file(Path(str(path) + suffix))
-    return _file(path)
+    if _identity(ROOT) != _ROOT_ID:
+        raise StorageIsolationError("Storage directory replaced")
+    expected = _ROOT_ID
+    directory = ROOT
+    for component in path.parent.relative_to(ROOT).parts:
+        directory /= component
+        expected = _identity(directory)
+    with _parent(path) as (fd, parent):
+        if parent != expected:
+            raise StorageIsolationError("Database parent changed")
+        for suffix in ("-journal", "-wal", "-shm"):
+            side = _file(fd, path.name + suffix)
+            if side and not (transaction and suffix == "-journal"):
+                raise StorageIsolationError("Unexpected SQLite sidecar, recovery required")
+        file_id = _file(fd, path.name)
+        approved = _mutation.get()
+        if approved and (approved[0] != raw or (approved[1] and approved[1] != (parent, file_id))):
+            raise StorageIsolationError("Mutation target changed")
+        if create and file_id is None:
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+            new = os.open(path.name, flags, 0o600, dir_fd=fd)
+            try:
+                info = os.fstat(new)
+                file_id = (info.st_dev, info.st_ino)
+                if _file(fd, path.name) != file_id:
+                    raise StorageIsolationError("Database changed during creation")
+            finally:
+                os.close(new)
+        return (parent, file_id) if file_id else None
+
+
+def validate(raw, *, create=False, transaction=False):
+    try:
+        return _inspect(raw, create=create, transaction=transaction)
+    except StorageIsolationError:
+        raise
+    except OSError as error:
+        raise StorageIsolationError("Cannot verify database path") from error
+
+
+class _Cursor(sqlite3.Cursor):
+    def execute(self, *args, **kwargs):
+        self.connection.verify()
+        return super().execute(*args, **kwargs)
+
+
+class _Connection(sqlite3.Connection):
+    def verify(self):
+        try:
+            if validate(self.raw, transaction=self.in_transaction) != self.identity:
+                raise StorageIsolationError("Database changed during use")
+        except BaseException:
+            self.rollback()
+            raise
+
+    def cursor(self):
+        return super().cursor(factory=_Cursor)
+
+    def execute(self, *args, **kwargs):
+        return self.cursor().execute(*args, **kwargs)
+
+    def commit(self):
+        self.verify()
+        return super().commit()
+
+    def __exit__(self, kind, value, traceback):
+        if kind is None:
+            self.verify()
+        return super().__exit__(kind, value, traceback)
 
 
 def connect(raw):
-    original = validate(raw)
-    if original is None:
-        try:
-            fd = os.open(raw, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-        except FileExistsError:
-            pass
-        else:
-            os.close(fd)
-        original = validate(raw)
-    conn = sqlite3.connect(Path(raw).as_uri() + "?mode=rw", uri=True, check_same_thread=False)
+    original = validate(raw, create=True)
+    conn = sqlite3.connect(Path(raw).as_uri() + "?mode=rw", uri=True,
+                           check_same_thread=False, factory=_Connection)
     try:
-        if original is None or validate(raw) != original:
-            raise StorageIsolationError("Database changed while opening")
+        conn.raw, conn.identity = raw, original
+        conn.verify()
+        if conn.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
+            raise StorageIsolationError("Unsupported SQLite journal mode")
         return conn
     except BaseException:
         conn.close()

@@ -77,6 +77,129 @@ class StorageTests(unittest.TestCase):
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_replace_during_sqlite_open(self):
+        self.probe("""
+            import shutil
+            db.save_local("original","reply",[])
+            path = Path(db.DB)
+            original = db.sqlite3.connect
+            def replacing(*args, **kwargs):
+                path.rename(path.with_suffix('.saved'))
+                shutil.copyfile(sentinel, path)
+                return original(*args, **kwargs)
+            with patch.object(db.sqlite3, 'connect', replacing):
+                check.assertRaises(denied, db.clear_all_memory)
+            assert path.read_bytes() == sentinel.read_bytes()
+            path.with_suffix('.saved').replace(path)
+            assert len(db.get_all()) == 1
+        """)
+
+    def test_replace_parent_after_open(self):
+        self.probe("""
+            parent = storage.ROOT / "sub"
+            parent.mkdir()
+            db.DB = str(parent / "memory.db")
+            db.save_local("original","reply",[])
+            conn = db._connect()
+            moved = parent.rename(storage.ROOT / "old")
+            parent.mkdir()
+            (moved / 'memory.db').rename(db.DB)
+            check.assertRaises(denied, conn.execute, "DELETE FROM conversations")
+            conn.close()
+            assert len(db.get_all()) == 1
+        """)
+
+    def test_links_after_open(self):
+        self.probe("""
+            db.save_local("original","reply",[])
+            path = Path(db.DB)
+            for suffix in ('-journal','-wal','-shm'):
+                side = Path(db.DB + suffix)
+                for link in (os.link, os.symlink):
+                    conn = db._connect()
+                    link(sentinel, side)
+                    check.assertRaises(denied, conn.execute, "DELETE FROM conversations")
+                    conn.close()
+                    side.unlink()
+            conn = db._connect()
+            os.link(path, sandbox / 'alias')
+            check.assertRaises(denied, conn.cursor().execute, "DELETE FROM conversations")
+            conn.close()
+            (sandbox / 'alias').unlink()
+            assert len(db.get_all()) == 1
+        """)
+
+    def test_concurrent_precommit_link(self):
+        self.probe("""
+            import threading
+            db.save_local("original","reply",[])
+            conn = db._connect()
+            conn.execute("DELETE FROM conversations")
+            alias = sandbox / 'alias'
+            worker = threading.Thread(target=os.link, args=(db.DB, alias))
+            worker.start()
+            worker.join()
+            check.assertRaises(denied, conn.commit)
+            conn.close()
+            alias.unlink()
+            assert len(db.get_all()) == 1
+        """)
+
+    def test_symlink_before_delete(self):
+        self.probe("""
+            import threading
+            db.save_local("original","reply",[])
+            path = Path(db.DB)
+            saved = path.with_suffix('.saved')
+            original = db._connect
+            def swap():
+                path.rename(saved)
+                path.symlink_to(sentinel)
+            def raced():
+                conn = original()
+                t = threading.Thread(target=swap)
+                t.start()
+                t.join()
+                return conn
+            with patch.object(db, '_connect', raced):
+                check.assertRaises(denied, db.clear_all_memory)
+            path.unlink()
+            saved.rename(path)
+            assert len(db.get_all()) == 1
+        """)
+
+    def test_replacement_after_consent(self):
+        self.probe("""
+            import shutil
+            db.save_local("original","reply",[])
+            path = Path(db.DB)
+            saved = path.with_suffix('.saved')
+            original = consent.request
+            def raced(*args):
+                consume = original(*args)
+                def replace(*actual):
+                    consume(*actual)
+                    path.rename(saved)
+                    shutil.copyfile(saved, path)
+                return replace
+            with patch.object(consent,'_confirm',return_value=True), patch.object(consent,'request',raced):
+                check.assertRaises(denied, db.clear_all_memory)
+            assert path.read_bytes() == saved.read_bytes()
+            assert len(db.get_all()) == 1
+        """, "production")
+
+    def test_sanitized_subprocess(self):
+        self.probe("""
+            import subprocess
+            # SANITIZED
+            child = sandbox / "clean.py"
+            child.write_text(Path(__file__).read_text().split('# SANITIZED')[0] +
+                "assert storage.MODE == 'dry-run' and not storage.PRODUCTION.exists()")
+            result = subprocess.run([sys.executable,'-I','-S','-B',str(child),'--dry-run'],
+                                    env={'HOME': str(sandbox)}, capture_output=True, text=True)
+            assert result.returncode == 0, result.stderr
+        """)
+
     def test_manager_import(self):
         for mode in ("test", "dry", "production"):
             with self.subTest(mode=mode):
