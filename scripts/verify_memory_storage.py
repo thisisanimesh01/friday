@@ -1,7 +1,6 @@
 """Standalone synthetic Stage 01-A diagnostics. Run with Python -I -S -B."""
 import json
 import os
-from pathlib import Path
 import re
 import select
 import shutil
@@ -12,6 +11,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from pathlib import Path
 
 BASE = Path("/private/tmp" if sys.platform == "darwin" else "/tmp")
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "friday"

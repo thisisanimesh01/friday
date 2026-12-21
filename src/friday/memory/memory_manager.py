@@ -33,10 +33,12 @@ from friday.memory.local import (
     delete_preference,
     get_all,
     get_all_preferences,
-    init_db as init_db,  # Public migration entry point, never invoked at import.
     prune_memories_older_than,
     save_local,
     set_preference,
+)
+from friday.memory.local import (
+    init_db as init_db,  # Public migration entry point, never invoked at import.
 )
 from friday.memory.normalize import canonical_fact_key
 from friday.runtime_mode import is_private_mode, post_to_local_ollama
