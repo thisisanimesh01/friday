@@ -416,8 +416,10 @@ def clear_memory_at_path(path: str, token=None) -> int:
         raise StorageIsolationError("Only the active database can be cleared")
     with db_lock, closing(_connect()) as conn, conn:
         count = conn.execute("DELETE FROM conversations").rowcount
-        for table in ("user_preferences", "memory_records", "memory_entities", "memory_links"):
-            conn.execute(f"DELETE FROM {table}")
+        conn.execute("DELETE FROM user_preferences")
+        conn.execute("DELETE FROM memory_records")
+        conn.execute("DELETE FROM memory_entities")
+        conn.execute("DELETE FROM memory_links")
         return count
 
 

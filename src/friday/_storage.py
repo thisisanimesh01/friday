@@ -52,9 +52,10 @@ if MODE == "production":
     ROOT = PRODUCTION.parent
 else:
     # Never follow TMPDIR, inherited DB or state-root hints, even in children.
-    base = Path("/private/tmp" if sys.platform == "darwin" else "/tmp")
-    if base.resolve(strict=True) != base:
-        raise StorageIsolationError("Aliased temporary directory")
+    base = (Path(os.sep) / "tmp").resolve(strict=True)
+    info = base.stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or not info.st_mode & stat.S_ISVTX:
+        raise StorageIsolationError("System temporary directory is not root-owned and sticky")
     ROOT = Path(tempfile.mkdtemp(prefix=f"friday-{MODE}-", dir=base))
     _ROOT_ID = _identity(ROOT)
     tempfile.tempdir = str(ROOT)

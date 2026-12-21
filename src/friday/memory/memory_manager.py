@@ -33,6 +33,7 @@ from friday.memory.local import (
     delete_preference,
     get_all,
     get_all_preferences,
+    init_db as init_db,  # Public migration entry point, never invoked at import.
     prune_memories_older_than,
     save_local,
     set_preference,
