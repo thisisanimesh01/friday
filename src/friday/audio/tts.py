@@ -84,10 +84,13 @@ def prepare_speech_text(text: str) -> str:
     cleaned = re.sub(r"[*_~]{1,3}", "", cleaned)
     cleaned = re.sub(r"^\s*[-*+]\s+", "", cleaned, flags=re.MULTILINE)
 
-    # 6. Strip emoji / pictograph symbols so TTS never spells or stumbles on them
+    # 6. Improve natural spoken cadence (em-dashes -> comma pause)
+    cleaned = re.sub(r"\s*[—–]\s*|\s+--\s+", ", ", cleaned)
+
+    # 7. Strip emoji / pictograph symbols so TTS never spells or stumbles on them
     cleaned = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", " ", cleaned)
 
-    # 7. Collapse excessive whitespace
+    # 8. Collapse excessive whitespace
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 

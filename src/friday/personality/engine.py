@@ -34,9 +34,10 @@ from friday.personality.response_style import (
 # (never from action receipts, confirmation codes, or security warnings).
 _ROBOTIC_OPENERS_RE = re.compile(
     r"^(?:"
-    r"(?:certainly|of course|sure|absolutely)[!,.]?\s+(?:i(?:'d| would) be happy to (?:help|assist)(?: with that)?[.!]?\s*)"
-    r"|(?:certainly|of course|absolutely)[!.]\s+"
-    r"|(?:great|excellent|wonderful|awesome|brilliant)\s+(?:question|point)[!.]\s*"
+    r"(?:certainly|of course|sure|sure thing|absolutely|happy to help)[!,.]?\s+(?:i(?:'d| would) be happy to (?:help|assist)(?: with that)?[.!]?\s*)?"
+    r"|(?:certainly|of course|absolutely|sure thing)[!.]\s+"
+    r"|(?:great|excellent|wonderful|awesome|brilliant|good)\s+(?:question|point)[!.]\s*"
+    r"|thanks for asking[!.]\s*"
     r"|you(?:'re| are)\s+(?:so\s+)?(?:smart|brilliant|amazing|genius)[!.]\s*"
     r"|(?:i(?:'m| am)\s+(?:so\s+|truly\s+|deeply\s+)?sorry\s+for\s+(?:the\s+)?(?:confusion|misunderstanding)[!.,]?\s*)"
     r"|as an ai(?: language model| assistant)?,?\s*"
@@ -902,7 +903,8 @@ class PersonalityEngine:
         if suppress_trailing_question:
             parts.append("Do not tack on unnecessary trailing questions.")
         parts.append(
-            "Avoid flattery, generic chatbot phrasing, excessive enthusiasm, unnecessary emojis, "
+            "Speak naturally in crisp, speech-friendly prose—avoid bulleted walls, parentheticals, "
+            "flattery, generic chatbot openers, excessive enthusiasm, unnecessary emojis, "
             "robotic acknowledgements, guilt-inducing phrasing, and claims of genuine emotion or consciousness; "
             "never assume the owner's feelings or encourage emotional dependency."
         )
