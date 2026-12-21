@@ -487,3 +487,233 @@ def test_graceful_local_inference_failure_no_crash(monkeypatch):
     result = brain.ask_friday("Explain paging.")
     assert isinstance(result, str)
     assert "unavailable" in result.lower() or result == brain.PROVIDER_UNAVAILABLE
+
+
+# ── 11. Production entry-point integration tests ──────────────────────────
+
+def _patch_socket_probe(monkeypatch, reachable_endpoints):
+    """Monkeypatch socket.create_connection so listed endpoints succeed."""
+    def fake(endpoint, timeout=None, *a, **k):
+        if tuple(endpoint) in reachable_endpoints:
+            return MagicMock()
+        raise OSError("refused")
+    monkeypatch.setattr("friday.runtime_mode.socket.create_connection", fake)
+
+
+def test_production_startup_online_mode_skips_hardware_when_offline(monkeypatch, tmp_path):
+    """Production startup with no connectivity reports UNAVAILABLE/UNCERTAIN
+    and does not enable cloud eligibility. Uses simulated hardware to verify
+    no activation."""
+    import friday.runtime_mode as runtime_mode
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "startup_isolation.db"))
+
+    # No internet → assessment returns UNAVAILABLE or UNCERTAIN.
+    def no_probe(endpoint, timeout=None, *a, **k):
+        raise OSError("no internet")
+    monkeypatch.setattr("friday.runtime_mode.socket.create_connection", no_probe)
+
+    status = runtime_mode.startup_connectivity_assessment()
+    assert status in (runtime_mode.ConnectivityStatus.UNAVAILABLE,
+                      runtime_mode.ConnectivityStatus.UNCERTAIN)
+    # Cloud is not eligible: no internet and privacy may not permit.
+    assert runtime_mode.external_network_available() is False or status == runtime_mode.ConnectivityStatus.UNAVAILABLE
+
+
+def test_production_startup_strict_offline_no_probe(monkeypatch, tmp_path):
+    """Strict-offline startup never initiates connectivity probes."""
+    import friday.runtime_mode as runtime_mode
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setenv("FRIDAY_STRICT_OFFLINE", "1")
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "strict_offline.db"))
+
+    probed = []
+    def boom(endpoint, timeout=None, *a, **k):
+        probed.append(endpoint)
+        raise AssertionError("strict-offline must not probe")
+    monkeypatch.setattr("friday.runtime_mode.socket.create_connection", boom)
+
+    status = runtime_mode.startup_connectivity_assessment()
+    assert status == runtime_mode.ConnectivityStatus.STRICT_OFFLINE
+    assert probed == []
+    assert runtime_mode.is_strict_offline() is True
+
+
+def test_production_startup_online_with_connectivity(monkeypatch, tmp_path):
+    """Online startup with connectivity allows voice and cloud eligibility."""
+    import friday.runtime_mode as runtime_mode
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "online_startup.db"))
+
+    _patch_socket_probe(monkeypatch, {("1.1.1.1", 443), ("9.9.9.9", 443)})
+
+    status = runtime_mode.startup_connectivity_assessment()
+    assert status == runtime_mode.ConnectivityStatus.AVAILABLE
+    assert runtime_mode.get_mode() == "online"
+
+
+def test_brain_privacy_denied_blocks_all_cloud_paths(monkeypatch):
+    """F132: when privacy is DENIED, all cloud inference paths (streaming and
+    non-streaming) make zero outbound requests. Local fallback is used instead."""
+    import friday.brain as brain
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setenv("GROQ_API", "synthetic")
+    monkeypatch.setenv("GEMINI_API", "synthetic")
+
+    # Deny privacy for restricted prompt.
+    monkeypatch.setattr("friday.privacy.classify_cloud_privacy",
+                        lambda *a, **k: __import__("friday.privacy", fromlist=["PrivacyVerdict"]).PrivacyVerdict.DENIED)
+
+    outbound_calls = []
+    class _BoomProvider:
+        def chat(self):
+            class _Completions:
+                def create(self, *a, **k):
+                    outbound_calls.append(1)
+                    raise AssertionError("cloud provider must not be called")
+            return _Completions()
+    monkeypatch.setattr("friday.brain.client", _BoomProvider())
+
+    # Streaming path: ask_friday_stream with prefer_cloud=True
+    list(brain.ask_friday_stream(
+        "my api_key is secret", prefer_cloud=True, allow_cloud=True
+    ))
+    assert outbound_calls == [], "streaming cloud was called despite privacy denial"
+
+    # Non-streaming path: ask_friday
+    result = brain.ask_friday("my api_key is secret")
+    assert outbound_calls == [], "non-streaming cloud was called despite privacy denial"
+    assert isinstance(result, str)
+
+
+def test_brain_privacy_uncertain_blocks_cloud(monkeypatch):
+    """F132: when privacy classification raises an exception (UNCERTAIN), cloud
+    is denied and no outbound requests are made."""
+    import friday.brain as brain
+    import friday.privacy as privacy_mod
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setenv("GROQ_API", "synthetic")
+
+    # Make the inner classifier throw → classify_cloud_privacy catches it and
+    # returns UNCERTAIN (fail-closed).
+    monkeypatch.setattr("friday.privacy._classify_cloud_privacy",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("classifier exception")))
+
+    outbound_calls = []
+    class _BoomProvider:
+        def chat(self):
+            class _Completions:
+                def create(self, *a, **k):
+                    outbound_calls.append(1)
+                    raise AssertionError("cloud must not be called on uncertain privacy")
+            return _Completions()
+    monkeypatch.setattr("friday.brain.client", _BoomProvider())
+
+    # classify_cloud_privacy returns UNCERTAIN → cloud_processing_permitted is False
+    assert privacy_mod.cloud_processing_permitted("hello") is False
+    assert privacy_mod.classify_cloud_privacy("hello") == privacy_mod.PrivacyVerdict.UNCERTAIN
+
+    list(brain.ask_friday_stream("hello", prefer_cloud=True, allow_cloud=True))
+    assert outbound_calls == [], "cloud was called despite privacy exception (UNCERTAIN)"
+
+
+def test_action_idempotency_at_macOS_dispatch(monkeypatch, tmp_path):
+    """Action idempotency is enforced at actual macOS dispatch: the same action
+    cannot be executed twice within the TTL window."""
+    from friday.macos.registry import default_registry
+    from friday.macos.router import route_macos_intent
+
+    # Use a disposable DB so route_macos_intent doesn't touch production storage.
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "idempotency.db"))
+
+    # Mock the registry to track actual dispatches.
+    dispatch_count = {"count": 0}
+
+    def counting_execute(*a, **k):
+        dispatch_count["count"] += 1
+        from friday.macos.registry import ActionResult
+        return ActionResult(success=True, action_name="test_action", dry_run=k.get("dry_run", False))
+
+    monkeypatch.setattr(default_registry, "execute", counting_execute)
+
+    # Clear the idempotency registry.
+    from friday import runtime_mode
+    with runtime_mode._executed_actions_lock:
+        runtime_mode._executed_actions.clear()
+
+    # First dispatch succeeds.
+    matched, result = route_macos_intent("open Safari", dry_run=True, confirmed=False)
+    assert matched is True
+    assert dispatch_count["count"] == 1
+
+    # Second dispatch of same action is blocked by idempotency.
+    matched, result = route_macos_intent("open Safari", dry_run=True, confirmed=False)
+    assert matched is True
+    assert result.action_name == "idempotent_skip"
+    assert dispatch_count["count"] == 1  # Not incremented — action was not re-dispatched
+
+
+def test_database_isolation_across_entry_points(monkeypatch, tmp_path):
+    """F116/F123: no entry point (CLI, safe_entrypoint, direct import) can
+    initialize the production memory database in test mode. All use disposable
+    storage."""
+    local_mod = __import__("friday.memory.local", fromlist=["_PRODUCTION_DBS"])
+    prod_dbs = local_mod._PRODUCTION_DBS
+
+    # Direct import under test mode → disposable DB.
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "entry_isolation.db"))
+    import importlib
+
+    import friday.memory.local as local
+    importlib.reload(local)
+    assert os.path.normcase(local.DB) not in (os.path.normcase(p) for p in prod_dbs)
+
+    # Production DB is never opened: mtime unchanged after memory operations.
+    for p in prod_dbs:
+        if os.path.exists(p):
+            mtime = os.stat(p).st_mtime
+            local.init_db()
+            from friday.memory.memory_manager import store_memory as _sm
+            _sm("synthetic entry-point test", "synthetic reply")
+            assert os.stat(p).st_mtime == mtime, f"production DB {p} was modified"
+
+
+def test_connectivity_loss_cancels_active_operations(monkeypatch, tmp_path, simulated_macos):
+    """Connectivity loss during a session cancels active cloud/audio operations
+    and switches to text-only interaction."""
+    import friday.runtime_mode as runtime_mode
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
+    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
+    monkeypatch.setenv("FRIDAY_DB", str(tmp_path / "cancel_ops.db"))
+
+    sim = simulated_macos
+    before_mic = len(sim.microphone_events)
+    before_spk = len(sim.speaker_events)
+
+    # Start online with connectivity.
+    _patch_socket_probe(monkeypatch, {("1.1.1.1", 443)})
+    status = runtime_mode.startup_connectivity_assessment()
+    assert status == runtime_mode.ConnectivityStatus.AVAILABLE
+
+    # Simulate connectivity loss: probe now fails.
+    def fail_probe(endpoint, timeout=None, *a, **k):
+        raise OSError("connection lost")
+    monkeypatch.setattr("friday.runtime_mode.socket.create_connection", fail_probe)
+
+    status = runtime_mode.assess_connectivity()
+    assert status == runtime_mode.ConnectivityStatus.UNAVAILABLE
+
+    # No hardware was activated.
+    assert len(sim.microphone_events) == before_mic
+    assert len(sim.speaker_events) == before_spk

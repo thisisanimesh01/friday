@@ -43,6 +43,10 @@ from friday.isolation import (  # noqa: E402
     reset_simulated_state,
     uninstall,
 )
+from friday.runtime_mode import (  # noqa: E402
+    _executed_actions,
+    _executed_actions_lock,
+)
 
 # Install the execution-boundary guard for the whole session.
 install()
@@ -63,6 +67,10 @@ def _isolation_reset():
     """Reset simulated macOS state around every test for order independence."""
     reset_simulated_state()
     install()
+    # Reset the action-idempotency registry so the same action can be executed
+    # in different tests (order independence).
+    with _executed_actions_lock:
+        _executed_actions.clear()
     # Reset bounded session-local conversational preferences too, so no preference
     # leaks between tests (order independence).
     try:
@@ -73,11 +81,13 @@ def _isolation_reset():
         pass
     yield
     reset_simulated_state()
+    with _executed_actions_lock:
+        _executed_actions.clear()
     try:
         from friday.conversation import reset_preferences
 
         reset_preferences()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - preferences are best-effort
         pass
 
 

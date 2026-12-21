@@ -27,6 +27,7 @@ from friday.memory.memory_manager import (
 )
 from friday.personality import build_personality_system_prompt
 from friday.plugin_loader import handle_plugin, load_plugins
+from friday.privacy import cloud_processing_permitted
 from friday.runtime_mode import cloud_fallback_allowed, post_to_local_ollama
 
 # Lazy import of Groq to avoid heavy dependencies during offline/CLI launch
@@ -747,7 +748,16 @@ def ask_friday_stream(
     # and cloud fallback is allowed. This respects the model_selector's CLOUD strategy.
     from friday.runtime_mode import cloud_fallback_allowed, get_mode
     mode = get_mode()
-    use_cloud_first = allow_cloud and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
+    # fix_issue_01 (F132): fail-closed privacy gate — cloud processing is denied
+    # whenever classification cannot positively confirm ELIGIBLE. Zero outbound
+    # inference requests are made on DENIED, UNCERTAIN, invalid, or exception
+    # outcomes.
+    _cloud_privacy_ok = cloud_processing_permitted(prompt)
+    use_cloud_first = (
+        allow_cloud
+        and _cloud_privacy_ok
+        and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
+    )
 
     def _run_stream_with_personality(gen_factory):
         from friday.personality import get_personality_engine
@@ -833,6 +843,10 @@ def ask_friday_stream(
         """Try cloud streaming. Returns True if any content was emitted."""
         if not cloud_fallback_allowed():
             return False
+        # fix_issue_01 (F132): fail-closed privacy gate — deny cloud on any
+        # denied/uncertain/invalid/exception classification outcome.
+        if not cloud_processing_permitted(prompt):
+            return False
         _cloud_gen = _ask_cloud_stream(prompt, system_prompt, messages=messages)
         if _hon_filter is not None:
             try:
@@ -884,10 +898,18 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
     _suppress = _hon_filter is not None
 
     from friday.runtime_mode import cloud_fallback_allowed, get_mode
-    use_cloud_first = get_mode() == "online" and cloud_fallback_allowed()
+    # fix_issue_01 (F132): fail-closed privacy gate for non-streaming path.
+    _cloud_privacy_ok = cloud_processing_permitted(prompt)
+    use_cloud_first = (
+        get_mode() == "online"
+        and cloud_fallback_allowed()
+        and _cloud_privacy_ok
+    )
 
     def _run_cloud() -> str | None:
         if not cloud_fallback_allowed():
+            return None
+        if not cloud_processing_permitted(prompt):
             return None
         cloud_text = "".join(_ask_cloud_stream(prompt, system_prompt, messages=messages)).strip()
         if not cloud_text:
@@ -964,6 +986,11 @@ def _ask_cloud_stream(
 ) -> Generator[str, None, None]:
     """Stream response from cloud provider (Groq preferred, then Gemini)."""
     if not cloud_fallback_allowed():
+        return
+    # fix_issue_01 (F132): fail-fast privacy gate — zero outbound inference
+    # requests when privacy classification is DENIED, UNCERTAIN, invalid, or
+    # raises an exception.
+    if not cloud_processing_permitted(prompt):
         return
 
     messages = messages or [

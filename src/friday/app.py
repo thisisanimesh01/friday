@@ -46,7 +46,11 @@ from friday.memory.memory_manager import (
 from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins  # noqa: F401
 from friday.plugins.framework import SafeCalculator  # noqa: F401
-from friday.runtime_mode import set_mode
+from friday.runtime_mode import (
+    ConnectivityStatus,
+    set_mode,
+    startup_connectivity_assessment,
+)
 from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash  # noqa: F401
 from friday.security.permission_manager import confirm_action  # noqa: F401
 from friday.security.privacy_guard import references_protected_location
@@ -738,6 +742,37 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     def cloud_link_available() -> bool:
         return runtime_mode.get_connectivity_status() not in {"blocked", "unavailable"}
+
+    # ── fix_issue_01: connectivity-first startup ──────────────────────────
+    # After mandatory non-network safety initialization, FRIDAY's first
+    # operational decision is the internet connectivity assessment. This runs
+    # before microphone, STT, TTS, cloud inference, and unnecessary local model
+    # loading so offline/strict-offline sessions never touch hardware or the
+    # network. The mode itself is left to the existing sync_hybrid_connectivity
+    # flow; this assessment only gates hardware/model loading and cloud
+    # eligibility.
+    _connectivity_status = startup_connectivity_assessment()
+    if _connectivity_status == ConnectivityStatus.STRICT_OFFLINE:
+        # Explicit strict-offline: never initiate external connectivity probes.
+        set_mode("offline")
+        _skip_hardware_and_model = True
+        _online_eligible = False
+    elif _connectivity_status == ConnectivityStatus.UNAVAILABLE:
+        # No internet: skip microphone/STT/TTS/model loading. Text-only session.
+        # Mode stays as configured; sync_hybrid_connectivity handles transitions.
+        _skip_hardware_and_model = True
+        _online_eligible = False
+    elif _connectivity_status == ConnectivityStatus.PROVIDERS_UNAVAILABLE:
+        # Internet up but providers unreachable: local inference only.
+        _skip_hardware_and_model = False
+        _online_eligible = False
+    elif _connectivity_status == ConnectivityStatus.AVAILABLE:
+        _skip_hardware_and_model = False
+        _online_eligible = True
+    else:  # UNCERTAIN: fail closed conservatively
+        _skip_hardware_and_model = True
+        _online_eligible = False
+
     # Respect an explicit CLI/caller language override (e.g. --language auto);
     # otherwise follow the authoritative runtime profile (default 'en').
     from friday.core.runtime_profile import get_stt_language
@@ -747,14 +782,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     # H.2 session-aware model residency: pick the conversational model once for
     # this session (English-only -> qwen2.5:3b, multilingual -> qwen3:1.7b) and
     # unload any different previously-resident model. No per-turn switching.
-    from friday.model_residency import get_residency_manager
+    # Skipped in offline/strict-offline startup to avoid unnecessary local model
+    # loading before the connectivity decision is applied.
+    if not _skip_hardware_and_model:
+        from friday.model_residency import get_residency_manager
 
-    residency = get_residency_manager()
-    session_model = (
-        os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
-        if conversation_test else residency.model_for_session(is_multilingual_enabled())
-    )
-    residency.activate(session_model)
+        residency = get_residency_manager()
+        session_model = (
+            os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+            if conversation_test else residency.model_for_session(is_multilingual_enabled())
+        )
+        residency.activate(session_model)
+    else:
+        residency = None
+        session_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     last_input = None
     wake_deadline = 0.0
     if not conversation_test:
@@ -890,6 +931,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     def initialize_microphone() -> bool:
         nonlocal mic, stt_engine, mic_detector, cloud_voice_input
+        # fix_issue_01: never initialize microphone/STT in offline, private, or
+        # strict-offline mode. Voice processing is text-only in those modes.
+        if runtime_mode.is_offline_mode() or runtime_mode.is_strict_offline():
+            return False
         if speaker_verifier is not None and not speaker_verifier.is_enrolled:
             return False
         try:
@@ -1005,10 +1050,42 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         runtime_mode.register_connectivity_listener(_on_hybrid_connectivity_change)
         if cleanup is not None:
             cleanup.callback(runtime_mode.unregister_connectivity_listener, _on_hybrid_connectivity_change)
-    elif voice_mode:
+    elif voice_mode and not _skip_hardware_and_model:
         mic_active = initialize_microphone()
 
-    if (voice_active or speak) and not dry_run and not conversation_test and os.getenv("FRIDAY_TEST_MODE") != "1":
+    # fix_issue_01: general connectivity-loss handler for all modes — cancel
+    # active cloud and audio operations safely when connectivity is lost, switch
+    # to text-only interaction, preserve explicit mute and privacy preferences,
+    # and never replay an executed action.
+    def _on_connectivity_change(_connected: bool) -> None:
+        nonlocal voice_active, mic_active, speak, duplex, _active_coordinator
+        if not _connected:
+            mic_active = False
+            voice_active = False
+            speak = False
+            if _active_coordinator is not None:
+                try:
+                    _active_coordinator.cancel()
+                except Exception:
+                    pass
+            if tts_engine is not None:
+                try:
+                    tts_engine.stop()
+                except Exception:
+                    pass
+            if duplex is not None:
+                try:
+                    duplex.close()
+                except Exception:
+                    pass
+                duplex = None
+            _reset_lifecycle_idle()
+
+    runtime_mode.register_connectivity_listener(_on_connectivity_change)
+    if cleanup is not None:
+        cleanup.callback(runtime_mode.unregister_connectivity_listener, _on_connectivity_change)
+
+    if (voice_active or speak) and not _skip_hardware_and_model and not dry_run and not conversation_test and os.getenv("FRIDAY_TEST_MODE") != "1":
         threading.Thread(target=lambda: speech_engine().warm_up(), name="friday-tts-warmup", daemon=True).start()
 
     if diagnostics_enabled:
@@ -1018,6 +1095,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         audio_event("Speaker verification " + ("enabled" if speaker_verifier is not None else "disabled"))
 
     def speech_available() -> bool:
+        if _skip_hardware_and_model:
+            return False
         if cleanup is not None and (not runtime_mode.external_network_allowed() or not cloud_link_available()):
             return False
         if auto_hybrid and not runtime_mode.check_internet_available():
@@ -1683,7 +1762,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             collector.mark_turn_start()
         elif duplex is not None:
             duplex.transition("THINKING")
-        turn_allows_cloud = cloud_link_available()
+        turn_allows_cloud = cloud_link_available() and _online_eligible
 
         # Multiline pasted command sanitization
         if "\n" in user_input or "\r" in user_input:
