@@ -223,13 +223,8 @@ def _connect():
 
 def save_local(user, bot, embedding):
     import json
-    import threading
 
-    if not hasattr(save_local, "lock"):
-        save_local.lock = threading.Lock()
-
-    with save_local.lock:
-        conn = _connect()
+    with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
 
         if isinstance(bot, dict):
@@ -241,36 +236,33 @@ def save_local(user, bot, embedding):
         )
         new_id = c.lastrowid
         conn.commit()
-        conn.close()
         return new_id
 
 
 def set_preference(category: str, value: str) -> bool:
     """Upsert a user preference category and value. Returns True on success."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute(
-        """
-        INSERT INTO user_preferences (category, value, updated_at)
-        VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(category) DO UPDATE SET
-            value = excluded.value,
-            updated_at = CURRENT_TIMESTAMP
-        """,
-        (category, value),
-    )
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(
+            """
+            INSERT INTO user_preferences (category, value, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(category) DO UPDATE SET
+                value = excluded.value,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (category, value),
+        )
+        conn.commit()
     return True
 
 
 def get_all_preferences() -> dict[str, str]:
     """Return dictionary of category -> value user preferences."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("SELECT category, value FROM user_preferences")
-    rows = c.fetchall()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("SELECT category, value FROM user_preferences")
+        rows = c.fetchall()
     return {row[0]: row[1] for row in rows}
 
 
@@ -286,7 +278,8 @@ def _destructive(function):
         path = DB
         if params.get("path", path) != path or params.get("token") is not None:
             raise StorageIsolationError("Only the active database can be cleared")
-        identity = _storage.validate(path)
+        with db_lock:
+            identity = _storage.validate(path)
         if any(type(v) not in (str, int, type(None)) for v in params.values()):
             raise StorageIsolationError("Invalid deletion scope")
         if "status" in params and params["status"] != "deleted":
@@ -319,12 +312,11 @@ def _substring(query):
 @_destructive
 def delete_preference(category: str) -> bool:
     """Delete a user preference category."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("DELETE FROM user_preferences WHERE category = ?", (category,))
-    deleted = c.rowcount > 0
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM user_preferences WHERE category = ?", (category,))
+        deleted = c.rowcount > 0
+        conn.commit()
     return deleted
 
 
@@ -336,19 +328,18 @@ def delete_memory_by_id(memory_id: int) -> bool:
     same transaction so a deleted memory cannot reappear through the record index.
     Production requires a separate foreground owner confirmation.
     """
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("DELETE FROM conversations WHERE id = ?", (memory_id,))
-    deleted = c.rowcount > 0
-    if deleted:
-        c.execute(
-            "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE source_conversation_id = ?",
-            (memory_id,),
-        )
-        _soft_delete_relationships_by_source(c, memory_id)
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM conversations WHERE id = ?", (memory_id,))
+        deleted = c.rowcount > 0
+        if deleted:
+            c.execute(
+                "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+                "WHERE source_conversation_id = ?",
+                (memory_id,),
+            )
+            _soft_delete_relationships_by_source(c, memory_id)
+        conn.commit()
     return deleted
 
 
@@ -359,20 +350,19 @@ def delete_memory_by_text(query: str) -> int:
     Matching structured records are soft-deleted in the same transaction.
     Production requires a separate foreground owner confirmation.
     """
-    conn = _connect()
-    c = conn.cursor()
-    pattern = _substring(query)
-    c.execute("DELETE FROM conversations WHERE user LIKE ? ESCAPE '!' OR bot LIKE ? ESCAPE '!'", (pattern, pattern))
-    deleted_count = c.rowcount
-    if deleted_count:
-        c.execute(
-            "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE content LIKE ? ESCAPE '!'",
-            (pattern,),
-        )
-        _soft_delete_relationships_by_content(c, pattern)
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        pattern = _substring(query)
+        c.execute("DELETE FROM conversations WHERE user LIKE ? ESCAPE '!' OR bot LIKE ? ESCAPE '!'", (pattern, pattern))
+        deleted_count = c.rowcount
+        if deleted_count:
+            c.execute(
+                "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+                "WHERE content LIKE ? ESCAPE '!'",
+                (pattern,),
+            )
+            _soft_delete_relationships_by_content(c, pattern)
+        conn.commit()
     return deleted_count
 
 
@@ -384,24 +374,23 @@ def prune_memories_older_than(days: int) -> int:
     """
     if days <= 0:
         return 0
-    conn = _connect()
-    c = conn.cursor()
-    # SQLite datetime modifier: '-N days'
-    modifier = f"-{int(days)} days"
-    c.execute(
-        "DELETE FROM conversations WHERE created_at < datetime('now', ?)",
-        (modifier,),
-    )
-    deleted_count = c.rowcount
-    if deleted_count:
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        # SQLite datetime modifier: '-N days'
+        modifier = f"-{int(days)} days"
         c.execute(
-            "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE created_at < datetime('now', ?)",
+            "DELETE FROM conversations WHERE created_at < datetime('now', ?)",
             (modifier,),
         )
-        _soft_delete_relationships_by_created(c, modifier)
-    conn.commit()
-    conn.close()
+        deleted_count = c.rowcount
+        if deleted_count:
+            c.execute(
+                "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+                "WHERE created_at < datetime('now', ?)",
+                (modifier,),
+            )
+            _soft_delete_relationships_by_created(c, modifier)
+        conn.commit()
     return deleted_count
 
 
@@ -426,11 +415,10 @@ def clear_memory_at_path(path: str, token=None) -> int:
 def get_all():
     import json
 
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("SELECT * FROM conversations")
-    rows = c.fetchall()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("SELECT * FROM conversations")
+        rows = c.fetchall()
 
     parsed_rows = []
     for row in rows:
@@ -444,19 +432,17 @@ def get_all():
     return parsed_rows
 
 def get_unsynced():
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("SELECT * FROM conversations WHERE synced = 0")
-    rows = c.fetchall()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("SELECT * FROM conversations WHERE synced = 0")
+        rows = c.fetchall()
     return rows
 
 def mark_synced(row_id):
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("UPDATE conversations SET synced = 1 WHERE id = ?", (row_id,))
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("UPDATE conversations SET synced = 1 WHERE id = ?", (row_id,))
+        conn.commit()
 
 
 # ── Structured memory record storage (Phase 3.1 foundation) ──────────────────
