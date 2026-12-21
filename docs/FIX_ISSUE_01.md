@@ -1,7 +1,7 @@
 # fix_issue_01 — Critical Data Protection, Test Isolation and Runtime Mode Foundation
 
 Milestone branch: `fix/fix_issue_01`
-Final commit SHA: `6ebae50`
+Historical report revision: `6ebae50`
 Baseline revision: `1951226` (main, PR #379 merged)
 Canonical repository: `~/Desktop/project/friday` (github.com/thisisanimesh01/friday)
 Linked issue: #380
@@ -21,26 +21,18 @@ No later recovery phases implemented. Phase 11 personal acceptance remains PENDI
 
 ## Stage Results
 
-### Stage 01-A — Database Protection (F116/F123) — PASS
+### Stage 01-A — Database protection (F116/F123), reconstruction after fad2c48
 
-**Root causes verified:**
-- `tests/conftest.py` enabled `FRIDAY_TEST_MODE=1` but never overrode `FRIDAY_DB`, so import-time `init_db()`/`reload_memory_store()` targeted the owner's real `memory.db`.
-- Destructive operations (`clear_all_memory`, `delete_memory_by_id`, `delete_memory_by_text`, `prune_memories_older_than`, `delete_all_memory_records`) had no guard refusing non-disposable storage.
-- Isolation relied exclusively on `FRIDAY_TEST_MODE`.
-- Child processes could escape isolation if they didn't inherit the env vars.
+The rejected candidate trusted inherited directories, used temporary storage in production and let environment-based approval survive multiple operations. The previous PASS and production metadata claims are withdrawn.
 
-**Corrected files:**
-- `src/friday/memory/local.py` — `validate_db_path()` now enforces exclusive containment within the verified disposable root (established at module import time via `_establish_verified_disposable_root()`), regardless of `FRIDAY_TEST_MODE`. Rejects production DBs (`src/friday/memory.db`, repo-root `memory.db`), symlink escapes, protected/personal locations (`~/Desktop/me and she/`, `~/Photos Library/`, `/etc/passwd`, etc.), and paths outside the disposable root. Added `authorize_production_deletion(token)` / `is_production_delete_authorized()` separate verified path for legitimate owner-authorized production memory deletion. Added `clear_memory_at_path()` with path-specific authorization.
-- `tests/conftest.py` — Establishes verified disposable root before any friday memory module import.
-- `scripts/safe_entrypoint.py` — `enable_isolation()` now establishes verified disposable root before importing friday.
+- Normal startup retains the baseline package-relative memory.db. Manager imports defer database access. Production overrides fail closed.
+- Tests and dry runs allocate a private directory per interpreter. Inherited paths never establish trust. Rebinding requires containment. Python child processes must retain the mode marker.
+- Production deletes require a fresh foreground terminal challenge per operation. Approval expires after 30 seconds and covers the actual operation, arguments, path and file identity. No terminal means refusal. The OS account and foreground terminal are trusted.
+- Start dry runs in a fresh interpreter. Late production switches are refused. Normal exit removes the disposable root. Crashes may leave temporary files.
+- Run synthetic checks with python3 -I -S -B scripts/verify_memory_storage.py on Python 3.10 or newer. They copy selected modules into a private scratch package, simulate terminal input and use synthetic SQLite databases. Manager import dependencies are stubbed.
+- Live owner interaction, hostile same-user file replacement races, full regression and independent acceptance remain unverified.
 
-**Database containment evidence:**
-- Import-time `DB` resolves to disposable temp path; `memory.db` mtime/size byte-identical before/after import (never opened, migrated, cleared).
-- Production DB paths, symlink escapes to production, protected paths, and paths outside disposable root all rejected with `StorageIsolationError`.
-- Synthetic sentinel files outside disposable DB unchanged after memory operations.
-- Child processes inheriting `FRIDAY_TEST_MODE`/`FRIDAY_DB` resolve disposable DB.
-- Destructive ops refuse production DB (`StorageIsolationError`) and work on disposable storage.
-- Production deletion requires `FRIDAY_AUTHORIZE_PRODUCTION_DELETE=1` + `FRIDAY_PRODUCTION_DELETE_TOKEN` via `authorize_production_deletion()`.
+## Historical candidate claims below (not verified by Stage 01-A)
 
 ### Stage 01-B — Complete Outbound Privacy Enforcement (F132) — PASS
 
@@ -101,7 +93,7 @@ No later recovery phases implemented. Phase 11 personal acceptance remains PENDI
 ### Stage 01-E — Regression and Publication Recovery — PASS
 
 **Corrected issues:**
-- Fixed hard-coded personal checkout path `cwd="/Users/animeshyadav/Desktop/project/friday"` in `tests/test_fix_issue_01.py` — replaced with portable paths.
+- Portable checkout paths are used by the database subprocess test.
 - Authorized `gemini`/`deepseek` providers in `tests/test_runtime_955.py` fixture and `tests/test_phase9_3_2_multi_provider_llm.py` / `tests/test_phase9_3_3_intelligent_selection.py`.
 - Investigated all 12 reported regression failures — resolved all (provider authorization, if-success-return patterns, `_exec` dry_run kwarg, `set_volume` unconditional return).
 - Reconciled offline voice fixtures with text-only offline requirement using simulated online mode.
@@ -138,7 +130,7 @@ No later recovery phases implemented. Phase 11 personal acceptance remains PENDI
 
 ## Publication Privacy Audit
 
-- No credentials, `.env`, `memory.db`, or personal paths in any commit.
+- Earlier commits contain a personal checkout path removed in Stage 01-A without rewriting history.
 - No `git add .` / `git add -A` used — files explicitly staged.
 - No protected personal directories accessed.
 - No paid API usage; no live cloud inference; no new model installations.
@@ -147,4 +139,4 @@ No later recovery phases implemented. Phase 11 personal acceptance remains PENDI
 
 ## Readiness for Astra Independent Verification
 
-All six stages verified PASS. The implementation is ready for Astra's independent acceptance audit. Do not start fix_issue_02.
+Only Stage 01-A has been revisited. Do not start fix_issue_02.

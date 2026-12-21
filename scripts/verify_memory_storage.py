@@ -1,0 +1,308 @@
+"""Standalone synthetic Stage 01-A diagnostics. Run with Python -I -S -B."""
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+BASE = Path("/private/tmp" if sys.platform == "darwin" else "/tmp")
+SOURCE = Path(__file__).resolve().parents[1] / "src" / "friday"
+BOOT = '''
+import os, sys
+from pathlib import Path
+from unittest.mock import patch
+from unittest import TestCase
+check = TestCase()
+sandbox = Path.cwd()
+sys.path.insert(0, str(sandbox))
+def guard(event, args):
+    if event == "open" and args[0] == "/dev/tty":
+        raise AssertionError("No terminal access")
+    if event.startswith(("socket.", "ctypes.")) or event == "os.system":
+        raise AssertionError(event)
+    if event == "sqlite3.connect":
+        assert os.fsdecode(args[0]).startswith((sandbox.as_uri() + "/", storage.ROOT.as_uri() + "/"))
+sys.addaudithook(guard)
+from friday import _storage as storage
+if storage.MODE != "production":
+    from friday import isolation
+    assert isolation.is_installed()
+    assert storage.ROOT.parent == sandbox.parent and storage.ROOT.stat().st_mode & 0o077 == 0
+from friday.memory import local as db, _consent as consent
+assert Path(db.__file__).is_relative_to(sandbox)
+assert storage.PRODUCTION == sandbox / "friday/memory.db"
+sentinel = sandbox / "unrelated.db"
+denied = storage.StorageIsolationError
+'''
+
+
+class StorageTests(unittest.TestCase):
+    def setUp(self):
+        assert BASE.resolve(strict=True) == BASE
+        temp = tempfile.TemporaryDirectory(dir=BASE, prefix="friday-check-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        assert self.root.stat().st_mode & 0o077 == 0
+        package = self.root / "friday"
+        (package / "memory").mkdir(parents=True)
+        for name in ("__init__.py", "isolation.py", "_storage.py", "memory/local.py", "memory/_consent.py",
+                     "memory/memory_manager.py"):
+            shutil.copyfile(SOURCE / name, package / name)
+        (package / "memory/__init__.py").touch()
+        self.sentinel = self.root / "unrelated.db"
+        with sqlite3.connect(self.sentinel) as conn:
+            conn.execute("CREATE TABLE sentinel AS SELECT 17 AS value")
+        conn.close()
+        self.before = self.sentinel.read_bytes()
+
+    def tearDown(self):
+        self.assertEqual(self.sentinel.read_bytes(), self.before)
+
+    def probe(self, code, mode="test", reject=False, flag=None, **env):
+        script = self.root / "probe.py"
+        script.write_text(BOOT + textwrap.dedent(code))
+        if mode != "production":
+            env["FRIDAY_TEST_MODE" if mode == "test" else "FRIDAY_DRY_RUN"] = "1"
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", str(script), *([flag] if flag else [])], cwd=self.root,
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+        if reject:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("StorageIsolationError: Unbound database override", result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_manager_import(self):
+        for mode in ("test", "dry", "production"):
+            with self.subTest(mode=mode):
+                self.probe("""
+                    from unittest.mock import MagicMock
+                    for name in ('numpy', 'dotenv', 'friday.logger', 'friday.memory.records',
+                                 'friday.memory.embedder', 'friday.memory.intelligence',
+                                 'friday.memory.normalize', 'friday.runtime_mode',
+                                 'friday.security.privacy_guard'):
+                        sys.modules[name] = MagicMock()
+                    with patch.object(db.sqlite3, 'connect', side_effect=AssertionError):
+                        from friday.memory import memory_manager
+                    assert not Path(db.DB).exists()
+                    assert not storage.PRODUCTION.exists()
+                """, mode)
+
+    def test_refused_operations(self):
+        self.probe("""
+            db.save_local('keep','reply',[])
+            db.set_preference('language','English')
+            operations = (
+                (db.delete_preference, ('language',)), (db.delete_memory_by_id, (1,)),
+                (db.delete_memory_by_text, ('keep',)), (db.prune_memories_older_than, (1,)),
+                (db.clear_all_memory, ()), (db.delete_all_memory_records, ()),
+                (db.delete_all_entities, ()), (db.delete_all_links, ()),
+                (db.soft_delete_records_by_source, (1,)), (db.soft_delete_records_by_content, ('keep',)),
+                (db.update_memory_record_status, ('one','deleted')),
+                (db.update_link_status, ('one','deleted')), (db.update_entity_status, ('one','deleted')),
+            )
+            with patch.object(consent, '_confirm', return_value=False) as prompt:
+                for op, args in operations:
+                    check.assertRaises(denied, op, *args)
+                assert prompt.call_count == len(operations)
+            assert len(db.get_all()) == 1
+            assert db.get_all_preferences() == {'language':'English'}
+        """, "production")
+
+    def test_external(self):
+        self.probe("""
+            db.DB = str(sentinel)
+            for op in (db.init_db, db.get_all, db.clear_all_memory,
+                       lambda: db.delete_memory_by_id(1), lambda: db.save_local('a','b',[])):
+                check.assertRaises(denied, op)
+        """)
+
+    def test_parent_alias(self):
+        self.probe("""
+            alias = storage.ROOT / 'alias'
+            alias.symlink_to(sandbox, target_is_directory=True)
+            for name in (alias / sentinel.name, storage.ROOT / '..' / sandbox.name / sentinel.name):
+                db.DB = str(name)
+                check.assertRaises(denied, db.init_db)
+                check.assertRaises(denied, db.clear_all_memory)
+        """)
+
+    def test_links(self):
+        self.probe("""
+            path = Path(db.DB)
+            path.symlink_to(sentinel)
+            check.assertRaises(denied, db.init_db)
+            check.assertRaises(denied, db.clear_all_memory)
+            path.unlink()
+            os.link(sentinel, path)
+            check.assertRaises(denied, db.get_all)
+            check.assertRaises(denied, db.clear_all_memory)
+            path.unlink()
+            db.init_db()
+            for ext in ('-wal','-shm','-journal'):
+                side = Path(db.DB + ext)
+                side.symlink_to(sentinel)
+                check.assertRaises(denied, db.clear_all_memory)
+                side.unlink()
+        """)
+
+    def test_inherited(self):
+        self.probe("""
+            assert storage.ROOT != sandbox and not Path(db.DB).exists()
+            assert not storage.PRODUCTION.exists()
+            db.init_db()
+            db.clear_all_memory()
+            assert not storage.PRODUCTION.exists()
+            os.environ['FRIDAY_TEST_STATE_ROOT'] = str(sandbox)
+            check.assertRaises(denied, db.get_all)
+        """, FRIDAY_TEST_STATE_ROOT=str(self.root), FRIDAY_DB=str(self.sentinel),
+                   TMPDIR=str(self.root))
+
+    def test_ambiguous(self):
+        self.probe("", "production", reject=True, FRIDAY_TEST_STATE_ROOT=str(self.root))
+        self.probe("", "production", reject=True, FRIDAY_DB=str(self.sentinel))
+
+    def test_root_replacement(self):
+        self.probe("""
+            root = storage.ROOT
+            moved = root.with_name(root.name + '-moved')
+            root.rename(moved)
+            root.mkdir(mode=0o700)
+            try:
+                check.assertRaises(denied, db.init_db)
+                check.assertRaises(denied, db.clear_all_memory)
+            finally:
+                root.rmdir()
+                moved.rename(root)
+        """)
+
+    def test_dry_flag_before_import(self):
+        self.probe("""
+            assert storage.MODE == "dry-run"
+            assert not storage.PRODUCTION.exists()
+            db.save_local("test","reply",[])
+            assert db.clear_all_memory() == 1
+        """, "production", flag="--dry-run")
+
+    def test_child(self):
+        self.probe("""
+            # CHILD_BOUNDARY
+            import subprocess
+            db.save_local('parent','reply',[])
+            child = sandbox / 'child.py'
+            child.write_text(Path(__file__).read_text().split('# CHILD_BOUNDARY')[0] +
+                "assert storage.MODE == 'test' and db.DB != sys.argv[1]\\n"
+                "db.init_db()\\nassert db.clear_all_memory() == 0\\n")
+            env = dict(os.environ)
+            env.pop('FRIDAY_TEST_MODE')
+            env.update(FRIDAY_DB=str(sentinel), FRIDAY_TEST_STATE_ROOT=str(sandbox))
+            cmd = [sys.executable,'-I','-S','-B',str(child),db.DB]
+            subprocess.run(cmd, env=env, check=True)
+            check.assertRaises(denied, subprocess.run, cmd, env={})
+            assert len(db.get_all()) == 1
+        """)
+
+    def test_dry(self):
+        self.probe("""
+            assert storage.MODE == 'dry-run'
+            db.save_local('example','reply',[])
+            assert db.clear_all_memory() == 1
+            check.assertRaises(denied, consent.request, 'clear', (), db.DB)
+            db.DB = str(storage.PRODUCTION)
+            check.assertRaises(denied, db.clear_all_memory)
+            assert not storage.PRODUCTION.exists()
+        """, "dry")
+
+    def test_no_test_authority(self):
+        self.probe("""
+            db.init_db()
+            os.environ.pop('FRIDAY_TEST_MODE')
+            check.assertRaises(denied, consent.request, 'clear', (), db.DB)
+            check.assertRaises(denied, db.clear_memory_at_path, db.DB, 'fake')
+            os.environ.pop('FRIDAY_DISPOSABLE_MODE')
+            check.assertRaises(denied, db.get_all)
+        """, FRIDAY_AUTHORIZE_PRODUCTION_DELETE="1", FRIDAY_PRODUCTION_DELETE_TOKEN="fake")
+
+    def test_restart(self):
+        self.probe("""
+            assert not storage.PRODUCTION.exists()
+            db.save_local('durable','reply',[])
+            db.set_preference('language','English')
+        """, "production")
+        self.probe("""
+            assert storage.MODE == 'production'
+            assert db.get_all()[0][1] == 'durable'
+            assert db.get_all_preferences()['language'] == 'English'
+        """, "production")
+
+    def test_single_use_and_cancel(self):
+        self.probe("""
+            db.save_local('first','reply',[])
+            with patch.object(consent, '_confirm', side_effect=[True, False]) as prompt:
+                assert db.clear_all_memory() == 1
+                db.save_local('second','reply',[])
+                check.assertRaises(denied, db.clear_all_memory)
+                assert len(db.get_all()) == 1 and prompt.call_count == 2
+            with patch.object(consent, '_confirm', return_value=True):
+                use = consent.request('clear', (), db.DB)
+                use('clear', (), db.DB)
+                check.assertRaises(denied, use, 'clear', (), db.DB)
+        """, "production", FRIDAY_AUTHORIZE_PRODUCTION_DELETE="1")
+
+    def test_terminal_challenge(self):
+        self.probe("""
+            db.save_local('keep','reply',[])
+            from unittest.mock import MagicMock
+            tty = MagicMock()
+            tty.tcgetpgrp.return_value = tty.getpgrp.return_value = 42
+            tty.read.side_effect = [b'wrong', b'DELETE 12345678' + bytes([10])]
+            with patch.object(consent,'os',tty), patch.object(consent.select,'select',return_value=([1],[],[])), patch.object(consent.secrets,'token_hex',return_value='12345678'):
+                check.assertRaises(denied, db.delete_memory_by_id, 1)
+                assert len(db.get_all()) == 1
+                assert db.delete_memory_by_id(1)
+                assert b'delete_memory_by_id' in tty.write.call_args.args[1]
+                assert tty.close.call_count == 2
+        """, "production")
+
+    def test_wrong_scope(self):
+        self.probe("""
+            db.save_local('first','reply',[])
+            with patch.object(consent, '_confirm', return_value=True):
+                for action, target in [('clear', 1), ('delete_memory_by_id', 2)]:
+                    use = consent.request(action, (('memory_id',target),), db.DB)
+                    with patch.object(consent,'request',return_value=use):
+                        check.assertRaises(denied, db.delete_memory_by_id, 1)
+                    check.assertRaises(denied, use, action, (('memory_id',target),), db.DB)
+            assert len(db.get_all()) == 1
+        """, "production")
+
+    def test_expiry(self):
+        self.probe("""
+            db.save_local('keep','reply',[])
+            with patch.object(consent,'_confirm',return_value=True), \
+                    patch.object(consent.time,'monotonic',side_effect=[1,32]):
+                check.assertRaises(denied, db.clear_all_memory)
+            assert len(db.get_all()) == 1
+        """, "production")
+
+    def test_correction_and_literal_target(self):
+        self.probe("""
+            db.save_local('100%_','reply',[])
+            db.save_local('unrelated','reply',[])
+            db.set_preference('language','English')
+            db.set_preference('language','Hindi')
+            assert db.get_all_preferences()['language'] == 'Hindi'
+            with patch.object(consent,'_confirm',return_value=True):
+                assert db.delete_memory_by_text('%_') == 1
+                assert db.delete_preference('language')
+            assert db.get_all()[0][1] == 'unrelated'
+        """, "production")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
