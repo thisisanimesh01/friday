@@ -663,6 +663,10 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
     """
     from friday.runtime_mode import start_connectivity_monitor, stop_connectivity_monitor
 
+    if conversation_test or dry_run:
+        from friday import _storage
+        if _storage.MODE == "production":
+            raise _storage.StorageIsolationError("Start dry runs before importing Friday")
     if conversation_test:
         os.environ["FRIDAY_MEMORY_ENABLED"] = "false"
     if dry_run:

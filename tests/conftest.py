@@ -21,7 +21,6 @@ and requires separate, explicit, supervised user authorization.
 from __future__ import annotations
 
 import os
-import tempfile
 
 os.environ["FRIDAY_TEST_MODE"] = "1"
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
@@ -29,7 +28,6 @@ os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 from friday import _storage  # noqa: E402
 
 _storage.check_mode()
-tempfile.tempdir = str(_storage.ROOT)
 
 import pytest  # noqa: E402
 
@@ -47,6 +45,7 @@ from friday.runtime_mode import (  # noqa: E402
 install()
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     """Ensure the guard is active once pytest has fully configured."""
     config.option.basetemp = str(_storage.ROOT / "pytest")

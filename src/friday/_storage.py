@@ -1,5 +1,7 @@
 """Process-bound storage policy. Environment hints can restrict, never grant."""
+import atexit
 import os
+import shutil
 import sqlite3
 import stat
 import sys
@@ -25,10 +27,12 @@ def _mode():
     inherited = os.getenv(_MARKER)
     if inherited not in (None, "test", "dry-run"):
         raise StorageIsolationError("Invalid storage mode")
-    if dry or inherited == "dry-run" or {"--dry-run", "--conversation-test"} & set(sys.argv):
+    entry = Path(sys.argv[0] if sys.argv else "")
+    if (dry or inherited == "dry-run" or {"--dry-run", "--conversation-test"} & set(sys.argv)
+            or "dry_run" in entry.stem or "benchmark" in entry.stem):
         return "dry-run"
     if (test or ci or inherited or "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ
-            or Path(sys.argv[0] if sys.argv else "").name.startswith(("test_", "pytest", "unittest"))):
+            or "tests" in entry.absolute().parts or entry.name.startswith(("test_", "pytest", "unittest"))):
         return "test"
     return "production"
 
@@ -53,6 +57,7 @@ else:
         raise StorageIsolationError("Aliased temporary directory")
     ROOT = Path(tempfile.mkdtemp(prefix=f"friday-{MODE}-", dir=base))
     _ROOT_ID = _identity(ROOT)
+    tempfile.tempdir = str(ROOT)
     os.environ.update({
         _MARKER: MODE, "FRIDAY_TEST_STATE_ROOT": str(ROOT),
         "FRIDAY_DB": str(ROOT / "memory.db"), "FRIDAY_TEST_MODE": "1",
@@ -117,6 +122,12 @@ def connect(raw):
         conn.close()
         raise
 
+
+def _cleanup():
+    if _PID == os.getpid() and ROOT.exists() and _identity(ROOT) == _ROOT_ID:
+        shutil.rmtree(ROOT)
+
+
 def _check_child(event, args):
     """Do not let a sanitized subprocess environment silently select production."""
     if event in ("subprocess.Popen", "os.exec", "os.posix_spawn", "os.spawn"):
@@ -129,3 +140,4 @@ def _check_child(event, args):
 
 if MODE != "production":
     sys.addaudithook(_check_child)
+    atexit.register(_cleanup)

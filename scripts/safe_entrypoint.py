@@ -45,8 +45,6 @@ def enable_isolation() -> bool:
     from friday import _storage, isolation
 
     _storage.check_mode()
-    import tempfile
-    tempfile.tempdir = str(_storage.ROOT)
     return isolation.install()
 
 
