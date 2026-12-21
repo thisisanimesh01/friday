@@ -27,7 +27,8 @@ def _mode():
         raise StorageIsolationError("Invalid storage mode")
     if dry or inherited == "dry-run" or {"--dry-run", "--conversation-test"} & set(sys.argv):
         return "dry-run"
-    if test or ci or inherited or "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ:
+    if (test or ci or inherited or "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ
+            or Path(sys.argv[0] if sys.argv else "").name.startswith(("test_", "pytest", "unittest"))):
         return "test"
     return "production"
 
@@ -115,3 +116,16 @@ def connect(raw):
     except BaseException:
         conn.close()
         raise
+
+def _check_child(event, args):
+    """Do not let a sanitized subprocess environment silently select production."""
+    if event in ("subprocess.Popen", "os.exec", "os.posix_spawn", "os.spawn"):
+        env = args[-1]
+        if env is None:
+            env = os.environ
+        if env.get(_MARKER) != MODE and env.get(_MARKER.encode()) != MODE.encode():
+            raise StorageIsolationError("Child lost disposable storage marker")
+
+
+if MODE != "production":
+    sys.addaudithook(_check_child)

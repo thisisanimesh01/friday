@@ -1155,6 +1155,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.dry_run or getattr(args, "conversation_test", False):
+        from friday import _storage
+        if _storage.MODE == "production":
+            parser.error("Start a fresh process with the dry-run flag before importing Friday")
     if args.diagnose_native_audio:
         parser.error("--diagnose-native-audio must be used alone")
 
@@ -1328,7 +1332,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.delete_memory:
         from friday.memory.memory_manager import delete_memory
 
-        success = delete_memory(args.delete_memory)
+        try:
+            success = delete_memory(args.delete_memory)
+        except PermissionError:
+            print("Memory operation stopped. Check storage and owner confirmation.")
+            return 1
         if success:
             print(f"Successfully deleted memory entry matching '{args.delete_memory}'.")
             return 0
@@ -1360,7 +1368,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.prune_memory is not None:
         from friday.memory.memory_manager import prune_retention_policy
-        count = prune_retention_policy(args.prune_memory)
+        try:
+            count = prune_retention_policy(args.prune_memory)
+        except PermissionError:
+            print("Memory operation stopped. Check storage and owner confirmation.")
+            return 1
         print(f"Retention Policy: Pruned {count} memories older than {args.prune_memory} days.")
         return 0
 
@@ -1372,7 +1384,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         from friday.memory.memory_manager import clear_memory
 
-        deleted = clear_memory()
+        try:
+            deleted = clear_memory()
+        except PermissionError:
+            print("Memory operation stopped. Check storage and owner confirmation.")
+            return 1
         print(f"All stored memories and preferences cleared ({deleted} entries removed). Privacy status: CLEAN.")
         return 0
 

@@ -229,7 +229,10 @@ def store_memory(
         for conflict in conflicts:
             conflict_id = conflict[0]
             logger.info("Superseding a contradictory memory.")
-            delete_memory_by_id(conflict_id)
+            try:
+                delete_memory_by_id(conflict_id)
+            except PermissionError:
+                logger.info("Kept earlier memory pending owner approval.")
         if conflicts:
             reload_memory_store()
             try:
@@ -791,7 +794,7 @@ def clear_memory() -> int:
     cnt = clear_all_memory()
     memory_store = []
     try:
-        records.clear_all()
+        records.bump()
     except Exception:
         pass
     data = load_personality()
