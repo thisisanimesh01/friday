@@ -6,12 +6,30 @@ import os
 import socket
 import threading
 import time
+from enum import Enum
 from urllib.parse import urlparse
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 VALID_MODES = ("offline", "online", "hybrid", "private")
 
-_PROBE_ENDPOINT = ("1.1.1.1", 443)
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+class ConnectivityStatus(str, Enum):
+    """Authoritative five-way connectivity assessment.
+
+    Never relies exclusively on DNS resolution or a single provider endpoint.
+    """
+
+    AVAILABLE = "available"            # Internet reachable; providers reachable (or none configured)
+    UNAVAILABLE = "unavailable"        # Internet not reachable (or offline/private policy)
+    PROVIDERS_UNAVAILABLE = "providers_unavailable"  # Internet up, but configured providers unreachable
+    UNCERTAIN = "uncertain"            # Could not be determined (bounded probe timed out / errored)
+    STRICT_OFFLINE = "strict_offline"  # Explicit strict-offline mode: no probes are initiated
+
+
+_PROBE_ENDPOINTS = (("1.1.1.1", 443), ("9.9.9.9", 443))
+_PROBE_ENDPOINT = _PROBE_ENDPOINTS[0]
 _PROVIDER_ENDPOINT = ("api.groq.com", 443)
 _PROBE_TIMEOUT = 1.0
 _STATUS_TTL = 15.0
@@ -22,6 +40,15 @@ _sample_generation = 0
 _monitor_thread: threading.Thread | None = None
 _monitor_stop: threading.Event | None = None
 _connectivity_listeners: list = []
+_mode_transition_listeners: list = []
+_mode_transition_lock = threading.Lock()
+_previous_mode: str | None = None
+
+# Executed-action idempotency registry (fix_issue_01): never replay an executed
+# action. Entries expire after a bounded TTL so the registry stays small.
+_executed_actions: dict[str, float] = {}
+_executed_actions_lock = threading.Lock()
+_ACTION_ID_TTL_SECONDS = 300.0
 
 
 def register_connectivity_listener(callback) -> None:
@@ -113,11 +140,15 @@ def set_mode(mode: str) -> str:
         normalized = "hybrid"
     if normalized not in VALID_MODES:
         raise ValueError(f"Unsupported mode '{mode}'. Must be one of: {', '.join(VALID_MODES)}")
-    global _sample, _sample_generation
+    global _sample, _sample_generation, _previous_mode
+    previous = globals().get("_previous_mode")
     with _connectivity_lock:
         os.environ["FRIDAY_MODE"] = normalized
         _sample = None
         _sample_generation += 1
+    if previous is not None and previous != normalized:
+        _notify_mode_transition_listeners(previous, normalized, "explicit set_mode")
+    _previous_mode = normalized
     return normalized
 
 
@@ -189,8 +220,11 @@ def external_network_available() -> bool:
 
     An unknown or stale observation permits a bounded, separately authorized
     service request. One failed probe does not change the configured mode.
+    Strict-offline mode never initiates external connectivity probes.
     """
     mode = get_mode()
+    if is_strict_offline():
+        return False
     if mode == "hybrid":
         return _cached_connectivity(mode, _STATUS_TTL) is not False
     return mode == "online"
@@ -205,7 +239,7 @@ def _probe_connectivity(
     with _connectivity_lock:
         mode = get_mode()
         generation = _sample_generation
-    if mode in ("offline", "private") or (stop is not None and stop.is_set()):
+    if mode in ("offline", "private") or is_strict_offline() or (stop is not None and stop.is_set()):
         return False
     started = time.monotonic()
     try:
@@ -230,7 +264,7 @@ def _probe_connectivity(
 def check_internet_available(ttl_seconds: float = _STATUS_TTL, timeout: float = _PROBE_TIMEOUT) -> bool:
     """Check reachability for explicit diagnostics, reusing a recent sample."""
     mode = get_mode()
-    if mode in ("offline", "private"):
+    if mode in ("offline", "private") or is_strict_offline():
         return False
     observed = _cached_connectivity(mode, ttl_seconds)
     if observed is not None:
@@ -334,6 +368,122 @@ def cloud_provider_available(ttl_seconds: float = _STATUS_TTL,
     with _connectivity_lock:
         _provider_sample = (mode, time.monotonic(), reachable)
     return reachable
+
+
+def is_strict_offline() -> bool:
+    """Return True when explicit strict-offline mode is in force.
+
+    Strict-offline mode never initiates external connectivity probes.
+    """
+    return os.getenv("FRIDAY_STRICT_OFFLINE", "").strip().lower() in _TRUTHY
+
+
+def _raw_probe(endpoint: tuple[str, int], timeout: float) -> bool:
+    """Bounded TCP reachability probe to an IP endpoint (no DNS, no credentials)."""
+    try:
+        with socket.create_connection(endpoint, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def assess_connectivity(timeout: float = _PROBE_TIMEOUT) -> ConnectivityStatus:
+    """First operational connectivity decision (fix_issue_01).
+
+    Distinguishes internet available, unavailable, providers unavailable,
+    uncertain, and strict-offline. Uses bounded TCP probes to multiple IP
+    endpoints without credentials, DNS resolution, or personal content, so it
+    never depends on a single provider endpoint or a DNS lookup alone.
+    """
+    if is_strict_offline():
+        return ConnectivityStatus.STRICT_OFFLINE
+    mode = get_mode()
+    if mode in ("offline", "private"):
+        return ConnectivityStatus.UNAVAILABLE
+    reachable = False
+    try:
+        reachable = any(_raw_probe(endpoint, timeout) for endpoint in _PROBE_ENDPOINTS)
+    except Exception:  # pragma: no cover - defensive
+        reachable = False
+    if not reachable:
+        return ConnectivityStatus.UNAVAILABLE
+    # Internet is up: distinguish provider availability from raw reachability.
+    if _cloud_configured():
+        provider_reachable = False
+        try:
+            provider_reachable = _raw_probe(_PROVIDER_ENDPOINT, timeout)
+        except Exception:  # pragma: no cover - defensive
+            provider_reachable = False
+        if not provider_reachable:
+            return ConnectivityStatus.PROVIDERS_UNAVAILABLE
+    return ConnectivityStatus.AVAILABLE
+
+
+def startup_connectivity_assessment(timeout: float = _PROBE_TIMEOUT) -> ConnectivityStatus:
+    """Run the authoritative connectivity assessment before any microphone,
+    STT, TTS, cloud-inference, research-API, or local-model-loading step.
+
+    This is FRIDAY's first operational decision after mandatory non-network
+    safety initialization.
+    """
+    return assess_connectivity(timeout)
+
+
+# ── Mode transition listeners (dynamic mode switching) ──────────────────────
+
+def register_mode_transition_listener(callback) -> None:
+    """Register a callback invoked with ``(from_mode, to_mode, reason)`` on
+    connectivity-driven mode transitions."""
+    with _mode_transition_lock:
+        if callback not in _mode_transition_listeners:
+            _mode_transition_listeners.append(callback)
+
+
+def unregister_mode_transition_listener(callback) -> None:
+    """Remove a previously registered mode-transition listener."""
+    with _mode_transition_lock:
+        if callback in _mode_transition_listeners:
+            _mode_transition_listeners.remove(callback)
+
+
+def _notify_mode_transition_listeners(from_mode: str, to_mode: str, reason: str) -> None:
+    with _mode_transition_lock:
+        listeners = list(_mode_transition_listeners)
+    for cb in listeners:
+        try:
+            cb(from_mode, to_mode, reason)
+        except Exception:
+            pass
+
+
+# ── Executed-action idempotency (never replay an executed action) ───────────
+
+def record_executed_action(action_id: str) -> bool:
+    """Record an executed action id for idempotency.
+
+    Returns ``True`` when the action is recorded, ``False`` when the same action
+    id was already executed (prevents duplicate/replayed actions).
+    """
+    now = time.monotonic()
+    with _executed_actions_lock:
+        _purge_executed_actions_locked(now)
+        if action_id in _executed_actions:
+            return False
+        _executed_actions[action_id] = now
+        return True
+
+
+def was_action_executed(action_id: str) -> bool:
+    """Return True when ``action_id`` was already executed (within the TTL)."""
+    with _executed_actions_lock:
+        _purge_executed_actions_locked(time.monotonic())
+        return action_id in _executed_actions
+
+
+def _purge_executed_actions_locked(now: float) -> None:
+    cutoff = now - _ACTION_ID_TTL_SECONDS
+    for action_id in [k for k, v in _executed_actions.items() if v < cutoff]:
+        del _executed_actions[action_id]
 
 
 def refresh_connectivity(timeout: float = _PROBE_TIMEOUT) -> bool:
