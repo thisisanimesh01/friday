@@ -8,7 +8,7 @@ Features:
 - Tab management (new, list, switch, close) bounded to max 5 tabs.
 - DOM and accessible semantic element extraction (buttons, inputs, links, headings).
 - User actions: navigate, back, forward, reload, click, type, scroll.
-- Confined download manager streaming to ~/Desktop/friday workspace/downloads/.
+- Confined download manager streaming to ~/Desktop/friday_workspace/downloads/.
 - Bounded memory footprint targeting < 350MB on Apple Silicon M1.
 """
 
@@ -578,7 +578,7 @@ class ControlledBrowserEngine:
         )
 
     def download_file(self, url: str, confirmed: bool = False, dry_run: bool = False) -> BrowserActionResult:
-        """Authorized download confined strictly to ~/Desktop/friday workspace/downloads/."""
+        """Authorized download confined strictly to ~/Desktop/friday_workspace/downloads/."""
         if not confirmed and not dry_run:
             return BrowserActionResult(
                 success=False,

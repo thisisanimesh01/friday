@@ -29,7 +29,7 @@ WebSearchEngine (search.py)      WebsiteUnderstandingEngine (website.py)
          Ollama Local Model (qwen2.5:3b)
    - In-context summarization & grounded Q&A
    - Mandatory source URL citations
-   - Exports strictly to ~/Desktop/friday workspace/exports/
+   - Exports strictly to ~/Desktop/friday_workspace/exports/
 ```
 
 ## 2. Search Providers
@@ -44,4 +44,4 @@ WebSearchEngine (search.py)      WebsiteUnderstandingEngine (website.py)
 ## 4. Local Intelligence & Citations
 - Local summaries and question answers are generated locally via loopback `http://localhost:11434` with `qwen2.5:3b`.
 - Every generated answer includes supporting source URL citations.
-- Exports are confined strictly to `~/Desktop/friday workspace/exports/` in `.txt`, `.md`, or `.json` formats.
+- Exports are confined strictly to `~/Desktop/friday_workspace/exports/` in `.txt`, `.md`, or `.json` formats.

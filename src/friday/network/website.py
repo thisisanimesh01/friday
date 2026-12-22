@@ -6,7 +6,7 @@ Features:
 - Automatic removal of advertisements, scripts, styles, iframes, and navbars.
 - Local Intelligence summarization and Question Answering using Ollama qwen2.5:3b.
 - Strict source-grounded citations with direct quotation verification.
-- Safe exports exclusively to ~/Desktop/friday workspace/exports/.
+- Safe exports exclusively to ~/Desktop/friday_workspace/exports/.
 - Structural UntrustedExternalData handling (never executes code or shell).
 """
 
@@ -264,7 +264,7 @@ class WebsiteUnderstandingEngine:
         return f"Answer for '{question}' from {parsed.url}: [Local model unavailable - see {parsed.url}]"
 
     def export(self, parsed: ParsedWebsite, format_type: str = "txt") -> Path:
-        """Export parsed website content strictly to ~/Desktop/friday workspace/exports/."""
+        """Export parsed website content strictly to ~/Desktop/friday_workspace/exports/."""
         exports_dir = get_workspace_path("exports")
         safe_title = re.sub(r"[^a-zA-Z0-9_-]", "_", parsed.domain or "website")[:30]
         filename = f"web_{safe_title}_{int(parsed.latency_ms)}.{format_type}"

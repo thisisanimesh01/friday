@@ -110,7 +110,7 @@ FRIDAY provides four explicit operating modes enforced by `friday.runtime_mode`:
 
 ### Privacy Confinement Rules:
 - **`~/Desktop/me and she/`:** Permanently protected by `PrivacyGuard`. Any path resolution matching canonical realpaths, symlinks, or hard links (inode matching) to this location raises an immediate security block.
-- **`~/Desktop/friday workspace/`:** The sole authorized storage root for generated artifacts, downloads, and exports.
+- **`~/Desktop/friday_workspace/`:** The sole authorized storage root for generated artifacts, downloads, and exports.
 - **Cache Sanitization:** `PublicInfoCache` inspects all query strings before indexing and immediately rejects queries containing sensitive terms (`password`, `token`, `secret`, `me and she`).
 
 ---
@@ -201,7 +201,7 @@ The comprehensive test suite in `scripts/milestone_8_7_audit.py` executed and pa
 3. **Category 3: Controlled Browser Security, Isolation & Limitations (Scenarios 61-85):** Ephemeral profile creation (`/tmp/friday_browser_XXXXXX`), zero coupling with Brave/Chrome/Safari profiles, tab creation/switching/closure, 5-tab upper bound, file:// and chrome:// scheme blocking, clean profile deletion on exit.
 4. **Category 4: Plugin Framework, Built-in Plugins & AST Safety (Scenarios 86-110):** All 8 plugin registrations, manifest verification, SafeCalculator arithmetic, zero-division handling, token blocking (`__import__`, `eval`, `exec`, `open`, `os`), AST node/depth/length limits, system monitor execution, workspace manager execution.
 5. **Category 5: Research Accuracy, Ground-Truth Paper Ranking & Freshness (Scenarios 111-130):** Exact-title ranking for "Attention Is All You Need", Vaswani attribution, publication year 2017, PublicInfoCache storage and retrieval, freshness states, sensitive query rejection (`password`, `token`, `me and she`), cache clear.
-6. **Category 6: PrivacyGuard, Single-Use Tokens & Prompt Injection (Scenarios 131-150):** Protection of `~/Desktop/me and she/`, authorization of `~/Desktop/friday workspace/`, token nonce uniqueness (32-hex), structural framing via `UntrustedExternalData`, block-quoting, prompt injection neutralization.
+6. **Category 6: PrivacyGuard, Single-Use Tokens & Prompt Injection (Scenarios 131-150):** Protection of `~/Desktop/me and she/`, authorization of `~/Desktop/friday_workspace/`, token nonce uniqueness (32-hex), structural framing via `UntrustedExternalData`, block-quoting, prompt injection neutralization.
 7. **Category 7: Performance Optimization, Apple M1 Profiling & Stress (Scenarios 151-170):** 30-turn mixed-capability session, sub-millisecond routing latency, process RSS under 40MB, circuit breaker failure tripping and recovery, SafeCalculator micro-benchmarks, resource tier classification.
 8. **Category 8: Installation Reliability & CLI Compatibility (Scenarios 171-185):** Argument parsing for `--mode`, `--inspect-route`, `--preview-capability`, `--provider-availability`, `--inspect-cache`, `--clear-cache`, `--list-plugins`, `--plugin-info`, `--enable-plugin`, `--disable-plugin`, `--plugin-health`, `--run-plugin`.
 9. **Category 9: Cross-Phase Integration & Architectural Continuity (Scenarios 186-200):** ActionRegistry integration for all network and plugin actions, natural language mode switching ("work offline", "switch to hybrid", "start a private session"), Hinglish voice command support ("cache dikhao").

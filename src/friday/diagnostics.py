@@ -48,6 +48,15 @@ class DiagnosticsSnapshot:
     tts_speaker: str
 
     # Optional fields with defaults
+    configured_llm_provider: str = "auto"
+    planned_llm_provider: str = "ollama"
+    planned_tts_provider: str = "kokoro"
+    planned_tts_speaker: str = "bf_lily"
+    configured_stt_provider: str = "local"
+    configured_tts_provider: str = "default"
+    llm_status: str = "inactive"
+    stt_status: str = "inactive"
+    tts_status: str = "inactive"
     llm_strategy: Optional[str] = None
     requested_llm_strategy: Optional[str] = None
     llm_fallback_reason: Optional[str] = None
@@ -182,6 +191,8 @@ class DiagnosticsCollector:
         *,
         stt_engine=None,
         tts_engine=None,
+        audio_input_requested: bool = False,
+        audio_output_requested: bool = False,
         lifecycle=None,
         voice_router_decision=None,
         llm_strategy: Optional[str] = None,
@@ -198,27 +209,18 @@ class DiagnosticsCollector:
         connectivity = connectivity_snapshot()
         automatic = mode == "hybrid" and os.getenv("FRIDAY_MODE", "").strip().lower() == "auto"
 
-        # LLM - determine actual provider/model based on strategy
-        if actual_llm_provider:
-            llm_provider = actual_llm_provider
-        elif llm_strategy:
-            llm_provider = "no successful model response"
-        else:
-            llm_provider = os.getenv("LLM_PROVIDER", "auto")
-            if llm_provider == "auto":
-                from friday.runtime_mode import cloud_fallback_allowed
+        configured_llm = os.getenv("LLM_PROVIDER") or "auto"
+        from friday.runtime_mode import cloud_fallback_allowed
 
-                if (automatic or mode == "online") and cloud_fallback_allowed():
-                    llm_provider = "groq > gemini > ollama (planned for fast tasks, subject to eligibility and health)"
-                else:
-                    llm_provider = "ollama"
-
-        if actual_llm_model:
-            llm_model = actual_llm_model
-        elif llm_strategy:
-            llm_model = "N/A"
-        else:
-            llm_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+        planned_llm = "ollama"
+        if cloud_fallback_allowed():
+            if configured_llm == "auto":
+                planned_llm = "groq > gemini > ollama (subject to authorization)"
+            else:
+                planned_llm = configured_llm
+        llm_provider = actual_llm_provider or "none"
+        llm_status = "effective" if actual_llm_provider else ("unavailable" if llm_strategy else "inactive")
+        llm_model = actual_llm_model or "N/A"
 
         # STT
         from friday.core.runtime_profile import get_stt_language, is_english_only_runtime
@@ -231,7 +233,11 @@ class DiagnosticsCollector:
         else:
             stt_model = "base" if is_english_only_runtime() else "small"
             stt_language = default_lang
-        if stt_engine is not None:
+        configured_stt = stt_provider
+        stt_status = "inactive"
+        if audio_input_requested:
+            stt_status = "effective" if stt_engine is not None and not (stt_result or {}).get("error") else "unavailable"
+        if stt_status == "effective":
             stt_provider = type(stt_engine).__name__
             stt_model = getattr(stt_engine, "model", None) or getattr(stt_engine, "model_name", "unknown")
             stt_language = getattr(stt_engine, "language", default_lang)
@@ -247,6 +253,17 @@ class DiagnosticsCollector:
         if tts_engine is not None and getattr(tts_engine, "voice", None) == "bf_lily":
             tts_speaker = "bf_lily"
             tts_provider = "kokoro"
+
+        configured_tts = os.getenv("TTS_PROVIDER") or os.getenv("TTS_ENGINE") or tts_provider
+        tts_status = "inactive"
+        if audio_output_requested:
+            if tts_engine is None or mode in {"offline", "private"}:
+                tts_status = "unavailable"
+            else:
+                tts_status = "initialized"
+                tts_provider = getattr(tts_engine, "engine_type", None) or type(tts_engine).__name__
+                tts_speaker = getattr(tts_engine, "voice", "N/A")
+                tts_model = "N/A"
 
         # Audio lifecycle
         audio_state = AudioState.IDLE.value
@@ -276,11 +293,17 @@ class DiagnosticsCollector:
 
         # Voice router decision
         tts_language_code = getattr(tts_engine, "last_sarvam_language_code", None)
-        if voice_router_decision is not None:
+        if voice_router_decision is not None and tts_status == "initialized":
             tts_language_code = voice_router_decision.language_code
             if voice_router_decision.profile_id and voice_router_decision.profile_id.startswith("sarvam-"):
                 tts_provider = "sarvam"
                 tts_speaker = voice_router_decision.profile.primary_voice if voice_router_decision.profile else "simran_enhi_customer"
+
+        if stt_status != "effective":
+            stt_provider = stt_model = "N/A"
+        if tts_status != "initialized":
+            tts_provider = tts_model = tts_speaker = "N/A"
+            tts_language_code = None
 
         # Microphone capture diagnostics (passed via stt_result or separate)
         capture_duration_ms = None
@@ -308,6 +331,15 @@ class DiagnosticsCollector:
         return DiagnosticsSnapshot(
             operating_mode="auto (hybrid)" if automatic else mode,
             connectivity=connectivity,
+            configured_llm_provider=configured_llm,
+            planned_llm_provider=planned_llm,
+            planned_tts_provider=_vp.engine,
+            planned_tts_speaker=_vp.voice_id,
+            configured_stt_provider=configured_stt,
+            configured_tts_provider=configured_tts,
+            llm_status=llm_status,
+            stt_status=stt_status,
+            tts_status=tts_status,
             llm_provider=llm_provider,
             llm_model=llm_model,
             llm_strategy=("LOCAL_OLLAMA" if actual_llm_provider == "ollama" else
@@ -357,6 +389,9 @@ class DiagnosticsCollector:
             f"Cloud Provider:     {snapshot.connectivity.get('provider', 'unknown')}",
             "",
             "LLM:",
+            f"  Configured:       {snapshot.configured_llm_provider}",
+            f"  Planned:          {snapshot.planned_llm_provider}",
+            f"  Status:           {snapshot.llm_status}",
             f"  Provider:         {snapshot.llm_provider}",
             f"  Model:            {snapshot.llm_model}",
             f"  Strategy:         {snapshot.llm_strategy or 'N/A'}",
@@ -368,11 +403,16 @@ class DiagnosticsCollector:
             ),
             "",
             "STT:",
+            f"  Configured:       {snapshot.configured_stt_provider}",
+            f"  Status:           {snapshot.stt_status}",
             f"  Provider:         {snapshot.stt_provider}",
             f"  Model:            {snapshot.stt_model}",
             f"  Language:         {snapshot.stt_language}",
             "",
             "TTS:",
+            f"  Configured:       {snapshot.configured_tts_provider}",
+            f"  Default profile:  {snapshot.planned_tts_provider}/{snapshot.planned_tts_speaker}",
+            f"  Status:           {snapshot.tts_status}",
             f"  Provider:         {snapshot.tts_provider}",
             f"  Model:            {snapshot.tts_model}",
             f"  Speaker:          {snapshot.tts_speaker}",

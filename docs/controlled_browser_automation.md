@@ -33,7 +33,7 @@ ControlledBrowserEngine          BrowserSecurityEnforcer             NetworkGate
 - **Semantic Element Discovery:** Extracts accessible interactive elements (buttons, inputs, links) rather than relying on fragile CSS selectors.
 - **User Actions:** Supports `navigate`, `back`, `forward`, `reload`, `read_page`, `click`, `type_text`, `scroll`, and `download_file`.
 - **Sensitive Field Protection:** Disallows typing into fields containing `password`, `card`, `cvv`, `token`, or `secret`.
-- **Download Confinement:** Streams confirmed downloads strictly into `~/Desktop/friday workspace/downloads/` with atomic writes, blocking executable/installer extensions.
+- **Download Confinement:** Streams confirmed downloads strictly into `~/Desktop/friday_workspace/downloads/` with atomic writes, blocking executable/installer extensions.
 
 ### 2. Browser Security & Prompt Injection (`src/friday/browser/security.py`)
 - **Prohibited Schemes:** Blocks `file://`, `chrome://`, `brave://`, `about:`, `javascript:`, `data:`, `blob:`, `ftp:`, `gopher:`.

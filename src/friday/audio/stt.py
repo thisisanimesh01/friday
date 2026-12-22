@@ -22,7 +22,6 @@ import requests
 
 from friday.audio.processing import pcm16_to_wav_bytes
 from friday.logger import get_logger
-from friday.runtime_mode import external_network_allowed
 
 logger = get_logger("STT")
 
@@ -406,9 +405,11 @@ class GroqSTTEngine:
 
     def is_available(self) -> bool:
         """Return True if online STT is configured and authorized."""
-        from friday.runtime_mode import get_connectivity_status
+        from friday.privacy import provider_dispatch_permitted
+        from friday.runtime_mode import external_network_available, get_connectivity_status
 
-        if not external_network_allowed() or get_connectivity_status() == "unavailable":
+        if (not external_network_available() or get_connectivity_status() == "unavailable"
+                or not provider_dispatch_permitted("groq", "stt")):
             return False
         return self._check_availability()
 
@@ -453,7 +454,7 @@ class GroqSTTEngine:
         }
 
         try:
-            response = requests.post(self.API_URL, headers=headers, files=files, timeout=30)
+            response = requests.post(self.API_URL, headers=headers, files=files, timeout=30, allow_redirects=False)
             if response.status_code != 200:
                 logger.error("Groq STT API error %d", response.status_code)
                 # Categorize common API errors

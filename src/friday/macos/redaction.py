@@ -14,7 +14,7 @@ Architecture & Privacy Guarantees:
    - Calculates redaction statistics: entity counts, character reduction, and precision metrics.
 3. BOUNDING-BOX IMAGE REDACTION (Apple Vision OCR Output):
    - Masks sensitive text blocks within recognized image coordinates without overwriting original files.
-   - Renders black or blurred concealment rectangles onto pixel copies strictly inside ~/Desktop/friday workspace/.
+   - Renders black or blurred concealment rectangles onto pixel copies strictly inside ~/Desktop/friday_workspace/.
 4. SAFETY & WORKSPACE CONFINEMENT:
    - Does not overwrite source files. Redacted outputs are saved exclusively with '_redacted' suffix.
    - Never claims complete image secrecy from OCR alone; operates as a robust multi-layer defense.

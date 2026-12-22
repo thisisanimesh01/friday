@@ -357,7 +357,7 @@ def get_builtin_workflows() -> dict[str, WorkflowDefinition]:
         "system_health_check": WorkflowDefinition(
             id="system_health_check",
             name="System Health Check",
-            description="Inspects battery, thermals, hardware metrics, and generates a markdown health report in friday workspace/reports/.",
+            description="Inspects battery, thermals, hardware metrics, and generates a markdown health report in friday_workspace/reports/.",
             is_builtin=True,
             author="system",
             steps=[
@@ -391,7 +391,7 @@ def get_builtin_workflows() -> dict[str, WorkflowDefinition]:
         "python_project_setup": WorkflowDefinition(
             id="python_project_setup",
             name="Python Project Setup",
-            description="Creates a structured Python workspace inside ~/Desktop/friday workspace/projects/ with starter files.",
+            description="Creates a structured Python workspace inside ~/Desktop/friday_workspace/projects/ with starter files.",
             is_builtin=True,
             author="system",
             steps=[
@@ -502,7 +502,7 @@ def get_builtin_workflows() -> dict[str, WorkflowDefinition]:
         "workspace_organization": WorkflowDefinition(
             id="workspace_organization",
             name="Workspace Organization",
-            description="Inspects and ensures standard subdirectories exist within ~/Desktop/friday workspace/.",
+            description="Inspects and ensures standard subdirectories exist within ~/Desktop/friday_workspace/.",
             is_builtin=True,
             author="system",
             steps=[

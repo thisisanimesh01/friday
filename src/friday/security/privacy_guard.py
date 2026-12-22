@@ -17,7 +17,7 @@ Enforces absolute privacy protections:
    - Personal media outside authorized workspace
 
 3. WORKSPACE ENFORCEMENT:
-   - Dedicated root: ~/Desktop/friday workspace/
+   - Dedicated root: ~/Desktop/friday_workspace/
    - Standard subdirectories: documents, images, videos, screenshots, camera, projects, downloads, reports, exports, temp.
 """
 

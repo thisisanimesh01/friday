@@ -54,9 +54,9 @@ Milestone 7.4 introduces an offline-capable, privacy-confined Document Intellige
    - If an injection attempt is detected, an advisory alert is flagged and processing is strictly constrained to safe preview mode.
 
 4. **PrivacyGuard Enclosure & Ephemeral Mode**:
-   - Strictly enforces access only to files within the designated workspace (`~/Desktop/friday workspace/`).
+   - Strictly enforces access only to files within the designated workspace (`~/Desktop/friday_workspace/`).
    - Hard blocks sensitive directories (`~/Desktop/me and she/`, `~/Library/Messages`, `~/.ssh`).
-   - All document exports are written exclusively to `~/Desktop/friday workspace/exports/`.
+   - All document exports are written exclusively to `~/Desktop/friday_workspace/exports/`.
    - Ephemeral mode (`FRIDAY_MODE=private`): runs completely in-memory without persistent disk cache.
 
 ## CLI Usage

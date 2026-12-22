@@ -663,12 +663,14 @@ class SarvamTTSEngine:
 
     def is_available(self) -> bool:
         """Check consent and network policy before sending any synthesis text."""
-        from friday.runtime_mode import get_connectivity_status
+        from friday.privacy import provider_dispatch_permitted
+        from friday.runtime_mode import external_network_available, get_connectivity_status
 
         authorized = os.getenv("CLOUD_TTS_AUTHORIZED", "").strip().lower() in {"1", "true", "yes"}
         return bool(
             authorized and self.api_key and self.speaker in self.APPROVED_SPEAKERS
-            and get_connectivity_status() not in {"blocked", "unavailable"}
+            and external_network_available() and get_connectivity_status() != "unavailable"
+            and provider_dispatch_permitted("sarvam", "tts")
         )
 
     def is_speaker_approved(self, speaker: str) -> bool:
@@ -697,7 +699,9 @@ class SarvamTTSEngine:
         """
         import base64
 
-        import requests
+        import json
+
+        from friday.network.gateway import NetworkError, NetworkRequest, get_network_gateway
 
         if not any(character.isalnum() for character in text):
             return None
@@ -734,7 +738,13 @@ class SarvamTTSEngine:
         try:
             with self._synthesis_lock:
                 self._last_error_category = None
-                response = requests.post(self.API_URL, headers=headers, json=payload, timeout=(3, 8))
+                gateway = get_network_gateway()
+                request = NetworkRequest(
+                    url=self.API_URL, capability="speech_synthesis", method="POST",
+                    headers=headers, body=json.dumps(payload, ensure_ascii=False),
+                    timeout_seconds=8, max_retries=0,
+                )
+                response = gateway.execute(request, gateway.authorize_request(request))
                 if response.status_code != 200:
                     logger.error("Sarvam API error %d", response.status_code)
                     # Categorize common API errors
@@ -752,7 +762,7 @@ class SarvamTTSEngine:
                     logger.warning("Sarvam TTS error category: %s", error_category)
                     return None
 
-                data = response.json()
+                data = json.loads(response.untrusted_data.content)
                 audios = data.get("audios", [])
                 if not audios:
                     logger.error("Sarvam API returned no audio")
@@ -808,25 +818,11 @@ class SarvamTTSEngine:
                 self.sample_rate = 24000
                 return float_samples.astype(np.float32, copy=False)
 
-        except requests.Timeout:
-            logger.error("Sarvam API request timeout")
-            self._last_error_category = "timeout"
-            logger.warning("Sarvam TTS error category: timeout")
-            return None
-        except requests.ConnectionError:
-            logger.error("Sarvam API connection error")
-            self._last_error_category = "connection_failed"
-            logger.warning("Sarvam TTS error category: connection_failed")
-            return None
-        except requests.RequestException as e:
-            logger.error("Sarvam API network error: %s", type(e).__name__)
-            self._last_error_category = "network_error"
-            logger.warning("Sarvam TTS error category: network_error")
-            return None
-        except ImportError:
-            logger.error("scipy not available for resampling")
-            self._last_error_category = "missing_dependency"
-            logger.warning("Sarvam TTS error category: missing_dependency")
+        except NetworkError as exc:
+            self._last_error_category = {
+                "TIMEOUT": "timeout", "CONNECTION_ERROR": "connection_failed",
+            }.get(exc.code.value, "network_error")
+            logger.warning("Sarvam TTS gateway error: %s", exc.code.value)
             return None
         except Exception as e:
             logger.error("Sarvam TTS synthesis failed: %s", type(e).__name__)

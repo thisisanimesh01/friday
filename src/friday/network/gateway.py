@@ -49,6 +49,7 @@ DEFAULT_MAX_RETRIES = 2
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "api.github.com",
+    "api.sarvam.ai",
     "httpbin.org",
     "example.com",
     "1.1.1.1",
@@ -68,6 +69,7 @@ DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
 DEFAULT_ALLOWED_CAPABILITIES: tuple[str, ...] = (
     "connectivity_check",
     "api_query",
+    "speech_synthesis",
     "docs_fetch",
     "web_search",
     "read_url",
@@ -473,6 +475,36 @@ class NetworkGateway:
 
         return host, port, ["127.0.0.1"]
 
+    def _validate_synthesis(self, request: NetworkRequest, host: str) -> None:
+        if host != "api.sarvam.ai" and request.capability != "speech_synthesis":
+            return
+        import json
+        import os
+
+        from friday.outbound import authorize_outbound, is_authorized_verdict
+        from friday.privacy import provider_dispatch_permitted
+
+        if (request.url != "https://api.sarvam.ai/text-to-speech"
+                or request.capability != "speech_synthesis" or request.method.upper() != "POST"
+                or request.params or not provider_dispatch_permitted("sarvam", "tts")
+                or os.getenv("CLOUD_TTS_AUTHORIZED", "").strip().lower() not in {"1", "true", "yes"}):
+            raise NetworkError(NetworkErrorCode.UNAUTHORIZED, "Speech synthesis is not authorized.")
+        try:
+            payload = json.loads(request.body or "")
+            if not isinstance(payload["text"], str) or not payload["text"].strip():
+                raise ValueError("Missing speech text")
+            decision = authorize_outbound(
+                request.url, operation="tts", provider="sarvam",
+                capability=request.capability, payload=request.body or "",
+                consent_verified=True, gateway=self,
+            )
+        except Exception:
+            raise NetworkError(NetworkErrorCode.PRIVACY_VIOLATION, "Speech payload could not be verified.") from None
+        if not is_authorized_verdict(decision.verdict):
+            code = (NetworkErrorCode.PRIVACY_VIOLATION if decision.reason.startswith("payload_")
+                    else NetworkErrorCode.UNAUTHORIZED)
+            raise NetworkError(code, "Speech synthesis was denied by outbound policy.")
+
     def _validate_outbound_payload(self, request: NetworkRequest) -> None:
         """Enforce PrivacyGuard and redaction checks on outbound URLs, headers, and bodies."""
         try:
@@ -491,10 +523,33 @@ class NetworkGateway:
 
     def preview_request(self, request: NetworkRequest) -> dict[str, Any]:
         """Dry-run preview without generating any external network traffic."""
-        parsed = urlparse(request.url)
-        host = (parsed.hostname or "").lower()
+        host = ""
+        reason = NetworkErrorCode.UNAUTHORIZED
+        try:
+            parsed = urlparse(request.url)
+            host = (parsed.hostname or "").lower()
+            if self._is_cancelled(request.request_id):
+                reason = NetworkErrorCode.CANCELLED
+            elif not external_network_available():
+                reason = NetworkErrorCode.OFFLINE_MODE
+            elif request.capability not in self.allowed_capabilities:
+                reason = NetworkErrorCode.CAPABILITY_NOT_ALLOWED
+            elif host not in self.allowed_domains:
+                reason = NetworkErrorCode.DOMAIN_NOT_ALLOWED
+            elif (parsed.username is not None or parsed.password is not None
+                  or parsed.scheme not in ({"https", "http"} if self.allow_http_for_tests else {"https"})
+                  or (parsed.port not in (None, 443) and not self.allow_http_for_tests)):
+                reason = NetworkErrorCode.INVALID_URL
+            else:
+                self._validate_outbound_payload(request)
+        except NetworkError as exc:
+            reason = exc.code
+        except ValueError:
+            reason = NetworkErrorCode.INVALID_URL
         return {
             "dry_run": True,
+            "authorized": False,
+            "authorization_reason": reason.value,
             "mode": get_mode(),
             "external_network_allowed": external_network_allowed(),
             "url": self._redactor.redact_text(request.url).redacted_text,
@@ -560,6 +615,8 @@ class NetworkGateway:
                 raise NetworkError(NetworkErrorCode.UNAUTHORIZED, reason)
             authorization.consume()
             del self._authorizations[authorization.nonce]
+
+        self._validate_synthesis(request, host.lower())
 
         import json
 

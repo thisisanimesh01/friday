@@ -30,7 +30,7 @@ Milestone 6.4 implements comprehensive macOS system settings, hardware controls,
    - Wi-Fi interface status (`get_wifi_status`) querying power state and active SSID via `/usr/sbin/networksetup`.
    - Bluetooth status (`get_bluetooth_status`) querying adapter power via `blueutil`.
 5. **System Health Report Generation (`generate_system_health_report`):**
-   - Generates structured Markdown reports confined strictly to `~/Desktop/friday workspace/reports/system_health_report_<timestamp>.md`.
+   - Generates structured Markdown reports confined strictly to `~/Desktop/friday_workspace/reports/system_health_report_<timestamp>.md`.
 
 ---
 
@@ -50,7 +50,7 @@ Milestone 6.4 implements comprehensive macOS system settings, hardware controls,
 ## 4. Mandatory Security Invariants & Corrections
 
 1. **Global `empty_trash` Permanently Disabled:**
-   - The AppleScript `empty_trash` template has been permanently disabled. FRIDAY never deletes files or clears caches outside `~/Desktop/friday workspace/`.
+   - The AppleScript `empty_trash` template has been permanently disabled. FRIDAY never deletes files or clears caches outside `~/Desktop/friday_workspace/`.
 2. **Audit of Default Shortcuts:**
    - Evaluated default shortcuts. `Quick Note` has been disabled because it interacts with unconfined external notes stores. Only verified, resource-bounded shortcuts (`Charger Sound`, `Open Workspace`) remain active.
 3. **Apple Notes Automation Disabled:**

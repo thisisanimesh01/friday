@@ -29,6 +29,7 @@ from typing import Any
 from friday.logger import get_logger
 from friday.network.gateway import (
     NetworkError,
+    NetworkGateway,
     get_network_gateway,
 )
 from friday.privacy import (
@@ -133,6 +134,7 @@ def authorize_outbound(
     provider: str | None = None,
     consent_verified: bool = False,
     capability: str = "api_query",
+    gateway: NetworkGateway | None = None,
 ) -> OutboundDecision:
     """Return a fail-closed authorization decision for an outbound request.
 
@@ -169,8 +171,7 @@ def authorize_outbound(
 
     # 3. Destination: HTTPS, allowlist, port, SSRF/private-IP protection.
     try:
-        gateway = get_network_gateway()
-        gateway.validate_destination(destination)
+        (gateway or get_network_gateway()).validate_destination(destination)
     except NetworkError as exc:
         logger.debug("Outbound destination denied: %s", exc)
         return OutboundDecision(

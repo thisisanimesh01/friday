@@ -17,7 +17,7 @@ from friday.runtime_mode import is_online_mode, legacy_external_get
 load_dotenv()
 logger = get_logger("GitHubPlugin")
 
-WORKSPACE = os.path.expanduser("~/Desktop/friday_workspace")
+
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
 
 _HEADERS = {
@@ -63,10 +63,13 @@ def run(command: str) -> str:
 
 def run_git_status() -> str:
     """Run a local git command inside the workspace directory."""
-    if not os.path.isdir(WORKSPACE):
-        return f"Workspace not found at {WORKSPACE}."
+    from friday.security.privacy_guard import get_workspace_path
+
+    workspace = get_workspace_path()
+    if not workspace.is_dir():
+        return "The authorized workspace is unavailable."
     result = subprocess.run(
-        ["git", "status"], cwd=WORKSPACE, capture_output=True, text=True, timeout=8
+        ["git", "status"], cwd=workspace, capture_output=True, text=True, timeout=8
     )
     output = result.stdout.strip() or result.stderr.strip()
     return output if output else f"Command exited with code {result.returncode}."

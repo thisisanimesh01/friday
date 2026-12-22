@@ -191,7 +191,7 @@ def cloud_fallback_allowed() -> bool:
     """Return whether independently authorized cloud inference may run now."""
     mode = get_mode()
     automatic = os.getenv("FRIDAY_MODE", "").strip().lower() == "auto"
-    if mode != "online" and not (mode == "hybrid" and automatic):
+    if is_strict_offline() or (mode != "online" and not (mode == "hybrid" and automatic)):
         return False
     consent = os.getenv("ALLOW_CLOUD_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
     return consent and get_connectivity_status() != "unavailable"

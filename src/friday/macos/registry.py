@@ -1117,11 +1117,11 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
-    # 16. Capture camera photo (explicit on-demand, saved strictly to friday workspace/camera/)
+    # 16. Capture camera photo (explicit on-demand, saved strictly to friday_workspace/camera/)
     reg.register(
         ActionDefinition(
             name="capture_photo",
-            description="Capture single on-demand camera photo to friday workspace/camera/.",
+            description="Capture single on-demand camera photo to friday_workspace/camera/.",
             risk=RiskTier.MEDIUM,
             handler=capture_camera_photo,
             required_args=frozenset({"filename"}),
@@ -1735,7 +1735,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="generate_health_report",
-            description="Generate comprehensive system health report saved in friday workspace/reports/.",
+            description="Generate comprehensive system health report saved in friday_workspace/reports/.",
             risk=RiskTier.LOW,
             handler=generate_system_health_report,
             required_args=frozenset({"output_filename"}),
@@ -2430,7 +2430,7 @@ def create_default_registry() -> ActionRegistry:
         ActionDefinition(
             name="export_website",
             requires_network=True,
-            description="Export parsed webpage contents to txt, md, or json in ~/Desktop/friday workspace/exports/.",
+            description="Export parsed webpage contents to txt, md, or json in ~/Desktop/friday_workspace/exports/.",
             risk=RiskTier.LOW,
             handler=_export_website_handler,
             required_args=frozenset({"url"}),
@@ -2803,7 +2803,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="browser_download",
-            description="Download file safely to ~/Desktop/friday workspace/downloads/ with confirmation.",
+            description="Download file safely to ~/Desktop/friday_workspace/downloads/ with confirmation.",
             risk=RiskTier.MEDIUM,
             requires_confirmation=True,
             handler=_browser_download_handler,

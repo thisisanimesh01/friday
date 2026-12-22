@@ -243,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--take-photo",
         action="store_true",
-        help="Capture on-demand camera photo saved strictly to friday workspace/camera/.",
+        help="Capture on-demand camera photo saved strictly to friday_workspace/camera/.",
     )
     parser.add_argument(
         "--take-screenshot",
@@ -251,7 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         const="window",
         default=None,
-        help="Capture on-demand screenshot saved strictly to friday workspace/screenshots/.",
+        help="Capture on-demand screenshot saved strictly to friday_workspace/screenshots/.",
     )
     # Milestone 7.1 Screen Capture & Display flags
     parser.add_argument(
@@ -429,7 +429,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--health-report",
         action="store_true",
-        help="Generate a comprehensive system health report saved in friday workspace/reports/.",
+        help="Generate a comprehensive system health report saved in friday_workspace/reports/.",
     )
     # Milestone 6.5 Desktop Workflows flags
     parser.add_argument(
@@ -489,7 +489,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--ocr-export",
         choices=["txt", "json"],
         default=None,
-        help="Save OCR extraction output (txt or json) strictly inside ~/Desktop/friday workspace/exports/.",
+        help="Save OCR extraction output (txt or json) strictly inside ~/Desktop/friday_workspace/exports/.",
     )
     parser.add_argument(
         "--inspect-ocr-languages",
@@ -570,7 +570,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--export-doc",
         choices=["txt", "md", "json"],
         default=None,
-        help="Export document analysis output format (saved in friday workspace/exports/).",
+        help="Export document analysis output format (saved in friday_workspace/exports/).",
     )
     parser.add_argument(
         "--benchmark-doc",
@@ -683,7 +683,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="URL",
-        help="Export parsed webpage contents to ~/Desktop/friday workspace/exports/.",
+        help="Export parsed webpage contents to ~/Desktop/friday_workspace/exports/.",
     )
     parser.add_argument(
         "--website-export-format",
@@ -794,7 +794,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="URL",
-        help="Download file safely to ~/Desktop/friday workspace/downloads/ with confirmation.",
+        help="Download file safely to ~/Desktop/friday_workspace/downloads/ with confirmation.",
     )
     # Milestone 8.5: Plugin Management Flags
     parser.add_argument(
@@ -1699,7 +1699,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("2. Screen Capture Authorization: ENFORCED (Cryptographic tokens, single-use atomic consumption)")
         print("3. Visual Redaction Engine: ACTIVE (Deterministic multi-entity masking & image box redaction)")
         print("4. Untrusted Document Parsing: ENFORCED (Read-only execution separation, prompt-injection defense)")
-        print("5. Workspace Confinement: ENFORCED (~/Desktop/friday workspace/)")
+        print("5. Workspace Confinement: ENFORCED (~/Desktop/friday_workspace/)")
         print("6. Private Session Behavior: ENFORCED (Zero visual memory storage, in-memory ephemeral mode)")
         print("7. Offline Mode: ENFORCED (100% local Apple Silicon execution, zero external sockets)")
         return 0
