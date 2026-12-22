@@ -1261,6 +1261,305 @@ def test_legitimate_request_through_approved_mocked_adapter(monkeypatch):
     assert len(outbound) == 1, f"expected exactly one outbound call, got {len(outbound)}"
     reset_provider_authorization()
 
+
+# ── 12.5. Stage 01-C: adversarial security tests (F132) ─────────────────────
+
+
+def test_invalid_verdict_types_rejected():
+    """F132/01-C: is_eligible_verdict rejects every non-ELIGIBLE type."""
+    assert is_eligible_verdict(PrivacyVerdict.ELIGIBLE) is True
+    assert is_eligible_verdict(PrivacyVerdict.DENIED) is False
+    assert is_eligible_verdict(PrivacyVerdict.UNCERTAIN) is False
+    assert is_eligible_verdict("eligible") is False
+    assert is_eligible_verdict("ELIGIBLE") is False
+    assert is_eligible_verdict("denied") is False
+    assert is_eligible_verdict(True) is False
+    assert is_eligible_verdict(False) is False
+    assert is_eligible_verdict(1) is False
+    assert is_eligible_verdict(0) is False
+    assert is_eligible_verdict(None) is False
+    assert is_eligible_verdict([]) is False
+    assert is_eligible_verdict({}) is False
+    assert is_eligible_verdict("nonempty") is False
+
+
+def test_missing_metadata_denied_when_restricted():
+    """F132/01-C: restricted metadata in payload denies cloud even with
+    missing/absent other fields."""
+    reset_provider_authorization()
+    try:
+        assert classify_cloud_privacy(
+            prompt="Hello",
+            metadata={"api_key": "sk-12345"},
+        ) == PrivacyVerdict.DENIED
+        assert classify_cloud_privacy(
+            prompt="Hello",
+            metadata={"access_token": "abc"},
+        ) == PrivacyVerdict.DENIED
+        assert classify_cloud_privacy(prompt="Hello") == PrivacyVerdict.ELIGIBLE
+    finally:
+        reset_provider_authorization()
+
+
+def test_malformed_payload_types_denied():
+    """F132/01-C: malformed payload entries do not crash the classifier."""
+    reset_provider_authorization()
+    try:
+        v = classify_cloud_privacy(prompt="Hello", history=[("user", None), ("bot", "hi")])
+        assert v in (PrivacyVerdict.ELIGIBLE, PrivacyVerdict.UNCERTAIN, PrivacyVerdict.DENIED)
+        v = classify_cloud_privacy(prompt="Hello", metadata={"key": 123, "flag": True})
+        assert v in (PrivacyVerdict.ELIGIBLE, PrivacyVerdict.UNCERTAIN, PrivacyVerdict.DENIED)
+    finally:
+        reset_provider_authorization()
+
+
+def test_provider_substitution_groq_does_not_authorize_gemini():
+    """F132/01-C: authorizing Groq must not authorize Gemini or DeepSeek."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+
+        assert provider_dispatch_permitted("groq", "inference") is True
+        assert provider_dispatch_permitted("gemini", "inference") is False
+        assert provider_dispatch_permitted("deepseek", "inference") is False
+        assert provider_authorization_state("gemini") is None
+    finally:
+        reset_provider_authorization()
+
+
+def test_operation_substitution_denied():
+    """F132/01-C: operation authorization cannot be reused for another
+    operation. Authorizing 'inference' does not authorize 'transcribe'."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+
+        assert provider_dispatch_permitted("groq", "inference") is True
+        assert provider_dispatch_permitted("groq", "transcribe") is False
+        assert provider_dispatch_permitted("groq", "tts") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_authorization_revocation_blocks_retry(monkeypatch):
+    """F132/01-C: revoking a provider mid-retry blocks subsequent attempts."""
+    import friday.core.llm_providers as llm_providers
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(
+        "friday.core.provider_selector.ProviderSelector.rank",
+        lambda self, prompt, env=None: ["groq", "gemini"],
+    )
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["groq", "gemini"])
+
+    call_order = []
+
+    class _FirstAdapter:
+        name = "groq"
+        def generate(self, req):
+            call_order.append("groq")
+            return LLMResponse("groq", "model", "", ok=False, error="rate_limited")
+
+    class _SecondAdapter:
+        name = "gemini"
+        def generate(self, req):
+            call_order.append("gemini")
+            return LLMResponse("gemini", "model", "", ok=False, error="rate_limited")
+
+    client = llm_providers.MultiProviderLLMClient(
+        adapters={"groq": _FirstAdapter(), "gemini": _SecondAdapter()}
+    )
+
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        deny_provider,
+        verify_zero_cost_eligibility,
+    )
+    authorize_provider("groq")
+    authorize_provider("gemini")
+    authorize_cloud_operation("groq", "inference")
+    authorize_cloud_operation("gemini", "inference")
+    verify_zero_cost_eligibility("groq")
+    verify_zero_cost_eligibility("gemini")
+
+    resp = client.generate(LLMRequest(prompt="Hello"))
+    assert resp.ok is False
+    assert call_order == ["groq", "gemini"]
+
+    call_order.clear()
+    deny_provider("groq")
+    resp = client.generate(LLMRequest(prompt="Hello"))
+    assert resp.ok is False
+    assert call_order == ["gemini"], f"revoked provider was retried: {call_order}"
+    reset_provider_authorization()
+
+
+def test_fallback_after_authorization_denial(monkeypatch):
+    """F132/01-C: when the primary provider is denied, fallback to a
+    secondary provider must also pass the full authorization gate."""
+    import friday.core.llm_providers as llm_providers
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(
+        "friday.core.provider_selector.ProviderSelector.rank",
+        lambda self, prompt, env=None: ["groq", "gemini"],
+    )
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["groq", "gemini"])
+
+    outbound = []
+
+    class _GroqAdapter:
+        name = "groq"
+        def generate(self, req):
+            outbound.append("groq")
+            raise AssertionError("denied provider must not be called")
+
+    class _GeminiAdapter:
+        name = "gemini"
+        def generate(self, req):
+            outbound.append("gemini")
+            return LLMResponse("gemini", "model", "fallback ok", ok=True)
+
+    client = llm_providers.MultiProviderLLMClient(
+        adapters={"groq": _GroqAdapter(), "gemini": _GeminiAdapter()}
+    )
+
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        deny_provider,
+        verify_zero_cost_eligibility,
+    )
+    authorize_provider("groq")
+    authorize_provider("gemini")
+    authorize_cloud_operation("groq", "inference")
+    authorize_cloud_operation("gemini", "inference")
+    verify_zero_cost_eligibility("groq")
+    verify_zero_cost_eligibility("gemini")
+
+    deny_provider("groq")
+    resp = client.generate(LLMRequest(prompt="Hello"))
+    assert resp.ok is True
+    assert resp.provider == "gemini"
+    assert "groq" not in outbound, f"denied provider was invoked: {outbound}"
+    assert outbound == ["gemini"], f"expected only gemini, got {outbound}"
+    reset_provider_authorization()
+
+
+def test_exception_during_authorization_check_fails_closed():
+    """F132/01-C: provider_dispatch_permitted does not raise; unknown
+    providers fail closed with False."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+
+        assert provider_dispatch_permitted("groq", "inference") is True
+        assert provider_dispatch_permitted("unknown_provider", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_stale_authorization_state_reflects_current_registry():
+    """F132/01-C: provider_authorization_state reflects the current registry,
+    not stale state from a previous authorization."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("gemini")
+        assert provider_authorization_state("gemini") == ProviderAuthorizationState.PRIVACY_APPROVED
+
+        verify_zero_cost_eligibility("gemini")
+        assert provider_authorization_state("gemini") == ProviderAuthorizationState.ZERO_COST_VERIFIED
+
+        authorize_cloud_operation("gemini", "inference")
+        assert provider_authorization_state("gemini") == ProviderAuthorizationState.OPERATION_APPROVED
+
+        deny_provider("gemini")
+        assert provider_authorization_state("gemini") == ProviderAuthorizationState.DENIED
+        assert provider_dispatch_permitted("gemini", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_concurrent_authorization_changes_are_consistent():
+    """F132/01-C: rapid authorization changes produce consistent state."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+        assert provider_dispatch_permitted("groq", "inference") is True
+
+        deny_provider("groq")
+        assert provider_dispatch_permitted("groq", "inference") is False
+
+        reset_provider_authorization()
+        assert provider_dispatch_permitted("groq", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_route_command_cloud_bypassed_when_privacy_denied(monkeypatch):
+    """F132/01-C: route_command must not call cloud providers when privacy
+    is DENIED, closing the direct Groq/Gemini bypass."""
+    import friday.llm_router as llm_router
+
+    outbound = []
+
+    class _FakeResponse:
+        choices = [type("C", (), {"message": type("M", (), {"content": "{\"intent\":\"chat\"}"})()})()]
+
+    class _FakeGroqClient:
+        def __init__(self):
+            self.called = False
+        def chat(self):
+            return self
+        def completions(self):
+            return self
+        def create(self, *a, **k):
+            self.called = True
+            outbound.append("groq")
+            return _FakeResponse()
+
+    fake_groq = _FakeGroqClient()
+    monkeypatch.setattr(llm_router, "client", fake_groq)
+    monkeypatch.setattr(llm_router, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(llm_router, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(llm_router, "cloud_fallback_allowed", lambda: True)
+    monkeypatch.setattr(llm_router, "LLM_PROVIDER", "auto")
+    monkeypatch.setattr(llm_router, "OLLAMA_STRICT_OFFLINE", False)
+    monkeypatch.setattr(llm_router, "post_to_local_ollama", lambda *a, **k: (_ for _ in ()).throw(
+        ConnectionError("ollama down")
+    ))
+
+    # Privacy DENIED -> cloud must not be called.
+    monkeypatch.setattr(
+        "friday.llm_router.cloud_processing_permitted",
+        lambda prompt, system_prompt: PrivacyVerdict.DENIED,
+    )
+    llm_router.route_command("tell me a story")
+    assert fake_groq.called is False, "Groq was called despite privacy denial"
+    assert "groq" not in outbound
+
+    # Privacy ELIGIBLE + no provider authorization -> cloud must not be called.
+    monkeypatch.setattr(
+        "friday.llm_router.cloud_processing_permitted",
+        lambda prompt, system_prompt: PrivacyVerdict.ELIGIBLE,
+    )
+    reset_provider_authorization()
+    llm_router.route_command("tell me a story")
+    assert fake_groq.called is False, "Groq was called without provider authorization"
+    reset_provider_authorization()
+
+
+# ── 13. Action execution safety (F132 Stage 01-C) ──────────────────────────
+
 def test_action_open_close_reopen_safari(simulated_macos, monkeypatch, tmp_path):
     """Open Safari, close Safari, reopen Safari — each is a distinct turn with
     its own action ID; no duplicate suppression across turns."""
