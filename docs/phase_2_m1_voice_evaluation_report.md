@@ -201,11 +201,11 @@ Full-suite and security results are in section 8. The audition artifacts (`~/Des
 
 ## 9. Issue, PR, commit, merge SHA
 
-- Issue: #391 (Phase 2 M1 voice evaluation)
-- PR: #392 (`voice/natural-female-voice-evaluation` → `main`)
-- Commit: to be created
-- Merge SHA: to be created
-- `origin/main` after merge: to be verified
+- Issue: #391 (Phase 2 M1 voice evaluation) — CLOSED
+- PR: #392 (`voice/natural-female-voice-evaluation` → `main`) — MERGED
+- Commit: `025b016` (squashed into merge commit `3ccff2c490d9daf8554570673db65b8abaa47607`)
+- Merge SHA: `3ccff2c490d9daf8554570673db65b8abaa47607`
+- `origin/main` after merge: `3ccff2c` (was `9deb655`)
 
 ---
 
