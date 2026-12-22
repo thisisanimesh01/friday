@@ -28,9 +28,9 @@ from friday.memory.memory_manager import (
 from friday.personality import build_personality_system_prompt
 from friday.plugin_loader import handle_plugin, load_plugins
 from friday.privacy import (
-    PrivacyVerdict,
     cloud_processing_permitted,
-    is_provider_authorized,
+    is_eligible_verdict,
+    provider_dispatch_permitted,
 )
 from friday.runtime_mode import cloud_fallback_allowed, post_to_local_ollama
 
@@ -762,7 +762,7 @@ def ask_friday_stream(
         system_prompt=system_prompt,
         history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
     )
-    _cloud_authorized = _cloud_verdict == PrivacyVerdict.ELIGIBLE
+    _cloud_authorized = is_eligible_verdict(_cloud_verdict)
     use_cloud_first = (
         allow_cloud
         and _cloud_authorized
@@ -860,11 +860,7 @@ def ask_friday_stream(
             system_prompt=system_prompt,
             history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
         )
-        if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
-            return False
-        # Provider authorization: even an ELIGIBLE payload cannot be sent to an
-        # unauthorized provider.
-        if not is_provider_authorized("groq") and not is_provider_authorized("gemini"):
+        if not is_eligible_verdict(_cloud_verdict):
             return False
         _cloud_gen = _ask_cloud_stream(prompt, system_prompt, messages=messages)
         if _hon_filter is not None:
@@ -924,7 +920,7 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
         system_prompt=system_prompt,
         history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
     )
-    _cloud_authorized = _cloud_verdict == PrivacyVerdict.ELIGIBLE
+    _cloud_authorized = is_eligible_verdict(_cloud_verdict)
     use_cloud_first = (
         get_mode() == "online"
         and cloud_fallback_allowed()
@@ -941,11 +937,7 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
             system_prompt=system_prompt,
             history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
         )
-        if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
-            return None
-        # Provider authorization: even an ELIGIBLE payload cannot be sent to an
-        # unauthorized provider.
-        if not is_provider_authorized("groq") and not is_provider_authorized("gemini"):
+        if not is_eligible_verdict(_cloud_verdict):
             return None
         cloud_text = "".join(_ask_cloud_stream(prompt, system_prompt, messages=messages)).strip()
         if not cloud_text:
@@ -1031,11 +1023,7 @@ def _ask_cloud_stream(
         system_prompt=system_prompt,
         history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
     )
-    if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
-        return
-    # Provider authorization: even an ELIGIBLE payload cannot be sent to an
-    # unauthorized provider.
-    if not is_provider_authorized("groq") and not is_provider_authorized("gemini"):
+    if not is_eligible_verdict(_cloud_verdict):
         return
 
     messages = messages or [
@@ -1057,6 +1045,12 @@ def _ask_cloud_stream(
     }
     for name in selector.rank(prompt, configured):
         if name == "ollama" or provider not in ("auto", name):
+            continue
+        # Provider-specific authorization: Groq authorization must not
+        # authorize Gemini, DeepSeek, or any other destination. Dispatch
+        # requires privacy approval, operation approval, verified zero-cost
+        # eligibility, and neither denied nor temporarily unavailable.
+        if not provider_dispatch_permitted(name, "inference"):
             continue
         from friday.diagnostics import get_collector
 

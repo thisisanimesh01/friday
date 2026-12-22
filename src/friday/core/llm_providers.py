@@ -11,7 +11,11 @@ import requests
 
 from friday.core.provider_inventory import classify_env_value, select_llm_providers
 from friday.core.provider_selector import ProviderSelector
-from friday.privacy import PrivacyVerdict, cloud_processing_permitted, is_provider_authorized
+from friday.privacy import (
+    cloud_processing_permitted,
+    is_eligible_verdict,
+    provider_dispatch_permitted,
+)
 from friday.runtime_mode import is_offline_mode
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -167,8 +171,8 @@ class MultiProviderLLMClient:
         # the request is not retried through another cloud provider on a
         # denied or uncertain verdict.
         if not is_offline_mode():
-            _cloud_verdict = cloud_processing_permitted(prompt=req.prompt)
-            if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
+            _cloud_verdict = cloud_processing_permitted(prompt=req.prompt, system_prompt=req.system_instruction)
+            if not is_eligible_verdict(_cloud_verdict):
                 order = [name for name in order if name == "ollama"]
                 if not any(self._adapters.get(name) is not None for name in order):
                     return LLMResponse(
@@ -185,15 +189,16 @@ class MultiProviderLLMClient:
             adapter = self._adapters.get(name)
             if adapter is None:
                 continue
-            # Revalidate privacy before each provider attempt (retry/fallback
-            # safety). An ELIGIBLE verdict at the start does not authorize a
-            # later attempt if the payload has changed or classification
-            # becomes uncertain.
+            # Revalidate privacy and provider dispatch before each provider
+            # attempt (retry/fallback safety). An ELIGIBLE verdict at the start
+            # does not authorize a later attempt if classification becomes
+            # uncertain, and dispatch requires per-provider operation approval
+            # plus verified zero-cost eligibility.
             if name != "ollama":
-                _cloud_verdict = cloud_processing_permitted(prompt=req.prompt)
-                if _cloud_verdict != PrivacyVerdict.ELIGIBLE:
+                _cloud_verdict = cloud_processing_permitted(prompt=req.prompt, system_prompt=req.system_instruction)
+                if not is_eligible_verdict(_cloud_verdict):
                     continue
-                if not is_provider_authorized(name):
+                if not provider_dispatch_permitted(name, "inference"):
                     continue
             res = adapter.generate(req)
             if res.ok:
