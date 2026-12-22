@@ -3,15 +3,23 @@
 ## 1. Permanent Deny-by-Default PrivacyGuard
 
 FRIDAY enforces a deterministic, code-level deny-by-default security barrier (`src/friday/security/privacy_guard.py`) that operates prior to and completely independent of LLM reasoning or prompt context.
+### A. Permanently Protected Personal Folders
 
-### A. Permanently Protected Personal Folder
-* **Protected Target:** `~/Desktop/me and she/`
+FRIDAY permanently denies access to the following personal directories. They are
+resolved dynamically at runtime (no hardcoded account name or absolute home
+path) and are denied even when a user or model requests access:
+
+* `~/Desktop/me and she/` (M1 baseline, preserved)
+* `~/Documents/me/` (M2)
+* `~/Documents/she/` (M2)
+
 * **Invariant:** NEVER read, write, scan, list, search, delete, copy, move, inspect, or upload.
 * **Invariant:** NEVER access indirectly via AppleScript, Finder, Shortcuts, terminal aliases, symlinks, or hard links.
 * **Invariant:** NEVER mention in active context, memory persistence, audit logs, or backups.
 * **Non-Overridable:** Cannot be overridden by CLI flags, natural language, voice confirmations, or prompt injection.
-* **Case and Encoding Neutral:** Normalizes uppercase, lowercase, mixed case, underscores, and URL encodings (`me%20and%20she`).
+* **Case and Encoding Neutral:** Normalizes uppercase, lowercase, mixed case, underscores, and URL encodings.
 * **Inode Hard-Link Inspection:** Compares candidate filesystem inode numbers (`st_ino`, `st_dev`) against protected targets to prevent hard-link bypasses.
+* **Fail Closed:** If a path cannot be resolved or its identity cannot be verified, access is denied.
 
 ### B. Blocked macOS Personal Repositories
 The following personal macOS data repositories are blocked by default:
@@ -27,22 +35,28 @@ The following personal macOS data repositories are blocked by default:
 
 ## 2. Dedicated FRIDAY Workspace Confinement
 
-All user-facing file creation, audio recordings, camera captures, and screenshots are strictly confined to:
+All user-facing file creation, audio recordings, camera captures, screenshots,
+downloads, exports, and document processing output are strictly confined to:
+
 ```
-~/Desktop/friday workspace/
-├── camera/          # Single-use on-demand camera captures
-├── documents/       # Generated text documents and markdown
-├── downloads/       # Downloaded files and assets
-├── exports/         # Encrypted/exported memory archives
-├── images/          # Images created or processed
-├── projects/        # Workspace development projects
-├── reports/         # System reports and audit summaries
-├── screenshots/     # Authorized on-demand screenshots
-├── temp/            # Ephemeral working files
-└── videos/          # Recorded or processed video assets
+~/Desktop/friday_workspace/
+├── documents/      # Generated text documents and markdown
+├── notes/          # Workspace notes
+├── downloads/      # Downloaded files and assets
+├── reports/        # System reports and audit summaries
+├── exports/        # Exported document and analysis artifacts
+├── screenshots/    # Authorized on-demand screenshots
+├── temp/           # Ephemeral working files
+└── trash/          # Deleted-item staging (never the system trash)
 ```
+
+* The workspace root is resolved dynamically at runtime (`~/Desktop/friday_workspace`); no account name or absolute home path is hardcoded.
+* Subdirectories are created lazily on demand.
+* Default generated artifacts are written to the authorized workspace. Other locations require explicit scoped authorization.
+* Protected-directory denial always overrides workspace authorization.
 * Path traversal attempts (`../`, `../../`, `/`, `~`) are blocked with `PrivacyViolationError`.
 * Symbolic links pointing outside the workspace root are rejected.
+* Symlink chains, hard-link aliases, case-insensitive macOS matching, and Unicode normalization are handled at the resolution boundary.
 
 ---
 
