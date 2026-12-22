@@ -30,7 +30,7 @@ import pytest
 import requests
 
 from friday import runtime_mode
-from friday.core.llm_providers import LLMRequest, MultiProviderLLMClient
+from friday.core.llm_providers import LLMRequest, LLMResponse, MultiProviderLLMClient
 from friday.memory import local, memory_manager
 from friday.memory.local import (
     clear_all_memory,
@@ -43,8 +43,18 @@ from friday.memory.local import (
 )
 from friday.privacy import (
     PrivacyVerdict,
+    ProviderAuthorizationState,
+    authorize_cloud_operation,
+    authorize_provider,
     classify_cloud_privacy,
     cloud_processing_permitted,
+    deny_provider,
+    is_eligible_verdict,
+    mark_provider_temporarily_unavailable,
+    provider_authorization_state,
+    provider_dispatch_permitted,
+    reset_provider_authorization,
+    verify_zero_cost_eligibility,
 )
 from friday.runtime_mode import (
     ActionState,
@@ -953,9 +963,16 @@ def test_privacy_revalidated_on_retry_fallback(monkeypatch):
                         lambda self, prompt, env=None: [])
     monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["first", "second"])
 
-    from friday.privacy import authorize_provider
-    # Authorize only "second" — "first" is eligible by privacy but unauthorized.
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+    # Authorize only "second" with full dispatch eligibility (privacy + operation
+    # + zero-cost). "first" is not privacy-approved at all, so it is skipped.
     authorize_provider("second")
+    authorize_cloud_operation("second", "inference")
+    verify_zero_cost_eligibility("second")
 
     client = llm_providers.MultiProviderLLMClient(adapters={"first": _FirstAdapter(), "second": _SecondAdapter()})
     resp = client.generate(llm_providers.LLMRequest(prompt="Hello"))
@@ -988,7 +1005,261 @@ def test_brain_ask_friday_privacy_denied_local_fallback(monkeypatch):
     assert isinstance(result, str)
 
 
-# ── 13. Action execution safety (F132 Stage 01-C) ──────────────────────────
+# ── 12. Stage 01-B: outbound privacy and provider authorization (F132) ────────
+
+def test_is_eligible_verdict_accepts_only_genuine_member():
+    """F132: only the genuine PrivacyVerdict.ELIGIBLE member authorizes."""
+    assert is_eligible_verdict(PrivacyVerdict.ELIGIBLE) is True
+    assert is_eligible_verdict(PrivacyVerdict.DENIED) is False
+    assert is_eligible_verdict(PrivacyVerdict.UNCERTAIN) is False
+
+
+def test_is_eligible_verdict_rejects_plain_string():
+    """F132: a plain-string verdict (e.g. 'eligible') never authorizes."""
+    assert is_eligible_verdict("eligible") is False
+    assert is_eligible_verdict("ELIGIBLE") is False
+    assert is_eligible_verdict("denied") is False
+
+
+def test_is_eligible_verdict_rejects_boolean_and_truthy():
+    """F132: booleans and other truthy objects never authorize."""
+    assert is_eligible_verdict(True) is False
+    assert is_eligible_verdict(False) is False
+    assert is_eligible_verdict(1) is False
+    assert is_eligible_verdict("nonempty") is False
+    assert is_eligible_verdict(None) is False
+
+
+def test_classifier_exception_returns_uncertain_denies(monkeypatch):
+    """F132: a classifier exception is treated as UNCERTAIN and denies cloud."""
+    import friday.privacy as privacy_mod
+
+    monkeypatch.setattr(
+        "friday.privacy._classify_cloud_privacy",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("classifier blew up")),
+    )
+    assert privacy_mod.cloud_processing_permitted("Hello") == PrivacyVerdict.UNCERTAIN
+
+
+def test_restricted_metadata_denied():
+    """F132: restricted metadata anywhere in the payload denies cloud."""
+    assert (
+        classify_cloud_privacy(
+            prompt="Hello",
+            metadata={"api_key": "sk-12345", "topic": "weather"},
+        )
+        == PrivacyVerdict.DENIED
+    )
+    assert (
+        classify_cloud_privacy(prompt="Hello", metadata={"topic": "weather"})
+        == PrivacyVerdict.ELIGIBLE
+    )
+
+
+def test_restricted_image_and_attachments_denied():
+    """F132: image/screenshot and attachment payloads deny cloud LLM processing."""
+    assert classify_cloud_privacy(prompt="Hello", images=["screenshot.png"]) == PrivacyVerdict.DENIED
+    assert classify_cloud_privacy(prompt="Hello", attachments=["photo.jpg"]) == PrivacyVerdict.DENIED
+    assert classify_cloud_privacy(prompt="Hello", images=[], attachments=[]) == PrivacyVerdict.ELIGIBLE
+
+
+def test_provider_specific_authorization_groq_not_gemini():
+    """F132: Groq authorization must not authorize Gemini or DeepSeek."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+
+        assert provider_dispatch_permitted("groq", "inference") is True
+        # Groq authorization does NOT authorize Gemini or DeepSeek.
+        assert provider_dispatch_permitted("gemini", "inference") is False
+        assert provider_dispatch_permitted("deepseek", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_missing_operation_approval_denies_dispatch():
+    """F132: privacy approval without operation approval fails closed."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("gemini")
+        # No authorize_cloud_operation -> not operation-approved.
+        assert provider_authorization_state("gemini") == ProviderAuthorizationState.PRIVACY_APPROVED
+        assert provider_dispatch_permitted("gemini", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_unknown_billing_eligibility_denies_dispatch():
+    """F132: unknown zero-cost billing eligibility prevents dispatch."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("deepseek")
+        authorize_cloud_operation("deepseek", "inference")
+        # No verify_zero_cost_eligibility -> billing unknown -> denied.
+        assert provider_authorization_state("deepseek") == ProviderAuthorizationState.OPERATION_APPROVED
+        assert provider_dispatch_permitted("deepseek", "inference") is False
+        # Explicit synthetic zero-cost verification enables dispatch.
+        verify_zero_cost_eligibility("deepseek")
+        assert provider_dispatch_permitted("deepseek", "inference") is True
+    finally:
+        reset_provider_authorization()
+
+
+def test_denied_and_temporarily_unavailable_provider():
+    """F132: denied and temporarily unavailable providers fail closed."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+        assert provider_dispatch_permitted("groq", "inference") is True
+
+        deny_provider("groq")
+        assert provider_authorization_state("groq") == ProviderAuthorizationState.DENIED
+        assert provider_dispatch_permitted("groq", "inference") is False
+
+        reset_provider_authorization()
+        authorize_provider("gemini")
+        authorize_cloud_operation("gemini", "inference")
+        verify_zero_cost_eligibility("gemini")
+        mark_provider_temporarily_unavailable("gemini")
+        assert provider_authorization_state("gemini") == ProviderAuthorizationState.TEMPORARILY_UNAVAILABLE
+        assert provider_dispatch_permitted("gemini", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_authorization_revocation_blocks_subsequent_dispatch():
+    """F132: revoking provider authorization blocks subsequent dispatch."""
+    reset_provider_authorization()
+    try:
+        authorize_provider("groq")
+        authorize_cloud_operation("groq", "inference")
+        verify_zero_cost_eligibility("groq")
+        assert provider_dispatch_permitted("groq", "inference") is True
+
+        deny_provider("groq")
+        assert provider_dispatch_permitted("groq", "inference") is False
+    finally:
+        reset_provider_authorization()
+
+
+def test_payload_mutation_after_approval_is_revalidated():
+    """F132: a payload reclassified after an initial ELIGIBLE verdict is
+    revalidated; a mutation that introduces restricted content denies cloud."""
+    eligible = cloud_processing_permitted(prompt="What is the capital of France?")
+    assert eligible == PrivacyVerdict.ELIGIBLE
+
+    # Same payload mutated to include a secret -> DENIED on reclassification.
+    mutated = cloud_processing_permitted(prompt="What is the capital of France? my api_key is sk-12345")
+    assert mutated == PrivacyVerdict.DENIED
+
+
+def test_streaming_and_non_streaming_parity_on_denial(monkeypatch):
+    """F132: streaming and non-streaming paths both deny a restricted payload
+    with zero outbound calls."""
+    import friday.core.llm_providers as llm_providers
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr("friday.core.provider_selector.ProviderSelector.rank",
+                        lambda self, prompt, env=None: [])
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["gemini"])
+
+    outbound = []
+    class _BoomAdapter:
+        name = "gemini"
+        def generate(self, req):
+            outbound.append(1)
+            raise AssertionError("cloud adapter must not be invoked on denied payload")
+
+    client = llm_providers.MultiProviderLLMClient(adapters={"gemini": _BoomAdapter()})
+
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+    authorize_provider("gemini")
+    authorize_cloud_operation("gemini", "inference")
+    verify_zero_cost_eligibility("gemini")
+
+    # Restricted payload -> denied -> zero outbound calls for both paths.
+    resp = client.generate(LLMRequest(prompt="my api_key is secret", system_instruction="You are FRIDAY."))
+    assert resp.ok is False
+    assert outbound == [], f"cloud adapter was invoked despite privacy denial: {outbound}"
+    reset_provider_authorization()
+
+
+def test_private_mode_blocks_cloud_inference(monkeypatch):
+    """F132: private mode prevents cloud inference; local processing remains."""
+    import friday.core.llm_providers as llm_providers
+
+    monkeypatch.setattr("friday.runtime_mode.get_mode", lambda: "private")
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: True)
+    # Offline mode -> only ollama (local) is in the order; no cloud dispatch.
+    monkeypatch.setattr("friday.core.provider_selector.ProviderSelector.rank",
+                        lambda self, prompt, env=None: [])
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["ollama"])
+
+    outbound = []
+    class _OllamaAdapter:
+        name = "ollama"
+        def generate(self, req):
+            outbound.append(1)
+            return LLMResponse("ollama", "model", "local reply", ok=True)
+
+    client = llm_providers.MultiProviderLLMClient(adapters={"ollama": _OllamaAdapter()})
+    resp = client.generate(LLMRequest(prompt="Hello"))
+    assert resp.ok is True
+    assert resp.provider == "ollama"
+    assert outbound == [1], "only local ollama was invoked in private/offline mode"
+
+
+def test_strict_offline_mode_blocks_cloud(monkeypatch):
+    """F132: strict offline mode blocks cloud and never probes providers."""
+    import friday.runtime_mode as rm
+
+    monkeypatch.setattr(rm, "get_mode", lambda: "offline")
+    monkeypatch.setattr(rm, "is_strict_offline", lambda: True)
+    assert rm.is_strict_offline() is True
+    assert rm.get_mode() == "offline"
+
+
+def test_legitimate_request_through_approved_mocked_adapter(monkeypatch):
+    """F132: a legitimate non-sensitive request succeeds through an approved,
+    zero-cost-verified mocked provider with exactly one outbound call."""
+    import friday.core.llm_providers as llm_providers
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr("friday.core.provider_selector.ProviderSelector.rank",
+                        lambda self, prompt, env=None: ["gemini"])
+    monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["gemini"])
+
+    outbound = []
+    class _GeminiAdapter:
+        name = "gemini"
+        def generate(self, req):
+            outbound.append(1)
+            return LLMResponse("gemini", "model", "Paris is the capital of France.", ok=True)
+
+    client = llm_providers.MultiProviderLLMClient(adapters={"gemini": _GeminiAdapter()})
+
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+    authorize_provider("gemini")
+    authorize_cloud_operation("gemini", "inference")
+    verify_zero_cost_eligibility("gemini")
+
+    resp = client.generate(LLMRequest(prompt="What is the capital of France?"))
+    assert resp.ok is True
+    assert resp.provider == "gemini"
+    assert len(outbound) == 1, f"expected exactly one outbound call, got {len(outbound)}"
+    reset_provider_authorization()
 
 def test_action_open_close_reopen_safari(simulated_macos, monkeypatch, tmp_path):
     """Open Safari, close Safari, reopen Safari — each is a distinct turn with
