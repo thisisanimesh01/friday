@@ -4,6 +4,7 @@ import logging
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 from friday import _storage
 from friday.logger import LOG_FILE, _PrivateModeFileHandler
@@ -39,7 +40,7 @@ def test_child_logger_uses_its_own_disposable_root(tmp_path):
     )
     child = subprocess.run(
         [sys.executable, "-B", str(script)],
-        env=dict(os.environ),
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
         capture_output=True,
         text=True,
         check=True,
