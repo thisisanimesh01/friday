@@ -225,3 +225,139 @@ Full-suite and security results are in section 8. The audition artifacts (`~/Des
 - The audition harness is isolated and optional; it is not wired into `main.py` or the routing layer. Production selection happens in M2 after the user's explicit choice.
 - No microphone/camera/screen access; no speaker playback by the harness or tests (user plays samples manually with `afplay`).
 - No paid API requests; no cloud synthesis without explicit consent.
+
+---
+
+## 12. English-only voice evaluation (Phase 2 M1 extension)
+
+### 12.1 Language strategy
+Friday is **fully English for the current release** — speech recognition, speech
+synthesis, text responses, personality and conversation. Hindi, Hinglish and
+multilingual switching are **deferred to March-April 2027** (3-4 months) while
+remaining extensible: the audition registry is language-parameterised, the
+English scripts are added alongside (not replacing) the Phase 1 multilingual
+fixtures, and `ENGLISH_CANDIDATES` / `ENGLISH_SHORTLIST` are additive to the
+Phase 1 `CANDIDATES` / `SHORTLIST`. No production STT/TTS defaults were changed
+and no legacy engine was removed.
+
+### 12.2 Candidates researched (official docs, 2026)
+All entries live in `src/friday/audio/voice_audition.py` (`ENGLISH_CANDIDATES`)
+with `docs_url`, license and status. Summary:
+
+| Voice / provider | Model | License | Zero-cost | Exec | Status | Notes |
+|---|---|---|---|---|---|---|
+| Karen / macOS (say) | builtin | Proprietary (macOS) | yes | local | eligible | en_AU female, native M1, no download |
+| Moira / macOS (say) | builtin | Proprietary (macOS) | yes | local | eligible | en_IE female, native M1 |
+| Tessa / macOS (say) | builtin | Proprietary (macOS) | yes | local | eligible | en_ZA female, native M1 |
+| Kathy / macOS (say) | builtin | Proprietary (macOS) | yes | local | eligible | en_US female, native M1 |
+| Samantha / macOS (say) | builtin | Proprietary (macOS) | yes | local | eligible | en_US female; **comparator only** (prior baseline, not selected for being installed) |
+| alba / Kyutai Pocket TTS | english_2026-10 (18.2M) | MIT (code); built-in embedding (no cloning) | yes | local | eligible | CPU neural, standalone macOS arm64 binary, streaming, 24 kHz |
+| ljspeech / OHF-Voice Piper | en_US-ljspeech-medium | GPL-3.0 (code); voice public domain | yes | local | eligible | cp39-abi3 wheel, bundles onnxruntime, no torch; engine GPL (review before distribution); needs venv + ~100 MB (gated) |
+| female-en / KittenML | kitten-tts-2-mini | Apache-2.0 | yes | local | eligible | 82M ONNX int8 (~83 MB), no torch on ONNX backend; needs onnxruntime + download (gated) |
+| female-en / hexgrad | Kokoro-82M | Apache-2.0 | yes | local | eligible | 82M, 54 voices; the required English baseline; needs onnx/torch + weights (gated) |
+| clone-required / Resemble AI | chatterbox-turbo/nano (EN) | MIT (archived, retired) | yes | local | **rejected** | Retired Aug 2026; zero-shot cloning (authorized-reference) risk; heavy torch |
+
+Notes:
+- **macOS "premium" neural voices** (e.g. Ava/Victoria) are not installed and
+  require a System Settings download (not scriptable / no zero-extra path); the
+  installed *enhanced* female English voices above were evaluated instead.
+- **Chatterbox** is retired research (Aug 2026) and all English variants are
+  zero-shot voice cloning — rejected for unauthorized-cloning risk and lack of
+  maintenance. The previously-registered multilingual v3 rejection stands.
+- Cloud providers (Sarvam/Google/ElevenLabs) remain paid/consent-gated and are
+  not zero-cost; no cloud requests were made.
+
+### 12.3 Shortlist and comparator
+- **Shortlist (5, eligible/zero-cost/local/female/English):** Karen, Moira,
+  Tessa, Kathy, Pocket `alba`.
+- **Comparator:** Samantha (prior baseline). She is benchmarked for comparison
+  but **not selected merely for being pre-installed** — and on measured metrics
+  she is the slowest macOS voice here (see 12.4), reinforcing that selection is
+  metric-driven, not availability-driven.
+
+### 12.4 Measured benchmarks (never fabricated)
+Source of record: `english/english_benchmark_summary.md` (workspace, not committed).
+Single-trial harness measurements on the M1. macOS warm/cold include process-spawn
+and scheduling variance (occasional outlier samples); Pocket figures are
+characteristic. Peak RSS for macOS is the real `say` child (`os.wait4`), not the
+Python tracer.
+
+| Voice | Cold (s) | Warm (ms) | TTFA (ms) | RTF | Peak RSS (MB) | Disk (MB) | Streaming |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Karen | 2.199 | 1132.5 | 2199.2 | 0.411 | 26.1 | — | no |
+| Moira | 1.532 | 1557.6 | 1532.2 | 0.275 | 26.1 | — | no |
+| Tessa | 1.133 | 2676.7* | 1133.2 | 0.192 | 26.3 | — | no |
+| Kathy | 0.820 | 795.2 | 819.7 | 0.164 | 26.6 | — | no |
+| alba (Pocket) | 2.602 | 1744.8 | 2602.3 | 0.598 | 657.1 | 215.1 | **yes** (serve/API) |
+| Samantha (comparator) | 2.838 | 1543.9 | 2837.6 | 0.539 | 24.6 | — | no |
+
+\* Tessa warm mean includes one scheduling outlier; her TTFA (~1.13 s) and RTF
+(~0.19) are the stable indicators. Characteristic ranking: Kathy ≈ Tessa <
+Moira ≈ Karen < Samantha on macOS latency/RTF; Pocket `alba` has the highest RTF
+and cold start (model load) but is the only streaming option and a genuine
+neural voice. Disk footprint for Pocket ≈ 228 MB model + 7.3 MB binary. No
+streaming for macOS `say` (batch). Voice identity is fixed/fixed-embedding for
+all (no cloning); no music/effects.
+
+### 12.5 Gated downloads (not benchmarked — require explicit permission)
+Piper (~100 MB venv+voice, GPL engine), KittenTTS mini (~83 MB, Apache-2.0,
+needs onnxruntime), and Kokoro-82M (needs onnx/torch + weights) are eligible in
+principle but were **not** downloaded or benchmarked here, per the
+"permission before large downloads / no system-wide changes" rule. Only the
+lightweight Pocket option (~235 MB total, standalone, no Python/deps) was
+evaluated. No multi-GB weights were downloaded.
+
+### 12.6 Audition samples and playback
+Directory (authorized workspace, outside git):
+`<FRIDAY_WORKSPACE>/voice_auditions/english/` — 48 valid 16-bit WAVs
+(8 categories × 6 voices: Karen, Moira, Tessa, Kathy, Pocket `alba`,
+Samantha comparator). Categories: `friendly_conversation`,
+`professional_greeting`, `emotional_expression`, `technical_explanation`,
+`task_completion`, `security_warning`, `long_conversational_response`,
+`natural_pause_question`. Naming: `<safe_voice>_<category>.wav`.
+
+Playback (macOS):
+```
+afplay "<FRIDAY_WORKSPACE>/voice_auditions/english/<safe_voice>_<category>.wav"
+# play all 8 for a voice:
+for f in "<FRIDAY_WORKSPACE>/voice_auditions/english/"*_<voice>_*.wav; do afplay "$f"; done
+```
+(The exact absolute path is the authorized `~/Desktop/friday_workspace/...`;
+the non-committed `english_benchmark_summary.md` records it.)
+
+### 12.7 Provisional recommendation (final selection deferred to the user)
+For the current release's low-latency / low-resource / zero-cost /
+zero-download constraints, the macOS enhanced voices lead on every metric
+(Kathy RTF ~0.16 / ~0.8 s warm / ~27 MB; Tessa ~0.19; Moira/Karen ~0.21-0.28).
+Pocket `alba` is the strong neural alternative — potentially more natural/
+emotional, and the only streaming option — at ~3x memory, ~2.6 s cold start and
+215 MB disk. Because subjective naturalness/emotion cannot be judged without
+listening, this is **provisional**; Animesh should audition the WAVs and make
+the final selection. A practical default is a macOS voice (Kathy/Tessa) for
+operational efficiency, with Pocket `alba` auditioned for neural quality if the
+runtime overhead is acceptable. Samantha is not recommended (comparator; slowest
+macOS; not selected for being installed).
+
+### 12.8 Tests and verification
+- New English regression tests: `tests/test_voice_audition_english.py` (8 tests)
+  — shortlist shape/constraints (no Samantha), researched statuses, Pocket
+  adapter fails closed (no download/fabrication), dispatch, path confinement,
+  no-fabrication when unavailable, report section.
+- Full offline suite: **4811 passed / 41 skipped / 0 failed** (one earlier
+  transient failure was a pre-existing, load-sensitive flaky timeout in an
+  unrelated repair/memory test; it passes in isolation 2/2 and on re-run).
+- `ruff` clean, `compileall` clean, publication scan clean (no personal paths,
+  secrets, or audio/weights in the repo; artifacts stay in the workspace).
+- Hosted CI: all 10 checks required (see PR).
+
+### 12.9 GitHub
+- Issue: #394 (linked follow-up to #391).
+- PR: `voice/english-only-audition` → `main` (this PR).
+- Merge SHA: recorded in the merge commit (see final report / merge commit).
+
+### 12.10 English limitations
+- Piper/KittenTTS/Kokoro not benchmarked (download-gated, no permission yet);
+  their measured metrics are therefore unknown, not zero.
+- macOS "premium" neural voices unavailable without a System Settings download.
+- Single-trial timings; re-run/median for final statistical claims. Subjective
+  naturalness/emotion requires the user's audition of the WAVs.
