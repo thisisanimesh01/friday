@@ -2110,7 +2110,7 @@ def format_action_result(action_result: ActionResult) -> str:
     if act == "capture_photo" and isinstance(data, dict):
         if "error" in data:
             return f"Camera capture error: {data['error']}"
-        return f"Photo captured successfully: {data.get('file_path')} (Saved in friday workspace/camera/)."
+        return f"Photo captured successfully: {data.get('file_path')} (Saved in friday_workspace/camera/)."
 
     if act in ("capture_screenshot", "capture_screen") and isinstance(data, dict):
         if "error" in data:
@@ -2251,7 +2251,7 @@ def format_action_result(action_result: ActionResult) -> str:
     if act == "generate_health_report" and isinstance(data, dict):
         if "error" in data:
             return f"Health report error: {data['error']}"
-        return f"System health report generated: {data.get('file_path')} (Saved in friday workspace/reports/)."
+        return f"System health report generated: {data.get('file_path')} (Saved in friday_workspace/reports/)."
 
     # ── Milestone 6.5 Workflow Formatters ────────────────────────────────────
     if act == "list_workflows" and isinstance(data, dict):
@@ -2426,23 +2426,20 @@ def format_resource_result(data: dict, resource: str) -> str:
         used = round((data.get("ram_total_gb", 0) - data["ram_available_gb"]), 2)
         return (f"Current memory usage: {used} GB used of {data.get('ram_total_gb')} GB "
                 f"({data['ram_available_gb']} GB available).")
+    if resource == "os_version" and data.get("os_name") and data.get("os_version"):
+        return f"{data['os_name']} {data['os_version']}."
+    if resource == "architecture" and data.get("architecture"):
+        return f"Host architecture: {data['architecture']}."
     if resource == "processor":
-        return f"Processor: {data.get('processor') or data.get('architecture', 'unknown')}."
+        if data.get("processor"):
+            return f"Processor: {data['processor']}."
+        if data.get("architecture"):
+            return f"Processor model unavailable. Host architecture: {data['architecture']}."
+        return "Processor model unavailable."
     if resource == "cpu" and data.get("cpu_percent") is not None:
         return f"CPU usage: {data['cpu_percent']}%."
     if resource == "disk" and data.get("disk_free_gb") is not None:
         return f"Disk: {data['disk_free_gb']} GB free ({data.get('disk_percent')}% used)."
-    if resource == "battery" and data.get("battery_percent") is not None:
-        plugged = "plugged in" if data.get("power_plugged") else "on battery"
-        return f"Battery: {data['battery_percent']}% ({plugged})."
-    # Fallback: full metrics if the specific field is missing.
-    lines = []
-    if data.get("processor"):
-        lines.append(f"Processor: {data['processor']}.")
-    if data.get("cpu_percent") is not None:
-        lines.append(f"CPU usage: {data['cpu_percent']}%.")
-    if data.get("ram_available_gb") is not None:
-        lines.append(f"Available RAM: {data['ram_available_gb']} GB of {data.get('ram_total_gb')} GB.")
-    if data.get("disk_free_gb") is not None:
-        lines.append(f"Disk: {data['disk_free_gb']} GB free ({data.get('disk_percent')}% used).")
-    return "\n".join(lines) or "Hardware metrics are unavailable."
+    if resource == "battery" and data.get("percentage") is not None:
+        return f"Battery: {data['percentage']}%."
+    return "The requested system information is unavailable."

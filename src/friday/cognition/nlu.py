@@ -69,9 +69,13 @@ _SESSION_CONTROL = {
 
 # ── system-resource vocabulary ──────────────────────────────────────────────
 _SYS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(?:os|macos|operating system) version\b|\b(?:what|which) (?:os|macos|operating system)\b", re.IGNORECASE), "os_version"),
+    (re.compile(r"^(?:(?:what(?: is|'s)|show(?: me)?|check|get) (?:my |the )?)?(?:cpu |system |machine |host )?architecture[?! .]*$", re.IGNORECASE), "architecture"),
+    (re.compile(r"\b(?:cpu|processor) (?:model|name|type)\b", re.IGNORECASE), "processor"),
     (re.compile(r"\bavailable\s+(?:ram|memory)\b", re.IGNORECASE), "available_ram"),
     (re.compile(r"\b(?:ram|memory)\s+is\s+available\b", re.IGNORECASE), "available_ram"),
     (re.compile(r"\b(?:ram|memory)\s+(?:usage|used|utilization|consumption)\b", re.IGNORECASE), "memory_usage"),
+    (re.compile(r"\b(?:ram|memory) (?:am i using|is in use|is being used)\b", re.IGNORECASE), "memory_usage"),
     (re.compile(r"\b(?:total|installed)\s+(?:ram|memory)\b", re.IGNORECASE), "ram_total"),
     (re.compile(r"\b(?:how much|how many|amount of)\s+(?:ram|memory)\b", re.IGNORECASE), "ram_total"),
     (re.compile(r"\bcpu\b|\bprocessor usage\b", re.IGNORECASE), "cpu"),

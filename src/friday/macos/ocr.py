@@ -443,7 +443,7 @@ def export_ocr_result(
     format_type: str = "txt",
     custom_filename: str | None = None,
 ) -> Path:
-    """Save user-requested OCR export strictly inside ~/Desktop/friday workspace/exports/."""
+    """Save user-requested OCR export strictly inside ~/Desktop/friday_workspace/exports/."""
     exports_dir = get_workspace_path(EXPORTS_SUBDIR)
     ensure_workspace_layout()
 

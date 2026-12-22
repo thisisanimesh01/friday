@@ -37,7 +37,7 @@ IntelligentResearchEngine         RealTimeInfoEngine              WebSearchEngin
 - **Evidence Model**: `EvidenceItem` tracks the exact claim, source URL, domain, confidence rating, and verbatim quotation.
 - **Contradiction Detection**: Detects divergence in claims across independent domains.
 - **Local Synthesis**: Uses local Ollama (`qwen2.5:3b`) with source-grounded prompts and extractive fallback.
-- **Exports**: Saves reports cleanly to `~/Desktop/friday workspace/exports/` in `.txt`, `.md`, or `.json`.
+- **Exports**: Saves reports cleanly to `~/Desktop/friday_workspace/exports/` in `.txt`, `.md`, or `.json`.
 - **Bounded Session Context**: Supports up to 5 multi-turn follow-ups per session.
 
 ### 2. Real-Time Information Adapters (`src/friday/network/realtime.py`)

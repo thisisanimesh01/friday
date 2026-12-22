@@ -11,12 +11,16 @@ import requests
 
 from friday.core.provider_inventory import classify_env_value, select_llm_providers
 from friday.core.provider_selector import ProviderSelector
+from friday.logger import get_logger
+from friday.outbound import authorize_outbound, is_authorized_verdict
 from friday.privacy import (
     cloud_processing_permitted,
     is_eligible_verdict,
     provider_dispatch_permitted,
 )
-from friday.runtime_mode import is_offline_mode
+from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode
+
+logger = get_logger("LLMProviders")
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
@@ -74,7 +78,21 @@ class GeminiAdapter:
         model = req.model or self.default_model
         if not self.configured:
             return LLMResponse(self.name, model, "", ok=False, error="missing_credentials")
+        # Fail-closed outbound authorization before any request leaves the
+        # process: consent, runtime mode, destination allowlist/SSRF, provider
+        # dispatch, privacy classification, sensitive-payload scan, size.
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        _gemini_consent = cloud_fallback_allowed()
+        _gemini_decision = authorize_outbound(
+            url, operation="inference", payload=req.prompt, provider="gemini",
+            consent_verified=_gemini_consent, capability="inference",
+        )
+        if not is_authorized_verdict(_gemini_decision.verdict):
+            logger.debug("Gemini request denied by outbound policy: %s", _gemini_decision.reason)
+            return LLMResponse(
+                self.name, model, "", ok=False,
+                error=f"outbound_denied:{_gemini_decision.reason}",
+            )
         payload: dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": req.prompt}]}],
             "generationConfig": {"maxOutputTokens": req.max_tokens},
@@ -87,6 +105,7 @@ class GeminiAdapter:
                 headers={"x-goog-api-key": self._api_key, "Content-Type": "application/json"},
                 json=payload,
                 timeout=req.timeout_seconds,
+                allow_redirects=False,
             )
         except requests.Timeout:
             return LLMResponse(self.name, model, "", ok=False, error="timeout")
@@ -120,16 +139,32 @@ class DeepSeekAdapter:
         model = req.model or self.default_model
         if not self.configured:
             return LLMResponse(self.name, model, "", ok=False, error="missing_credentials")
+        # Fail-closed outbound authorization before any request leaves the
+        # process: consent, runtime mode, destination allowlist/SSRF, provider
+        # dispatch, privacy classification, sensitive-payload scan, size.
+        url = "https://api.deepseek.com/chat/completions"
+        _deepseek_consent = cloud_fallback_allowed()
+        _deepseek_decision = authorize_outbound(
+            url, operation="inference", payload=req.prompt, provider="deepseek",
+            consent_verified=_deepseek_consent, capability="inference",
+        )
+        if not is_authorized_verdict(_deepseek_decision.verdict):
+            logger.debug("DeepSeek request denied by outbound policy: %s", _deepseek_decision.reason)
+            return LLMResponse(
+                self.name, model, "", ok=False,
+                error=f"outbound_denied:{_deepseek_decision.reason}",
+            )
         messages: list[dict[str, str]] = []
         if req.system_instruction:
             messages.append({"role": "system", "content": req.system_instruction})
         messages.append({"role": "user", "content": req.prompt})
         try:
             resp = self._session.post(
-                "https://api.deepseek.com/chat/completions",
+                url,
                 headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"},
                 json={"model": model, "messages": messages, "max_tokens": req.max_tokens},
                 timeout=req.timeout_seconds,
+                allow_redirects=False,
             )
         except requests.Timeout:
             return LLMResponse(self.name, model, "", ok=False, error="timeout")

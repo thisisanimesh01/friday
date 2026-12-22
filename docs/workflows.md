@@ -20,7 +20,7 @@ The FRIDAY Desktop Workflow Engine provides structured, sequential execution of 
       │                                                       │
       ▼                                                       ▼
 Built-in Workflows (8)                               Custom Workflows (CRUD)
-(developer_mode, study_mode,                (~/Desktop/friday workspace/workflows/)
+(developer_mode, study_mode,                (~/Desktop/friday_workspace/workflows/)
  system_health_check, etc.)                                   │
       │                                                       │
       └───────────────────────────┬───────────────────────────┘
@@ -49,9 +49,9 @@ Built-in Workflows (8)                               Custom Workflows (CRUD)
    - Queries battery level and power source.
    - Queries thermal state and throttling warnings.
    - Samples CPU, RAM, and Disk metrics.
-   - Generates a health report inside `~/Desktop/friday workspace/reports/`.
+   - Generates a health report inside `~/Desktop/friday_workspace/reports/`.
 4. **Python Project Setup (`python_project_setup`)**:
-   - Creates a structured directory under `~/Desktop/friday workspace/projects/<name>/` (`src/`, `tests/`, `README.md`, `main.py`).
+   - Creates a structured directory under `~/Desktop/friday_workspace/projects/<name>/` (`src/`, `tests/`, `README.md`, `main.py`).
    - Verifies hardware baseline.
 5. **Morning Routine (`morning_routine`)**:
    - Switches appearance to Light Mode.
@@ -71,7 +71,7 @@ Built-in Workflows (8)                               Custom Workflows (CRUD)
 
 ## Custom Workflow Schema
 
-Custom workflows are stored strictly as JSON files within `~/Desktop/friday workspace/workflows/<id>.json`.
+Custom workflows are stored strictly as JSON files within `~/Desktop/friday_workspace/workflows/<id>.json`.
 
 ```json
 {

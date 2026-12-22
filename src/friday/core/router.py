@@ -53,7 +53,7 @@ class CapabilityType(str, Enum):
 
 class PrivacySensitivity(str, Enum):
     PUBLIC = "public"          # General factual knowledge, public web data
-    WORKSPACE = "workspace"    # Authorized ~/Desktop/friday workspace/
+    WORKSPACE = "workspace"    # Authorized ~/Desktop/friday_workspace/
     PERSONAL = "personal"      # System preferences, user memories
     RESTRICTED = "restricted"  # Permanently blocked ~/Desktop/me and she/, private credentials
 

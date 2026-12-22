@@ -51,7 +51,7 @@ The `ExternalAPIAdapter` (`friday.network.api_adapter`) connects plugins to remo
 | **`currency_exchange`** | Currency Exchange | `exchange_rate`, `convert_currency` | Low | Yes | Fiat exchange rates via European Central Bank / Frankfurter API. |
 | **`web_intelligence`** | Web Intelligence | `search`, `summarize_page`, `research` | Low | Yes | Unified search, website understanding, and multi-source research synthesis. |
 | **`system_monitor`** | macOS System Monitor | `get_metrics`, `battery_status` | Low | No | Local hardware metrics, CPU/memory consumption, and disk status via `psutil`. |
-| **`workspace_manager`** | Workspace Manager | `list_files`, `verify_workspace` | Medium | No | Safe listing and verification of files within `~/Desktop/friday workspace/`. |
+| **`workspace_manager`** | Workspace Manager | `list_files`, `verify_workspace` | Medium | No | Safe listing and verification of files within `~/Desktop/friday_workspace/`. |
 | **`calculator`** | Safe Calculator | `calculate`, `math_eval` | Low | No | AST mathematical evaluation preventing code execution (`eval`/`exec`/dunders). |
 
 ---

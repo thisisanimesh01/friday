@@ -156,10 +156,15 @@ class CognitiveCore:
         )
 
     @staticmethod
-    def _system_resource(resource: str) -> str:
+    def _system_resource(resource: str, *, dry_run: bool = False) -> str:
         from friday import app as _app
 
-        result = _app.default_registry.execute(name="get_hardware_metrics", confirmed=True)
+        result = _app.default_registry.execute(
+            name="get_battery" if resource == "battery" else "get_hardware_metrics",
+            dry_run=dry_run,
+        )
+        if getattr(result, "simulated", False):
+            return _app.format_action_result(result)
         data = getattr(result, "data", None)
         if not isinstance(data, dict):
             return "System information is unavailable."
@@ -837,15 +842,17 @@ class CognitiveCore:
         if read_action:
             result = _app.default_registry.execute(read_action, dry_run=dry_run)
             answer = _app.format_action_result(result)
-            if read_action == "get_hardware_metrics" and result.success and not result.simulated:
-                if isinstance(result.data, dict) and result.data.get("ram_available_gb") is not None:
-                    answer = format_resource_result(result.data, "memory_usage")
-                else:
-                    answer = "The Mac’s memory usage is unavailable."
+            hardware_memory_read = read_action == "get_hardware_metrics" and re.search(
+                r"\b(?:ram|memory|रैम)\b", user_input, flags=re.IGNORECASE,
+            )
+            if hardware_memory_read and result.success and not result.simulated:
+                answer = format_resource_result(result.data, "memory_usage")
             effects.local_only = True
             effects.clear_last_input = True
             if not result.simulated:
                 label = DESKTOP_READ_SPEECH[read_action]
+                if read_action == "get_hardware_metrics" and not hardware_memory_read:
+                    label = "system information"
                 unavailable = not result.success or "unavailable" in answer.casefold()
                 effects.public_speech = (
                     f"I couldn’t read the {label}." if unavailable else f"I’ve displayed the current {label}."
@@ -1061,7 +1068,8 @@ class CognitiveCore:
                     or "Do you mean total RAM, available RAM, or current memory usage?",
                     verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE, action="ram_ambiguous"),
                 )
-            return respond(self._system_resource(interpretation.requested_operation))
+            effects.local_only = True
+            return respond(self._system_resource(interpretation.requested_operation, dry_run=dry_run))
 
         # Farewell ends a voice session cleanly (localized, H.5 §9).
         if _app.is_farewell(user_input) and mic_active:
@@ -1263,11 +1271,10 @@ class CognitiveCore:
                     if "empty trash" in command_lower:
                         effects.set_pending = {"type": "empty_trash"}
                     elif "delete" in command_lower or "remove" in command_lower:
-                        import os
+                        from friday.security.privacy_guard import validate_workspace_path
 
                         filename = _app.extract_filename(user_input)
-                        path = os.path.join(os.path.expanduser("~/Desktop/friday_workspace"), filename)
-                        if os.path.isdir(path):
+                        if validate_workspace_path(filename).is_dir():
                             effects.set_pending = {"type": "delete_folder", "file": filename}
                         else:
                             effects.set_pending = {"type": "delete_file", "file": filename}

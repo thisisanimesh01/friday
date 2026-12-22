@@ -22,7 +22,7 @@ import requests
 
 from friday.audio.processing import pcm16_to_wav_bytes
 from friday.logger import get_logger
-from friday.runtime_mode import external_network_allowed
+from friday.outbound import authorize_outbound, is_authorized_verdict
 
 logger = get_logger("STT")
 
@@ -406,9 +406,11 @@ class GroqSTTEngine:
 
     def is_available(self) -> bool:
         """Return True if online STT is configured and authorized."""
-        from friday.runtime_mode import get_connectivity_status
+        from friday.privacy import provider_dispatch_permitted
+        from friday.runtime_mode import external_network_available, get_connectivity_status
 
-        if not external_network_allowed() or get_connectivity_status() == "unavailable":
+        if (not external_network_available() or get_connectivity_status() == "unavailable"
+                or not provider_dispatch_permitted("groq", "stt")):
             return False
         return self._check_availability()
 
@@ -435,6 +437,27 @@ class GroqSTTEngine:
         # Convert PCM16 to WAV bytes
         wav_data = pcm16_to_wav_bytes(pcm_bytes, sample_rate=sample_rate)
 
+        # Fail-closed outbound authorization before any audio bytes leave the
+        # process. The payload descriptor is classified; the binary audio itself
+        # is personal media and is never logged or scanned as text.
+        _stt_consent = os.getenv("CLOUD_STT_AUTHORIZED", "false").lower() in ("1", "true", "yes")
+        _stt_decision = authorize_outbound(
+            self.API_URL,
+            operation="stt",
+            payload=f"audio/wav {len(wav_data)} bytes",
+            provider="groq",
+            consent_verified=_stt_consent,
+            capability="stt",
+        )
+        if not is_authorized_verdict(_stt_decision.verdict):
+            logger.error("Groq STT denied by outbound policy: %s", _stt_decision.reason)
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                error="stt_not_authorized",
+            )
+
         # Prepare multipart form data
         files = {
             "file": ("audio.wav", wav_data, "audio/wav"),
@@ -453,7 +476,7 @@ class GroqSTTEngine:
         }
 
         try:
-            response = requests.post(self.API_URL, headers=headers, files=files, timeout=30)
+            response = requests.post(self.API_URL, headers=headers, files=files, timeout=30, allow_redirects=False)
             if response.status_code != 200:
                 logger.error("Groq STT API error %d", response.status_code)
                 # Categorize common API errors

@@ -12,7 +12,7 @@ Milestone 8.6 implements the unified hybrid capability routing architecture (`fr
    - AST-based SafeCalculator (`calculate`, `math_eval`).
    - macOS application, system controls, display, and window management.
    - Local memory storage (`remember`) and retrieval (`recall`).
-   - Workspace file operations strictly confined to `~/Desktop/friday workspace/`.
+   - Workspace file operations strictly confined to `~/Desktop/friday_workspace/`.
    - Plugin actions that require zero external network (`system_monitor`, `workspace_manager`, `calculator`).
 2. **Priority 2: Local Ollama (`qwen2.5:3b`)**
    - General conversation, in-context website summarization, question answering, and synthesis.

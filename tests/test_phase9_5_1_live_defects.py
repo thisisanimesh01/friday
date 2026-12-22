@@ -17,6 +17,8 @@ def test_diagnostics_reports_kokoro_bf_lily_even_if_tts_provider_sarvam(monkeypa
     monkeypatch.setenv("TTS_PROVIDER", "sarvam")
     monkeypatch.delenv("FRIDAY_TTS_VOICE", raising=False)
     diag = get_collector().collect_snapshot()
-    assert diag.tts_provider == "kokoro"
-    assert diag.tts_speaker == "bf_lily"
+    assert diag.configured_tts_provider == "sarvam"
+    assert diag.tts_status == "inactive" and diag.tts_provider == "N/A"
+    assert diag.planned_tts_provider == "kokoro"
+    assert diag.planned_tts_speaker == "bf_lily"
     assert "sarvam" not in diag.tts_model.lower()

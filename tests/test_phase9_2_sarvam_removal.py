@@ -7,7 +7,7 @@ import time
 import pytest
 
 from friday.audio.voice_router import ResponseLanguage, VoiceRouter
-from friday.network.gateway import NetworkError, NetworkErrorCode, NetworkGateway
+from friday.network.gateway import NetworkError, NetworkErrorCode, NetworkGateway, NetworkRequest
 
 
 def test_voice_router_never_selects_sarvam(monkeypatch) -> None:
@@ -19,11 +19,16 @@ def test_voice_router_never_selects_sarvam(monkeypatch) -> None:
     assert "sarvam" not in profile.lower()
 
 
-def test_gateway_blocks_sarvam_endpoint() -> None:
+def test_gateway_blocks_unapproved_sarvam_endpoint(monkeypatch) -> None:
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
     gateway = NetworkGateway()
+    request = NetworkRequest("https://api.sarvam.ai/text-to-speech")
+    grant = gateway.authorize_request(request)
+    monkeypatch.setattr("requests.Session", lambda: pytest.fail("Gateway opened outbound transport"))
     with pytest.raises(NetworkError) as exc:
-        gateway.validate_destination("https://api.sarvam.ai/text-to-speech")
-    assert exc.value.code == NetworkErrorCode.DOMAIN_NOT_ALLOWED
+        gateway.execute(request, grant)
+    assert exc.value.code == NetworkErrorCode.UNAUTHORIZED
 
 
 def test_voice_router_synthetic_init_overhead() -> None:

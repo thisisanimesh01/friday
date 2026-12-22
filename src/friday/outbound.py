@@ -29,6 +29,9 @@ from typing import Any
 from friday.logger import get_logger
 from friday.network.gateway import (
     NetworkError,
+    NetworkErrorCode,
+    NetworkGateway,
+    NetworkRequest,
     get_network_gateway,
 )
 from friday.privacy import (
@@ -133,6 +136,7 @@ def authorize_outbound(
     provider: str | None = None,
     consent_verified: bool = False,
     capability: str = "api_query",
+    gateway: NetworkGateway | None = None,
 ) -> OutboundDecision:
     """Return a fail-closed authorization decision for an outbound request.
 
@@ -169,8 +173,7 @@ def authorize_outbound(
 
     # 3. Destination: HTTPS, allowlist, port, SSRF/private-IP protection.
     try:
-        gateway = get_network_gateway()
-        gateway.validate_destination(destination)
+        (gateway or get_network_gateway()).validate_destination(destination)
     except NetworkError as exc:
         logger.debug("Outbound destination denied: %s", exc)
         return OutboundDecision(
@@ -240,9 +243,44 @@ def authorize_outbound(
     )
 
 
+def send_authorized_request(
+    request: NetworkRequest,
+    *,
+    consent_verified: bool,
+    provider: str | None = None,
+    operation: str = "api_query",
+) -> Any:
+    """Fail-closed: authorize then execute through the NetworkGateway.
+
+    Runs the full :func:`authorize_outbound` decision (consent, mode, destination
+    allowlist/SSRF, provider authorization, privacy classification, sensitive
+    payload scan, minimum-necessary size) and, only when authorized, mints a
+    single-use gateway grant and executes the request through
+    :meth:`NetworkGateway.execute` (HTTPS, verify=True, allow_redirects=False,
+    rate limiting, response-size cap). Any failure raises before bytes are sent.
+    Provider fallback never bypasses this gate.
+    """
+    decision = authorize_outbound(
+        request.url,
+        operation=operation,
+        payload=request.body or "",
+        provider=provider,
+        consent_verified=consent_verified,
+        capability=request.capability,
+    )
+    if not is_authorized_verdict(decision.verdict):
+        raise NetworkError(
+            NetworkErrorCode.UNAUTHORIZED, f"Outbound request denied: {decision.reason}",
+        )
+    gateway = get_network_gateway()
+    grant = gateway.authorize_request(request)
+    return gateway.execute(request, authorization=grant)
+
+
 __all__ = [
     "OutboundDecision",
     "OutboundVerdict",
     "authorize_outbound",
     "is_authorized_verdict",
+    "send_authorized_request",
 ]

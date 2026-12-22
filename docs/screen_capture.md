@@ -53,7 +53,7 @@ Screen capture operates strictly under deterministic, code-level permission enfo
                 └─────────────────────────────────────┘
                                    │
                                    ▼
-        ~/Desktop/friday workspace/screenshots/screenshot_YYYY-MM-DD_HH-MM-SS_<nonce>.png
+        ~/Desktop/friday_workspace/screenshots/screenshot_YYYY-MM-DD_HH-MM-SS_<nonce>.png
 ```
 
 ---
@@ -107,7 +107,7 @@ To protect user privacy and prevent data leakage:
 
 All authorized screenshots are saved exclusively to:
 ```
-~/Desktop/friday workspace/screenshots/
+~/Desktop/friday_workspace/screenshots/
 ```
 - Non-destructive atomic creation preserves existing files.
 - Path traversal (`../`, `/tmp`) and symlink escapes raise `PrivacyViolationError`.

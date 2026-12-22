@@ -13,12 +13,34 @@ from friday.core.llm_providers import (
     LLMRequest,
     MultiProviderLLMClient,
 )
+from friday.network.gateway import NetworkGateway
 from friday.privacy import (
     authorize_cloud_operation,
     authorize_provider,
     reset_provider_authorization,
     verify_zero_cost_eligibility,
 )
+
+
+@pytest.fixture(autouse=True)
+def _online_policy(monkeypatch):
+    """Permit external network for adapter authorization (no real I/O)."""
+    monkeypatch.setattr("friday.outbound.is_offline_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.is_private_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.external_network_available", lambda: True)
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setenv("ALLOW_CLOUD_FALLBACK", "1")
+
+
+@pytest.fixture(autouse=True)
+def _test_gateway(monkeypatch):
+    """Test gateway with LLM provider domains allowlisted; no DNS resolution."""
+    gw = NetworkGateway(
+        allowed_domains=("generativelanguage.googleapis.com", "api.deepseek.com", "api.groq.com"),
+        allow_private_ips_for_tests=True,
+    )
+    monkeypatch.setattr("friday.outbound.get_network_gateway", lambda: gw)
+    return gw
 
 
 # Authorize providers for test use (providers are disabled by default per F132).

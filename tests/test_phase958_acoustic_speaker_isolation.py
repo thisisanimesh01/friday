@@ -300,11 +300,14 @@ def test_p1_english_stt_diagnostics_short_commands_and_voice_profile() -> None:
     collector = DiagnosticsCollector(enabled=True)
     with patch.dict(os.environ, {"STT_PROVIDER": "local"}, clear=False):
         snap_none = collector.collect_snapshot(stt_engine=None)
-        assert snap_none.stt_provider == "local"
-        assert snap_none.stt_model == "base"
+        assert snap_none.configured_stt_provider == "local"
+        assert snap_none.stt_provider == "N/A" and snap_none.stt_status == "inactive"
+        assert snap_none.stt_model == "N/A"
         assert snap_none.stt_language == "en"
 
-        snap_eng = collector.collect_snapshot(stt_engine=WhisperEngine(model_name="base", language="en"))
+        snap_eng = collector.collect_snapshot(
+            stt_engine=WhisperEngine(model_name="base", language="en"), audio_input_requested=True,
+        )
         assert snap_eng.stt_provider == "WhisperEngine"
         assert snap_eng.stt_model == "base"
         assert snap_eng.stt_language == "en"

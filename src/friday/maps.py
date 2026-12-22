@@ -5,16 +5,30 @@ from math import atan2, cos, radians, sin, sqrt
 import requests
 from dotenv import load_dotenv
 
-from friday.runtime_mode import legacy_external_get
+from friday.outbound import authorize_outbound, is_authorized_verdict
+from friday.runtime_mode import external_network_available, legacy_external_get
 
 load_dotenv()
-
 API_KEY = os.getenv("MAP")
 BASE_URL = "https://api.opencagedata.com/geocode/v1/json"
+
+IPINFO_URL = "https://ipinfo.io/json"
+
+
+def _maps_authorized(url: str, payload: str) -> bool:
+    """Fail-closed outbound authorization for maps/geocoding requests."""
+    _maps_consent = external_network_available()
+    decision = authorize_outbound(
+        url, operation="geocode", payload=payload, provider="opencagedata",
+        consent_verified=_maps_consent, capability="weather",
+    )
+    return is_authorized_verdict(decision.verdict)
+
 
 def clean_place(place):
     place = regex.sub(r'[^\w\s]', '', place)
     return place.strip()
+
 
 def get_coordinates(place):
     place = clean_place(place)
@@ -25,9 +39,11 @@ def get_coordinates(place):
         "limit": 1
     }
 
+    if not _maps_authorized(BASE_URL, place + ", India"):
+        return None, None, None
+
     response = legacy_external_get(BASE_URL, params=params, timeout=5)
     data = response.json()
-
     if data.get("results"):
         result = data["results"][0]
 
@@ -96,7 +112,9 @@ def get_distance(query):
 
 def get_location():
     try:
-        res = legacy_external_get("https://ipinfo.io/json", timeout=5)
+        if not _maps_authorized(IPINFO_URL, "ipinfo location lookup"):
+            return "Location lookup not authorized."
+        res = legacy_external_get(IPINFO_URL, timeout=5)
         data = res.json()
 
         city = data.get("city")

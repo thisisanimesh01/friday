@@ -92,5 +92,5 @@ fi
 printf 'Read this screenshot.\nRead text from images/english.png\nexit\n' |
   run_local main.py --private --quiet
 test ! -e "$trial/Library/Application Support/Friday/logs/macos_actions.jsonl"
-test -z "$(ls -A "$trial/Desktop/friday workspace/exports" 2>/dev/null || true)"
+test -z "$(ls -A "$trial/Desktop/friday_workspace/exports" 2>/dev/null || true)"
 ```

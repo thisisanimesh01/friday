@@ -25,7 +25,7 @@ Provides:
    - Restart system (Safe simulation unless separately authorized)
    - Shutdown system (Safe simulation unless separately authorized)
 5. Comprehensive System Health Report:
-   - Generated and saved strictly inside ~/Desktop/friday workspace/reports/
+   - Generated and saved strictly inside ~/Desktop/friday_workspace/reports/
 """
 
 from __future__ import annotations
@@ -422,7 +422,7 @@ def get_battery_status() -> dict[str, Any]:
             }
     except Exception as e:
         logger.debug(f"Battery check error: {e}")
-    return {"percentage": 100, "is_charging": True, "power_source": "AC Power", "time_remaining": "N/A"}
+    return {"percentage": None, "is_charging": None, "power_source": None, "time_remaining": "N/A"}
 
 
 def get_thermal_status() -> dict[str, Any]:
@@ -451,8 +451,14 @@ def get_hardware_metrics() -> dict[str, Any]:
     - RAM total, used, active, wired, available, and percentage (aligned with macOS Activity Monitor conventions)
     - Disk storage total, used, free, and percentage using macOS APFS pool dimensions
     """
-    data: dict[str, Any] = {"architecture": platform.machine(), "processor": None}
-    if platform.system() == "Darwin":
+    system = platform.system()
+    data: dict[str, Any] = {
+        "architecture": platform.machine() or None,
+        "processor": None,
+        "os_name": "macOS" if system == "Darwin" else system or None,
+        "os_version": (platform.mac_ver()[0] if system == "Darwin" else platform.release()) or None,
+    }
+    if system == "Darwin":
         try:
             cpu_name = subprocess.run(
                 ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], check=True,
@@ -461,12 +467,13 @@ def get_hardware_metrics() -> dict[str, Any]:
             data["processor"] = cpu_name or None
         except (OSError, subprocess.SubprocessError):
             pass
+    data["macos_version"] = data["os_version"] if system == "Darwin" else None
     try:
         import psutil
 
         data["cpu_percent"] = psutil.cpu_percent(interval=0.1)
         data["uptime_seconds"] = max(0, int(time.time() - psutil.boot_time()))
-        data["macos_version"] = platform.mac_ver()[0] or None
+
 
         vm = psutil.virtual_memory()
         total_gb = round(vm.total / (1024**3), 2)
@@ -483,6 +490,10 @@ def get_hardware_metrics() -> dict[str, Any]:
         data["ram_available_gb"] = avail_gb
         data["ram_percent"] = ram_pct
 
+    except (ImportError, OSError, RuntimeError) as exc:
+        logger.debug("CPU or memory telemetry unavailable: %s", type(exc).__name__)
+
+    try:
         du = shutil.disk_usage("/")
         disk_total = round(du.total / (1024**3), 2)
         disk_used = round(du.used / (1024**3), 2)
@@ -493,8 +504,8 @@ def get_hardware_metrics() -> dict[str, Any]:
         data["disk_used_gb"] = disk_used
         data["disk_free_gb"] = disk_free
         data["disk_percent"] = disk_pct
-    except Exception as e:
-        logger.debug(f"Hardware metrics query fallback: {e}")
+    except OSError as exc:
+        logger.debug("Storage telemetry unavailable: %s", type(exc).__name__)
 
     return data
 
@@ -697,7 +708,7 @@ def system_shutdown(confirmed: bool = False, simulated: bool = True) -> dict[str
 
 
 def generate_system_health_report(output_filename: str | None = None) -> dict[str, Any]:
-    """Generate a comprehensive system health report saved strictly to ~/Desktop/friday workspace/reports/."""
+    """Generate a comprehensive system health report saved strictly to ~/Desktop/friday_workspace/reports/."""
     timestamp = time.strftime("%Y-%m-%d_%H-%M-%S")
     fname = output_filename or f"system_health_report_{timestamp}.md"
 
@@ -745,7 +756,7 @@ Host Environment: macOS Apple Silicon (M1 / 8GB RAM Baseline)
 - **Appearance Mode:** {app['appearance']} Mode
 
 ## 5. Security & Privacy Confinement
-- **Dedicated Workspace:** Verified at `~/Desktop/friday workspace/`
+- **Dedicated Workspace:** Verified at `~/Desktop/friday_workspace/`
 - **Protected Folder Isolation:** `~/Desktop/me and she/` Access: **BLOCKED (Deny-by-default)**
 - **Audit Logging:** Active (Suppressed in Private Mode)
 """

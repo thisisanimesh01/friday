@@ -12,9 +12,9 @@ Architecture & Privacy Guarantees:
    - Strict citation and source grounding: requires page or section references for document answers.
    - Untrusted Data Handling: Never executes code found in documents; neutralizes prompt-injection attempts.
 3. PRIVACYGUARD ENCLOSURE & WORKSPACE CONFINEMENT:
-   - Input files strictly verified to reside within authorized workspace (~/Desktop/friday workspace/).
+   - Input files strictly verified to reside within authorized workspace (~/Desktop/friday_workspace/).
    - Absolute deny-by-default isolation for permanently protected directory ('~/Desktop/me and she/') and sensitive repositories.
-   - Output exports saved exclusively inside ~/Desktop/friday workspace/exports/ (plain text, markdown, or JSON).
+   - Output exports saved exclusively inside ~/Desktop/friday_workspace/exports/ (plain text, markdown, or JSON).
    - In private sessions (FRIDAY_MODE=private), processing executes strictly in-memory without persistent logs or exports.
 4. RESOURCE BOUNDS (Apple Silicon M1):
    - Incremental memory overhead < 100MB; prompt chunking respecting Ollama qwen2.5:3b context limits.
@@ -688,7 +688,7 @@ def export_document_analysis(
     format_type: str = "txt",
     custom_filename: str | None = None,
 ) -> Path:
-    """Export document analysis strictly inside ~/Desktop/friday workspace/exports/."""
+    """Export document analysis strictly inside ~/Desktop/friday_workspace/exports/."""
     exports_dir = get_workspace_path(EXPORTS_SUBDIR)
     ensure_workspace_layout()
 

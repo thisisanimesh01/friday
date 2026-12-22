@@ -9,7 +9,7 @@ Features:
 - Deduplication and syndicated content detection.
 - Structured evidence model: claim-level citations with direct quotations and provenance.
 - Unverified article previews. Reviewed conversation lookups assess scope separately.
-- Safe exports to ~/Desktop/friday workspace/exports/ (.txt, .md, .json).
+- Safe exports to ~/Desktop/friday_workspace/exports/ (.txt, .md, .json).
 - Multi-turn research session memory bounded by max turn count (default 5).
 - Cancellation support and progress callbacks.
 """
@@ -382,7 +382,7 @@ class IntelligentResearchEngine:
         return answer
 
     def export_report(self, report: ResearchReport, format: str = "md") -> Path:
-        """Exports the research report safely to ~/Desktop/friday workspace/exports/."""
+        """Exports the research report safely to ~/Desktop/friday_workspace/exports/."""
         exports_dir = get_workspace_path("exports")
         exports_dir.mkdir(parents=True, exist_ok=True)
 

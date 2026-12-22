@@ -21,7 +21,7 @@ The vision and desktop awareness system comprises four core engines developed th
 - **Deny-by-Default Invariant:** The protected directory `~/Desktop/me and she/` is permanently denied across every execution path, API, CLI command, and subagent.
 - **No Inspection Rule:** The system never lists, inspects, checks for existence, reads, or touches the actual personal folder. All testing, validation, and automated checks utilize synthetic path fixtures and sandboxed dummy directories.
 - **Hard-Link and Multi-Link Defense:** `privacy_guard.py` explicitly audits `st_nlink > 1`. If an attempt is made to hard-link a sensitive file into the authorized workspace (`ln /path/to/secret ~/Desktop/friday\ workspace/target`), `validate_workspace_path` checks device and inode numbers against registered blocked roots and aborts immediately with `PrivacyViolationError`.
-- **Symlink Escape Defense:** Symlinks targeting locations outside `~/Desktop/friday workspace/` are resolved via `os.path.realpath` and denied before any file descriptor is opened.
+- **Symlink Escape Defense:** Symlinks targeting locations outside `~/Desktop/friday_workspace/` are resolved via `os.path.realpath` and denied before any file descriptor is opened.
 
 ### 2.2 OS-Level Sandboxing vs. Application Filtering
 - **Application Filtering:** FRIDAY enforces rigorous user-space invariants in `privacy_guard.py` and `redaction.py`, verifying path roots, stripping metadata, enforcing single-use tokens, and validating AST nodes.
@@ -44,7 +44,7 @@ The vision and desktop awareness system comprises four core engines developed th
 - **PII:** Emails, international/E.164 phone numbers, IPv4 addresses, and file system paths.
 - **URL Sanitization:** Strips query parameters containing `token=`, `key=`, `secret=`, `code=`, and `auth=`.
 - **Private Chat Titles:** Censors chat titles from WhatsApp, Telegram, Signal, Discord, Slack, and Instagram.
-- **Bounding Box Masking:** Uses Swift CoreGraphics (`CGContextFillRect`) or fallback Pillow masking with solid black, blur, or redaction bar styles, saving exclusively to `~/Desktop/friday workspace/exports/` without overwriting source files.
+- **Bounding Box Masking:** Uses Swift CoreGraphics (`CGContextFillRect`) or fallback Pillow masking with solid black, blur, or redaction bar styles, saving exclusively to `~/Desktop/friday_workspace/exports/` without overwriting source files.
 
 ### 2.5 Untrusted Document Data & Prompt-Injection Defense
 - Structured containment separating user queries from OCR/document payloads using Markdown blockquotes and explicit `[UNTRUSTED DATA CONTEXT]` tags.

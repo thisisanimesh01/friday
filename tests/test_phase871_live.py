@@ -191,7 +191,9 @@ def test_actual_and_planned_provider(rig, monkeypatch, mode, allowed, cloud):
     assert rig.speak("Explain refraction simply").ok
     assert rig.model.call_args.kwargs["prefer_cloud"] is cloud
     collector = diagnostics.DiagnosticsCollector()
-    assert ("groq >" in collector.collect_snapshot().llm_provider) is cloud
+    snapshot = collector.collect_snapshot()
+    assert ("groq >" in snapshot.planned_llm_provider) is cloud
+    assert snapshot.llm_status == "inactive" and snapshot.llm_provider == "none"
     assert collector.collect_snapshot(actual_llm_provider="ollama").llm_provider == "ollama"
 
 

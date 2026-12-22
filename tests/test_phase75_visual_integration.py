@@ -11,6 +11,7 @@ from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.macos.registry import ActionResult, default_registry
 from friday.macos.router import classify_screenshot_intent
+from friday.network.gateway import NetworkGateway
 
 HELD_OUT = (
     ("Fryday, grab one screen-shot of the focused window.", "capture"),
@@ -92,6 +93,24 @@ def test_held_out_enters_shared_core_and_registered_handlers(phrase, expected, m
     ([{"no_speech_prob": 0.95}], None, "low_confidence"),
 ])
 def test_groq_only_reports_measured_metadata(segments, expected, error, monkeypatch):
+    monkeypatch.setattr("friday.outbound.is_offline_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.is_private_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.external_network_available", lambda: True)
+    monkeypatch.setenv("CLOUD_STT_AUTHORIZED", "1")
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+    authorize_provider("groq")
+    authorize_cloud_operation("groq", "stt")
+    verify_zero_cost_eligibility("groq")
+    _gw = NetworkGateway(
+        allowed_domains=("api.groq.com",),
+        allow_private_ips_for_tests=True,
+    )
+    monkeypatch.setattr("friday.outbound.get_network_gateway", lambda: _gw)
+
     engine = stt.GroqSTTEngine.__new__(stt.GroqSTTEngine)
     engine.api_key, engine.model, engine.language, engine.temperature = "fixture", "whisper-large-v3", "auto", 0.0
     monkeypatch.setattr(engine, "is_available", lambda: True)

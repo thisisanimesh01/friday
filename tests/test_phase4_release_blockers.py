@@ -120,9 +120,15 @@ def test_cli_diagnostics_and_no_memory_keep_followup(monkeypatch, capsys):
 ])
 def test_groq_transcription_payload(monkeypatch, hint, text, detected):
     from friday.audio import stt
+    from friday.network.gateway import NetworkGateway
 
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("CLOUD_STT_AUTHORIZED", "true")
+    monkeypatch.setattr("friday.outbound.is_offline_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.is_private_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.external_network_available", lambda: True)
+    _gw = NetworkGateway(allowed_domains=("api.groq.com",), allow_private_ips_for_tests=True)
+    monkeypatch.setattr("friday.outbound.get_network_gateway", lambda: _gw)
 
     def post(url, **kwargs):
         assert url.endswith("/audio/transcriptions")
@@ -134,6 +140,15 @@ def test_groq_transcription_payload(monkeypatch, hint, text, detected):
         return SimpleNamespace(status_code=200, json=lambda: {"text": text, "language": detected})
 
     monkeypatch.setattr(stt.requests, "post", post)
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+
+    authorize_provider("groq")
+    authorize_cloud_operation("groq", "stt")
+    verify_zero_cost_eligibility("groq")
     engine = stt.GroqSTTEngine(api_key="dummy", model="whisper-large-v3")
     result = engine.transcribe_pcm16(b"\x01\x00" * 16000, language_hint=hint)
     assert (result.text, result.language, result.error) == (text, detected, None)
@@ -147,10 +162,20 @@ def test_groq_transcription_payload(monkeypatch, hint, text, detected):
     ("आज आपका क्या plan है?", "hi-IN"),
 ])
 def test_simran_stream_segment_matches_audition(monkeypatch, text, language):
-    import requests
+    import json
 
     from friday.audio.engines.neural import SarvamTTSEngine
     from friday.audio.tts import TTSEngine
+    from friday.network.gateway import NetworkGateway
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+
+    authorize_provider("sarvam")
+    authorize_cloud_operation("sarvam", "tts")
+    verify_zero_cost_eligibility("sarvam")
 
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "false")
@@ -159,11 +184,23 @@ def test_simran_stream_segment_matches_audition(monkeypatch, text, language):
     tts.sarvam_engine = SarvamTTSEngine(api_key="dummy")
     payloads = []
 
-    def post(url, **kwargs):
-        payloads.append(kwargs["json"])
-        return SimpleNamespace(status_code=200, json=lambda: {"audios": []})
+    class SyntheticSession:
+        def request(self, **kwargs):
+            assert kwargs["url"] == SarvamTTSEngine.API_URL
+            assert kwargs["allow_redirects"] is False
+            payloads.append(json.loads(kwargs["data"]))
+            return SimpleNamespace(
+                status_code=200, is_redirect=False, headers={},
+                iter_content=lambda **_: iter([b'{"audios":[]}']),
+                close=lambda: None,
+            )
 
-    monkeypatch.setattr(requests, "post", post)
+        def close(self):
+            pass
+
+    gateway = NetworkGateway(allow_private_ips_for_tests=True)
+    monkeypatch.setattr("friday.network.gateway.get_network_gateway", lambda: gateway)
+    monkeypatch.setattr("requests.Session", SyntheticSession)
     assert tts.synthesize_segment(text) is None
     assert not payloads
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")

@@ -91,7 +91,7 @@ FRIDAY respects macOS TCC (Transparency, Consent, and Control) architecture with
 ## 8. System Settings, Hardware Controls & Health Monitoring Security
 
 * **Mandatory Security Corrections (Milestone 6.4):**
-  - **Global Trash Deletion Disabled:** The `empty_trash` template is permanently disabled to guarantee that FRIDAY never purges or removes files outside `~/Desktop/friday workspace/`.
+  - **Global Trash Deletion Disabled:** The `empty_trash` template is permanently disabled to guarantee that FRIDAY never purges or removes files outside `~/Desktop/friday_workspace/`.
   - **Unverified Shortcut Disablement:** Audited default shortcuts; `Quick Note` has been disabled due to external unconfined storage dependencies.
   - **External Notes Disablement:** Direct Apple Notes creation is disabled to preserve dedicated workspace confinement.
   - **OS-Level vs. Code-Level Separation:** Synthetic test fixtures explicitly verify that Python path sanitization is distinct from operating system sandboxing and TCC access controls.
@@ -99,7 +99,7 @@ FRIDAY respects macOS TCC (Transparency, Consent, and Control) architecture with
   - Connectivity (`set_wifi_power`, `set_bluetooth_power`) and power controls (`lock_screen`, `system_sleep`) are classified as HIGH risk and require confirmation.
   - System restart (`system_restart`) and shutdown (`system_shutdown`) are classified as CRITICAL risk and require fresh, action-specific user confirmation. Force-restarting or killing active processes is prohibited.
 * **Workspace Report Confinement:**
-  - Automated system health summaries are validated to write strictly into `~/Desktop/friday workspace/reports/`. Traversal attempts (`../`, `/`, `~`) trigger immediate `PrivacyViolationError`.
+  - Automated system health summaries are validated to write strictly into `~/Desktop/friday_workspace/reports/`. Traversal attempts (`../`, `/`, `~`) trigger immediate `PrivacyViolationError`.
 
 ---
 

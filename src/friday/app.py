@@ -1093,7 +1093,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         threading.Thread(target=lambda: speech_engine().warm_up(), name="friday-tts-warmup", daemon=True).start()
 
     if diagnostics_enabled:
-        snapshot = collector.collect_snapshot(lifecycle=lifecycle, stt_engine=stt_engine, tts_engine=tts_engine)
+        snapshot = collector.collect_snapshot(
+            lifecycle=lifecycle, stt_engine=stt_engine, tts_engine=tts_engine,
+            audio_input_requested=voice_mode, audio_output_requested=voice_mode or speak,
+        )
         print(collector.format_snapshot(snapshot), flush=True)
     if cleanup is not None and mic_active:
         audio_event("Speaker verification " + ("enabled" if speaker_verifier is not None else "disabled"))
@@ -2069,6 +2072,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             snapshot = collector.collect_snapshot(
                 lifecycle=lifecycle,
                 voice_router_decision=decision,
+                audio_input_requested=mic_active,
+                audio_output_requested=voice_active,
                 stt_engine=stt_engine,
                 stt_result=stt_result_dict,
                 tts_engine=tts_engine,

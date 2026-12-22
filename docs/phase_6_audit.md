@@ -23,7 +23,7 @@ Phase 6 delivers complete, privacy-safe, permission-guarded macOS system control
 1. **Deny-by-Default Isolation for Protected Folder (`~/Desktop/me and she/`):**
    - Verified that `is_path_permanently_protected()` intercepts direct paths, case-insensitive variants, URL encodings, directory traversal (`../`), symlinks, and hard-link inodes.
    - Tested exclusively using synthetic temporary fixtures (`/tmp/synthetic_test/...`); the real host directory was never accessed, opened, or inspected.
-2. **Dedicated Workspace Confinement (`~/Desktop/friday workspace/`):**
+2. **Dedicated Workspace Confinement (`~/Desktop/friday_workspace/`):**
    - All reports, custom workflows, starter projects, screenshots, camera photos, and exports remain confined within their designated workspace subfolders.
 3. **Media Authorization Invariant:**
    - Saved workflows cannot schedule or inherit camera or screen captures. Live, interactive user confirmation is required for each single-use capture.
