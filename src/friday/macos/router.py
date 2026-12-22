@@ -2430,8 +2430,12 @@ def format_resource_result(data: dict, resource: str) -> str:
         return f"{data['os_name']} {data['os_version']}."
     if resource == "architecture" and data.get("architecture"):
         return f"Host architecture: {data['architecture']}."
-    if resource == "processor" and data.get("processor"):
-        return f"Processor: {data['processor']}."
+    if resource == "processor":
+        if data.get("processor"):
+            return f"Processor: {data['processor']}."
+        if data.get("architecture"):
+            return f"Processor model unavailable. Host architecture: {data['architecture']}."
+        return "Processor model unavailable."
     if resource == "cpu" and data.get("cpu_percent") is not None:
         return f"CPU usage: {data['cpu_percent']}%."
     if resource == "disk" and data.get("disk_free_gb") is not None:

@@ -135,3 +135,12 @@ def test_text_session_does_not_initialize_audio(monkeypatch, mode):
     monkeypatch.setattr("friday.audio.tts.TTSEngine", unexpected)
     monkeypatch.setattr("builtins.input", lambda _: "exit")
     app.run_friday()
+
+
+def test_processor_fallback_keeps_architecture_separate():
+    from friday.macos.router import format_resource_result
+
+    assert format_resource_result({"architecture": "fixture-arch"}, "processor") == (
+        "Processor model unavailable. Host architecture: fixture-arch."
+    )
+    assert format_resource_result({}, "processor") == "Processor model unavailable."
