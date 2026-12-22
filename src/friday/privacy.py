@@ -233,10 +233,10 @@ def provider_authorization_state(provider_name: str) -> ProviderAuthorizationSta
         return ProviderAuthorizationState.DENIED
     if name in _UNAVAILABLE_PROVIDERS:
         return ProviderAuthorizationState.TEMPORARILY_UNAVAILABLE
-    if name in _ZERO_COST_VERIFIED:
-        return ProviderAuthorizationState.ZERO_COST_VERIFIED
     if name in _OPERATION_APPROVED and _OPERATION_APPROVED[name]:
         return ProviderAuthorizationState.OPERATION_APPROVED
+    if name in _ZERO_COST_VERIFIED:
+        return ProviderAuthorizationState.ZERO_COST_VERIFIED
     if name in _PRIVACY_APPROVED_PROVIDERS:
         return ProviderAuthorizationState.PRIVACY_APPROVED
     if name in _AVAILABLE_PROVIDERS:
