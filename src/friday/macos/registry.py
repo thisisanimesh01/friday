@@ -719,6 +719,23 @@ def create_default_registry() -> ActionRegistry:
         risk=RiskTier.HIGH, handler=apply_copies, arg_schema={"token": str},
         required_args=frozenset({"token"}), forward_confirmation=True,
     ))
+    for operation, risk, confirmation in (
+        ("append", RiskTier.LOW, False),
+        ("update", RiskTier.HIGH, True),
+    ):
+        reg.register(ActionDefinition(
+            name=f"workspace_{operation}",
+            description=f"Perform local workspace {operation}.",
+            risk=risk,
+            handler=partial(_workspace_action, operation),
+            arg_schema={"path": str, "content": str},
+            required_args=frozenset({"path", "content"}),
+            requires_confirmation=confirmation,
+            forward_confirmation=confirmation,
+            simulation_supported=True,
+            target_resource="friday_workspace",
+            side_effects="mutates_workspace",
+        ))
 
     # 1. Battery status
     reg.register(

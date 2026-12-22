@@ -202,6 +202,70 @@ def _file_for_rename(directory, name):
         os.close(descriptor)
 
 
+def _append(directory: int, name: str, data: bytes) -> None:
+    if len(data) > MAX_BYTES:
+        raise ValueError("File exceeds the workspace size limit.")
+    descriptor = os.open(
+        name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory,
+    )
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise PermissionError("Only regular files with one link can be appended to.")
+        if before.st_size + len(data) > MAX_BYTES:
+            raise ValueError("File exceeds the workspace size limit.")
+        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if _identity(current) != _identity(before):
+            raise PermissionError("File changed before it could be appended to.")
+        with os.fdopen(os.dup(descriptor), "ab") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        after = os.fstat(descriptor)
+        if (
+            (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino)
+            or after.st_size != before.st_size + len(data)
+        ):
+            raise UnverifiedMutationError("File changed during the append.")
+        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if (
+            (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino)
+            or current.st_size != before.st_size + len(data)
+        ):
+            raise UnverifiedMutationError("File was replaced during the append.")
+    finally:
+        os.close(descriptor)
+
+
+def _replace(directory: int, root: Path, name: str, data: bytes, expected: tuple) -> None:
+    if len(data) > MAX_BYTES:
+        raise ValueError("File exceeds the workspace size limit.")
+    temporary = ".friday-" + token_hex(16)
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory,
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            written = os.fstat(stream.fileno())
+        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if _identity(current) != expected:
+            raise PermissionError("File changed before replacement.")
+        os.replace(str(root / temporary), str(root / name))
+        published = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if (published.st_dev, published.st_ino, published.st_size) != (
+            written.st_dev, written.st_ino, written.st_size,
+        ):
+            raise UnverifiedMutationError("Inspect the destination. Replacement could not be verified.")
+    finally:
+        try:
+            os.unlink(temporary, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+
+
 def _planned_transfer(root, source, destination):
     source_parts = _parts(source, root)
     destination_parts = _parts(destination, root)
@@ -344,9 +408,9 @@ _ORGANIZE_BUCKETS = {
 
 
 def operate(
-    operation: str, path: str = ".", destination: str = "", content: str = "", query: str = "", *,
-    _expected: tuple | None = None, expected_parent: tuple | None = None, limit: int = 20,
-    exist_ok: bool = False,
+    operation: str, path: str = ".", destination: str = "", content: str = "", query: str = "", *, \
+    _expected: tuple | None = None, expected_parent: tuple | None = None, limit: int = 20, \
+    exist_ok: bool = False, confirmed: bool = False,
 ) -> dict:
     """Execute one specifically requested operation. Results stay local."""
     root = privacy_guard.WORKSPACE_ROOT
@@ -474,12 +538,47 @@ def operate(
             elif operation == "read":
                 if Path(name).suffix.casefold() not in _TEXT_TYPES:
                     raise ValueError("Choose a supported text extension.")
-                result["content"] = _read(directory, name).decode("utf-8")
+                try:
+                    result["content"] = _read(directory, name).decode("utf-8")
+                except FileNotFoundError:
+                    return {"error": "File not found."}
             elif operation == "metadata":
-                with _file(directory, name) as (_, info):
-                    result["size_bytes"] = info.st_size
-                    result["modified_iso"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(info.st_mtime))
-                    result["extension"] = Path(name).suffix.casefold()
+                if Path(name).suffix.casefold() not in _TEXT_TYPES:
+                    raise ValueError("Choose a supported text extension.")
+                try:
+                    with _file(directory, name) as (_, info):
+                        result["size_bytes"] = info.st_size
+                        result["modified_iso"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(info.st_mtime))
+                        result["extension"] = Path(name).suffix.casefold()
+                except FileNotFoundError:
+                    return {"error": "File not found."}
+            elif operation == "append":
+                if Path(name).suffix.casefold() not in _TEXT_TYPES:
+                    raise ValueError("Choose a supported text extension.")
+                try:
+                    with _file(directory, name) as (stream, info):
+                        existing = stream.read(MAX_BYTES + 1)
+                        if len(existing) != info.st_size:
+                            raise PermissionError("File changed while it was being read.")
+                except FileNotFoundError:
+                    _publish(directory, name, content.encode("utf-8"))
+                else:
+                    _append(directory, name, content.encode("utf-8"))
+            elif operation in {"update", "replace"}:
+                if Path(name).suffix.casefold() not in _TEXT_TYPES:
+                    raise ValueError("Choose a supported text extension.")
+                if not confirmed:
+                    return {"error": "Explicit approval is required to replace an existing workspace file."}
+                try:
+                    with _file(directory, name) as (stream, info):
+                        existing = stream.read(MAX_BYTES + 1)
+                        if len(existing) != info.st_size:
+                            raise PermissionError("File changed while it was being read.")
+                        expected = _identity(info)
+                except FileNotFoundError:
+                    _publish(directory, name, content.encode("utf-8"))
+                else:
+                    _replace(directory, privacy_guard.WORKSPACE_ROOT, name, content.encode("utf-8"), expected)
             elif operation in {"copy", "move"}:
                 result["destination"] = _transfer(
                     root, directory, name, destination, move=operation == "move", expected=_expected,
