@@ -53,6 +53,7 @@ from friday.cognition.verification import (
     describe_capability,
     public_request,
 )
+from friday.sandbox.workspace_nlu import parse_workspace_command
 from friday.security.privacy_guard import references_protected_location
 
 
@@ -959,6 +960,78 @@ class CognitiveCore:
         ):
             return respond("Please give FRIDAY each action separately so it can be checked.")
 
+        def _handle_mac_result(mac_result):
+            from friday.macos.registry import (
+                LOCAL_AUTOMATION_ACTIONS,
+                LOCAL_VISUAL_RESULTS,
+            )
+
+            if mac_result.action_name in {"workflow_preview", "workflow_followup", "workflow_execute", "run_workflow"}:
+                return review_workflow(mac_result)
+            effects.local_only = (
+                mac_result.action_name.startswith("workspace_")
+                or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_VISUAL_RESULTS
+            )
+            if mac_result.action_name in LOCAL_VISUAL_RESULTS:
+                effects.clear_last_input = True
+            if mac_result.action_name.startswith("workspace_"):
+                effects.clear_last_input = True
+                if mac_result.success and not mac_result.simulated and isinstance(mac_result.data, dict):
+                    effects.public_speech = {
+                        "workspace_mkdir": "I created the requested workspace folder.",
+                        "workspace_write": "I created the requested workspace file.",
+                        "workspace_append": "I appended the requested content to the workspace file.",
+                        "workspace_update": "I updated the requested workspace file.",
+                        "workspace_copy": "I copied the requested workspace file.",
+                        "workspace_move": "I moved the requested workspace file.",
+                    }.get(mac_result.action_name, "I’ve displayed the workspace result.")
+                elif not mac_result.success and not mac_result.requires_confirmation:
+                    effects.public_speech = "I couldn’t verify that workspace operation."
+            if mac_result.requires_confirmation:
+                import hashlib
+                import json
+                from secrets import token_hex
+
+                now = self._clock() if self._clock is not None else time.monotonic()
+                args_copy = dict(mac_result.confirmation_args)
+                effects.set_pending = {
+                    "type": "macos_action",
+                    "name": mac_result.action_name,
+                    "args": args_copy,
+                    "target": str(args_copy.get("app_name") or args_copy.get("path") or mac_result.action_name),
+                    "arg_digest": hashlib.sha256(
+                        f"{mac_result.action_name}:{json.dumps(args_copy, sort_keys=True)}".encode("utf-8")
+                    ).hexdigest(),
+                    "token": token_hex(12),
+                    "session_key": getattr(session, "session_key", ""),
+                    "expires": now + 30,
+                }
+            elif mac_result.success:
+                last_args = {}
+                if isinstance(mac_result.data, dict) and mac_result.data.get("application"):
+                    last_args["app_name"] = mac_result.data["application"]
+                session.last_action = {"name": mac_result.action_name, "args": last_args}
+            if mac_result.action_name == "clarify":
+                suggested_cmd = (
+                    mac_result.data.get("suggested_command")
+                    if isinstance(mac_result.data, dict)
+                    else None
+                )
+                return respond(
+                    _app.format_action_result(mac_result),
+                    verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE, action=suggested_cmd),
+                )
+            receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
+            return respond(_app.format_action_result(mac_result), verification=receipt)
+
+        # Deterministic workspace pre-pass: route supported file operations before
+        # reasoning or model selection so creation, reading, listing and updates
+        # never fall through to Ollama or a language-model guess.
+        if parse_workspace_command(user_input) is not None:
+            matched_ws, ws_result = _app.route_macos_intent(user_input, dry_run=dry_run)
+            if matched_ws and ws_result is not None:
+                return _handle_mac_result(ws_result)
+
         # ── Capability awareness & independent suggestions ─────────────────
         # Answer "what can you do / your limitations / offline abilities" from
         # verified runtime state, and offer concrete suggestions without asking
@@ -1193,66 +1266,7 @@ class CognitiveCore:
         # Canonical session, app and resource handlers retain priority.
         matched_mac, mac_result = _app.route_macos_intent(corrected if corrected != user_input.strip() else user_input, dry_run=dry_run)
         if matched_mac and mac_result is not None:
-            from friday.macos.registry import (
-                LOCAL_AUTOMATION_ACTIONS,
-                LOCAL_VISUAL_RESULTS,
-            )
-
-            if mac_result.action_name in {"workflow_preview", "workflow_followup", "workflow_execute", "run_workflow"}:
-                return review_workflow(mac_result)
-            effects.local_only = (
-                mac_result.action_name.startswith("workspace_")
-                or mac_result.action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_VISUAL_RESULTS
-            )
-            if mac_result.action_name in LOCAL_VISUAL_RESULTS:
-                effects.clear_last_input = True
-            if mac_result.action_name.startswith("workspace_"):
-                effects.clear_last_input = True
-                if mac_result.success and not mac_result.simulated and isinstance(mac_result.data, dict):
-                    effects.public_speech = {
-                        "workspace_mkdir": "I created the requested workspace folder.",
-                        "workspace_write": "I created the requested workspace file.",
-                        "workspace_copy": "I copied the requested workspace file.",
-                        "workspace_move": "I moved the requested workspace file.",
-                    }.get(mac_result.action_name, "I’ve displayed the workspace result.")
-                elif not mac_result.success and not mac_result.requires_confirmation:
-                    effects.public_speech = "I couldn’t verify that workspace operation."
-            if mac_result.requires_confirmation:
-                import hashlib
-                import json
-                from secrets import token_hex
-
-                now = self._clock() if self._clock is not None else time.monotonic()
-                args_copy = dict(mac_result.confirmation_args)
-                effects.set_pending = {
-                    "type": "macos_action",
-                    "name": mac_result.action_name,
-                    "args": args_copy,
-                    "target": str(args_copy.get("app_name") or args_copy.get("path") or mac_result.action_name),
-                    "arg_digest": hashlib.sha256(
-                        f"{mac_result.action_name}:{json.dumps(args_copy, sort_keys=True)}".encode("utf-8")
-                    ).hexdigest(),
-                    "token": token_hex(12),
-                    "session_key": getattr(session, "session_key", ""),
-                    "expires": now + 30,
-                }
-            elif mac_result.success:
-                last_args = {}
-                if isinstance(mac_result.data, dict) and mac_result.data.get("application"):
-                    last_args["app_name"] = mac_result.data["application"]
-                session.last_action = {"name": mac_result.action_name, "args": last_args}
-            if mac_result.action_name == "clarify":
-                suggested_cmd = (
-                    mac_result.data.get("suggested_command")
-                    if isinstance(mac_result.data, dict)
-                    else None
-                )
-                return respond(
-                    _app.format_action_result(mac_result),
-                    verification=Verification(Requirement.AMBIGUOUS, EvidenceState.UNAVAILABLE, action=suggested_cmd),
-                )
-            receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
-            return respond(_app.format_action_result(mac_result), verification=receipt)
+            return _handle_mac_result(mac_result)
 
         result = _app.execute_command(user_input, deterministic_only=True, dry_run=dry_run)
         if result:

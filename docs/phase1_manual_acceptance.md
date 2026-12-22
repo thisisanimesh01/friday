@@ -77,6 +77,40 @@ print("Warm median per question (ms)", statistics.median(warm))
 PY
 ```
 
+## Phase 1 M5 — workspace action routing
+
+Supported natural-language workspace operations route to the deterministic sandbox tools (`workspace_write`, `workspace_append`, `workspace_update`, `workspace_read`, `workspace_list`) with no model call. They are confined to `~/Desktop/friday_workspace/` and preserve symlink, traversal, hardlink, TOCTOU and no-overwrite safeguards.
+
+```sh
+bash .github/ci/offline-test.sh .venv/bin/python -B main.py --mode offline --no-memory
+```
+
+Run each line below, one turn at a time, in an offline text session:
+
+```sh
+printf '%s\n' \
+  'Create a test note named acceptance.txt containing FRIDAY_PHASE1_TEST inside your authorized workspace.' \
+  'Read the file acceptance.txt' \
+  'List files in my workspace' \
+  'Append second line to acceptance.txt' \
+  'Update acceptance.txt with replaced content' \
+  'yes' \
+  'Read the file missing.txt' \
+  'Read the file ../escape.txt' \
+  '"Create a file named should-not-exist.txt containing blocked"' \
+  'What is my OS version?' \
+  'exit' |
+  bash .github/ci/offline-test.sh .venv/bin/python -B main.py --mode offline --no-memory
+```
+
+- Creation returns `I created acceptance.txt in your workspace.` and `~/Desktop/friday_workspace/acceptance.txt` contains exactly `FRIDAY_PHASE1_TEST`.
+- Reading returns the exact file contents; listing shows the workspace files.
+- Appending extends the file without overwriting; updating requires a `yes` confirmation first and then replaces the content (the no-overwrite rule still applies: creating over an existing file is refused).
+- Missing files return `File not found.` instead of LLM speculation.
+- Traversal paths and protected locations are refused; quoted instructions are not executed.
+- Unrelated offline conversation (e.g. OS version) still answers locally with no model call.
+```
+
 ## Outbound audit
 
 |Route|Boundary|M4 status|

@@ -16,6 +16,7 @@ from friday.runtime_mode import (
     record_receipt,
     reserve_action,
 )
+from friday.sandbox.workspace_nlu import parse_workspace_command
 
 
 def _tracked_execute(
@@ -1519,6 +1520,13 @@ def route_macos_intent(
         )
 
     automation_request = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).rstrip(".?!।").strip()
+    nlu_workspace = parse_workspace_command(cleaned)
+    if nlu_workspace is not None:
+        operation, arguments = nlu_workspace
+        return True, _exec(
+            f"workspace_{operation}", default_registry.execute, f"workspace_{operation}",
+            dry_run=dry_run, confirmed=confirmed, **arguments,
+        )
     for pattern, action, arguments in _AUTOMATION_PATTERNS:
         match = pattern.fullmatch(automation_request)
         if match:
@@ -1962,6 +1970,10 @@ def format_action_result(action_result: ActionResult) -> str:
             return f"I created the folder {data['target']} in your workspace."
         if act == "workspace_write":
             return f"I created {data['target']} in your workspace."
+        if act == "workspace_append":
+            return f"I appended content to {data['target']}."
+        if act == "workspace_update":
+            return f"I updated {data['target']}."
         if act in {"workspace_copy", "workspace_move"}:
             verb = "copied" if act == "workspace_copy" else "moved"
             return f"I {verb} {data['target']} to {data['destination']}."
