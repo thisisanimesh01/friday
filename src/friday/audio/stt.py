@@ -22,6 +22,7 @@ import requests
 
 from friday.audio.processing import pcm16_to_wav_bytes
 from friday.logger import get_logger
+from friday.outbound import authorize_outbound, is_authorized_verdict
 
 logger = get_logger("STT")
 
@@ -435,6 +436,27 @@ class GroqSTTEngine:
 
         # Convert PCM16 to WAV bytes
         wav_data = pcm16_to_wav_bytes(pcm_bytes, sample_rate=sample_rate)
+
+        # Fail-closed outbound authorization before any audio bytes leave the
+        # process. The payload descriptor is classified; the binary audio itself
+        # is personal media and is never logged or scanned as text.
+        _stt_consent = os.getenv("CLOUD_STT_AUTHORIZED", "false").lower() in ("1", "true", "yes")
+        _stt_decision = authorize_outbound(
+            self.API_URL,
+            operation="stt",
+            payload=f"audio/wav {len(wav_data)} bytes",
+            provider="groq",
+            consent_verified=_stt_consent,
+            capability="stt",
+        )
+        if not is_authorized_verdict(_stt_decision.verdict):
+            logger.error("Groq STT denied by outbound policy: %s", _stt_decision.reason)
+            return TranscriptionResult(
+                text="",
+                language=self.language,
+                duration_s=round(duration, 2),
+                error="stt_not_authorized",
+            )
 
         # Prepare multipart form data
         files = {

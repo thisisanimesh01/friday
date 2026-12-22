@@ -34,11 +34,13 @@ printf '%s\n' 'What is my OS version?' 'What is my machine architecture?' 'How m
 ```sh
 bash .github/ci/offline-test.sh .venv/bin/python -B -m pytest -q -p no:cacheprovider \
   tests/test_phase1_runtime_acceptance.py tests/test_protected_paths_workspace.py \
-  tests/test_network_gateway.py tests/test_outbound_authorization.py tests/test_ci_provider_consent.py
+  tests/test_network_gateway.py tests/test_outbound_authorization.py \
+  tests/test_transport_outbound_enforcement.py tests/test_ci_provider_consent.py
 bash .github/ci/offline-test.sh .venv/bin/python -B -m pytest -q -p no:cacheprovider
+bash .github/ci/publication_scan.py
 ```
 
-Expect the fixture suite to pass. The workspace fixture creates its own root under the disposable test directory. The protected-path suite uses synthetic targets. The transport fixtures verify that an allowlisted URL, an API credential and recognition consent each fail to grant synthesis authority. Keep the expected zero network activity and protected-path refusals when reviewing output.
+Expect the fixture suite to pass. The workspace fixture creates its own root under the disposable test directory. The protected-path suite uses synthetic targets. The transport fixtures verify that an allowlisted URL, an API credential and recognition consent each fail to grant synthesis authority. Keep the expected zero network activity and protected-path refusals when reviewing output. The publication scan must exit 0 with no restricted tracked paths or sensitive staged diff offsets.
 
 ## Latency baseline
 
@@ -77,14 +79,18 @@ PY
 
 ## Outbound audit
 
-|Route|Boundary|
-|---|---|
-|Sarvam synthesis|Exact gateway POST grant, explicit TTS consent, provider privacy and operation approval, verified zero-cost status and payload eligibility. No redirects or retries.|
-|Groq recognition|Explicit STT consent and independent provider operation and zero-cost approval. The multipart transport remains in the STT adapter.|
-|Gemini, Groq and DeepSeek generation|Provider dispatch and prompt privacy gates protect model calls. Their SDK and streaming transports remain provider-specific.|
-|Local Ollama|Loopback-only helper refuses redirects and proxy routing.|
-|Web research and document fetch|Existing gateway validation, provider-specific checks where applicable and untrusted response framing.|
-|Legacy maps, GitHub reads and Telegram delivery|Mode-gated legacy adapters remain. These routes need dedicated gateway migration and integration tests.|
-|Connectivity assessment|Bounded reachability probes are distinct from provider inference. The offline wrapper denies them.|
+|Route|Boundary|M4 status|
+|---|---|---|
+|Sarvam synthesis|Exact gateway POST grant, explicit TTS consent, provider privacy and operation approval, verified zero-cost status and payload eligibility. No redirects or retries.|Enforced (M3)|
+|Groq recognition|Explicit STT consent and independent provider operation and zero-cost approval. The multipart transport remains in the STT adapter and is gated by `authorize_outbound` before any audio bytes leave the process.|Enforced (M4)|
+|Gemini, Groq and DeepSeek generation|Provider dispatch, prompt privacy, zero-cost eligibility and `authorize_outbound`/`send_authorized_request` gateway execution protect model calls. SDK and direct-HTTP transports route through the centralized gateway decision. Safe redirect handling (`allow_redirects=False`) on all direct HTTP.|Enforced (M4)|
+|Local Ollama|Loopback-only helper (`post_to_local_ollama`) refuses redirects and proxy routing. Not routed through the outbound gateway; preserved as a local path.|Preserved (M4)|
+|Web research and document fetch|Existing gateway validation, provider-specific checks where applicable and untrusted response framing.|Enforced (M3)|
+|Legacy maps (OpenCage geocoding, ipinfo location)|Mode-gated and now gated by `authorize_outbound` before each `legacy_external_get`. Destination allowlist, SSRF and consent enforced.|Enforced (M4)|
+|Legacy GitHub reads (notifications, PRs)|Mode-gated and now gated by `authorize_outbound` before each `legacy_external_get`. Credentials scoped to the `Authorization` header and `api.github.com` destination only.|Enforced (M4)|
+|Telegram delivery|No outbound route exists; delivery is disabled by default. No gateway migration performed.|Disabled|
+|Connectivity assessment|Bounded reachability probes are distinct from provider inference. The offline wrapper denies them.|Enforced (M3)|
 
-This guide exercises the supported synthetic boundaries. Live voice quality, hardware capture and externally authenticated requests need separate owner acceptance.
+Disabled routes: Telegram delivery has no outbound route and remains disabled. No route is enabled without gateway authorization.
+
+This guide exercises the supported synthetic boundaries. Live voice quality, hardware capture and externally authenticated requests need separate owner acceptance. FRIDAY process isolation is not an OS-level network sandbox and cannot constrain independent processes outside the FRIDAY Python process.

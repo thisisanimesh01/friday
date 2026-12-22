@@ -12,7 +12,8 @@ import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
-from friday.runtime_mode import is_online_mode, legacy_external_get
+from friday.outbound import authorize_outbound, is_authorized_verdict
+from friday.runtime_mode import external_network_available, legacy_external_get
 
 load_dotenv()
 logger = get_logger("GitHubPlugin")
@@ -75,16 +76,32 @@ def run_git_status() -> str:
     return output if output else f"Command exited with code {result.returncode}."
 
 
+GITHUB_API_BASE = "https://api.github.com"
+
+
+def _github_authorized(endpoint: str) -> bool:
+    """Fail-closed outbound authorization for GitHub API reads."""
+    _github_consent = external_network_available()
+    decision = authorize_outbound(
+        f"{GITHUB_API_BASE}{endpoint}", operation="api_query",
+        payload=f"GitHub API read: {endpoint}", provider=None,
+        consent_verified=_github_consent, capability="api_query",
+    )
+    return is_authorized_verdict(decision.verdict)
+
+
 def get_notifications() -> str:
-    if not is_online_mode():
+    if not external_network_available():
         return "GitHub account access requires online mode."
+    if not _github_authorized("/notifications"):
+        return "GitHub notifications are not authorized by outbound policy."
     if not GITHUB_TOKEN:
         logger.warning("GitHub notifications requested but GITHUB_TOKEN is not set.")
         return NO_TOKEN_MSG
 
     try:
         response = legacy_external_get(
-            "https://api.github.com/notifications",
+            f"{GITHUB_API_BASE}/notifications",
             headers=_HEADERS,
             timeout=8,
         )
@@ -112,15 +129,17 @@ def get_notifications() -> str:
 
 
 def get_prs() -> str:
-    if not is_online_mode():
+    if not external_network_available():
         return "GitHub account access requires online mode."
+    if not _github_authorized("/user"):
+        return "GitHub account access is not authorized by outbound policy."
     if not GITHUB_TOKEN:
         logger.warning("GitHub PRs requested but GITHUB_TOKEN is not set.")
         return NO_TOKEN_MSG
 
     try:
         # First, find out the authenticated user's login
-        user_resp = legacy_external_get("https://api.github.com/user", headers=_HEADERS, timeout=8)
+        user_resp = legacy_external_get(f"{GITHUB_API_BASE}/user", headers=_HEADERS, timeout=8)
         if user_resp.status_code == 401:
             return "GitHub token is invalid or expired. Please update GITHUB_TOKEN in your .env file."
         if user_resp.status_code != 200:
@@ -131,9 +150,11 @@ def get_prs() -> str:
 
         # Search for open PRs authored by the authenticated user
         search_url = (
-            f"https://api.github.com/search/issues"
+            f"{GITHUB_API_BASE}/search/issues"
             f"?q=is:pr+is:open+author:{username}&sort=updated&order=desc&per_page=5"
         )
+        if not _github_authorized("/search/issues"):
+            return "GitHub PR search is not authorized by outbound policy."
         pr_resp = legacy_external_get(search_url, headers=_HEADERS, timeout=8)
         logger.info(f"GitHub PRs API: HTTP {pr_resp.status_code}")
 

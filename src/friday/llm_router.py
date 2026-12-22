@@ -6,12 +6,17 @@ import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
+from friday.outbound import authorize_outbound, is_authorized_verdict
 from friday.privacy import (
     cloud_processing_permitted,
     is_eligible_verdict,
     provider_dispatch_permitted,
 )
-from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode, post_to_local_ollama
+from friday.runtime_mode import (
+    cloud_fallback_allowed,
+    is_offline_mode,
+    post_to_local_ollama,
+)
 
 # Lazy import Groq to avoid heavy dependencies in offline/CLI contexts
 try:
@@ -198,23 +203,31 @@ def route_command(user_input, *, deterministic_only=False):
         )
         and provider_dispatch_permitted("groq", "inference")
     ):
-        try:
-            from friday.core.provider_selector import groq_model
+        _groq_url = "https://api.groq.com/openai/v1/chat/completions"
+        _groq_decision = authorize_outbound(
+            _groq_url, operation="inference", payload=user_input, provider="groq",
+            consent_verified=True, capability="inference",
+        )
+        if not is_authorized_verdict(_groq_decision.verdict):
+            logger.warning(f"[Groq Router] outbound policy denied: {_groq_decision.reason}")
+        else:
+            try:
+                from friday.core.provider_selector import groq_model
 
-            response = client.chat.completions.create(
-                model=groq_model(),
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_input}
-                ],
-                response_format={"type": "json_object"}
-            )
-            text = response.choices[0].message.content
-            result = _clean_json_text(text)
-            logger.info(f"[Groq Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
-            return result
-        except Exception as e:
-            logger.warning(f"[Groq Router] failed for '{user_input}': {e}. Falling back to Gemini.")
+                response = client.chat.completions.create(
+                    model=groq_model(),
+                    messages=[
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": user_input}
+                    ],
+                    response_format={"type": "json_object"}
+                )
+                text = response.choices[0].message.content
+                result = _clean_json_text(text)
+                logger.info(f"[Groq Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
+                return result
+            except Exception as e:
+                logger.warning(f"[Groq Router] failed for '{user_input}': {e}. Falling back to Gemini.")
 
     # Fallback: Gemini Flash (skipped in offline mode or when cloud fallback is disabled)
     if (
@@ -227,19 +240,28 @@ def route_command(user_input, *, deterministic_only=False):
         )
         and provider_dispatch_permitted("gemini", "inference")
     ):
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={GEMINI_API_KEY}"
-            payload = {
-                "contents": [{"parts": [{"text": SYSTEM_PROMPT + "\n\nUser input: " + user_input}]}],
-                "generationConfig": {"response_mime_type": "application/json"}
-            }
-            res = requests.post(url, json=payload, timeout=8).json()
-            text = res["candidates"][0]["content"]["parts"][0]["text"]
-            result = _clean_json_text(text)
-            logger.info(f"[Gemini Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
-            return result
-        except Exception as e:
-            logger.error(f"[Gemini Router] failed for '{user_input}': {e}")
+        _gemini_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={GEMINI_API_KEY}"
+        _gemini_payload = {
+            "contents": [{"parts": [{"text": SYSTEM_PROMPT + "\n\nUser input: " + user_input}]}],
+            "generationConfig": {"response_mime_type": "application/json"}
+        }
+        _gemini_decision = authorize_outbound(
+            _gemini_url, operation="inference", payload=SYSTEM_PROMPT + user_input,
+            provider="gemini", consent_verified=True, capability="inference",
+        )
+        if not is_authorized_verdict(_gemini_decision.verdict):
+            logger.warning(f"[Gemini Router] outbound policy denied: {_gemini_decision.reason}")
+        else:
+            try:
+                res = requests.post(
+                    _gemini_url, json=_gemini_payload, timeout=8, allow_redirects=False
+                ).json()
+                text = res["candidates"][0]["content"]["parts"][0]["text"]
+                result = _clean_json_text(text)
+                logger.info(f"[Gemini Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
+                return result
+            except Exception as e:
+                logger.error(f"[Gemini Router] failed for '{user_input}': {e}")
 
     # Deterministic fallback: give explicit media targets higher priority
     lower = user_input.lower()

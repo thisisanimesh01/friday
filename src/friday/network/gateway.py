@@ -49,7 +49,12 @@ DEFAULT_MAX_RETRIES = 2
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "api.github.com",
+    "api.groq.com",
     "api.sarvam.ai",
+    "api.deepseek.com",
+    "generativelanguage.googleapis.com",
+    "api.opencagedata.com",
+    "ipinfo.io",
     "httpbin.org",
     "example.com",
     "1.1.1.1",
@@ -69,7 +74,9 @@ DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
 DEFAULT_ALLOWED_CAPABILITIES: tuple[str, ...] = (
     "connectivity_check",
     "api_query",
+    "inference",
     "speech_synthesis",
+    "stt",
     "docs_fetch",
     "web_search",
     "read_url",
