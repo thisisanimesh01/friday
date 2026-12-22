@@ -1,12 +1,10 @@
-"""External API Integration & Adapter Layer for Friday Plugins.
+"""External API Integration & Adapter Layer for Friday Plugins (M3).
 
-Enforces:
-- Mandatory NetworkGateway routing for all external API queries
-- HTTPS-only URL enforcement
-- Strict JSON response validation and schema verification
-- Scoped CredentialProvider lookup for authorized authentication tokens
-- Dynamic rate limiting, timeouts, and response size guards (max 2MB)
-- Structured error handling and failure isolation
+All external plugin API requests are routed strictly through the NetworkGateway,
+which enforces HTTPS-only, destination allowlisting, SSRF/private-IP protection,
+offline/private-mode denial, outbound payload privacy/redaction, and single-use
+authorization grants. Credential lookup remains scoped to the service and its
+destination domain.
 """
 
 from __future__ import annotations
@@ -18,7 +16,11 @@ from urllib.parse import urlparse
 
 from friday.logger import get_logger
 from friday.network.credentials import CredentialError, get_credential_provider
-from friday.network.gateway import get_network_gateway
+from friday.network.gateway import (
+    NetworkGateway,
+    NetworkRequest,
+    get_network_gateway,
+)
 
 logger = get_logger("APIAdapter")
 
@@ -70,8 +72,19 @@ class ExternalAPIAdapter:
         params: Optional[Dict[str, Any]] = None,
         headers: Optional[Dict[str, str]] = None,
         method: str = "GET",
+        *,
+        consent_verified: bool = False,
     ) -> APIResponse:
-        """Execute request strictly through Friday NetworkGateway."""
+        """Execute request strictly through Friday NetworkGateway.
+
+        Raises unless explicit consent is verified and the gateway authorizes
+        the destination, capability, and payload.
+        """
+        if not consent_verified:
+            raise RuntimeError(
+                f"External API request to {self.service_name} requires explicit user consent."
+            )
+
         clean_endpoint = endpoint.lstrip("/")
         full_url = f"{self.base_url}/{clean_endpoint}"
 
@@ -86,43 +99,40 @@ class ExternalAPIAdapter:
         if token:
             req_headers["Authorization"] = f"Bearer {token}"
 
-        gateway = get_network_gateway()
-        # NetworkGateway authorization token
-        auth_token = gateway.authorize(
-            destination=full_url,
-            capability=f"api_{self.service_name}",
-            user_consent_granted=True,
-        )
-
-        gw_resp = gateway.send_request(
+        gateway: NetworkGateway = get_network_gateway()
+        request = NetworkRequest(
             url=full_url,
-            method=method,
-            authorization_token=auth_token,
-            headers=req_headers,
-            params=params,
-            timeout=self.timeout_seconds,
+            method=method.upper(),
+            params=dict(params or {}),
+            headers=dict(req_headers),
+            body=None,
+            capability=f"api_{self.service_name}",
+            timeout_seconds=self.timeout_seconds,
         )
 
-        if not gw_resp.success:
-            raise RuntimeError(f"NetworkGateway request failed for {self.service_name}: {gw_resp.error}")
+        # Mint a single-use grant bound to this exact request scope, then
+        # execute through the gateway (destination, offline, SSRF, payload and
+        # replay checks are enforced inside execute).
+        grant = gateway.authorize_request(request)
+        gw_resp = gateway.execute(request, authorization=grant)
 
-        # Parse and validate JSON data
+        body = gw_resp.untrusted_data.content
         try:
-            if isinstance(gw_resp.body, (dict, list)):
-                data = gw_resp.body
-            elif isinstance(gw_resp.body, str):
-                data = json.loads(gw_resp.body)
-            elif isinstance(gw_resp.body, bytes):
-                data = json.loads(gw_resp.body.decode("utf-8"))
+            if isinstance(body, (dict, list)):
+                data = body
+            elif isinstance(body, str):
+                data = json.loads(body)
+            elif isinstance(body, bytes):
+                data = json.loads(body.decode("utf-8"))
             else:
                 data = {}
-        except Exception as e:
-            raise ValueError(f"Failed to parse JSON response from {self.service_name}: {e}")
+        except Exception as exc:
+            raise ValueError(f"Failed to parse JSON response from {self.service_name}: {exc}") from exc
 
         return APIResponse(
             status_code=gw_resp.status_code,
             data=data,
-            url=full_url,
-            from_cache=gw_resp.from_cache,
-            headers=gw_resp.headers or {},
+            url=gw_resp.url,
+            from_cache=gw_resp.dry_run,
+            headers=gw_resp.headers,
         )
