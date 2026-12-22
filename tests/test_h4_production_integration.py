@@ -172,7 +172,11 @@ def _run(monkeypatch, transcripts):
 
 
 def test_production_voice_integration(monkeypatch, capsys, local_voice_providers):
-    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    from friday.runtime_mode import ConnectivityStatus
+
+    monkeypatch.setattr("friday.app.startup_connectivity_assessment",
+                        lambda: ConnectivityStatus.AVAILABLE)
     monkeypatch.setenv("FRIDAY_LANGUAGE_MODE", "multilingual")
     transcripts = [
         "Hello Friday",

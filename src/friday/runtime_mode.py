@@ -6,12 +6,31 @@ import os
 import socket
 import threading
 import time
+import uuid
+from enum import Enum
 from urllib.parse import urlparse
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 VALID_MODES = ("offline", "online", "hybrid", "private")
 
-_PROBE_ENDPOINT = ("1.1.1.1", 443)
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+class ConnectivityStatus(str, Enum):
+    """Authoritative five-way connectivity assessment.
+
+    Never relies exclusively on DNS resolution or a single provider endpoint.
+    """
+
+    AVAILABLE = "available"            # Internet reachable; providers reachable (or none configured)
+    UNAVAILABLE = "unavailable"        # Internet not reachable (or offline/private policy)
+    PROVIDERS_UNAVAILABLE = "providers_unavailable"  # Internet up, but configured providers unreachable
+    UNCERTAIN = "uncertain"            # Could not be determined (bounded probe timed out / errored)
+    STRICT_OFFLINE = "strict_offline"  # Explicit strict-offline mode: no probes are initiated
+
+
+_PROBE_ENDPOINTS = (("1.1.1.1", 443), ("9.9.9.9", 443))
+_PROBE_ENDPOINT = _PROBE_ENDPOINTS[0]
 _PROVIDER_ENDPOINT = ("api.groq.com", 443)
 _PROBE_TIMEOUT = 1.0
 _STATUS_TTL = 15.0
@@ -22,6 +41,15 @@ _sample_generation = 0
 _monitor_thread: threading.Thread | None = None
 _monitor_stop: threading.Event | None = None
 _connectivity_listeners: list = []
+_mode_transition_listeners: list = []
+_mode_transition_lock = threading.Lock()
+_previous_mode: str | None = None
+
+# Executed-action idempotency registry (fix_issue_01): never replay an executed
+# action. Entries expire after a bounded TTL so the registry stays small.
+_executed_actions: dict[str, float] = {}
+_executed_actions_lock = threading.Lock()
+_ACTION_ID_TTL_SECONDS = 300.0
 
 
 def register_connectivity_listener(callback) -> None:
@@ -113,11 +141,15 @@ def set_mode(mode: str) -> str:
         normalized = "hybrid"
     if normalized not in VALID_MODES:
         raise ValueError(f"Unsupported mode '{mode}'. Must be one of: {', '.join(VALID_MODES)}")
-    global _sample, _sample_generation
+    global _sample, _sample_generation, _previous_mode
+    previous = globals().get("_previous_mode")
     with _connectivity_lock:
         os.environ["FRIDAY_MODE"] = normalized
         _sample = None
         _sample_generation += 1
+    if previous is not None and previous != normalized:
+        _notify_mode_transition_listeners(previous, normalized, "explicit set_mode")
+    _previous_mode = normalized
     return normalized
 
 
@@ -189,8 +221,11 @@ def external_network_available() -> bool:
 
     An unknown or stale observation permits a bounded, separately authorized
     service request. One failed probe does not change the configured mode.
+    Strict-offline mode never initiates external connectivity probes.
     """
     mode = get_mode()
+    if is_strict_offline():
+        return False
     if mode == "hybrid":
         return _cached_connectivity(mode, _STATUS_TTL) is not False
     return mode == "online"
@@ -205,7 +240,7 @@ def _probe_connectivity(
     with _connectivity_lock:
         mode = get_mode()
         generation = _sample_generation
-    if mode in ("offline", "private") or (stop is not None and stop.is_set()):
+    if mode in ("offline", "private") or is_strict_offline() or (stop is not None and stop.is_set()):
         return False
     started = time.monotonic()
     try:
@@ -230,7 +265,7 @@ def _probe_connectivity(
 def check_internet_available(ttl_seconds: float = _STATUS_TTL, timeout: float = _PROBE_TIMEOUT) -> bool:
     """Check reachability for explicit diagnostics, reusing a recent sample."""
     mode = get_mode()
-    if mode in ("offline", "private"):
+    if mode in ("offline", "private") or is_strict_offline():
         return False
     observed = _cached_connectivity(mode, ttl_seconds)
     if observed is not None:
@@ -334,6 +369,286 @@ def cloud_provider_available(ttl_seconds: float = _STATUS_TTL,
     with _connectivity_lock:
         _provider_sample = (mode, time.monotonic(), reachable)
     return reachable
+
+
+def is_strict_offline() -> bool:
+    """Return True when explicit strict-offline mode is in force.
+
+    Strict-offline mode never initiates external connectivity probes.
+    """
+    return os.getenv("FRIDAY_STRICT_OFFLINE", "").strip().lower() in _TRUTHY
+
+
+def _raw_probe(endpoint: tuple[str, int], timeout: float) -> bool:
+    """Bounded TCP reachability probe to an IP endpoint (no DNS, no credentials)."""
+    try:
+        with socket.create_connection(endpoint, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def assess_connectivity(timeout: float = _PROBE_TIMEOUT) -> ConnectivityStatus:
+    """First operational connectivity decision (fix_issue_01).
+
+    Distinguishes internet available, unavailable, providers unavailable,
+    uncertain, and strict-offline. Uses bounded TCP probes to multiple IP
+    endpoints without credentials, DNS resolution, or personal content, so it
+    never depends on a single provider endpoint or a DNS lookup alone.
+    """
+    if is_strict_offline():
+        return ConnectivityStatus.STRICT_OFFLINE
+    mode = get_mode()
+    if mode in ("offline", "private"):
+        return ConnectivityStatus.UNAVAILABLE
+    reachable = False
+    try:
+        reachable = any(_raw_probe(endpoint, timeout) for endpoint in _PROBE_ENDPOINTS)
+    except Exception:  # pragma: no cover - defensive
+        reachable = False
+    if not reachable:
+        return ConnectivityStatus.UNAVAILABLE
+    # Internet is up: distinguish provider availability from raw reachability.
+    if _cloud_configured():
+        provider_reachable = False
+        try:
+            provider_reachable = _raw_probe(_PROVIDER_ENDPOINT, timeout)
+        except Exception:  # pragma: no cover - defensive
+            provider_reachable = False
+        if not provider_reachable:
+            return ConnectivityStatus.PROVIDERS_UNAVAILABLE
+    return ConnectivityStatus.AVAILABLE
+
+
+def startup_connectivity_assessment(timeout: float = _PROBE_TIMEOUT) -> ConnectivityStatus:
+    """Run the authoritative connectivity assessment before any microphone,
+    STT, TTS, cloud-inference, research-API, or local-model-loading step.
+
+    This is FRIDAY's first operational decision after mandatory non-network
+    safety initialization.
+    """
+    return assess_connectivity(timeout)
+
+
+# ── Mode transition listeners (dynamic mode switching) ──────────────────────
+
+def register_mode_transition_listener(callback) -> None:
+    """Register a callback invoked with ``(from_mode, to_mode, reason)`` on
+    connectivity-driven mode transitions."""
+    with _mode_transition_lock:
+        if callback not in _mode_transition_listeners:
+            _mode_transition_listeners.append(callback)
+
+
+def unregister_mode_transition_listener(callback) -> None:
+    """Remove a previously registered mode-transition listener."""
+    with _mode_transition_lock:
+        if callback in _mode_transition_listeners:
+            _mode_transition_listeners.remove(callback)
+
+
+def _notify_mode_transition_listeners(from_mode: str, to_mode: str, reason: str) -> None:
+    with _mode_transition_lock:
+        listeners = list(_mode_transition_listeners)
+    for cb in listeners:
+        try:
+            cb(from_mode, to_mode, reason)
+        except Exception:
+            pass
+
+
+# ── Action execution registry (fix_issue_01 Stage 01-C) ─────────────────────
+# Replaces the simple SHA-256 idempotency with a proper turn-scoped action
+# execution system: unique turn IDs, stable per-action identifiers within each
+# turn, atomic execution reservations, verified execution receipts, safe retry
+# handling, separate preview/real execution states, and bounded registry
+# retention. Never reports success without a verified execution receipt. Never
+# blindly retries an action whose execution outcome is uncertain.
+
+_ACTION_REGISTRY_TTL_SECONDS = 300.0
+_action_registry_lock = threading.Lock()
+_action_registry: dict[str, dict] = {}  # action_id -> {turn_id, seq, name, state, receipt, timestamp, dry_run}
+
+
+class ActionState(str, Enum):
+    """Action execution lifecycle states."""
+    PENDING = "pending"        # Reserved but not yet executed
+    EXECUTED = "executed"      # Successfully executed with verified receipt
+    FAILED = "failed"          # Execution failed (known error)
+    UNCERTAIN = "uncertain"    # Outcome unknown — must not be blindly retried
+    PREVIEW = "preview"        # Dry-run only, no real side effects
+
+
+def new_turn_id() -> str:
+    """Generate a unique turn identifier for action execution tracking."""
+    return uuid.uuid4().hex
+
+
+def _make_action_id(turn_id: str, action_seq: int) -> str:
+    """Create a stable action identifier within a turn."""
+    return f"{turn_id}:{action_seq:04d}"
+
+
+def reserve_action(turn_id: str, action_seq: int, action_name: str, dry_run: bool = False) -> str | None:
+    """Atomically reserve an action identifier for execution.
+
+    Returns the action ID if the reservation succeeded (action not previously
+    executed or reserved). Returns None if the same action was already
+    executed (duplicate prevention). Never overwrites an existing reservation.
+
+    This is the atomic gate: only one caller can reserve a given (turn_id,
+    action_seq) pair. All subsequent callers get None (duplicate).
+    """
+    action_id = _make_action_id(turn_id, action_seq)
+    now = time.monotonic()
+    with _action_registry_lock:
+        _purge_action_registry_locked(now)
+        existing = _action_registry.get(action_id)
+        if existing is not None:
+            # Already reserved/executed — prevent duplicate.
+            # PENDING (reserved, not yet executed) also blocks re-reservation:
+            # you cannot reserve the same action twice, even before execution.
+            if existing["state"] in (ActionState.EXECUTED, ActionState.PREVIEW, ActionState.PENDING):
+                return None
+            # If previous state was FAILED or UNCERTAIN, allow re-reservation
+            # (retry is permitted only for known-failed or uncertain outcomes,
+            # but the caller must explicitly re-authorize).
+            if existing["state"] in (ActionState.FAILED, ActionState.UNCERTAIN):
+                # Allow re-reservation but mark as retry.
+                pass
+        _action_registry[action_id] = {
+            "turn_id": turn_id,
+            "seq": action_seq,
+            "name": action_name,
+            "state": ActionState.PENDING,
+            "receipt": None,
+            "timestamp": now,
+            "dry_run": dry_run,
+        }
+        return action_id
+
+
+def record_receipt(action_id: str, outcome: ActionState, receipt_data: dict | None = None) -> bool:
+    """Record a verified execution receipt for a reserved action.
+
+    Returns True if the receipt was recorded, False if the action ID was not
+    found or was already in a terminal state (EXECUTED, FAILED, UNCERTAIN,
+    PREVIEW). Never overwrites an existing terminal receipt.
+
+    This is the verification step: an action is not considered executed until
+    a receipt is recorded. Without a receipt, the action outcome is uncertain
+    and must not be blindly retried.
+    """
+    now = time.monotonic()
+    with _action_registry_lock:
+        entry = _action_registry.get(action_id)
+        if entry is None:
+            return False
+        if entry["state"] in (ActionState.EXECUTED, ActionState.FAILED, ActionState.UNCERTAIN, ActionState.PREVIEW):
+            return False  # Already terminal — never overwrite
+        entry["state"] = outcome
+        entry["receipt"] = receipt_data or {}
+        entry["timestamp"] = now
+        return True
+
+
+def get_receipt(action_id: str) -> dict | None:
+    """Retrieve the execution receipt for an action, if any."""
+    with _action_registry_lock:
+        entry = _action_registry.get(action_id)
+        if entry is None:
+            return None
+        return {
+            "action_id": action_id,
+            "turn_id": entry["turn_id"],
+            "seq": entry["seq"],
+            "name": entry["name"],
+            "state": entry["state"],
+            "receipt": entry["receipt"],
+            "timestamp": entry["timestamp"],
+            "dry_run": entry["dry_run"],
+        }
+
+
+def is_action_executed(turn_id: str, action_seq: int) -> bool:
+    """Return True when the action has a terminal EXECUTED receipt."""
+    action_id = _make_action_id(turn_id, action_seq)
+    with _action_registry_lock:
+        _purge_action_registry_locked(time.monotonic())
+        entry = _action_registry.get(action_id)
+        return entry is not None and entry["state"] == ActionState.EXECUTED
+
+
+def is_action_uncertain(turn_id: str, action_seq: int) -> bool:
+    """Return True when the action outcome is uncertain (must not be blindly retried)."""
+    action_id = _make_action_id(turn_id, action_seq)
+    with _action_registry_lock:
+        _purge_action_registry_locked(time.monotonic())
+        entry = _action_registry.get(action_id)
+        return entry is not None and entry["state"] == ActionState.UNCERTAIN
+
+
+def mark_preview(turn_id: str, action_seq: int, action_name: str) -> str | None:
+    """Mark an action as preview-only (dry-run). No real side effects.
+
+    Returns the action ID if marked, None if already executed/previewed.
+    If the action is in PENDING state (reserved but not executed), it is
+    transitioned to PREVIEW.
+    """
+    action_id = _make_action_id(turn_id, action_seq)
+    now = time.monotonic()
+    with _action_registry_lock:
+        _purge_action_registry_locked(now)
+        entry = _action_registry.get(action_id)
+        if entry is None:
+            # Not yet reserved — create as preview.
+            _action_registry[action_id] = {
+                "turn_id": turn_id,
+                "seq": action_seq,
+                "name": action_name,
+                "state": ActionState.PREVIEW,
+                "receipt": {"preview": True},
+                "timestamp": now,
+                "dry_run": True,
+            }
+            return action_id
+        if entry["state"] in (ActionState.EXECUTED, ActionState.PREVIEW):
+            return None  # Already terminal — cannot change
+        if entry["state"] == ActionState.PENDING:
+            # Transition reserved action to preview.
+            entry["state"] = ActionState.PREVIEW
+            entry["receipt"] = {"preview": True}
+            entry["timestamp"] = now
+            entry["dry_run"] = True
+            return action_id
+        if entry["state"] in (ActionState.FAILED, ActionState.UNCERTAIN):
+            # Allow re-marking from failed/uncertain.
+            entry["state"] = ActionState.PREVIEW
+            entry["receipt"] = {"preview": True}
+            entry["timestamp"] = now
+            entry["dry_run"] = True
+            return action_id
+        return None
+
+
+def is_preview_only(turn_id: str, action_seq: int) -> bool:
+    """Return True when the action was preview-only (dry-run, no real effects)."""
+    action_id = _make_action_id(turn_id, action_seq)
+    with _action_registry_lock:
+        entry = _action_registry.get(action_id)
+        return entry is not None and entry["state"] == ActionState.PREVIEW
+
+
+def reset_action_registry() -> None:
+    """Clear all action registry entries (test isolation)."""
+    with _action_registry_lock:
+        _action_registry.clear()
+
+
+def _purge_action_registry_locked(now: float) -> None:
+    cutoff = now - _ACTION_REGISTRY_TTL_SECONDS
+    for action_id in [k for k, v in _action_registry.items() if v["timestamp"] < cutoff]:
+        del _action_registry[action_id]
 
 
 def refresh_connectivity(timeout: float = _PROBE_TIMEOUT) -> bool:

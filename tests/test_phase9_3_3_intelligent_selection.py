@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from friday.core.llm_providers import LLMRequest, MultiProviderLLMClient
 from friday.core.provider_selector import (
     IntelligenceLevel,
@@ -12,6 +14,26 @@ from friday.core.provider_selector import (
     ProviderSelector,
     classify_task,
 )
+from friday.privacy import (
+    authorize_cloud_operation,
+    authorize_provider,
+    reset_provider_authorization,
+    verify_zero_cost_eligibility,
+)
+
+
+# Authorize providers for test use (providers are disabled by default per F132).
+# Full dispatch eligibility additionally requires per-operation authorization and
+# verified zero-cost eligibility; both are established synthetically here, with no
+# live request and no assumption that an API key implies billing approval.
+# Re-established before every test (conftest resets the global registry between
+# tests to prevent cross-test leakage).
+@pytest.fixture(autouse=True)
+def _authorize_test_providers():
+    reset_provider_authorization()
+    authorize_provider("gemini")
+    authorize_cloud_operation("gemini", "inference")
+    verify_zero_cost_eligibility("gemini")
 
 
 def test_task_classification_levels() -> None:

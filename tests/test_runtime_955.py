@@ -19,6 +19,29 @@ from friday.cognition.verification import public_request
 from friday.memory import local, memory_manager
 from friday.network import lookup, newsdata
 from friday.network.realtime import rate_endpoint
+from friday.privacy import (
+    authorize_cloud_operation,
+    authorize_provider,
+    reset_provider_authorization,
+    verify_zero_cost_eligibility,
+)
+
+
+# Authorize providers for test use (providers are disabled by default per F132).
+# Full dispatch eligibility additionally requires per-operation authorization and
+# verified zero-cost eligibility; both are established synthetically here, with no
+# live request and no assumption that an API key implies billing approval.
+# Re-established before every test (conftest resets the global registry between
+# tests to prevent cross-test leakage).
+@pytest.fixture(autouse=True)
+def _authorize_test_providers():
+    reset_provider_authorization()
+    authorize_provider("gemini")
+    authorize_provider("deepseek")
+    authorize_cloud_operation("gemini", "inference")
+    authorize_cloud_operation("deepseek", "inference")
+    verify_zero_cost_eligibility("gemini")
+    verify_zero_cost_eligibility("deepseek")
 
 
 @pytest.fixture
@@ -29,6 +52,7 @@ def cli(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(memory_manager, "_private_session", False)
     monkeypatch.setattr(app, "store_memory", lambda *_: None)
     monkeypatch.setattr(app, "load_plugins", lambda: None)
+    monkeypatch.setattr(app, "startup_connectivity_assessment", lambda: app.ConnectivityStatus.AVAILABLE)
     monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
     monkeypatch.setattr(runtime_mode, "stop_connectivity_monitor", lambda: None)
     monkeypatch.setattr(runtime_mode, "get_connectivity_status", lambda: "connected")

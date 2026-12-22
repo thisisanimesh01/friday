@@ -34,6 +34,16 @@ def test_multilingual_followup_keeps_previous_exchange(followup):
 @pytest.mark.parametrize("partial", [False, True])
 def test_groq_empty_or_interrupted_stream(monkeypatch, partial):
     from friday import brain
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+
+    for provider in ("groq", "gemini"):
+        authorize_provider(provider)
+        authorize_cloud_operation(provider, "inference")
+        verify_zero_cost_eligibility(provider)
 
     def chunks():
         yield SimpleNamespace(choices=[])
@@ -208,7 +218,7 @@ def test_conversation_test_switches_between_keyboard_and_microphone(monkeypatch,
     from friday.audio import devices, stt
     from friday.cli import main
 
-    monkeypatch.setenv("FRIDAY_MODE", "auto")
+    monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("ALLOW_CLOUD_FALLBACK", "true")
     monkeypatch.setenv("CLOUD_STT_AUTHORIZED", "true")
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "false")
@@ -225,8 +235,11 @@ def test_conversation_test_switches_between_keyboard_and_microphone(monkeypatch,
     monkeypatch.setattr(runtime_mode, "get_connectivity_status", connectivity)
     monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
     monkeypatch.setattr(devices, "get_default_microphone", lambda: object())
-    monkeypatch.setattr(stt.GroqSTTEngine, "transcribe_pcm16",
-                        lambda *args, **kwargs: pytest.fail("typed input reached transcription"))
+    monkeypatch.setattr(app, "startup_connectivity_assessment", lambda: app.ConnectivityStatus.AVAILABLE)
+    monkeypatch.setattr(stt, "make_stt_engine", lambda *args, **kwargs: SimpleNamespace(
+        is_available=lambda: connected,
+        transcribe_pcm16=lambda *args, **kwargs: pytest.fail("typed input reached transcription"),
+    ))
     monkeypatch.setattr("sys.stdin", StringIO("Explain offline facts.\nExplain online facts.\nexit\n"))
     monkeypatch.setattr("select.select", lambda reads, *args: (reads, [], []))
 

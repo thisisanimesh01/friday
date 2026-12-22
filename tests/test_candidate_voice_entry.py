@@ -337,12 +337,18 @@ def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
 def _run_synthetic_launcher(main_path):
     import runpy
     import threading
+    from contextlib import contextmanager
     from types import ModuleType, SimpleNamespace
 
-    from friday import brain
+    from friday import brain, runtime_mode
     from friday.audio import devices, stt, tts, vad, wake_word
+    from friday.audio.duplex import DuplexMicrophone
     from friday.macos import system_settings
 
+    # Voice is deliberately disabled in offline mode. Simulate connectivity
+    # while retaining synthetic capture, synthesis and model boundaries.
+    runtime_mode.start_connectivity_monitor = lambda: None
+    runtime_mode.get_connectivity_status = lambda: "available"
     system_settings.get_audio_volume = lambda: {"volume": 50, "muted": False}
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
     script = json.loads(os.environ.get("FRIDAY_SYNTHETIC_SCREEN_SCRIPT", "[]"))
@@ -361,9 +367,16 @@ def _run_synthetic_launcher(main_path):
         def __init__(self, *, callback, blocksize, **_):
             assert blocksize == 320
             self.callback = callback
+            self.duplex = isinstance(getattr(callback, "__self__", None), DuplexMicrophone)
             self.stop = threading.Event()
 
         def __enter__(self):
+            if not self.duplex:
+                self.begin_turn()
+            return self
+
+        def begin_turn(self):
+            self.stop.clear()
             nonlocal captures, captured
             captures += 1
             captured = True
@@ -377,7 +390,7 @@ def _run_synthetic_launcher(main_path):
                     overflow_at = 10
                     samples = [3500] * 30 + [0] * 35 + samples
                 for index, amplitude in enumerate(samples):
-                    if self.stop.wait(0.002):
+                    if self.stop.wait(0.02 if self.duplex else 0.002):
                         break
                     frame = amplitude.to_bytes(2, "little", signed=True) * 320
                     status = SimpleNamespace(input_overflow=index == overflow_at)
@@ -394,14 +407,33 @@ def _run_synthetic_launcher(main_path):
             )
             self.worker = threading.Thread(target=produce if captures == 1 or repeat or has_script_turn else lambda: None)
             self.worker.start()
-            return self
 
         def __exit__(self, *_):
+            if not self.duplex:
+                self.end_turn()
+
+        def end_turn(self):
             nonlocal captured
             self.stop.set()
             self.worker.join(timeout=1)
             captured = False
             print(f"\nCAPTURE {captures} CLOSED", flush=True)
+
+    real_listen = DuplexMicrophone.listen
+
+    @contextmanager
+    def feed_duplex_turn(microphone, frames, overflow):
+        # Duplex keeps the device open. Drive PCM only while the real listener
+        # has a turn sink and observe that boundary instead of device shutdown.
+        with real_listen(microphone, frames, overflow) as interrupted:
+            stream = microphone._stream
+            stream.begin_turn()
+            try:
+                yield interrupted
+            finally:
+                stream.end_turn()
+
+    DuplexMicrophone.listen = feed_duplex_turn
 
     class SyntheticSpeech:
         def is_available(self):
@@ -496,6 +528,11 @@ def _run_synthetic_launcher(main_path):
     brain.ask_friday_stream = lambda *_args, **_kwargs: iter(
         ("Rainbows form when sunlight bends through raindrops. ", "The droplets separate the colors.")
     )
+    from friday import app
+
+    app.start_connectivity_monitor = lambda: None
+    app.startup_connectivity_assessment = lambda: app.ConnectivityStatus.AVAILABLE
+
     class SyntheticWakeDetector:
         def __init__(self, **_):
             pass
@@ -509,9 +546,8 @@ def _run_synthetic_launcher(main_path):
 
     wake_word.WakeWordEngine = SyntheticWakeDetector
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
-    sys.argv = [main_path, "m" if activation in {"overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"} | screen_activations else activation, "--mode", "offline", "--no-memory"]
+    sys.argv = [main_path, "m" if activation in {"overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"} | screen_activations else activation, "--mode", "online", "--no-memory"]
     if activation in {"desktop-read", "workflow-approval"} | screen_activations:
-        from friday import app, runtime_mode
         from friday.macos.registry import default_registry
 
         default_registry.get("get_volume").handler = lambda: {"volume": 50, "muted": False}
@@ -519,9 +555,6 @@ def _run_synthetic_launcher(main_path):
         stt.make_stt_engine = lambda *_, **__: SimpleNamespace(
             is_available=lambda: True, transcribe_pcm16=lambda pcm, **kwargs: transcribe(None, pcm, **kwargs),
         )
-        runtime_mode.start_connectivity_monitor = lambda: None
-        runtime_mode.get_connectivity_status = lambda: "available"
-        sys.argv[sys.argv.index("offline")] = "online"
         if activation == "workflow-approval" or activation in screen_activations:
             core = app.get_core()
             process_turn = core.process_turn
@@ -568,7 +601,6 @@ def _run_synthetic_launcher(main_path):
         stt.ConfirmationWhisperEngine.is_available = unavailable
         builtins.input = type_code
     if activation == "desktop-followup":
-        from friday import runtime_mode
         from friday.macos import desktop_context, media_capture
 
         def observe(self, scope, *, follow):
@@ -584,9 +616,7 @@ def _run_synthetic_launcher(main_path):
 
         desktop_context.DesktopSession.observe = observe
         media_capture.capture_screen = unexpected
-        brain.ask_friday_stream = unexpected
-        runtime_mode.start_connectivity_monitor = lambda: None
-        runtime_mode.get_connectivity_status = lambda: "available"
+        app.ask_friday_stream = unexpected
         os.environ["STT_PROVIDER"] = "groq"
         os.environ["TTS_PROVIDER"] = "sarvam"
         stt.make_stt_engine = lambda *_, **__: SimpleNamespace(
@@ -639,7 +669,6 @@ def _run_synthetic_launcher(main_path):
         elif activation == "screen-cli-diagnostic":
             sys.argv = [main_path, "--diagnose-screen-capture"]
     if visual_integration:
-        from friday import app
         from friday.macos import desktop_context, ocr
 
         app.time = SimpleNamespace(monotonic=lambda: capture_clock[0], perf_counter=time.perf_counter, sleep=time.sleep)
@@ -681,7 +710,7 @@ def _run_synthetic_launcher(main_path):
 
         ocr._recognize = recognize
         desktop_context.DesktopSession.observe = observe
-        brain.ask_friday_stream = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        app.ask_friday_stream = lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("An untrusted or uncertain visual turn reached the model")
         )
         sys.argv = [main_path, "--voice-input", "--speak", "--mode", "online", "--no-memory"]

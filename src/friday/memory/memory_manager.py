@@ -33,10 +33,12 @@ from friday.memory.local import (
     delete_preference,
     get_all,
     get_all_preferences,
-    init_db,
     prune_memories_older_than,
     save_local,
     set_preference,
+)
+from friday.memory.local import (
+    init_db as init_db,  # Public migration entry point, never invoked at import.
 )
 from friday.memory.normalize import canonical_fact_key
 from friday.runtime_mode import is_private_mode, post_to_local_ollama
@@ -54,7 +56,7 @@ memory_store = []
 
 def reload_memory_store():
     """Reload in-memory cache directly from SQLite."""
-    global memory_store
+    global memory_store, _loaded
     memory_store = []
     rows = get_all() if is_memory_enabled() else []
     for row in rows:
@@ -65,6 +67,7 @@ def reload_memory_store():
             memory_store.append((row_id, text, emb))
         except Exception:
             continue
+    _loaded = True
     logger.info(f"Reloaded {len(memory_store)} memory entries from DB.")
 
 
@@ -132,9 +135,7 @@ def set_private_session(private: bool):
     logger.info(f"Private session mode set to: {_private_session}")
 
 
-if is_memory_enabled():
-    init_db()
-    reload_memory_store()
+_loaded = False
 
 
 def load_personality() -> dict:
@@ -210,6 +211,8 @@ def store_memory(
             logger.debug(f"Intelligent filter skipped storing turn: reason='{reason}' ")
             return None
 
+    if not _loaded:
+        reload_memory_store()
     embedding = embed(user_clean)
     try:
         emb_arr = np.array(embedding)
@@ -229,7 +232,10 @@ def store_memory(
         for conflict in conflicts:
             conflict_id = conflict[0]
             logger.info("Superseding a contradictory memory.")
-            delete_memory_by_id(conflict_id)
+            try:
+                delete_memory_by_id(conflict_id)
+            except PermissionError:
+                logger.info("Kept earlier memory pending owner approval.")
         if conflicts:
             reload_memory_store()
             try:
@@ -594,6 +600,8 @@ def search_memory(query: str, min_score: float = 0.25) -> list:
     """Return top-5 most semantically similar stored user messages."""
     if not is_memory_enabled():
         return []
+    if not _loaded:
+        reload_memory_store()
     query_embedding = embed(query)
     try:
         query_embedding = np.array(query_embedding)
@@ -789,7 +797,7 @@ def clear_memory() -> int:
     cnt = clear_all_memory()
     memory_store = []
     try:
-        records.clear_all()
+        records.bump()
     except Exception:
         pass
     data = load_personality()

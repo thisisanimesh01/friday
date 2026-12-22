@@ -6,6 +6,11 @@ import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
+from friday.privacy import (
+    cloud_processing_permitted,
+    is_eligible_verdict,
+    provider_dispatch_permitted,
+)
 from friday.runtime_mode import cloud_fallback_allowed, is_offline_mode, post_to_local_ollama
 
 # Lazy import Groq to avoid heavy dependencies in offline/CLI contexts
@@ -183,7 +188,16 @@ def route_command(user_input, *, deterministic_only=False):
                 logger.info("Falling back to cloud providers.")
 
     # Primary: Groq Qwen (skipped in offline mode or when cloud fallback is disabled)
-    if client and not is_offline_mode() and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE) and cloud_fallback_allowed():
+    if (
+        client
+        and not is_offline_mode()
+        and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE)
+        and cloud_fallback_allowed()
+        and is_eligible_verdict(
+            cloud_processing_permitted(prompt=user_input, system_prompt=SYSTEM_PROMPT)
+        )
+        and provider_dispatch_permitted("groq", "inference")
+    ):
         try:
             from friday.core.provider_selector import groq_model
 
@@ -203,7 +217,16 @@ def route_command(user_input, *, deterministic_only=False):
             logger.warning(f"[Groq Router] failed for '{user_input}': {e}. Falling back to Gemini.")
 
     # Fallback: Gemini Flash (skipped in offline mode or when cloud fallback is disabled)
-    if GEMINI_API_KEY and not is_offline_mode() and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE) and cloud_fallback_allowed():
+    if (
+        GEMINI_API_KEY
+        and not is_offline_mode()
+        and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE)
+        and cloud_fallback_allowed()
+        and is_eligible_verdict(
+            cloud_processing_permitted(prompt=user_input, system_prompt=SYSTEM_PROMPT)
+        )
+        and provider_dispatch_permitted("gemini", "inference")
+    ):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={GEMINI_API_KEY}"
             payload = {

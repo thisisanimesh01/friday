@@ -140,7 +140,8 @@ def test_simran_cancel_closes_source_and_does_not_play_pending_audio():
     assert not any(thread.name.startswith("StreamingTTS") for thread in threading.enumerate())
 
 
-def test_cloud_timeouts_fall_back_once_and_report_actual_local_provider(monkeypatch):
+def test_cloud_timeouts_fall_back_once_and_report_actual_local_provider(monkeypatch, authorized_mock_inference):
+    authorized_mock_inference("groq", "gemini")
     calls = []
 
     def timeout_groq(**kwargs):
@@ -160,6 +161,8 @@ def test_cloud_timeouts_fall_back_once_and_report_actual_local_provider(monkeypa
             iter_lines=lambda: iter([b'{"message":{"content":"Local example."},"done":true}']),
         )
 
+    monkeypatch.setenv("GEMINI_CONNECT_TIMEOUT", "3")
+    monkeypatch.setenv("GEMINI_READ_TIMEOUT", "7")
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setattr(brain, "LLM_PROVIDER", "auto")
     monkeypatch.setattr(brain, "cloud_fallback_allowed", lambda: True)

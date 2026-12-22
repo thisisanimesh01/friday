@@ -497,12 +497,13 @@ class TestCleanShutdown:
 class TestProviderFailures:
     """Provider failures should fall back gracefully."""
 
-    def test_sarvam_failure_falls_back_to_local(self, monkeypatch):
+    def test_sarvam_failure_falls_back_to_local(self, monkeypatch, authorized_mock_inference):
         """Sarvam TTS failure should not crash; text preserved."""
         import requests
 
         from friday.brain import ask_friday_stream
 
+        authorized_mock_inference("groq", "gemini")
         calls = []
 
         def timeout_groq(**kwargs):

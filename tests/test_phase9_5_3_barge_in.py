@@ -8,7 +8,8 @@ from types import SimpleNamespace
 from friday.audio.realtime_session import RealtimeVoiceSession
 
 
-def test_concurrent_mic_monitoring_interrupts_playback_within_250ms(monkeypatch) -> None:
+def test_concurrent_mic_monitoring_interrupts_playback_within_250ms(monkeypatch, authorized_mock_inference) -> None:
+    authorized_mock_inference("gemini")
     monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: False)
     monkeypatch.setenv("GEMINI_API", "dummy_gemini_val")
     monkeypatch.setattr(

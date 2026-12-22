@@ -16,9 +16,14 @@ import logging
 import os
 import re
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
-# ── File path (always relative to project directory) ──────────────────────────
-LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "friday.log")
+from friday import _storage
+
+if _storage.MODE == "production":
+    LOG_FILE = Path.home() / "Library" / "Logs" / "Friday" / "friday.log"
+else:
+    LOG_FILE = _storage.ROOT / "friday.log"
 
 # ── Redaction filter for file logs ───────────────────────────────────────────
 _SECRET_PATTERNS = [
@@ -53,7 +58,16 @@ class _PrivateModeFileHandler(RotatingFileHandler):
 
         if is_private_mode():
             return
-        super().emit(record)
+        try:
+            _storage.check_mode()
+            super().emit(record)
+        except OSError:
+            # A missing or unwritable log destination must not stop a turn.
+            return
+
+    def _open(self):
+        Path(self.baseFilename).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return super()._open()
 
 
 # ── File handler: 5MB rotating file log ───────────────────────────────────────
@@ -62,6 +76,7 @@ file_handler = _PrivateModeFileHandler(
     maxBytes=5 * 1024 * 1024,
     backupCount=3,
     encoding="utf-8",
+    delay=True,
 )
 file_handler.setLevel(logging.DEBUG)
 file_handler.setFormatter(formatter)
