@@ -14,6 +14,7 @@ in Phase 2 M2.
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 import tempfile
 import time
@@ -408,11 +409,73 @@ def _synthesize_sarvam_api(
     )
 
 
+POCKET_BIN_ENV = "FRIDAY_POCKET_BIN"
+POCKET_VOICE_ENV = "FRIDAY_POCKET_VOICE"
+POCKET_LANG_ENV = "FRIDAY_POCKET_LANG"
+POCKET_MODEL_DIR_ENV = "FRIDAY_POCKET_MODEL_DIR"
+POCKET_DISK_MB_ENV = "FRIDAY_POCKET_DISK_MB"
+
+
+def _pocket_config() -> tuple[str, str, str, Optional[Path], Optional[float]]:
+    """Resolve Pocket TTS paths from the environment (never downloads weights)."""
+    bin_path = os.environ.get(POCKET_BIN_ENV, "").strip()
+    voice = os.environ.get(POCKET_VOICE_ENV, "alba").strip() or "alba"
+    lang = os.environ.get(POCKET_LANG_ENV, "english").strip() or "english"
+    model_dir = os.environ.get(POCKET_MODEL_DIR_ENV, "").strip()
+    disk_raw = os.environ.get(POCKET_DISK_MB_ENV, "").strip()
+    disk_mb = float(disk_raw) if disk_raw else None
+    if not bin_path:
+        raise _SynthesisError(
+            "Pocket TTS not configured: set FRIDAY_POCKET_BIN to the standalone "
+            "pocket-tts binary. The harness never downloads weights; do so only "
+            "with explicit consent."
+        )
+    return bin_path, voice, lang, Path(model_dir) if model_dir else None, disk_mb
+
+
+def _synthesize_pocket(
+    candidate: VoiceCandidate, text: str
+) -> tuple[bytes, int, str]:
+    """Synthesize with a Kyutai Pocket TTS standalone binary (no Python/deps).
+
+    Weights are never downloaded here; the binary and model must already be
+    present and ``FRIDAY_POCKET_BIN`` set. Raises ``_SynthesisError`` otherwise.
+    """
+    bin_path, voice, lang, _model_dir, _disk = _pocket_config()
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as wf:
+        wav_path = Path(wf.name)
+    try:
+        subprocess.run(
+            [
+                bin_path, "generate", "--text", text, "--language", lang,
+                "--voice", voice, "--output-path", str(wav_path), "-q",
+            ],
+            check=True, capture_output=True, timeout=120,
+        )
+        if not wav_path.is_file():
+            raise _SynthesisError("Pocket TTS produced no output file")
+        import wave
+
+        with wave.open(str(wav_path), "rb") as w:
+            audio = w.readframes(w.getnframes())
+            sample_rate = w.getframerate()
+        return audio, sample_rate, "wav"
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        raise _SynthesisError(f"Pocket TTS failed: {exc}") from exc
+    finally:
+        try:
+            wav_path.unlink()
+        except OSError:
+            pass
+
+
 def _adapter_for(candidate: VoiceCandidate) -> Callable[[VoiceCandidate, str], tuple[bytes, int, str]]:
     if candidate.execution == "local" and candidate.provider.startswith("Apple macOS"):
         return _synthesize_native_say
     if candidate.execution == "api" and candidate.provider == "Sarvam AI":
         return _synthesize_sarvam_api
+    if candidate.provider == "Kyutai Pocket TTS":
+        return _synthesize_pocket
     return _synthesize_local_model
 
 
@@ -495,6 +558,11 @@ class AuditionHarness:
         """
         if candidate.provider.startswith("Apple macOS") and candidate.execution == "local":
             return self._benchmark_native(candidate)
+        if candidate.provider == "Kyutai Pocket TTS":
+            try:
+                return _benchmark_pocket(candidate)
+            except _SynthesisError as exc:
+                return BenchmarkResult(candidate=candidate, notes=str(exc))
         return BenchmarkResult(
             candidate=candidate,
             notes=(
@@ -505,24 +573,36 @@ class AuditionHarness:
         )
 
     def _benchmark_native(self, candidate: VoiceCandidate) -> BenchmarkResult:
-        import tracemalloc
+        import os
 
-        tracemalloc.start()
-        try:
-            # Cold initialization = first invocation (process spawn + voice load).
+        def _say_peak_mb(voice: str, rate: int, text: str) -> float:
+            # Run `say` in a fresh child and reap it with os.wait4 to get that
+            # child's real peak RSS (macOS reports bytes) -- not the Python tracer.
+            with tempfile.NamedTemporaryFile(suffix=".aiff", delete=False) as wf:
+                aiff = Path(wf.name)
+            wf.close()
+            proc = subprocess.Popen(
+                ["say", "-v", voice, "-r", str(rate), "-o", str(aiff), text],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            _pid, _status, usage = os.wait4(proc.pid, 0)
+            try:
+                aiff.unlink()
+            except OSError:
+                pass
+            return usage.ru_maxrss / (1024 * 1024)
+
+        # Cold initialization = first invocation (process spawn + voice load).
+        t0 = time.perf_counter()
+        synthesized = self.synthesize(candidate, BENCH_PROBE)
+        cold_init = time.perf_counter() - t0
+        # Warm latency = repeated invocations with a warm process.
+        warm_samples = []
+        for _ in range(5):
             t0 = time.perf_counter()
             synthesized = self.synthesize(candidate, BENCH_PROBE)
-            cold_init = time.perf_counter() - t0
-            # Warm latency = repeated invocations with a warm process.
-            warm_samples = []
-            for _ in range(5):
-                t0 = time.perf_counter()
-                synthesized = self.synthesize(candidate, BENCH_PROBE)
-                warm_samples.append((time.perf_counter() - t0) * 1000.0)
-            warm_latency = sum(warm_samples) / len(warm_samples)
-            current, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
+            warm_samples.append((time.perf_counter() - t0) * 1000.0)
+        warm_latency = sum(warm_samples) / len(warm_samples)
         if synthesized is None:
             return BenchmarkResult(
                 candidate=candidate,
@@ -535,6 +615,9 @@ class AuditionHarness:
         duration = len(audio) / sample_rate if sample_rate else 0.0
         total = cold_init  # say is single-shot; cold init dominates
         rtf = total / duration if duration else None
+        # Real `say` child peak RSS (fresh child, os.wait4), not the Python tracer.
+        say_rate = 200 if candidate.voice_id == "Lekha" else 220
+        say_peak_mb = _say_peak_mb(candidate.voice_id, say_rate, BENCH_PROBE)
         return BenchmarkResult(
             candidate=candidate,
             cold_init_seconds=cold_init,
@@ -544,10 +627,14 @@ class AuditionHarness:
             audio_duration_seconds=duration,
             real_time_factor=rtf,
             streaming=False,
-            peak_process_memory_mb=peak / (1024 * 1024),
+            peak_process_memory_mb=say_peak_mb,
             disk_footprint_mb=None,
             sample_rate_hz=sample_rate or 24000,
-            notes="Measured with macOS say (CoreAudio), single-threaded, M1.",
+            notes=(
+                "Measured with macOS say (CoreAudio), single-threaded, M1. "
+                "Peak RSS is the real `say` child process (os.wait4), not the "
+                "Python tracer."
+            ),
         )
 
     def report(self) -> str:
@@ -575,6 +662,35 @@ class AuditionHarness:
         for c in CANDIDATES:
             bm = self.benchmark(c)
             lines.append(f"- {c.voice_id}: {bm.notes or 'measured'}")
+        lines.append("")
+        lines.append("## English-only evaluation (Phase 2 M1 extension)")
+        lines.append(
+            "Friday is fully English for this release; Hindi/Hinglish/multilingual "
+            "is deferred to March-April 2027 and remains extensible. "
+            f"English samples/benchmarks: {english_audition_dir()}"
+        )
+        lines.append("")
+        lines.append("English candidates researched (official docs):")
+        for c in ENGLISH_CANDIDATES:
+            lines.append(f"- **{c.provider} — {c.voice_id}** ({c.model_id}): {c.status}")
+            lines.append(f"  - License: {c.license} | zero-cost: {c.zero_cost} | languages: {', '.join(c.languages)}")
+            if c.rejection_reason:
+                lines.append(f"  - Rejection: {c.rejection_reason}")
+        lines.append("")
+        lines.append("English shortlist (eligible, zero-cost, local, female):")
+        for c in ENGLISH_SHORTLIST:
+            lines.append(f"- {c.provider} — {c.voice_id}")
+        if ENGLISH_COMPARATOR:
+            lines.append("Comparator (prior baseline, not selected for being installed):")
+            for c in ENGLISH_COMPARATOR:
+                lines.append(f"- {c.provider} — {c.voice_id}")
+        lines.append("")
+        lines.append(
+            "Run `python scripts/voice_audition_english.py` (or "
+            "`run_english_audition()`) to generate samples/benchmarks under the "
+            "English directory. Neural voices needing downloads/venvs are "
+            "permission-gated and not benchmarked here without consent."
+        )
         return "\n".join(lines)
 
 
@@ -585,3 +701,469 @@ def run_full_audition() -> list[AuditionResult]:
     for candidate in CANDIDATES:
         all_results.extend(harness.audition(candidate))
     return all_results
+
+
+# ---------------------------------------------------------------------------
+# English-only evaluation extension (Phase 2 M1, current release).
+#
+# Friday is fully English for this release; Hindi/Hinglish/multilingual is
+# deferred to March-April 2027 while remaining extensible. This block is
+# additive: the Phase 1 multilingual registry (CANDIDATES/SHORTLIST/
+# AUDITION_SCRIPTS) is untouched so existing behaviour and tests stay intact.
+# ---------------------------------------------------------------------------
+
+
+def english_audition_dir() -> Path:
+    """Return the English audition directory inside the authorized workspace.
+
+    Computed lazily so tests can redirect ``AUDITION_DIR`` via monkeypatch.
+    """
+    return Path(AUDITION_DIR) / "english"
+
+
+# Eight comparable English-only categories. Fixture text only -- no real user
+# data, no protected-folder content. Identical across every candidate so the
+# auditions are directly comparable.
+ENGLISH_AUDITION_SCRIPTS: dict[str, str] = {
+    "friendly_conversation": (
+        "Hey, good to see you. I was thinking about what we could do today "
+        "and I would love your input."
+    ),
+    "professional_greeting": (
+        "Good morning. Thank you for your time. I have reviewed the proposal "
+        "and I am ready to walk you through the next steps."
+    ),
+    "emotional_expression": (
+        "That is wonderful news -- I am truly delighted, and I hope you feel "
+        "as proud as you should. Take a moment to enjoy it."
+    ),
+    "technical_explanation": (
+        "Vector databases store embeddings so a system can find similar items "
+        "quickly, which is why semantic search can return relevant results "
+        "even when the wording differs."
+    ),
+    "task_completion": (
+        "All done. I have filed the request, confirmed the details, and sent "
+        "you a summary you can review whenever it is convenient."
+    ),
+    "security_warning": (
+        "Important: this request will share your files with an external "
+        "service. Please confirm you are comfortable before I proceed."
+    ),
+    "long_conversational_response": (
+        "Thank you for laying out the problem so clearly. My understanding is "
+        "that you want the weekly report to arrive earlier, with fewer manual "
+        "steps, and without losing the detail your team relies on. I would "
+        "start by automating the data collection, then add a concise summary, "
+        "and finally keep the full report available for anyone who wants it. "
+        "If that order works for you, I can begin with the collection step "
+        "and check in before we move on."
+    ),
+    "natural_pause_question": (
+        "I can take care of that. Before I do -- do you want me to use the "
+        "default settings, or would you prefer to adjust them first?"
+    ),
+}
+
+# English-focused candidates researched from current official documentation.
+# Statuses: eligible / rejected / consent_required. Unset benchmark values mean
+# the candidate could not be synthesized on this host without a download or
+# explicit consent -- never fabricated.
+ENGLISH_CANDIDATES: tuple[VoiceCandidate, ...] = (
+    VoiceCandidate(
+        provider="Apple macOS (native say / CoreAudio)",
+        model_id="builtin",
+        voice_id="Karen",
+        gender="female",
+        execution="local",
+        license="Proprietary (bundled with macOS)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://support.apple.com/guide/mac-help/add-or-change-the-system-voice-mh28046/mac",
+        status="eligible",
+        notes="Built-in Australian English female voice; no download; native M1.",
+    ),
+    VoiceCandidate(
+        provider="Apple macOS (native say / CoreAudio)",
+        model_id="builtin",
+        voice_id="Moira",
+        gender="female",
+        execution="local",
+        license="Proprietary (bundled with macOS)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://support.apple.com/guide/mac-help/add-or-change-the-system-voice-mh28046/mac",
+        status="eligible",
+        notes="Built-in Irish English female voice; no download; native M1.",
+    ),
+    VoiceCandidate(
+        provider="Apple macOS (native say / CoreAudio)",
+        model_id="builtin",
+        voice_id="Tessa",
+        gender="female",
+        execution="local",
+        license="Proprietary (bundled with macOS)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://support.apple.com/guide/mac-help/add-or-change-the-system-voice-mh28046/mac",
+        status="eligible",
+        notes="Built-in South African English female voice; no download; native M1.",
+    ),
+    VoiceCandidate(
+        provider="Apple macOS (native say / CoreAudio)",
+        model_id="builtin",
+        voice_id="Kathy",
+        gender="female",
+        execution="local",
+        license="Proprietary (bundled with macOS)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://support.apple.com/guide/mac-help/add-or-change-the-system-voice-mh28046/mac",
+        status="eligible",
+        notes="Built-in US English female voice; no download; native M1.",
+    ),
+    VoiceCandidate(
+        provider="Apple macOS (native say / CoreAudio)",
+        model_id="builtin",
+        voice_id="Samantha",
+        gender="female",
+        execution="local",
+        license="Proprietary (bundled with macOS)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://support.apple.com/guide/mac-help/add-or-change-the-system-voice-mh28046/mac",
+        status="eligible",
+        notes=(
+            "Built-in US English female voice and the prior Phase 1 baseline. "
+            "Included as a comparator only -- not selected merely because it "
+            "is pre-installed."
+        ),
+    ),
+    VoiceCandidate(
+        provider="Kyutai Pocket TTS",
+        model_id="english (english_2026-10, 18.2M params)",
+        voice_id="alba",
+        gender="female",
+        execution="local",
+        license="MIT (code); built-in voice embedding (no cloning)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://github.com/kyutai-labs/pocket-tts",
+        status="eligible",
+        notes=(
+            "100M-param CPU neural TTS (18.2M English model), standalone macOS "
+            "arm64 binary (no Python/PyTorch, no system-wide change), streaming, "
+            "~200ms first-chunk. Built-in female voice 'alba' (precomputed "
+            "embedding, no cloning). ~228 MB model + 7.3 MB binary. Requires "
+            "the standalone binary present (FRIDAY_POCKET_BIN); weights are "
+            "never downloaded automatically."
+        ),
+    ),
+    VoiceCandidate(
+        provider="OHF-Voice Piper",
+        model_id="en_US-ljspeech-medium",
+        voice_id="ljspeech",
+        gender="female",
+        execution="local",
+        license="GPL-3.0 (code); ljspeech voice public domain",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://github.com/OHF-Voice/piper1-gpl",
+        status="eligible",
+        notes=(
+            "Fast local neural TTS (cp39-abi3 macOS arm64 wheel, bundles "
+            "onnxruntime, no torch). Public-domain female voice (ljspeech). "
+            "Engine is GPL-3.0 (licensing review before distribution). Not "
+            "installed here; needs a project-local venv plus ~100 MB download "
+            "(permission-gated). Not benchmarked without consent."
+        ),
+    ),
+    VoiceCandidate(
+        provider="KittenML",
+        model_id="KittenML/kitten-tts-2-mini",
+        voice_id="female-en (kitten-tts-2-mini)",
+        gender="female",
+        execution="local",
+        license="Apache-2.0 (models and code)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://huggingface.co/KittenML/kitten-tts-2-mini",
+        status="eligible",
+        notes=(
+            "82M ONNX int8 (~83 MB) CPU neural TTS, 16 languages, no PyTorch "
+            "on the ONNX backend. Apache-2.0. Not installed here; needs "
+            "onnxruntime plus a model download (permission-gated). Not "
+            "benchmarked without consent."
+        ),
+    ),
+    VoiceCandidate(
+        provider="hexgrad",
+        model_id="hexgrad/Kokoro-82M",
+        voice_id="female-en (Kokoro-82M)",
+        gender="female",
+        execution="local",
+        license="Apache-2.0",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=True,
+        docs_url="https://huggingface.co/hexgrad/Kokoro-82M",
+        status="eligible",
+        notes=(
+            "82M Apache-2.0 TTS, 54 voices, CPU-friendly; the required English "
+            "comparison baseline. Needs onnxruntime or PyTorch plus weights "
+            "(not installed here; permission-gated). Not benchmarked without "
+            "consent."
+        ),
+    ),
+    VoiceCandidate(
+        provider="Resemble AI",
+        model_id="chatterbox-turbo / chatterbox-nano (English)",
+        voice_id="clone-required",
+        gender="female",
+        execution="local",
+        license="MIT (archived, retired)",
+        zero_cost=True,
+        languages=("en",),
+        m1_suitable=False,
+        docs_url="https://github.com/resemble-ai/chatterbox",
+        status="rejected",
+        rejection_reason=(
+            "Retired research as of August 2026 (no maintenance/updates). All "
+            "English variants are zero-shot voice cloning (need an authorized "
+            "reference clip) -- unauthorized-cloning risk. Heavy PyTorch "
+            "deps. Not suitable for a maintained default assistant voice."
+        ),
+    ),
+)
+
+# Shortlist: 3-5 eligible, zero-cost, local, English female voices that can be
+# benchmarked on this host. Samantha is deliberately NOT in the shortlist (the
+# prior baseline is benchmarked separately as a comparator, not selected for
+# being pre-installed).
+ENGLISH_SHORTLIST: tuple[VoiceCandidate, ...] = tuple(
+    c for c in ENGLISH_CANDIDATES if c.voice_id in {"Karen", "Moira", "Tessa", "Kathy", "alba"}
+)
+
+# Prior baseline, benchmarked as a comparator only (not shortlisted/selected).
+ENGLISH_COMPARATOR: tuple[VoiceCandidate, ...] = tuple(
+    c for c in ENGLISH_CANDIDATES if c.voice_id == "Samantha"
+)
+
+
+def _english_audition_path(candidate: VoiceCandidate, category: str, out_dir: Path) -> Path:
+    """Filesystem-safe English audition path strictly inside ``out_dir``."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    safe_cat = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in category)
+    return out_dir / f"{_safe_name(candidate)}_{safe_cat}.wav"
+
+
+def _is_within_english_dir(path: Path, out_dir: Path) -> bool:
+    """Fail-closed containment check against the English output directory."""
+    try:
+        resolved = Path(path).resolve(strict=False)
+        base = Path(out_dir).resolve(strict=False)
+    except (OSError, RuntimeError):
+        return False
+    return resolved == base or base in resolved.parents
+
+
+def _dir_size_mb(path: Optional[Path]) -> Optional[float]:
+    """Best-effort directory size in MiB (de-dupes symlink targets)."""
+    if path is None:
+        return None
+    total = 0
+    seen: set[str] = set()
+    try:
+        for root, _dirs, files in os.walk(path):
+            for name in files:
+                real = os.path.realpath(Path(root) / name)
+                if real in seen:
+                    continue
+                seen.add(real)
+                try:
+                    total += os.path.getsize(real)
+                except OSError:
+                    pass
+    except OSError:
+        return None
+    return total / (1024 * 1024)
+
+
+def _benchmark_pocket(candidate: VoiceCandidate) -> BenchmarkResult:
+    """Measure Pocket TTS end-to-end latency/RTF/RSS/disk (never fabricated)."""
+    import resource
+
+    bin_path, voice, lang, model_dir, disk_mb = _pocket_config()
+    times: list[float] = []
+    durations: list[float] = []
+    for _ in range(6):
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as wf:
+            out = Path(wf.name)
+        t0 = time.perf_counter()
+        try:
+            subprocess.run(
+                [
+                    bin_path, "generate", "--text", BENCH_PROBE, "--language", lang,
+                    "--voice", voice, "--output-path", str(out), "-q",
+                ],
+                check=True, capture_output=True, timeout=120,
+            )
+            times.append(time.perf_counter() - t0)
+            import wave
+
+            with wave.open(str(out), "rb") as w:
+                durations.append(w.getnframes() / w.getframerate())
+        finally:
+            try:
+                out.unlink()
+            except OSError:
+                pass
+    cold = times[0]
+    warm = sum(times[1:]) / len(times[1:])
+    duration = sum(durations) / len(durations) if durations else 0.0
+    rtf = warm / duration if duration else None
+    rss_bytes = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss  # macOS: bytes
+    peak_mb = rss_bytes / (1024 * 1024)
+    disk = disk_mb if disk_mb is not None else _dir_size_mb(model_dir)
+    return BenchmarkResult(
+        candidate=candidate,
+        cold_init_seconds=cold,
+        warm_latency_ms=warm * 1000.0,
+        time_to_first_audio_ms=cold * 1000.0,
+        total_generation_seconds=warm,
+        audio_duration_seconds=duration,
+        real_time_factor=rtf,
+        streaming=True,
+        peak_process_memory_mb=peak_mb,
+        disk_footprint_mb=disk,
+        sample_rate_hz=24000,
+        notes=(
+            "Kyutai Pocket TTS, CPU, standalone macOS arm64 binary. Streaming "
+            "via serve/API; CLI generates full files. Weights not auto-downloaded."
+        ),
+    )
+
+
+def _english_summary_markdown(
+    results: list[AuditionResult],
+    benchmarks: dict[str, BenchmarkResult],
+    out_dir: Path,
+) -> str:
+    lines = [
+        "# English-only audition summary (Phase 2 M1 extension)",
+        "",
+        f"Directory: {out_dir}",
+        "",
+        "## Measured benchmarks (never fabricated)",
+        "",
+        "| Voice | Role | Provider | Cold (s) | Warm (ms) | TTFA (ms) | RTF | Peak RSS (MB) | Disk (MB) | Streaming |",
+        "|---|---|---|---|---|---:|---:|---:|---:|---|---|",
+    ]
+
+    def cell(value: Optional[float], nd: int = 3) -> str:
+        return "—" if value is None else f"{value:.{nd}f}"
+
+    for label, group in (("shortlist", ENGLISH_SHORTLIST), ("comparator", ENGLISH_COMPARATOR)):
+        for c in group:
+            bm = benchmarks.get(c.voice_id)
+            if bm is None:
+                continue
+            lines.append(
+                f"| {c.voice_id} | {label} | {c.provider} | {cell(bm.cold_init_seconds)} | "
+                f"{cell(bm.warm_latency_ms, 1)} | {cell(bm.time_to_first_audio_ms, 1)} | "
+                f"{cell(bm.real_time_factor)} | {cell(bm.peak_process_memory_mb, 1)} | "
+                f"{cell(bm.disk_footprint_mb, 1)} | {bm.streaming} |"
+            )
+    ok = sum(1 for r in results if r.ok)
+    lines += ["", "## Audition artifacts", "", f"Successful samples: {ok} / {len(results)}", f"Directory: {out_dir}"]
+    return "\n".join(lines)
+
+
+def _write_pcm_wav(
+    path: Path, frames: bytes, sample_rate: int, sampwidth: int = 2, channels: int = 1
+) -> None:
+    """Write raw little-endian PCM frames as a valid RIFF/WAVE file (atomic)."""
+    import wave
+
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with wave.open(str(tmp), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(sampwidth)
+        w.setframerate(sample_rate)
+        w.writeframes(frames)
+    os.replace(tmp, path)
+
+
+def run_english_audition(
+    candidates: Optional[tuple[VoiceCandidate, ...]] = None,
+    scripts: Optional[dict[str, str]] = None,
+    out_dir: Optional[Path] = None,
+    with_benchmark: bool = True,
+) -> tuple[list[AuditionResult], dict[str, BenchmarkResult], str]:
+    """Generate English-only auditions and benchmarks for the shortlist.
+
+    Writes samples under ``AUDITION_DIR/english/`` by default. Candidates whose
+    dependencies are absent are recorded as unavailable (no fabricated audio).
+    Returns ``(results, benchmarks, summary_markdown)``.
+    """
+    candidates = tuple(candidates or ENGLISH_SHORTLIST + ENGLISH_COMPARATOR)
+    scripts = scripts or ENGLISH_AUDITION_SCRIPTS
+    out_dir = Path(out_dir) if out_dir else english_audition_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    harness = AuditionHarness(out_dir=out_dir)
+    results: list[AuditionResult] = []
+    for c in candidates:
+        for category, text in scripts.items():
+            t0 = time.perf_counter()
+            audio = harness.synthesize(c, text)
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+            if audio is None:
+                results.append(
+                    AuditionResult(
+                        candidate=c, category=category, text=text, ok=False,
+                        latency_ms=latency_ms, audio_bytes=0,
+                        sample_rate_hz=24000, error="synthesis_unavailable",
+                    )
+                )
+                continue
+            frames, sample_rate = audio
+            path = _english_audition_path(c, category, out_dir)
+            if _is_within_english_dir(path, out_dir):
+                try:
+                    _write_pcm_wav(path, frames, sample_rate)
+                except OSError:
+                    path = None
+            else:
+                path = None
+            results.append(
+                AuditionResult(
+                    candidate=c, category=category, text=text, ok=True,
+                    latency_ms=latency_ms, audio_bytes=len(frames),
+                    sample_rate_hz=sample_rate, audio_path=str(path) if path else None,
+                )
+            )
+    benchmarks: dict[str, BenchmarkResult] = {}
+    if with_benchmark:
+        for c in dict.fromkeys(r.candidate for r in results):
+            try:
+                benchmarks[c.voice_id] = harness.benchmark(c)
+            except Exception:  # noqa: BLE001 - never crash the audition
+                benchmarks[c.voice_id] = BenchmarkResult(
+                    candidate=c, notes="benchmark failed to run"
+                )
+    summary = _english_summary_markdown(results, benchmarks, out_dir)
+    try:
+        (out_dir / "english_benchmark_summary.md").write_text(summary)
+    except OSError:
+        pass
+    return results, benchmarks, summary
