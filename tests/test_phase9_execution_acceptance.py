@@ -70,7 +70,7 @@ def test_phase9_cli_exports_and_safely_refuses_linked_output(tmp_path):
     args = [sys.executable, str(main_path), "--analyze-project", str(project), "--save-project-report"]
     exported = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=10)
     assert exported.returncode == 0, exported.stderr
-    report = home / "Desktop" / "friday workspace" / "reports" / "fixture_architecture.md"
+    report = home / "Desktop" / "friday_workspace" / "reports" / "fixture_architecture.md"
     assert "main.py" in report.read_text(encoding="utf-8")
 
     independent_path = tmp_path / "independent.md"

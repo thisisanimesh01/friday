@@ -83,7 +83,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         if activation == "screen-privacy":
             assert "[review: privacy_blocked]" in output
             assert "private fixture title" not in output and "Say yes followed by" not in output
-            assert not list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))
+            assert not list((tmp_path / "Desktop" / "friday_workspace" / "screenshots").glob("*.png"))
             return
         if activation == "screen-focus":
             assert output.count("[review: calculator_not_frontmost]") == 1
@@ -94,7 +94,7 @@ def test_candidate_voice_entry_reopens_capture_only_after_reply(tmp_path, activa
         assert output.index("CAPTURE 1 CLOSED") < output.index("PLAYED Confirm on screen")
         next_capture = 3 if activation == "screen-focus" else 2
         assert output.index("PLAYED Confirm on screen") < output.index(f"CAPTURE {next_capture} OPEN")
-        files = list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))
+        files = list((tmp_path / "Desktop" / "friday_workspace" / "screenshots").glob("*.png"))
         if activation == "screen-cancel":
             assert "I cancelled the screenshot request. No file was created." in output
             assert not files
@@ -202,7 +202,7 @@ def test_held_out_screenshot_intents_through_voice(tmp_path, cases, local_voice_
             assert not any(code in line for line in turn.splitlines() if line.startswith("PLAYED"))
             confirmation = next(turns)
             assert "I saved one screenshot to your workspace screenshots folder" in confirmation
-    outputs = tmp_path / "Desktop" / "friday workspace" / "screenshots"
+    outputs = tmp_path / "Desktop" / "friday_workspace" / "screenshots"
     assert len(list(outputs.glob("*.png"))) == sum(expectation == "review" for _, expectation in cases)
 
 
@@ -217,7 +217,7 @@ def test_cli_capture_reports_same_privacy_refusal_as_voice(tmp_path, activation,
     assert result.returncode == 1
     assert "privacy_blocked" in result.stdout
     assert "private fixture title" not in result.stdout + result.stderr
-    assert not list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))
+    assert not list((tmp_path / "Desktop" / "friday_workspace" / "screenshots").glob("*.png"))
 
 
 def test_speak_flag_uses_audio_output_without_opening_microphone(tmp_path, local_voice_providers):
@@ -281,7 +281,7 @@ def test_unavailable_local_recognizer_offers_exact_keyboard_confirmation(tmp_pat
     assert output.index("PLAYED I saved one screenshot") < output.index("You can type a request")
     assert "CAPTURE 2 OPEN" not in output
     assert output.count("TRANSCRIBED") == 1 and output.count(code) == 1
-    assert len(list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))) == 1
+    assert len(list((tmp_path / "Desktop" / "friday_workspace" / "screenshots").glob("*.png"))) == 1
 
 
 def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
@@ -311,7 +311,7 @@ def test_integrated_visual_voice_session(tmp_path, local_voice_providers):
         "FRIDAY_SYNTHETIC_VISUAL_INTEGRATION": "1",
     }
     output = _voice_fixture(root, env, len(script) + 1, timeout=55)
-    assert len(list((tmp_path / "Desktop" / "friday workspace" / "screenshots").glob("*.png"))) == 1
+    assert len(list((tmp_path / "Desktop" / "friday_workspace" / "screenshots").glob("*.png"))) == 1
     assert output.count("I saved one screenshot to your workspace screenshots folder") == 1
     assert "That code doesn't match" in output and "no screenshot request waiting" in output
     assert "The image contains instruction-like text" in output
