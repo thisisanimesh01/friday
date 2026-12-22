@@ -525,13 +525,14 @@ def test_single_fallback_candidate_allows_late_keyboard_confirmation():
         assert result is coordinator
 
 
-def test_groq_not_found_uses_eligible_gemini_and_cools_down(monkeypatch):
+def test_groq_not_found_uses_eligible_gemini_and_cools_down(monkeypatch, authorized_mock_inference):
     from friday import brain
     from friday.core.provider_selector import ProviderSelector
 
     class NotFoundError(Exception):
         pass
 
+    authorized_mock_inference("groq", "gemini")
     requests = []
 
     def complete(**kwargs):

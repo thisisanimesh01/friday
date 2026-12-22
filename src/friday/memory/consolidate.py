@@ -109,10 +109,6 @@ def permanent_forget_all() -> dict:
         return {"ok": False, "reason": "memory disabled/private/unhealthy"}
     counts = verify_counts()
     local.clear_all_memory()  # conversations, preferences, records, entities, links
-    try:
-        records.clear_all()
-    except Exception:
-        pass
     records.invalidate()
     remaining = verify_counts()
     return {"before": counts, "remaining": remaining, "ok": all(v == 0 for v in remaining.values())}

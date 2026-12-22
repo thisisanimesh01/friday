@@ -611,6 +611,15 @@ class _GuardPopen(_REAL_POPEN):  # type: ignore[misc,valid-type]
             kind = _classify(argv_list)
             if kind == "allow":
                 _validate_argv(argv_list)
+                # A caller may deliberately strip the parent environment. Reapply
+                # isolation only, never credentials, parent DB paths or state roots.
+                if kwargs.get("env"):
+                    from friday import _storage
+                    _storage.check_mode()
+                    if _storage.MODE != "production":
+                        kwargs["env"] = dict(kwargs["env"], FRIDAY_TEST_MODE="1",
+                                             FRIDAY_DISPOSABLE_MODE=_storage.MODE,
+                                             PYTHON_DOTENV_DISABLED="1")
                 super().__init__(argv, *args, **kwargs)
                 return
             # simulate/block were fully handled in __new__ (FakePopen returned or

@@ -3,7 +3,11 @@ import sqlite3
 import threading
 from contextlib import closing
 
-db_lock = threading.Lock()      # ensure thread safety when accessing the database
+from friday import _storage
+from friday._storage import StorageIsolationError
+from friday.memory import _consent
+
+db_lock = threading.RLock()      # ensure thread safety when accessing the database
 
 # Schema version for the local memory database. Bumped only for additive,
 # backward-compatible migrations (Phase 3.1 introduced the structured
@@ -18,11 +22,36 @@ SCHEMA_VERSION = 2
 # unavailable) rather than silently downgrading or corrupting a future database.
 _schema_unsupported = False
 
-# DB path anchored to project root (parent of memory/) — works regardless of CWD.
-# FRIDAY_DB overrides it for isolated runtime storage (H.5 manual testing); the
-# default is unchanged so the stable installation is unaffected.
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.getenv("FRIDAY_DB") or os.path.join(_PROJECT_ROOT, "memory.db")
+_PRODUCTION_DB = str(_storage.PRODUCTION)
+_REPO_MEMORY_DB = str(_storage.PRODUCTION.parents[2] / "memory.db")
+_PRODUCTION_DBS = (_PRODUCTION_DB, _REPO_MEMORY_DB)
+
+
+def validate_db_path(path):
+    _storage.validate(path)
+
+
+def resolve_db_path(raw):
+    _storage.check_mode()
+    if _storage.MODE == "production":
+        if raw is not None and raw != _PRODUCTION_DB:
+            raise StorageIsolationError("Production path is fixed")
+        return _PRODUCTION_DB  # Do not even stat the production file on import.
+    path = os.getenv("FRIDAY_DB") if raw is None else raw
+    if not path:
+        raise StorageIsolationError("No disposable database")
+    validate_db_path(path)
+    return path
+
+
+DB = resolve_db_path(None)
+_initialized = None
+
+
+def require_disposable_storage():
+    if _storage.MODE == "production":
+        raise StorageIsolationError("Disposable storage required")
+    validate_db_path(DB)
 
 
 def _apply_schema_migrations(c, current_version: int) -> int:
@@ -131,8 +160,8 @@ def _apply_schema_migrations(c, current_version: int) -> int:
 
 
 def init_db():
-    global _schema_unsupported
-    with db_lock, closing(sqlite3.connect(DB, check_same_thread=False)) as conn:
+    global _schema_unsupported, _initialized
+    with db_lock, closing(_storage.connect(DB)) as conn:
         conn.execute("BEGIN IMMEDIATE")
         c = conn.cursor()
 
@@ -176,6 +205,7 @@ def init_db():
             c.execute(f"PRAGMA user_version = {int(new_version)}")
 
         conn.commit()
+        _initialized = _storage.validate(DB)
 
 
 def schema_supported() -> bool:
@@ -184,20 +214,17 @@ def schema_supported() -> bool:
 
 
 def _connect():
-    if not os.path.isfile(DB):
-        init_db()
-    return sqlite3.connect(DB, check_same_thread=False)
+    with db_lock:
+        identity = _storage.validate(DB)
+        if identity is None or identity != _initialized:
+            init_db()
+        return _storage.connect(DB)
 
 
 def save_local(user, bot, embedding):
     import json
-    import threading
 
-    if not hasattr(save_local, "lock"):
-        save_local.lock = threading.Lock()
-
-    with save_local.lock:
-        conn = _connect()
+    with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
 
         if isinstance(bot, dict):
@@ -209,141 +236,189 @@ def save_local(user, bot, embedding):
         )
         new_id = c.lastrowid
         conn.commit()
-        conn.close()
         return new_id
 
 
 def set_preference(category: str, value: str) -> bool:
     """Upsert a user preference category and value. Returns True on success."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute(
-        """
-        INSERT INTO user_preferences (category, value, updated_at)
-        VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(category) DO UPDATE SET
-            value = excluded.value,
-            updated_at = CURRENT_TIMESTAMP
-        """,
-        (category, value),
-    )
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute(
+            """
+            INSERT INTO user_preferences (category, value, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(category) DO UPDATE SET
+                value = excluded.value,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (category, value),
+        )
+        conn.commit()
     return True
 
 
 def get_all_preferences() -> dict[str, str]:
     """Return dictionary of category -> value user preferences."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("SELECT category, value FROM user_preferences")
-    rows = c.fetchall()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("SELECT category, value FROM user_preferences")
+        rows = c.fetchall()
     return {row[0]: row[1] for row in rows}
 
 
+def _destructive(function):
+    """Derive the scope from the actual bound call, never from a caller token."""
+    import inspect
+    signature = inspect.signature(function)
+
+    def guarded(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        params = bound.arguments
+        path = DB
+        if params.get("path", path) != path or params.get("token") is not None:
+            raise StorageIsolationError("Only the active database can be cleared")
+        with db_lock:
+            identity = _storage.validate(path)
+        if any(type(v) not in (str, int, type(None)) for v in params.values()):
+            raise StorageIsolationError("Invalid deletion scope")
+        if "status" in params and params["status"] != "deleted":
+            return function(*args, **kwargs)
+        if "query" in params and (not params["query"].strip() or "\x00" in params["query"]):
+            raise StorageIsolationError("Missing deletion target")
+        scope = tuple((k, v) for k, v in params.items() if k not in ("path", "token"))
+        operation = function.__name__
+        consume = None
+        if _storage.MODE == "production":
+            consume = _consent.request(operation, scope, path)
+        with db_lock, _storage.mutation(path, identity):
+            if DB != path:
+                raise StorageIsolationError("Active database changed")
+            if consume is not None:
+                consume(operation, scope, DB)
+            else:
+                require_disposable_storage()
+            return function(*args, **kwargs)
+
+    guarded.__name__ = function.__name__
+    guarded.__doc__ = function.__doc__
+    return guarded
+
+
+def _substring(query):
+    return "%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
+@_destructive
 def delete_preference(category: str) -> bool:
     """Delete a user preference category."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("DELETE FROM user_preferences WHERE category = ?", (category,))
-    deleted = c.rowcount > 0
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM user_preferences WHERE category = ?", (category,))
+        deleted = c.rowcount > 0
+        conn.commit()
     return deleted
 
 
+@_destructive
 def delete_memory_by_id(memory_id: int) -> bool:
     """Delete a memory record by its integer primary key ID.
 
     Structured memory records linked to this conversation are soft-deleted in the
     same transaction so a deleted memory cannot reappear through the record index.
+    Production requires a separate foreground owner confirmation.
     """
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("DELETE FROM conversations WHERE id = ?", (memory_id,))
-    deleted = c.rowcount > 0
-    if deleted:
-        c.execute(
-            "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE source_conversation_id = ?",
-            (memory_id,),
-        )
-        _soft_delete_relationships_by_source(c, memory_id)
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM conversations WHERE id = ?", (memory_id,))
+        deleted = c.rowcount > 0
+        if deleted:
+            c.execute(
+                "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+                "WHERE source_conversation_id = ?",
+                (memory_id,),
+            )
+            _soft_delete_relationships_by_source(c, memory_id)
+        conn.commit()
     return deleted
 
 
+@_destructive
 def delete_memory_by_text(query: str) -> int:
     """Delete memories matching a specific substring in user or bot text.
 
     Matching structured records are soft-deleted in the same transaction.
+    Production requires a separate foreground owner confirmation.
     """
-    conn = _connect()
-    c = conn.cursor()
-    pattern = f"%{query}%"
-    c.execute("DELETE FROM conversations WHERE user LIKE ? OR bot LIKE ?", (pattern, pattern))
-    deleted_count = c.rowcount
-    if deleted_count:
-        c.execute(
-            "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE content LIKE ?",
-            (pattern,),
-        )
-        _soft_delete_relationships_by_content(c, pattern)
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        pattern = _substring(query)
+        c.execute("DELETE FROM conversations WHERE user LIKE ? ESCAPE '!' OR bot LIKE ? ESCAPE '!'", (pattern, pattern))
+        deleted_count = c.rowcount
+        if deleted_count:
+            c.execute(
+                "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+                "WHERE content LIKE ? ESCAPE '!'",
+                (pattern,),
+            )
+            _soft_delete_relationships_by_content(c, pattern)
+        conn.commit()
     return deleted_count
 
 
+@_destructive
 def prune_memories_older_than(days: int) -> int:
-    """Delete conversation memories created older than N days."""
+    """Delete conversation memories created older than N days.
+
+    Production requires a separate foreground owner confirmation.
+    """
     if days <= 0:
         return 0
-    conn = _connect()
-    c = conn.cursor()
-    # SQLite datetime modifier: '-N days'
-    modifier = f"-{int(days)} days"
-    c.execute(
-        "DELETE FROM conversations WHERE created_at < datetime('now', ?)",
-        (modifier,),
-    )
-    deleted_count = c.rowcount
-    if deleted_count:
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        # SQLite datetime modifier: '-N days'
+        modifier = f"-{int(days)} days"
         c.execute(
-            "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE created_at < datetime('now', ?)",
+            "DELETE FROM conversations WHERE created_at < datetime('now', ?)",
             (modifier,),
         )
-        _soft_delete_relationships_by_created(c, modifier)
-    conn.commit()
-    conn.close()
+        deleted_count = c.rowcount
+        if deleted_count:
+            c.execute(
+                "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
+                "WHERE created_at < datetime('now', ?)",
+                (modifier,),
+            )
+            _soft_delete_relationships_by_created(c, modifier)
+        conn.commit()
     return deleted_count
 
 
 def clear_all_memory() -> int:
-    """Clear all records from local memory database and preferences table."""
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("DELETE FROM conversations")
-    deleted_count = c.rowcount
-    c.execute("DELETE FROM user_preferences")
-    c.execute("DELETE FROM memory_records")
-    c.execute("DELETE FROM memory_entities")
-    c.execute("DELETE FROM memory_links")
-    conn.commit()
-    conn.close()
-    return deleted_count
+    """Clear the active database in one transaction."""
+    return clear_memory_at_path(DB)
+
+
+@_destructive
+def clear_memory_at_path(path: str, token=None) -> int:
+    if path != DB or token is not None:
+        raise StorageIsolationError("Only the active database can be cleared")
+    with db_lock, closing(_connect()) as conn, conn:
+        count = conn.execute("DELETE FROM conversations").rowcount
+        conn.execute("DELETE FROM user_preferences")
+        conn.execute("DELETE FROM memory_records")
+        conn.execute("DELETE FROM memory_entities")
+        conn.execute("DELETE FROM memory_links")
+        return count
+
 
 def get_all():
     import json
 
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("SELECT * FROM conversations")
-    rows = c.fetchall()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("SELECT * FROM conversations")
+        rows = c.fetchall()
 
     parsed_rows = []
     for row in rows:
@@ -357,19 +432,17 @@ def get_all():
     return parsed_rows
 
 def get_unsynced():
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("SELECT * FROM conversations WHERE synced = 0")
-    rows = c.fetchall()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("SELECT * FROM conversations WHERE synced = 0")
+        rows = c.fetchall()
     return rows
 
 def mark_synced(row_id):
-    conn = _connect()
-    c = conn.cursor()
-    c.execute("UPDATE conversations SET synced = 1 WHERE id = ?", (row_id,))
-    conn.commit()
-    conn.close()
+    with db_lock, closing(_connect()) as conn:
+        c = conn.cursor()
+        c.execute("UPDATE conversations SET synced = 1 WHERE id = ?", (row_id,))
+        conn.commit()
 
 
 # ── Structured memory record storage (Phase 3.1 foundation) ──────────────────
@@ -459,6 +532,7 @@ def list_memory_records(status: str | None = None, category: str | None = None):
         return [_row_to_record(r) for r in c.fetchall()]
 
 
+@_destructive
 def update_memory_record_status(uid: str, status: str, supersedes_uid: str | None = None) -> bool:
     """Update a record's status (and optional supersedes link). Returns True if found."""
     if _schema_unsupported:
@@ -475,6 +549,7 @@ def update_memory_record_status(uid: str, status: str, supersedes_uid: str | Non
         return found
 
 
+@_destructive
 def soft_delete_records_by_source(source_conversation_id: int) -> int:
     """Soft-delete all active records linked to a conversation id."""
     if _schema_unsupported:
@@ -491,16 +566,17 @@ def soft_delete_records_by_source(source_conversation_id: int) -> int:
         return count
 
 
+@_destructive
 def soft_delete_records_by_content(query: str) -> int:
     """Soft-delete active records whose content matches a substring."""
     if _schema_unsupported:
         return 0
-    pattern = f"%{query}%"
+    pattern = _substring(query)
     with db_lock, closing(_connect()) as conn:
         c = conn.cursor()
         c.execute(
             "UPDATE memory_records SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-            "WHERE content LIKE ? AND status != 'deleted'",
+            "WHERE content LIKE ? ESCAPE '!' AND status != 'deleted'",
             (pattern,),
         )
         count = c.rowcount
@@ -508,6 +584,7 @@ def soft_delete_records_by_content(query: str) -> int:
         return count
 
 
+@_destructive
 def delete_all_memory_records() -> int:
     """Hard-delete every structured record (used by clear-all)."""
     if _schema_unsupported:
@@ -607,19 +684,19 @@ def _soft_delete_relationships_by_source(c, source_conversation_id: int) -> int:
 def _soft_delete_relationships_by_content(c, pattern: str) -> int:
     c.execute(
         "UPDATE memory_entities SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
-        "WHERE record_uid IN (SELECT uid FROM memory_records WHERE content LIKE ?)",
+        "WHERE record_uid IN (SELECT uid FROM memory_records WHERE content LIKE ? ESCAPE '!')",
         (pattern,),
     )
     c.execute(
         "UPDATE memory_links SET status = 'deleted', updated_at = CURRENT_TIMESTAMP "
         "WHERE source_record_uid IN "
-        "(SELECT uid FROM memory_records WHERE content LIKE ?) "
+        "(SELECT uid FROM memory_records WHERE content LIKE ? ESCAPE '!') "
         "OR subject_eid IN "
         "(SELECT eid FROM memory_entities WHERE record_uid IN "
-        " (SELECT uid FROM memory_records WHERE content LIKE ?)) "
+        " (SELECT uid FROM memory_records WHERE content LIKE ? ESCAPE '!')) "
         "OR object_eid IN "
         "(SELECT eid FROM memory_entities WHERE record_uid IN "
-        " (SELECT uid FROM memory_records WHERE content LIKE ?))",
+        " (SELECT uid FROM memory_records WHERE content LIKE ? ESCAPE '!'))",
         (pattern, pattern, pattern),
     )
     return 0
@@ -706,6 +783,7 @@ def list_entities(status=None, entity_type=None):
         return [_row_to_entity(r) for r in c.fetchall()]
 
 
+@_destructive
 def update_entity_status(eid, status) -> bool:
     if not _rel_gate():
         return False
@@ -720,6 +798,7 @@ def update_entity_status(eid, status) -> bool:
         return found
 
 
+@_destructive
 def delete_all_entities() -> int:
     if _schema_unsupported:
         return 0
@@ -761,6 +840,7 @@ def list_links(status=None):
         return [_row_to_link(r) for r in c.fetchall()]
 
 
+@_destructive
 def update_link_status(link_id, status) -> bool:
     if not _rel_gate():
         return False
@@ -775,6 +855,7 @@ def update_link_status(link_id, status) -> bool:
         return found
 
 
+@_destructive
 def delete_all_links() -> int:
     if _schema_unsupported:
         return 0

@@ -91,6 +91,11 @@ def test_online_workflow_speech_is_redacted_and_offline_is_text_only(monkeypatch
     from friday.audio import tts
 
     monkeypatch.setenv("TTS_PROVIDER", "sarvam")
+    monkeypatch.setenv("FRIDAY_MODE", "online" if connectivity == "available" else "offline")
+    monkeypatch.setattr(app, "startup_connectivity_assessment", lambda: (
+        app.ConnectivityStatus.AVAILABLE if connectivity == "available"
+        else app.ConnectivityStatus.UNAVAILABLE
+    ))
     monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
     monkeypatch.setattr(runtime_mode, "get_connectivity_status", lambda: connectivity)
     monkeypatch.setattr(app, "store_memory", lambda *_: None)

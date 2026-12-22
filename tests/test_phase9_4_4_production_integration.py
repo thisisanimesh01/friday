@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from friday.audio.realtime_session import RealtimeVoiceSession
 
 
-def test_realtime_voice_session_end_to_end_with_bf_lily(monkeypatch) -> None:
+def test_realtime_voice_session_end_to_end_with_bf_lily(monkeypatch, authorized_mock_inference) -> None:
+    authorized_mock_inference("gemini")
     monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: False)
     monkeypatch.setenv("GEMINI_API", "dummy_gemini_val")
     monkeypatch.delenv("FRIDAY_TTS_VOICE", raising=False)

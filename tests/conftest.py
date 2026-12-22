@@ -22,9 +22,12 @@ from __future__ import annotations
 
 import os
 
-# Enable isolation before the friday package (or any adapter) is imported.
 os.environ["FRIDAY_TEST_MODE"] = "1"
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+
+from friday import _storage  # noqa: E402
+
+_storage.check_mode()
 
 import pytest  # noqa: E402
 
@@ -34,13 +37,18 @@ from friday.isolation import (  # noqa: E402
     reset_simulated_state,
     uninstall,
 )
+from friday.runtime_mode import (  # noqa: E402
+    reset_action_registry,
+)
 
 # Install the execution-boundary guard for the whole session.
 install()
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     """Ensure the guard is active once pytest has fully configured."""
+    config.option.basetemp = str(_storage.ROOT / "pytest")
     install()
 
 
@@ -51,9 +59,14 @@ def pytest_unconfigure(config):
 
 @pytest.fixture(autouse=True)
 def _isolation_reset():
-    """Reset simulated macOS state around every test for order independence."""
+    """Reset simulated macOS state and provider authorization around every test
+    for order independence. Provider authorization is global mutable state, so
+    it must be reset before each test to avoid cross-test leakage (F132)."""
     reset_simulated_state()
     install()
+    # Reset the action-execution registry so the same action can be executed
+    # in different tests (order independence).
+    reset_action_registry()
     # Reset bounded session-local conversational preferences too, so no preference
     # leaks between tests (order independence).
     try:
@@ -62,13 +75,22 @@ def _isolation_reset():
         reset_preferences()
     except Exception:  # noqa: BLE001 - preferences are best-effort
         pass
+    # Reset the global provider-authorization registry so no test depends on
+    # authorization state left over from a previous test.
+    try:
+        from friday.privacy import reset_provider_authorization
+
+        reset_provider_authorization()
+    except Exception:  # noqa: BLE001
+        pass
     yield
     reset_simulated_state()
+    reset_action_registry()
     try:
         from friday.conversation import reset_preferences
 
         reset_preferences()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - preferences are best-effort
         pass
 
 
@@ -99,3 +121,21 @@ def local_voice_providers(monkeypatch):
     monkeypatch.setenv("STT_PROVIDER", "local")
     monkeypatch.setenv("TTS_PROVIDER", "local")
     monkeypatch.delenv("TTS_VOICE", raising=False)
+
+
+@pytest.fixture
+def authorized_mock_inference():
+    """Authorize only the named providers whose transports the test replaces."""
+    from friday.privacy import (
+        authorize_cloud_operation,
+        authorize_provider,
+        verify_zero_cost_eligibility,
+    )
+
+    def authorize(*providers):
+        for provider in providers:
+            authorize_provider(provider)
+            authorize_cloud_operation(provider, "inference")
+            verify_zero_cost_eligibility(provider)
+
+    return authorize

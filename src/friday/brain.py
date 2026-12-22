@@ -27,6 +27,11 @@ from friday.memory.memory_manager import (
 )
 from friday.personality import build_personality_system_prompt
 from friday.plugin_loader import handle_plugin, load_plugins
+from friday.privacy import (
+    cloud_processing_permitted,
+    is_eligible_verdict,
+    provider_dispatch_permitted,
+)
 from friday.runtime_mode import cloud_fallback_allowed, post_to_local_ollama
 
 # Lazy import of Groq to avoid heavy dependencies during offline/CLI launch
@@ -747,7 +752,22 @@ def ask_friday_stream(
     # and cloud fallback is allowed. This respects the model_selector's CLOUD strategy.
     from friday.runtime_mode import cloud_fallback_allowed, get_mode
     mode = get_mode()
-    use_cloud_first = allow_cloud and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
+    # fix_issue_01 Stage 01-B (F132): fail-closed privacy gate on the complete
+    # outbound payload (prompt, system instructions, conversation history,
+    # memory, tool results). Zero outbound inference requests are made on
+    # DENIED, UNCERTAIN, invalid, or exception outcomes. Connectivity alone
+    # does not grant cloud permission.
+    _cloud_verdict = cloud_processing_permitted(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
+    )
+    _cloud_authorized = is_eligible_verdict(_cloud_verdict)
+    use_cloud_first = (
+        allow_cloud
+        and _cloud_authorized
+        and (prefer_cloud or (mode == "online" and cloud_fallback_allowed()))
+    )
 
     def _run_stream_with_personality(gen_factory):
         from friday.personality import get_personality_engine
@@ -833,6 +853,15 @@ def ask_friday_stream(
         """Try cloud streaming. Returns True if any content was emitted."""
         if not cloud_fallback_allowed():
             return False
+        # fix_issue_01 Stage 01-B (F132): fail-closed privacy gate on the
+        # complete outbound payload. Provider authorization is also required.
+        _cloud_verdict = cloud_processing_permitted(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
+        )
+        if not is_eligible_verdict(_cloud_verdict):
+            return False
         _cloud_gen = _ask_cloud_stream(prompt, system_prompt, messages=messages)
         if _hon_filter is not None:
             try:
@@ -884,10 +913,31 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
     _suppress = _hon_filter is not None
 
     from friday.runtime_mode import cloud_fallback_allowed, get_mode
-    use_cloud_first = get_mode() == "online" and cloud_fallback_allowed()
+    # fix_issue_01 Stage 01-B (F132): fail-closed privacy gate on the complete
+    # outbound payload for non-streaming path.
+    _cloud_verdict = cloud_processing_permitted(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
+    )
+    _cloud_authorized = is_eligible_verdict(_cloud_verdict)
+    use_cloud_first = (
+        get_mode() == "online"
+        and cloud_fallback_allowed()
+        and _cloud_authorized
+    )
 
     def _run_cloud() -> str | None:
         if not cloud_fallback_allowed():
+            return None
+        # fix_issue_01 Stage 01-B (F132): fail-closed privacy gate on the
+        # complete outbound payload.
+        _cloud_verdict = cloud_processing_permitted(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
+        )
+        if not is_eligible_verdict(_cloud_verdict):
             return None
         cloud_text = "".join(_ask_cloud_stream(prompt, system_prompt, messages=messages)).strip()
         if not cloud_text:
@@ -965,6 +1015,16 @@ def _ask_cloud_stream(
     """Stream response from cloud provider (Groq preferred, then Gemini)."""
     if not cloud_fallback_allowed():
         return
+    # fix_issue_01 Stage 01-B (F132): fail-fast privacy gate on the complete
+    # outbound payload — zero outbound inference requests when privacy
+    # classification is DENIED, UNCERTAIN, invalid, or raises an exception.
+    _cloud_verdict = cloud_processing_permitted(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        history=[(m.get("role", ""), m.get("content", "")) for m in (messages or [])],
+    )
+    if not is_eligible_verdict(_cloud_verdict):
+        return
 
     messages = messages or [
         {"role": "system", "content": system_prompt},
@@ -985,6 +1045,12 @@ def _ask_cloud_stream(
     }
     for name in selector.rank(prompt, configured):
         if name == "ollama" or provider not in ("auto", name):
+            continue
+        # Provider-specific authorization: Groq authorization must not
+        # authorize Gemini, DeepSeek, or any other destination. Dispatch
+        # requires privacy approval, operation approval, verified zero-cost
+        # eligibility, and neither denied nor temporarily unavailable.
+        if not provider_dispatch_permitted(name, "inference"):
             continue
         from friday.diagnostics import get_collector
 

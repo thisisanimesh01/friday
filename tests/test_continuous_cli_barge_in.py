@@ -195,6 +195,7 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     monkeypatch.setattr(app, "load_plugins", lambda: None)
     monkeypatch.setattr(app, "is_memory_enabled", lambda: False)
     monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
+    monkeypatch.setattr(app, "startup_connectivity_assessment", lambda: app.ConnectivityStatus.AVAILABLE)
     monkeypatch.setattr(runtime_mode, "stop_connectivity_monitor", lambda: None)
     monkeypatch.setattr(runtime_mode, "get_connectivity_status", lambda: "available" if audio.online else "unavailable")
     monkeypatch.setattr("friday.model_residency.get_residency_manager", lambda: SimpleNamespace(
