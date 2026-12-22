@@ -59,7 +59,9 @@ def pytest_unconfigure(config):
 
 @pytest.fixture(autouse=True)
 def _isolation_reset():
-    """Reset simulated macOS state around every test for order independence."""
+    """Reset simulated macOS state and provider authorization around every test
+    for order independence. Provider authorization is global mutable state, so
+    it must be reset before each test to avoid cross-test leakage (F132)."""
     reset_simulated_state()
     install()
     # Reset the action-execution registry so the same action can be executed
@@ -72,6 +74,14 @@ def _isolation_reset():
 
         reset_preferences()
     except Exception:  # noqa: BLE001 - preferences are best-effort
+        pass
+    # Reset the global provider-authorization registry so no test depends on
+    # authorization state left over from a previous test.
+    try:
+        from friday.privacy import reset_provider_authorization
+
+        reset_provider_authorization()
+    except Exception:  # noqa: BLE001
         pass
     yield
     reset_simulated_state()
