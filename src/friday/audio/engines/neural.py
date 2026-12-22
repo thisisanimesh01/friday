@@ -698,7 +698,6 @@ class SarvamTTSEngine:
         Returns None on failure (honest fallback). Never raises.
         """
         import base64
-
         import json
 
         from friday.network.gateway import NetworkError, NetworkRequest, get_network_gateway
