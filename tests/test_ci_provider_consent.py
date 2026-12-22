@@ -64,6 +64,7 @@ def test_cloud_speech_permissions_do_not_imply_each_other(monkeypatch, mode, rec
 
     gateway = NetworkGateway(allow_private_ips_for_tests=True)
     monkeypatch.setattr("friday.network.gateway.get_network_gateway", lambda: gateway)
+    monkeypatch.setattr("friday.outbound.get_network_gateway", lambda: gateway)
     monkeypatch.setattr(requests, "Session", SyntheticSession)
     monkeypatch.setattr(requests, "post", fake_post)
     recognition_engine = GroqSTTEngine(api_key="dummy", model="whisper-large-v3")

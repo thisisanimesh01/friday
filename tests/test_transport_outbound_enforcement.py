@@ -39,6 +39,7 @@ def online_policy(monkeypatch):
     monkeypatch.setattr("friday.outbound.is_offline_mode", lambda: False)
     monkeypatch.setattr("friday.outbound.is_private_mode", lambda: False)
     monkeypatch.setattr("friday.outbound.external_network_available", lambda: True)
+    monkeypatch.setattr("friday.runtime_mode.get_connectivity_status", lambda: "connected")
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("ALLOW_CLOUD_FALLBACK", "1")
 

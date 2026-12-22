@@ -120,9 +120,15 @@ def test_cli_diagnostics_and_no_memory_keep_followup(monkeypatch, capsys):
 ])
 def test_groq_transcription_payload(monkeypatch, hint, text, detected):
     from friday.audio import stt
+    from friday.network.gateway import NetworkGateway
 
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("CLOUD_STT_AUTHORIZED", "true")
+    monkeypatch.setattr("friday.outbound.is_offline_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.is_private_mode", lambda: False)
+    monkeypatch.setattr("friday.outbound.external_network_available", lambda: True)
+    _gw = NetworkGateway(allowed_domains=("api.groq.com",), allow_private_ips_for_tests=True)
+    monkeypatch.setattr("friday.outbound.get_network_gateway", lambda: _gw)
 
     def post(url, **kwargs):
         assert url.endswith("/audio/transcriptions")
