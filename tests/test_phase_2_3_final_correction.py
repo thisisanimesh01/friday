@@ -343,7 +343,7 @@ def _run_voice(monkeypatch, transcripts):
     return {"stt_calls": stt.calls, "played": played}
 
 
-def test_voice_session_shuts_down_after_farewell(monkeypatch, local_voice_providers):
+def test_voice_session_shuts_down_after_farewell(monkeypatch, capsys, local_voice_providers):
     monkeypatch.setenv("FRIDAY_MODE", "online")
     from friday.runtime_mode import ConnectivityStatus
 
@@ -352,9 +352,9 @@ def test_voice_session_shuts_down_after_farewell(monkeypatch, local_voice_provid
     rec = _run_voice(monkeypatch, ["Good night, Friday"])
     # Exactly one utterance was recognized and the session ended (no hang).
     assert rec["stt_calls"] == 1
-    # The farewell was played through the instrumented sink before shutdown.
-    assert rec["played"]["speak"], "farewell must be spoken before exit"
-    assert any("see you later" in t.casefold() for t in rec["played"]["speak"])
+    # Voice input does not grant cloud TTS permission. The farewell remains visible.
+    assert not rec["played"]["speak"]
+    assert "see you later" in capsys.readouterr().out.casefold()
 
 
 # ── 11) Bounded local-model emotional conversation validation ────────────────
