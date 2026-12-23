@@ -72,7 +72,71 @@ class NeuralVoiceInfo:
     supported_languages: list[str]
 
 
-class NeuralTTSEngine:
+class PCMPlayer:
+    """Play prepared PCM without initializing a synthesis model."""
+
+    def __init__(self, sample_rate: int = 24000):
+        self.sample_rate = sample_rate
+        self._playback_lock = threading.Lock()
+        self._playback_generation = 0
+
+    def play_samples(
+        self,
+        samples: np.ndarray,
+        *,
+        generation: int | None = None,
+        cancelled: threading.Event | None = None,
+        on_audio_start=None,
+    ) -> bool:
+        """Play a prepared waveform, unless this response has been cancelled."""
+        if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
+            logger.error("PCM playback failed: sounddevice is not available.")
+            return False
+
+        if samples is None:
+            logger.error("PCM playback refused: no waveform was provided.")
+            return False
+        try:
+            samples = np.asarray(samples)
+        except Exception as e:
+            logger.error("PCM playback failed: invalid waveform (%s: %s)",
+                         type(e).__name__, e)
+            return False
+        if samples.size == 0 or not (samples != 0).any():
+            logger.error("PCM playback refused: empty or silent waveform.")
+            return False
+
+        try:
+            with self._playback_lock:
+                if (generation is not None and generation != self._playback_generation) or (
+                    cancelled is not None and cancelled.is_set()
+                ):
+                    return False
+                generation = self._playback_generation
+                sd.stop()
+                sd.play(samples, samplerate=self.sample_rate)
+                stream = sd.get_stream()
+            if stream is not None and stream.active and on_audio_start is not None:
+                on_audio_start()
+            while stream is not None and stream.active:
+                sd.sleep(20)
+            with self._playback_lock:
+                return generation == self._playback_generation
+        except Exception as e:
+            logger.error("Audio playback error: %s", e)
+            return False
+
+    def stop(self) -> None:
+        """Immediately interrupt active playback."""
+        with self._playback_lock:
+            self._playback_generation += 1
+            if AUDIO_PLAYBACK_AVAILABLE and sd is not None:
+                try:
+                    sd.stop()
+                except Exception:
+                    pass
+
+class NeuralTTSEngine(PCMPlayer):
     """Local Neural TTS Engine using Kokoro-82M ONNX (bf_lily default, legacy Hinata optional)."""
 
     DEFAULT_VOICE_DIR = Path.home() / "Library" / "Application Support" / "Friday" / "voices" / "hinata"
@@ -115,14 +179,12 @@ class NeuralTTSEngine:
                 vp = get_voice_profile()
                 self.speed = 1.14 if os.getenv("TTS_VOICE", "").lower() == "hinata" else vp.speed
         self.lang = lang
-        self.sample_rate = 24000
+        super().__init__()
 
         self._kokoro: Optional[Kokoro] = None
         self._voice_vector: Optional[np.ndarray] = None
         self._lily_style = None
         self._init_lock = threading.Lock()
-        self._playback_lock = threading.Lock()
-        self._playback_generation = 0
         self._synthesis_lock = threading.Lock()
 
     def is_available(self, *, stock_voice: bool = False) -> bool:
@@ -243,62 +305,6 @@ class NeuralTTSEngine:
         if samples is None:
             return False
         return self.play_samples(samples, generation=generation)
-
-    def play_samples(
-        self,
-        samples: np.ndarray,
-        *,
-        generation: int | None = None,
-        cancelled: threading.Event | None = None,
-        on_audio_start=None,
-    ) -> bool:
-        """Play a prepared waveform, unless this response has been cancelled."""
-        if not AUDIO_PLAYBACK_AVAILABLE or sd is None:
-            logger.error("Neural TTS (Hinata) playback failed: sounddevice is not available.")
-            return False
-
-        if samples is None:
-            logger.error("Neural TTS (Hinata) playback refused: no waveform was provided.")
-            return False
-        try:
-            samples = np.asarray(samples)
-        except Exception as e:
-            logger.error("Neural TTS (Hinata) playback failed: invalid waveform (%s: %s)",
-                         type(e).__name__, e)
-            return False
-        if samples.size == 0 or not (samples != 0).any():
-            logger.error("Neural TTS (Hinata) playback refused: empty or silent waveform.")
-            return False
-
-        try:
-            with self._playback_lock:
-                if (generation is not None and generation != self._playback_generation) or (
-                    cancelled is not None and cancelled.is_set()
-                ):
-                    return False
-                generation = self._playback_generation
-                sd.stop()
-                sd.play(samples, samplerate=self.sample_rate)
-                stream = sd.get_stream()
-            if stream is not None and stream.active and on_audio_start is not None:
-                on_audio_start()
-            while stream is not None and stream.active:
-                sd.sleep(20)
-            with self._playback_lock:
-                return generation == self._playback_generation
-        except Exception as e:
-            logger.error("Audio playback error: %s", e)
-            return False
-
-    def stop(self) -> None:
-        """Immediately interrupt active playback."""
-        with self._playback_lock:
-            self._playback_generation += 1
-            if AUDIO_PLAYBACK_AVAILABLE and sd is not None:
-                try:
-                    sd.stop()
-                except Exception:
-                    pass
 
     def get_info(self) -> NeuralVoiceInfo:
         """Return neural voice status and configuration metadata."""

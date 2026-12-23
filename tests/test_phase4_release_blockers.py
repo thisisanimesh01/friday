@@ -165,7 +165,7 @@ def test_simran_stream_segment_matches_audition(monkeypatch, text, language):
     import json
 
     from friday.audio.engines.neural import SarvamTTSEngine
-    from friday.audio.tts import TTSEngine
+    from friday.audio.tts import LegacyTTSEngine
     from friday.network.gateway import NetworkGateway
     from friday.privacy import (
         authorize_cloud_operation,
@@ -179,7 +179,7 @@ def test_simran_stream_segment_matches_audition(monkeypatch, text, language):
 
     monkeypatch.setenv("FRIDAY_MODE", "online")
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "false")
-    tts = TTSEngine.__new__(TTSEngine)
+    tts = LegacyTTSEngine.__new__(LegacyTTSEngine)
     tts.engine_type = "sarvam"
     tts.sarvam_engine = SarvamTTSEngine(api_key="dummy")
     payloads = []
@@ -362,9 +362,9 @@ def test_simran_long_response_drains_ordered_playback_before_next_turn(monkeypat
     import numpy as np
 
     from friday.audio.streaming_tts import StreamingTTSCoordinator
-    from friday.audio.tts import TTSEngine
+    from friday.audio.tts import LegacyTTSEngine
 
-    engine = TTSEngine.__new__(TTSEngine)
+    engine = LegacyTTSEngine.__new__(LegacyTTSEngine)
     engine.engine_type = "sarvam"
     engine.stop = lambda: None
     played = []
@@ -430,9 +430,9 @@ def test_empty_sarvam_segment_keeps_text_and_plays_other_segments_once(monkeypat
     import numpy as np
 
     from friday.audio.streaming_tts import StreamingTTSCoordinator
-    from friday.audio.tts import TTSEngine
+    from friday.audio.tts import LegacyTTSEngine
 
-    engine = TTSEngine.__new__(TTSEngine)
+    engine = LegacyTTSEngine.__new__(LegacyTTSEngine)
     engine.engine_type = "sarvam"
     engine.supports_stream_audio = lambda: True
     attempted = []

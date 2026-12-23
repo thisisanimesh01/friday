@@ -8,13 +8,13 @@ from friday.audio.voice_router import ResponseLanguage, VoiceRouter
 from friday.core.runtime_profile import get_voice_profile
 
 
-def test_production_lily_profile_and_voice_router_consistency(monkeypatch) -> None:
+def test_production_hannah_profile_and_legacy_voice_registry(monkeypatch) -> None:
     monkeypatch.delenv("FRIDAY_TTS_VOICE", raising=False)
     monkeypatch.delenv("FRIDAY_TTS_SPEED", raising=False)
     profile = get_voice_profile()
-    assert profile.voice_id == "bf_lily"
+    assert profile.voice_id == "hannah"
     assert profile.speed == 1.15
-    assert profile.engine == "kokoro"
+    assert profile.engine == "groq"
 
     router = VoiceRouter()
     selected = router._map[ResponseLanguage.ENGLISH]

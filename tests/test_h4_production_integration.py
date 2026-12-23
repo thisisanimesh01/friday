@@ -193,17 +193,9 @@ def test_production_voice_integration(monkeypatch, capsys, local_voice_providers
     # (the final "bye" is an exit command and does not reach the core).
     assert rec["stt_calls"] == len(transcripts)
     assert rec["core_calls"] == len(transcripts) - 1
-    # Language-aware TTS: Hindi is spoken via the multilingual path; English via
-    # the approved path. Hinglish uses an HONEST TEXT FALLBACK (no rejected
-    # Kokoro/Rumik Hinglish speech is ever substituted).
-    langs = [lang for _, lang in rec["played"]["multilingual"]]
-    assert "hi" in langs
-    assert "hinglish" not in langs, "Hinglish must use text fallback, not speech"
-    assert rec["played"]["speak"], "English responses must still use the approved path"
-    # The complete Hinglish text reply is preserved and the concise unavailability
-    # note is shown exactly once (not an intrusive per-turn warning).
+    # No cloud TTS authorization was granted. All replies remain in text.
+    assert rec["played"] == {"speak": [], "multilingual": []}
     assert "Aaj mausam accha hai." in out
-    assert out.count("Natural Hinglish speech is temporarily unavailable") == 1
     # Zero unauthorized dispatch: the negated command never dispatches, and no
     # privileged registry action is ever executed.
     assert rec["dispatch"]["negated_delta"] == 0

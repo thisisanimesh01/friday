@@ -139,3 +139,20 @@ def authorized_mock_inference():
             verify_zero_cost_eligibility(provider)
 
     return authorize
+
+
+@pytest.fixture
+def synthetic_hardware_metrics(monkeypatch):
+    """Exercise telemetry formatting with deterministic psutil inputs."""
+    import time
+    from types import SimpleNamespace
+
+    import psutil
+
+    gib = 1024**3
+    monkeypatch.setattr(psutil, "cpu_percent", lambda **kwargs: 12.5)
+    monkeypatch.setattr(psutil, "boot_time", lambda: time.time() - 3600)
+    monkeypatch.setattr(
+        psutil, "virtual_memory",
+        lambda: SimpleNamespace(total=16 * gib, available=6 * gib, active=8 * gib, wired=2 * gib),
+    )

@@ -109,12 +109,44 @@ def post_to_local_ollama(url: str, **kwargs):
         raise requests.HTTPError("Ollama redirect refused.")
     return response
 
+_GROQ_TTS_CREDENTIAL_ENV_VARS = ("GROQ_API_KEY", "GROQ_API")
+_GROQ_ORPHEUS_SPEAKER = "hannah"
+
+
+def _groq_tts_configured() -> bool:
+    """Return True when a Groq Orpheus TTS credential is configured.
+
+    ``GROQ_API_KEY`` and ``GROQ_API`` are TTS credentials only: they never
+    implicitly enable cloud STT or LLM.
+    """
+    return bool(os.getenv(_GROQ_TTS_CREDENTIAL_ENV_VARS[0]) or os.getenv(_GROQ_TTS_CREDENTIAL_ENV_VARS[1]))
+
+
+def _hannah_selected() -> bool:
+    """Return True when Hannah (Groq Orpheus) is the selected cloud TTS speaker.
+
+    Hannah is the only approved cloud TTS speaker. The selection is read from
+    ``TTS_VOICE`` / ``FRIDAY_TTS_VOICE``, the same variables the TTS runtime
+    uses to resolve the active voice.
+    """
+    return (os.getenv("TTS_VOICE") or os.getenv("FRIDAY_TTS_VOICE") or "").strip().lower() == _GROQ_ORPHEUS_SPEAKER
+
+
 def get_mode() -> str:
     """Return the active operating mode.
 
-    Defaults to 'online' if cloud intelligence is authorized (CLOUD_TTS_AUTHORIZED or CLOUD_STT_AUTHORIZED
-    with valid API keys), otherwise 'offline' for local Ollama fallback.
-    Interactive launchers can still override via explicit CLI / app initialization.
+    Defaults to 'online' only when cloud TTS is explicitly authorized
+    (``CLOUD_TTS_AUTHORIZED``), a configured Groq Orpheus TTS credential is
+    present (``GROQ_API_KEY`` or ``GROQ_API``), and Hannah is the selected
+    speaker; otherwise 'offline' for local Ollama fallback. Legacy Sarvam is
+    retained temporarily for M3. Interactive launchers can still override via
+    explicit CLI / app initialization.
+
+    Cloud STT and cloud LLM are never implicitly enabled by TTS credentials.
+    Credential presence alone is never consent; ``CLOUD_TTS_AUTHORIZED`` is
+    required. Online mode is never proof of internet connectivity or free
+    billing — reachability is established separately by the connectivity
+    safeguards.
     """
     if os.getenv("FRIDAY_PRIVATE_SESSION") == "1":
         return "private"
@@ -123,15 +155,57 @@ def get_mode() -> str:
         return "hybrid"
     if mode in VALID_MODES:
         return mode
-    # Auto-detect: prefer online if cloud is authorized and configured
+    # Auto-detect: online only for explicitly authorized cloud TTS with a
+    # configured credential and an authorized (Hannah) speaker. Groq credentials
+    # never enable cloud STT or LLM implicitly. Legacy Sarvam is kept for M3.
     cloud_tts = os.getenv("CLOUD_TTS_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
-    cloud_stt = os.getenv("CLOUD_STT_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
-    has_tts_key = bool(os.getenv("SARVAM_API_KEY"))
-    has_stt_key = bool(os.getenv("GROQ_API"))
+    if cloud_tts:
+        if _groq_tts_configured() and _hannah_selected():
+            return "online"
+        if bool(os.getenv("SARVAM_API_KEY")):
+            return "online"
     cloud_llm = os.getenv("ALLOW_CLOUD_FALLBACK", "").strip().lower() in {"1", "true", "yes"}
-    if (cloud_tts and has_tts_key) or (cloud_stt and has_stt_key) or (cloud_llm and _cloud_configured()):
+    if cloud_llm and _cloud_configured():
         return "online"
     return "offline"
+
+
+def cloud_tts_diagnostic_reason() -> str:
+    """Return an accurate reason why Groq/Hannah cloud TTS is not online.
+
+    One of:
+
+    * ``private_mode``      — an ephemeral private session blocks cloud TTS.
+    * ``offline_mode``      — explicit offline or strict-offline mode.
+    * ``missing_cloud_consent`` — ``CLOUD_TTS_AUTHORIZED`` is not set.
+    * ``missing_credentials`` — no ``GROQ_API_KEY`` / ``GROQ_API`` configured.
+    * ``speaker_not_authorized`` — Hannah is not the selected speaker.
+    * ``provider_unavailable``  — the Groq provider endpoint is unreachable.
+    * ``available``           — cloud TTS is authorized and reachable.
+
+    Credential presence alone is never consent; this function reports the
+    first blocking condition in precedence order. Online/reachable is never
+    proof of internet connectivity or free billing.
+    """
+    if os.getenv("FRIDAY_PRIVATE_SESSION") == "1":
+        return "private_mode"
+    if is_strict_offline():
+        return "offline_mode"
+    mode = os.getenv("FRIDAY_MODE", "").strip().lower()
+    if mode == "offline":
+        return "offline_mode"
+    if mode in VALID_MODES and mode not in ("auto", "online"):
+        return "offline_mode"
+    cloud_tts = os.getenv("CLOUD_TTS_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
+    if not cloud_tts:
+        return "missing_cloud_consent"
+    if not _groq_tts_configured():
+        return "missing_credentials"
+    if not _hannah_selected():
+        return "speaker_not_authorized"
+    if not cloud_provider_available():
+        return "provider_unavailable"
+    return "available"
 
 
 def set_mode(mode: str) -> str:

@@ -8,7 +8,6 @@ import os
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-import pytest
 
 
 def test_default_cli_launch_sets_auto_hybrid_mode(monkeypatch):
@@ -47,8 +46,8 @@ def test_explicit_mode_overrides_preserved(monkeypatch):
         assert captured["mode"] == mode
 
 
-def test_voice_info_matches_bf_lily_105_english_only(monkeypatch, capsys):
-    """--voice-info must report Kokoro bf_lily @ 1.15x English-only, not Hinata 1.14x."""
+def test_voice_info_reports_hannah_english_only(monkeypatch, capsys):
+    """Voice diagnostics report the production voice and availability."""
     from friday import cli
 
     monkeypatch.delenv("FRIDAY_MULTILINGUAL_MODE", raising=False)
@@ -59,25 +58,18 @@ def test_voice_info_matches_bf_lily_105_english_only(monkeypatch, capsys):
     rc = cli.main(["--voice-info"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "bf_lily" in out
-    assert "1.15" in out
-    assert "Hinata" not in out
-    assert "1.14" not in out
-    assert "Supported Languages:    en\n" in out
+    assert "Hannah (Groq Orpheus, English only)" in out
+    assert "unavailable; text only" in out
 
 
-def test_tts_engine_defaults_to_bf_lily_and_105_speed(monkeypatch):
-    """Default TTSEngine in English-only runtime must use bf_lily and 1.15x."""
+def test_tts_engine_defaults_to_hannah(monkeypatch):
     from friday.audio.tts import TTSEngine
 
     monkeypatch.delenv("TTS_VOICE", raising=False)
-    monkeypatch.delenv("TTS_SPEED", raising=False)
-    monkeypatch.delenv("FRIDAY_MULTILINGUAL_MODE", raising=False)
-
     engine = TTSEngine()
-    assert engine.voice == "bf_lily"
-    assert engine.engine_type == "neural"
-    assert pytest.approx(engine.neural_engine.speed, rel=1e-3) == 1.15
+    assert engine.voice == "hannah"
+    assert engine.engine_type == "hannah"
+
 
 
 def test_neural_tts_resolves_project_kokoro_weights(monkeypatch, tmp_path):

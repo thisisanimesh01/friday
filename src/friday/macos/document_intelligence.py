@@ -595,6 +595,8 @@ def summarize_document(
             resp.raise_for_status()
             data = resp.json()
             res = data.get("response", "").strip()
+            if analysis.file_name not in res:
+                res = f"**Summary of {analysis.file_name}**\n{res}"
             return res if res else deterministic_summary
     except Exception as e:
         logger.debug("Local summary model unavailable (%s).", type(e).__name__)

@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import LegacyTTSEngine
 from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.conversation import apply_turn, reset_preferences
@@ -135,7 +135,7 @@ def test_kokoro_bf_lily_expressive_delivery_and_honest_capabilities():
     # Verify TTSEngine preserves bf_lily at 1.15x default speed
     mock_neural = MagicMock()
     mock_neural.is_available.return_value = True
-    tts = TTSEngine(voice="bf_lily", engine_type="neural")
+    tts = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
     tts.neural_engine = mock_neural
     tts.synthesize_segment("System check complete.")
     mock_neural.synthesize.assert_called_once()

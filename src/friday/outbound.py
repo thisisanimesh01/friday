@@ -191,12 +191,12 @@ def authorize_outbound(
     #    verified zero-cost eligibility; denied/temporarily unavailable fail closed.
     if provider is not None:
         name = provider.strip().lower()
-        if not provider_dispatch_permitted(name, operation):
+        if not provider_dispatch_permitted(name, operation, destination=destination):
             return OutboundDecision(
                 OutboundVerdict.DENIED, f"provider_not_authorized:{name}",
                 destination, operation, provider=provider, capability=capability,
             )
-        if not is_zero_cost_eligible(name):
+        if not is_zero_cost_eligible(name, operation=operation, destination=destination):
             return OutboundDecision(
                 OutboundVerdict.DENIED, f"provider_not_zero_cost_eligible:{name}",
                 destination, operation, provider=provider, capability=capability,

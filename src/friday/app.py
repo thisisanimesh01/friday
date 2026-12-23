@@ -732,12 +732,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     conversation_history: list[tuple[str, str]] = []
     cloud_context_history: list[tuple[str, str]] = []
     cloud_voice_input = os.getenv("STT_PROVIDER", "").strip().lower() == "groq"
-    cloud_voice_output = (
-        os.getenv("TTS_PROVIDER", "").strip().lower() == "sarvam"
-        or os.getenv("TTS_VOICE", "").lower().startswith("sarvam")
-    )
-    if cleanup is not None and os.getenv("TTS_VOICE", "").casefold() == "bf_lily":
-        cloud_voice_output = False
+    cloud_voice_output = True  # Production speech always uses scoped cloud TTS.
     turn_allows_cloud = False
     user_input = ""
     previous_verification = None
@@ -928,9 +923,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
             tts_engine = TTSEngine()
             if cleanup is not None and diagnostics_enabled:
-                backend = {"neural": "Kokoro-82M ONNX", "sarvam": "Sarvam", "libra": "Libra", "native": "native"}
-                voice = tts_engine.voice if tts_engine.voice in {"bf_lily", "hinata", "sarvam-simran", "libra-nina", "Samantha", "Lekha"} else "custom"
-                print(f"[Audio] TTS backend {backend.get(tts_engine.engine_type, 'unknown')}, voice {voice}", flush=True)
+                effective = "Hannah" if tts_engine.is_available() else "unavailable (text only)"
+                print(f"[Audio] Production voice Hannah, effective output {effective}", flush=True)
         return tts_engine
 
     def initialize_microphone() -> bool:
@@ -1161,9 +1155,13 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         and not conversation_test and speech_available()):
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
-                        coordinator = response_coordinator(speech_engine())
-                        for _ in monitored_chunks(coordinator, iter((public_speech,))):
-                            pass
+                        engine = speech_engine()
+                        if getattr(engine, "engine_type", None) == "hannah":
+                            engine.speak(public_speech)
+                        else:
+                            coordinator = response_coordinator(engine)
+                            for _ in monitored_chunks(coordinator, iter((public_speech,))):
+                                pass
                     except Exception as exc:
                         _logger.error("Workflow speech failed (%s)", type(exc).__name__)
                     finally:
@@ -1184,11 +1182,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     engine.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
                     lifecycle.transition(AudioState.SPEAKING)
                     try:
-                        coordinator = response_coordinator(engine)
-                        for _ in monitored_chunks(coordinator, iter((clean_text,))):
-                            pass
-                        if coordinator.output_failed:
-                            print(describe_tts_failure_note("streaming TTS output", None if duplex is not None else coordinator.output_error))
+                        if getattr(engine, "engine_type", None) == "hannah":
+                            if not engine.speak(clean_text):
+                                print(describe_tts_failure_note("Hannah TTS output"))
+                        else:
+                            coordinator = response_coordinator(engine)
+                            for _ in monitored_chunks(coordinator, iter((clean_text,))):
+                                pass
+                            if coordinator.output_failed:
+                                print(describe_tts_failure_note("streaming TTS output", None if duplex is not None else coordinator.output_error))
                     finally:
                         lifecycle.transition(AudioState.LISTENING)
                     return
@@ -1904,7 +1906,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             use_multilingual = is_multilingual_enabled() and getattr(
                 lang_hint, "value", "en") not in ("en",)
             sarvam_stream = speak_turn and getattr(speech_engine(), "engine_type", None) == "sarvam"
-            if speak_turn and use_multilingual and not sarvam_stream:
+            hannah_selected = speak_turn and getattr(speech_engine(), "engine_type", None) == "hannah"
+            if speak_turn and use_multilingual and not (sarvam_stream or hannah_selected):
                 first_text_marked = False
                 for chunk in stream_gen:
                     clean_chunk = sanitize_terminal_text(chunk)
@@ -1960,7 +1963,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         if sarvam_error_category:
                             detail = f"Sarvam TTS error: {sarvam_error_category}"
                         print(describe_tts_failure_note("multilingual TTS playback", detail))
-            elif speak_turn:
+            elif speak_turn and not hannah_selected:
                 from friday.personality import get_personality_engine
 
                 _eng = get_personality_engine()
@@ -2035,6 +2038,17 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     response_chunks.append(clean_chunk)
             print("\n")
             response = "".join(response_chunks).strip()
+            detected_language = getattr(lang_hint, "language", lang_hint)
+            language_code = getattr(detected_language, "value", detected_language)
+            if hannah_selected and response and language_code in (None, "en"):
+                engine = speech_engine()
+                engine.on_audio_start = collector.mark_first_audio
+                lifecycle.transition(AudioState.SPEAKING)
+                try:
+                    if not engine.speak(postprocess_model_response(response)):
+                        print(describe_tts_failure_note("Hannah TTS output"))
+                finally:
+                    lifecycle.transition(AudioState.LISTENING)
         except KeyboardInterrupt:
             print("\n[Response interrupted by user]")
             break

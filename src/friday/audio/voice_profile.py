@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 # (approved Hinata path); ``native`` = macOS ``say`` fallback. ``sarvam`` = Sarvam
 # AI Bulbul v4 Flash online TTS. Future adapters (e.g. a custom human-voice backend)
 # register under a new id here.
-KNOWN_BACKENDS: frozenset[str] = frozenset({"neural", "native", "sarvam"})
+KNOWN_BACKENDS: frozenset[str] = frozenset({"neural", "native", "sarvam", "orpheus"})
 
 # Spoken languages a profile may declare. ``hinglish`` is Romanized Hindi; the
 # honest text fallback for Hinglish/mixed responses is routing behaviour and is
@@ -204,6 +204,20 @@ def backend_available(engine: str) -> bool:
         if not os.getenv("SARVAM_API_KEY"):
             return False
         return os.getenv("CLOUD_TTS_AUTHORIZED", "false").lower() in ("1", "true", "yes")
+    if engine == "orpheus":
+        # Lightweight probe: package importable. Never loads weights.
+        try:
+            if importlib.util.find_spec("mlx") is None:
+                return False
+            if importlib.util.find_spec("mlx_audio") is None:
+                return False
+        except (ImportError, ValueError):
+            return False
+        try:
+            from friday.audio.engines.orpheus import OrpheusTTSEngine  # noqa: F401
+            return True
+        except Exception:
+            return False
     return False
 
 

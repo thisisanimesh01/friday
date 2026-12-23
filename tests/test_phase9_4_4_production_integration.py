@@ -8,7 +8,7 @@ from friday.audio.realtime_session import RealtimeVoiceSession
 from friday.network.gateway import NetworkGateway
 
 
-def test_realtime_voice_session_end_to_end_with_bf_lily(monkeypatch, authorized_mock_inference) -> None:
+def test_realtime_voice_session_uses_production_voice_profile(monkeypatch, authorized_mock_inference) -> None:
     authorized_mock_inference("gemini")
     monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: False)
     monkeypatch.setattr("friday.outbound.is_offline_mode", lambda: False)
@@ -45,7 +45,7 @@ def test_realtime_voice_session_end_to_end_with_bf_lily(monkeypatch, authorized_
 
     chunk = session.queue.pop()
     assert chunk is not None
-    assert chunk.voice_id == "bf_lily"
+    assert chunk.voice_id == "hannah"
     assert chunk.speed == 1.15
 
     stop_ms = session.barge_in()

@@ -325,7 +325,10 @@ def test_native_aec_auto_interrupts_without_enter(pitch, level):
     session.close()
 
 
-def test_tts_engine_routes_and_cancels_via_native_session():
+def test_tts_engine_routes_and_cancels_via_native_session(monkeypatch):
+    from friday.audio.engines.neural import PCMPlayer
+
+    monkeypatch.setattr("friday.audio.hannah.production_engine", lambda **kwargs: None)
     calls: list[tuple] = []
 
     class _FakeNativeSession:
@@ -342,6 +345,7 @@ def test_tts_engine_routes_and_cancels_via_native_session():
             calls.append(("cancel", playback_id))
 
     tts = TTSEngine()
+    tts._hannah_player = PCMPlayer()
     tts.native_voice_session = _FakeNativeSession()
     cancelled = threading.Event()
     started = threading.Event()
@@ -350,7 +354,7 @@ def test_tts_engine_routes_and_cancels_via_native_session():
     ok = tts.play_segment(np.zeros(480, dtype=np.float32), cancelled)
     assert ok is True
     assert started.is_set()
-    assert calls[0] == ("play", 480, tts.neural_engine.sample_rate)
+    assert calls[0] == ("play", 480, tts._hannah_player.sample_rate)
 
     tts.stop()
     assert ("cancel", 0) in calls

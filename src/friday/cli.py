@@ -49,6 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Set operating mode. Interactive text and microphone sessions default to automatic hybrid; standalone commands default to offline.",
     )
+    parser.add_argument("--hannah", action="store_true", help="Select Groq Hannah for spoken responses.")
+    parser.add_argument("--confirm-cloud-tts", action="store_true", help="Consent to sending eligible speech text to Groq.")
+    parser.add_argument("--confirm-free-tier", action="store_true", help="Confirm Groq speech is eligible for your free tier.")
+    parser.add_argument("--approve-hannah-follow-up", action="store_true", help="Authorize the one-time Hannah follow-up request.")
+    parser.add_argument("--approve-hannah-final", action="store_true", help="Authorize the one-time final Hannah request.")
+    parser.add_argument("--retain-hannah-invalid-response", action="store_true", help="Retain bounded rejected WAV bytes locally for offline inspection.")
+    parser.add_argument("--hannah-check", choices=["dry-run", "live", "follow-up", "final", "inspect-final"], help="Run the Hannah production acceptance check.")
     parser.add_argument(
         "--list-mics",
         action="store_true",
@@ -142,7 +149,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--list-voices",
         action="store_true",
-        help="List available local speech synthesis voices.",
+        help="Show the production speech voice and its availability.",
     )
     parser.add_argument(
         "--list-memory",
@@ -878,23 +885,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--voice",
         type=str,
         default=None,
-        help="Specify local voice name for speech synthesis (e.g. 'hinata', 'Samantha', 'Lekha').",
+        help="Optional Hannah selection. Legacy voice preferences are ignored.",
     )
     parser.add_argument(
         "--voice-speed",
         type=float,
         default=None,
-        help="Speaking speed multiplier for neural speech synthesis (e.g. 1.09 for +15%%, 1.0 for standard).",
+        help="Legacy speech speed option, accepted for compatibility.",
     )
     parser.add_argument(
         "--voice-info",
         action="store_true",
-        help="Display active TTS engine, model, reference audio status, device, and fallback configuration.",
+        help="Show the configured production voice and effective speech availability.",
     )
     parser.add_argument(
         "--benchmark-tts",
         action="store_true",
-        help="Run comprehensive benchmark on active TTS engine (latency, RTF, RAM, model load time).",
+        help="Legacy benchmark option. Use the Hannah dry run for mocked verification.",
     )
     parser.add_argument(
         "--test-tts",
@@ -902,13 +909,13 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         const="Hello! I'm Friday, your personal AI assistant.",
         default=None,
-        help="Test local speech synthesis by speaking a sample phrase.",
+        help="Test authorized Hannah speech with a sample phrase.",
     )
     parser.add_argument(
         "--voice-profile",
         type=str,
         default=None,
-        help="Select stylistic voice profile for speech synthesis (e.g. 'friday-gentle', 'friday-standard').",
+        help="Legacy voice profile option, accepted for compatibility.",
     )
     parser.add_argument(
         "--voice-reference",
@@ -1143,9 +1150,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return diagnose_native()
 
-    # Load environment variables from .env file
-    from dotenv import load_dotenv
-    load_dotenv()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.hannah_check not in {"dry-run", "inspect-final"} and not args.dry_run:
+        from dotenv import load_dotenv
+
+        load_dotenv()
 
     # Always silence diagnostic logs immediately before parsing and imports
     from friday.logger import configure_logging
@@ -1153,8 +1163,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     verbose_flag = ("-v" in sys.argv or "--verbose" in sys.argv) if argv is None else ("-v" in argv or "--verbose" in argv)
     configure_logging(debug=debug_flag, verbose=verbose_flag)
 
-    parser = build_parser()
-    args = parser.parse_args(argv)
     if args.dry_run or getattr(args, "conversation_test", False):
         from friday import _storage
         if _storage.MODE == "production":
@@ -1173,6 +1181,64 @@ def main(argv: Sequence[str] | None = None) -> int:
     if getattr(args, "verbose", False):
         os.environ["FRIDAY_VERBOSE"] = "1"
     configure_logging(debug=args.debug, verbose=getattr(args, "verbose", False))
+
+    if (args.hannah_check == "follow-up") != args.approve_hannah_follow_up:
+        parser.error("Hannah follow-up requires --hannah-check follow-up --approve-hannah-follow-up")
+    if (args.hannah_check == "final") != args.approve_hannah_final:
+        parser.error("Hannah final verification requires --hannah-check final --approve-hannah-final")
+    if args.retain_hannah_invalid_response and args.hannah_check != "final":
+        parser.error("Hannah response retention requires --hannah-check final")
+    if args.hannah_check == "inspect-final":
+        from friday.audio.hannah_final import inspect_final
+
+        return inspect_final()
+    if args.hannah_check:
+        if not (args.confirm_cloud_tts and args.confirm_free_tier):
+            parser.error("Hannah requires --confirm-cloud-tts and --confirm-free-tier")
+        if args.dry_run or args.conversation_test or args.private:
+            parser.error("Hannah requires an authorized online runtime")
+        if args.voice and args.voice.strip().lower() != "hannah":
+            parser.error("Hannah cannot be combined with another speaker")
+        if os.getenv("FRIDAY_MODE", "").strip().lower() in {"offline", "private"}:
+            parser.error("Hannah cannot override an offline or private runtime")
+        if args.mode != "online":
+            parser.error("Hannah requires --mode online")
+        os.environ["FRIDAY_MODE"] = "online"
+        from friday.audio.hannah import acceptance_check, configure_hannah
+
+        if not configure_hannah(consent=args.confirm_cloud_tts, free_tier=args.confirm_free_tier):
+            parser.error("Hannah requires an authorized online runtime")
+        if args.hannah_check == "final":
+            from friday.audio.hannah_final import verify_final
+
+            return verify_final(
+                approved=args.approve_hannah_final, retain_invalid=args.retain_hannah_invalid_response,
+            )
+        if args.hannah_check:
+            return acceptance_check(dry_run=args.hannah_check == "dry-run", follow_up=args.hannah_check == "follow-up")
+
+    if args.hannah:
+        args.speak = True
+
+    speech_requested = any((
+        args.speak, args.stream_speech, args.voice_input, args.continuous,
+        args.activation == "m", args.wake_word, args.hands_free, args.test_tts, args.voice_info, args.list_voices,
+    ))
+    configured_voice = args.voice or os.getenv("TTS_VOICE") or os.getenv("FRIDAY_TTS_VOICE")
+    if speech_requested and (
+        (configured_voice and configured_voice.strip().lower() != "hannah")
+        or args.voice_profile or os.getenv("TTS_VOICE_PROFILE")
+    ):
+        print("Legacy voice selection ignored. Hannah is the production speech voice.")
+    if (
+        speech_requested and args.mode == "online" and args.confirm_cloud_tts
+        and args.confirm_free_tier and not (args.private or args.dry_run or args.conversation_test)
+        and os.getenv("FRIDAY_MODE", "").strip().lower() not in {"offline", "private"}
+    ):
+        os.environ["FRIDAY_MODE"] = "online"
+        from friday.audio.hannah import configure_hannah
+
+        configure_hannah(consent=True, free_tier=True)
 
     if args.provider:
         os.environ["LLM_PROVIDER"] = args.provider
@@ -1204,85 +1270,28 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         os.environ["STT_PROVIDER"] = "groq"
         os.environ["GROQ_STT_MODEL"] = "whisper-large-v3"
-        os.environ["TTS_PROVIDER"] = "kokoro"
-        os.environ["TTS_VOICE"] = "bf_lily"
         run_friday(voice_mode=True, language=args.language, speak=True, conversation_test=True)
         return 0
 
-    if args.continuous or args.voice_input or args.speak or args.stream_speech or args.activation == "m":
-        from friday.core.runtime_profile import get_voice_profile, is_english_only_runtime
+    if speech_requested:
+        from friday.core.runtime_profile import is_english_only_runtime
 
         if is_english_only_runtime():
-            profile = get_voice_profile()
-            args.voice = args.voice or profile.voice_id
-            if args.voice.lower().startswith("sarvam"):
-                args.voice = "bf_lily"
-            args.voice_speed = args.voice_speed or profile.speed
             args.language = "en"
 
-    if args.voice_speed:
-        os.environ["TTS_SPEED"] = str(args.voice_speed)
+    if args.voice_info or args.list_voices:
+        from friday.audio.tts import TTSEngine
 
-    if args.voice_info:
-        from friday.audio.voice_manager import VoiceManager
-
-        manager = VoiceManager()
-        status = manager.get_status(profile_id=args.voice_profile)
-        print("FRIDAY Voice System Information:")
-        print(f"  Active TTS Engine:      {status.active_engine}")
-        print(f"  Active Model:           {status.active_model}")
-        print(f"  Model Weights Path:     {status.model_weights_path}")
-        print(f"  Reference Audio Status: {status.reference_audio_status}")
-        print(f"  Voice Profile:          {status.voice_profile}")
-        print(f"  Inference Device:       {status.inference_device}")
-        print(f"  Supported Languages:    {', '.join(status.supported_languages)}")
-        print(f"  Fallback Status:        {'ACTIVE (Using fallback voice: ' + status.fallback_voice + ')' if status.is_fallback_active else 'STANDBY (Neural voice operational)'}")
+        available = TTSEngine(voice=configured_voice).is_available()
+        if configured_voice and configured_voice.strip().lower() != "hannah":
+            print("Configured voice preference ignored (legacy selection).")
+        print("Production voice: Hannah (Groq Orpheus, English only)")
+        print("Effective voice: " + ("Hannah" if available else "unavailable; text only"))
         return 0
 
     if args.benchmark_tts:
-        import time
-
-        import psutil
-
-        from friday.audio.voice_manager import VoiceManager
-
-        manager = VoiceManager()
-        print("Running FRIDAY Neural Voice Benchmark...")
-        status = manager.get_status(profile_id=args.voice_profile)
-        print(f"Active Engine: {status.active_engine}")
-        print(f"Inference Device: {status.inference_device}")
-
-        process = psutil.Process()
-        mem_before = process.memory_info().rss / (1024 * 1024)
-
-        test_sentences = [
-            "Hello! I'm Friday, your personal AI assistant.",
-            "All systems are operational and ready.",
-            "Would you like me to explain that again?",
-        ]
-
-        # Cold-start benchmark
-        t0 = time.time()
-        success = manager.speak(test_sentences[0])
-        cold_latency = time.time() - t0
-
-        # Warm benchmark
-        warm_latencies = []
-        for s in test_sentences[1:]:
-            t_start = time.time()
-            manager.speak(s)
-            warm_latencies.append(time.time() - t_start)
-
-        mem_after = process.memory_info().rss / (1024 * 1024)
-        avg_warm = sum(warm_latencies) / len(warm_latencies) if warm_latencies else 0.0
-
-        print("\nBenchmark Results:")
-        print(f"  Cold-start Synthesis Latency: {cold_latency:.3f}s")
-        print(f"  Warm Synthesis Latency (avg): {avg_warm:.3f}s")
-        print(f"  RAM Usage (Delta):            {mem_after - mem_before:.2f} MB")
-        print(f"  Peak Process RSS:             {mem_after:.2f} MB")
-        print(f"  Speech Success Rate:          {'100%' if success else 'Failed'}")
-        return 0
+        print("Legacy TTS benchmarking is unavailable in production. Use --hannah-check dry-run.")
+        return 1
 
     if args.list_memory:
         from friday.memory.local import get_all, get_all_preferences
@@ -2350,27 +2359,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Voice reference validation failed: {res.error}")
             return 1
 
-    if args.list_voices:
-        from friday.audio.tts import TTSEngine
-
-        engine = TTSEngine()
-        voices = engine.list_voices()
-        if not voices:
-            print("No local speech synthesis voices found (or 'say' binary unavailable).")
-            return 1
-        print("Available Local Speech Synthesis Voices:")
-        for v in voices:
-            print(f"  [{v.locale}] {v.name} - {v.example}")
-        return 0
-
     if args.test_tts:
         from friday.audio.tts import TTSEngine
 
         engine = TTSEngine(voice=args.voice)
         if not engine.is_available():
-            print("Local TTS engine is not available on this system.")
+            print("Hannah voice output is unavailable. Text remains available.")
             return 1
-        print(f"Testing local speech synthesis (Voice: {engine.voice}, Rate: {engine.rate} wpm)...")
+        print(f"Testing Hannah speech synthesis (Voice: {engine.voice})...")
         print(f"Speaking: '{args.test_tts}'")
         success = engine.speak(args.test_tts, voice=args.voice)
         if success:
@@ -2379,14 +2375,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print("Speech synthesis test failed.")
             return 1
-
-    # Voice selection is forwarded to the TTS engine regardless of launch mode
-    # so `--voice` takes effect for `--speak`, `--stream_speech` and the shared
-    # TTSEngine default (not only when `--speak` is also passed).
-    if args.voice:
-        os.environ["TTS_VOICE"] = args.voice
-    if args.voice_profile:
-        os.environ["TTS_VOICE_PROFILE"] = args.voice_profile
 
     if args.speak or args.stream_speech:
         os.environ["TTS_ENABLED"] = "true"

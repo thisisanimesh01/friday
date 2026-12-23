@@ -119,7 +119,7 @@ def test_get_thermal_status():
     assert isinstance(therm["throttling"], bool)
 
 
-def test_get_hardware_metrics():
+def test_get_hardware_metrics(synthetic_hardware_metrics):
     """Verify psutil metrics: CPU, RAM, disk."""
     hw = get_hardware_metrics()
     assert "cpu_percent" in hw
@@ -173,7 +173,7 @@ def test_power_controls_confirmation_requirement():
 # ── 5. System Health Report Confinement ───────────────────────────────────────
 
 
-def test_generate_system_health_report_confinement(tmp_path):
+def test_generate_system_health_report_confinement(synthetic_hardware_metrics, tmp_path):
     """Verify health report generation inside dedicated workspace."""
     # Test path traversal outside workspace must be blocked
     res_escape = generate_system_health_report("../../../escaped_report.md")

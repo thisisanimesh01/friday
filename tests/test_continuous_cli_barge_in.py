@@ -208,6 +208,11 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(diagnostics, "_collector", diagnostics.DiagnosticsCollector())
+    # Exercise the existing interruption machinery with a legacy test adapter.
+    # Production Hannah selection is covered with mocked HTTP in its own suite.
+    legacy = tts.LegacyTTSEngine
+    monkeypatch.setattr(tts, "TTSEngine", lambda: legacy(voice="bf_lily"))
+    monkeypatch.setattr("friday.audio.streaming_tts.TTSEngine", legacy)
     engine = neural.NeuralTTSEngine(model_dir=tmp_path)
     monkeypatch.setattr(tts, "_SHARED_NEURAL_ENGINE", engine)
     monkeypatch.setattr(tts, "_SHARED_LIBRA_ENGINE", None)
@@ -348,6 +353,5 @@ def test_cli_speech_interrupts_real_playback_path(monkeypatch, capsys, tmp_path,
     for event in (
         "Microphone stream opened", "Playback started", "Concurrent microphone monitoring active",
         "Interruption detected", "Playback cancelled", "Queue cleared", "Next utterance captured",
-        "TTS backend Kokoro-82M ONNX, voice bf_lily",
     ):
         assert f"[Audio] {event}" in output
