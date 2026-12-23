@@ -14,6 +14,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -97,6 +98,104 @@ def sanitize_error(message: str) -> str:
     return text
 
 
+class ProviderErrorCode(str, Enum):
+    """Structured provider-error categories for actionable public diagnostics.
+
+    Permanent categories (``PERMANENT_FAILURE``, ``RATE_LIMITED``,
+    ``MODEL_TERMS_REQUIRED``) must stop a batch audition immediately and must
+    never be automatically retried. Only the engine's caller decides whether a
+    new batch is warranted after operator intervention.
+    """
+
+    PERMANENT_FAILURE = "permanent_failure"
+    RATE_LIMITED = "rate_limited"
+    MODEL_TERMS_REQUIRED = "model_terms_required"
+    TRANSPORT_ERROR = "transport_error"
+    CANCELLED = "cancelled"
+
+
+PERMANENT_CODES = frozenset(
+    {
+        ProviderErrorCode.PERMANENT_FAILURE,
+        ProviderErrorCode.RATE_LIMITED,
+        ProviderErrorCode.MODEL_TERMS_REQUIRED,
+    }
+)
+
+
+@dataclass(frozen=True)
+class ProviderError:
+    """A sanitized, structured provider error for diagnostics and logging."""
+
+    code: ProviderErrorCode
+    message: str
+    retryable: bool = False
+    status_code: Optional[int] = None
+
+
+def classify_provider_error(exc: Exception) -> ProviderError:
+    """Classify a provider/transport error into a structured, sanitized record.
+
+    Never raises. Credential-like material is redacted. Groq SDK errors are
+    recognized when the SDK is installed; unknown failures degrade to a generic
+    transport error and are never implicitly retried.
+    """
+    status_code: Optional[int] = None
+    body_code: Optional[str] = None
+    message = sanitize_error(str(exc))
+
+    try:
+        from groq import APIConnectionError, APIStatusError, RateLimitError
+
+        if isinstance(exc, APIStatusError):
+            status_code = getattr(exc, "status_code", None)
+            body = getattr(exc, "body", None) or {}
+            if isinstance(body, dict):
+                error_obj = body.get("error") or {}
+                if isinstance(error_obj, dict):
+                    body_code = error_obj.get("code")
+                sdk_message = error_obj.get("message") or getattr(exc, "message", None)
+                if sdk_message:
+                    message = sanitize_error(str(sdk_message))
+        if isinstance(exc, RateLimitError) or status_code == 429:
+            return ProviderError(
+                ProviderErrorCode.RATE_LIMITED,
+                message,
+                retryable=False,
+                status_code=status_code,
+            )
+        if body_code == "model_terms_required":
+            return ProviderError(
+                ProviderErrorCode.MODEL_TERMS_REQUIRED,
+                message,
+                retryable=False,
+                status_code=status_code,
+            )
+        if isinstance(exc, APIStatusError):
+            # Every provider status error is permanent: no implicit retries.
+            return ProviderError(
+                ProviderErrorCode.PERMANENT_FAILURE,
+                message,
+                retryable=False,
+                status_code=status_code,
+            )
+        if isinstance(exc, APIConnectionError):
+            return ProviderError(
+                ProviderErrorCode.TRANSPORT_ERROR,
+                message,
+                retryable=False,
+                status_code=status_code,
+            )
+    except Exception:  # pragma: no cover - groq SDK unavailable or unexpected shape
+        pass
+    return ProviderError(
+        ProviderErrorCode.TRANSPORT_ERROR,
+        message,
+        retryable=False,
+        status_code=status_code,
+    )
+
+
 class TransportCancelled(Exception):
     """Raised by a transport that supports true in-flight interruption."""
 
@@ -135,8 +234,14 @@ class RequestBudget:
         try:
             data = json.loads(self._state_path.read_text(encoding="utf-8"))
             return max(0, int(data.get("requests", 0)))
-        except (OSError, ValueError, TypeError, AttributeError):
+        except FileNotFoundError:
+            # No persisted state yet: a fresh budget starts at zero.
             return 0
+        except (OSError, ValueError, TypeError, AttributeError):
+            # File exists but is corrupt/unreadable: fail closed, preserve the
+            # previous audition budget as exhausted so no fresh requests slip
+            # through a damaged state file.
+            return self._limit
 
     def _persist(self) -> None:
         if self._state_path is None:
@@ -247,6 +352,8 @@ class GroqOrpheusTTSEngine:
         request_limit: Optional[int] = None,
         per_minute: Optional[int] = None,
         budget_state_path: Optional[Path] = None,
+        single_request: bool = False,
+        single_request_state_path: Optional[Path] = None,
         mode_override: Optional[str] = None,
         consent_verified: Optional[bool] = None,
     ):
@@ -258,6 +365,19 @@ class GroqOrpheusTTSEngine:
         self._client = None
         self._lock = threading.Lock()
         self._diag = GroqOrpheusDiagnostics()
+        self._single_request = bool(single_request)
+        if self._single_request:
+            # A single-request audition uses a dedicated, persistent one-request
+            # budget. Once the single request is consumed the persisted budget is
+            # exhausted, so an accidental rerun is refused without reaching the
+            # transport. This is the engine-level accidental-rerun protection.
+            request_limit = 1
+            if single_request_state_path is not None:
+                budget_state_path = single_request_state_path
+            elif budget_state_path is not None:
+                budget_state_path = budget_state_path.with_name(
+                    budget_state_path.name + ".single_request"
+                )
         self._budget = RequestBudget(
             request_limit if request_limit is not None else QUOTA_REQUESTS_PER_DAY,
             per_minute=per_minute,
@@ -274,6 +394,8 @@ class GroqOrpheusTTSEngine:
         self._cancel_requested_at: Optional[float] = None
         self._last_cancellation = CancellationReport()
         self._minute_attempts: list[float] = []
+        self._last_error_code: Optional[ProviderErrorCode] = None
+        self._last_error_permanent: bool = False
 
     def _get_api_key(self) -> Optional[str]:
         return os.getenv("GROQ_API_KEY") or os.getenv("GROQ_API")
@@ -349,6 +471,16 @@ class GroqOrpheusTTSEngine:
     def last_cancellation(self) -> CancellationReport:
         return self._last_cancellation
 
+    @property
+    def last_error_code(self) -> Optional[ProviderErrorCode]:
+        """Last structured provider/transport error code, or None."""
+        return self._last_error_code
+
+    @property
+    def last_error_permanent(self) -> bool:
+        """True when the last error is a permanent failure that must stop a batch."""
+        return self._last_error_permanent
+
     def _reset_attempt(self, **changes: Any) -> CancellationReport:
         report = CancellationReport()
         for key, value in changes.items():
@@ -407,6 +539,8 @@ class GroqOrpheusTTSEngine:
             self._diag.last_error = f"Input exceeds {MAX_INPUT_CHARS} chars"
             self._reset_attempt(budget_exhausted=False, note="input_too_long")
             return None
+        self._last_error_code = None
+        self._last_error_permanent = False
         if not self.is_available():
             if self._diag.last_error is None or "unauthorized" in self._diag.last_error:
                 self._diag.last_error = "Groq unavailable or unauthorized"
@@ -418,6 +552,11 @@ class GroqOrpheusTTSEngine:
             return None
 
         # Outbound privacy gateway (fail-closed, actual consent/mode checks).
+        # The adapter never self-authorizes: production authorization
+        # (provider registration, operation approval, zero-cost marking) is an
+        # explicit, separate registration performed by the operator/audition
+        # setup. Without it the gateway returns provider_not_authorized:groq
+        # and synthesis is refused fail-closed.
         try:
             from friday.outbound import authorize_outbound, is_authorized_verdict
 
@@ -430,6 +569,10 @@ class GroqOrpheusTTSEngine:
             )
             if not is_authorized_verdict(verdict.verdict):
                 self._diag.last_error = f"Outbound authorization denied: {verdict.reason}"
+                # A provider/policy denial is permanent: stop batch auditions
+                # immediately instead of retrying the same denied route.
+                self._last_error_code = ProviderErrorCode.PERMANENT_FAILURE
+                self._last_error_permanent = True
                 self._reset_attempt(note=f"outbound_denied:{verdict.reason}")
                 return None
         except Exception as exc:
@@ -494,7 +637,12 @@ class GroqOrpheusTTSEngine:
             return None
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
-            self._diag.last_error = f"{type(exc).__name__}: {sanitize_error(str(exc))}"
+            classified = classify_provider_error(exc)
+            self._last_error_code = classified.code
+            self._last_error_permanent = classified.code in PERMANENT_CODES
+            self._diag.last_error = (
+                f"{type(exc).__name__}: {sanitize_error(str(exc))} [{classified.code.value}]"
+            )
             logger.warning("Groq Orpheus synthesis failed: %s", self._diag.last_error)
             self._reset_attempt(
                 attempted=True,
@@ -568,4 +716,6 @@ class GroqOrpheusTTSEngine:
         report["budget_limit"] = self._budget.limit
         report["budget_remaining"] = self._budget.remaining()
         report["last_cancellation"] = dataclasses.asdict(self._last_cancellation)
+        report["last_error_code"] = self._last_error_code.value if self._last_error_code else None
+        report["last_error_permanent"] = self._last_error_permanent
         return report

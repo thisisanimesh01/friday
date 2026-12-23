@@ -12,13 +12,22 @@ import threading
 import wave
 from pathlib import Path
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import hannah_audition as ha
+from groq import APIConnectionError, APIStatusError
 
-from friday.audio.engines.groq_orpheus import GroqOrpheusTTSEngine, RequestBudget, sanitize_error
+from friday.audio.engines.groq_orpheus import (  # noqa: E401
+    ENDPOINT,
+    GroqOrpheusTTSEngine,
+    ProviderErrorCode,
+    RequestBudget,
+    classify_provider_error,
+    sanitize_error,
+)
 from friday.privacy import (
     authorize_cloud_operation,
     authorize_provider,
@@ -583,3 +592,209 @@ def test_wav_info_reports_actual_header_and_rejects_invalid():
     assert info["sample_width"] == 2
     assert info["duration_s"] == pytest.approx(0.25, abs=0.001)
     assert ha._wav_info(b"not a wav")["valid"] is False
+
+
+# ── Provider-error classification ──────────────────────────────────────────
+
+def _make_groq_status_error(status_code: int, code: str, message: str) -> APIStatusError:
+    response = httpx.Response(
+        status_code,
+        request=httpx.Request("POST", ENDPOINT),
+        json={"error": {"message": message, "type": "", "code": code}},
+    )
+    return APIStatusError(message=message, response=response, body=response.json())
+
+
+class _RaisingGroqTransport:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+        self.calls = 0
+
+    def __call__(self, text: str, api_key, timeout: float, cancel_event) -> bytes:
+        self.calls += 1
+        raise self.exc
+
+
+def test_classify_provider_error_permanent_categories():
+    assert classify_provider_error(_make_groq_status_error(400, "bad_request", "bad")).code == ProviderErrorCode.PERMANENT_FAILURE
+    assert classify_provider_error(_make_groq_status_error(401, "invalid_api_key", "unauthorized")).code == ProviderErrorCode.PERMANENT_FAILURE
+    assert classify_provider_error(_make_groq_status_error(403, "permission_denied", "forbidden")).code == ProviderErrorCode.PERMANENT_FAILURE
+    assert classify_provider_error(_make_groq_status_error(404, "model_not_found", "not found")).code == ProviderErrorCode.PERMANENT_FAILURE
+    assert classify_provider_error(_make_groq_status_error(429, "rate_limit", "rate limited")).code == ProviderErrorCode.RATE_LIMITED
+    body = {"error": {"message": "model_terms_required", "type": "", "code": "model_terms_required"}}
+    response = httpx.Response(402, request=httpx.Request("POST", ENDPOINT), json=body)
+    terms = APIStatusError(message="model_terms_required", response=response, body=body)
+    assert classify_provider_error(terms).code == ProviderErrorCode.MODEL_TERMS_REQUIRED
+    assert classify_provider_error(
+        APIConnectionError(message="connection failed", request=httpx.Request("POST", ENDPOINT))
+    ).code == ProviderErrorCode.TRANSPORT_ERROR
+    assert classify_provider_error(RuntimeError("boom")).code == ProviderErrorCode.TRANSPORT_ERROR
+    for exc in [
+        _make_groq_status_error(401, "x", "m"),
+        _make_groq_status_error(429, "x", "m"),
+        terms,
+    ]:
+        classified = classify_provider_error(exc)
+        assert classified.retryable is False
+        assert classified.code in {
+            ProviderErrorCode.PERMANENT_FAILURE,
+            ProviderErrorCode.RATE_LIMITED,
+            ProviderErrorCode.MODEL_TERMS_REQUIRED,
+        }
+
+
+def test_provider_not_authorized_groq_without_audition_overrides(tmp_path):
+    # Normal online runtime with consent and a credential, but NO audition
+    # or operator authorization overrides: the gateway must deny
+    # provider_not_authorized:groq fail-closed without reaching the transport.
+    reset_provider_authorization()
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=tmp_path / "no_authorization.json",
+        mode_override="online",
+        consent_verified=True,
+    )
+    assert engine.synthesize("Hello world.") is None
+    assert transport.calls == 0
+    assert engine._budget.used == 0
+    assert engine._diag.last_error is not None
+    assert "provider_not_authorized:groq" in engine._diag.last_error
+    assert engine.last_error_code == ProviderErrorCode.PERMANENT_FAILURE
+    assert engine.last_error_permanent is True
+
+
+@pytest.mark.parametrize(
+    "status,code,expected",
+    [
+        (400, "bad_request", ProviderErrorCode.PERMANENT_FAILURE),
+        (401, "invalid_api_key", ProviderErrorCode.PERMANENT_FAILURE),
+        (403, "permission_denied", ProviderErrorCode.PERMANENT_FAILURE),
+        (404, "model_not_found", ProviderErrorCode.PERMANENT_FAILURE),
+        (429, "rate_limit", ProviderErrorCode.RATE_LIMITED),
+    ],
+)
+def test_permanent_http_errors_consume_budget_once_no_retry(tmp_path, status, code, expected):
+    transport = _RaisingGroqTransport(_make_groq_status_error(status, code, "synthetic provider failure"))
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=3,
+        per_minute=None,
+        budget_state_path=tmp_path / f"http_{status}.json",
+        mode_override="online",
+        consent_verified=True,
+    )
+    assert engine.synthesize("Hello world.") is None
+    # The request reached the transport exactly once: no automatic retries.
+    assert transport.calls == 1
+    assert engine._budget.used == 1
+    assert engine._diag.last_error is not None
+    assert engine.last_error_code == expected
+    assert engine.last_error_permanent is True
+
+
+def test_model_terms_required_is_permanent_no_retry(tmp_path):
+    body = {"error": {"message": "model_terms_required", "type": "", "code": "model_terms_required"}}
+    response = httpx.Response(402, request=httpx.Request("POST", ENDPOINT), json=body)
+    transport = _RaisingGroqTransport(APIStatusError(message="model_terms_required", response=response, body=body))
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=3,
+        per_minute=None,
+        budget_state_path=tmp_path / "model_terms.json",
+        mode_override="online",
+        consent_verified=True,
+    )
+    assert engine.synthesize("Hello world.") is None
+    assert transport.calls == 1
+    assert engine._budget.used == 1
+    assert engine.last_error_code == ProviderErrorCode.MODEL_TERMS_REQUIRED
+    assert engine.last_error_permanent is True
+
+
+def test_corrupt_budget_state_fails_closed(tmp_path):
+    # A corrupt persisted budget file must fail closed and preserve the
+    # previous budget as exhausted, not reset it to zero and allow fresh
+    # requests beyond the limit.
+    budget = tmp_path / "corrupt.json"
+    budget.write_text("{not valid json", encoding="utf-8")
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=budget,
+        mode_override="online",
+        consent_verified=True,
+    )
+    assert engine.synthesize("Must not be sent.") is None
+    assert transport.calls == 0
+    assert engine._budget.used == engine._budget.limit
+
+
+def test_single_request_mode_accidental_rerun_protection(tmp_path):
+    budget = tmp_path / "single_request.json"
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=1,
+        per_minute=None,
+        budget_state_path=budget,
+        single_request=True,
+        single_request_state_path=budget,
+        mode_override="online",
+        consent_verified=True,
+    )
+    assert engine.synthesize("The single authorized request.", expression="neutral") is not None
+    assert transport.calls == 1
+    assert engine._budget.used == 1
+    # Accidental rerun within the same engine: persisted budget exhausted.
+    assert engine.synthesize("Accidental rerun must be refused.") is None
+    assert transport.calls == 1
+    # A fresh engine loading the same persisted one-request budget also refuses.
+    reopened = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=1,
+        per_minute=None,
+        budget_state_path=budget,
+        single_request=True,
+        single_request_state_path=budget,
+        mode_override="online",
+        consent_verified=True,
+    )
+    assert reopened.synthesize("Rerun in a new engine.") is None
+    assert transport.calls == 1
+
+
+def test_run_live_stops_batch_on_permanent_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(ha, "OUTPUT_DIR", tmp_path / "out")
+    budget = tmp_path / "budget.json"
+    attempts = {"n": 0}
+
+    def failing_transport(text, api_key, timeout, cancel_event):
+        attempts["n"] += 1
+        raise _make_groq_status_error(401, "invalid_api_key", "invalid key")
+
+    engine = GroqOrpheusTTSEngine(
+        transport=failing_transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=budget,
+        mode_override="online",
+        consent_verified=True,
+    )
+    result = ha._run_live(
+        engine,
+        ha.LiveOptions(confirm_free_tier=True, confirm_cloud_tts=True),
+        budget,
+        ha._security_matrix(tmp_path / "dry"),
+    )
+    # Permanent provider failure stops the batch immediately: one attempt only.
+    assert attempts["n"] == 1
+    assert result.mandatory_passed is False
+    assert len(result.measures) == 1
+    assert result.measures[0].permanent_error is True
+    assert result.measures[0].error_code == "permanent_failure"
+    assert result.measures[0].ok is False

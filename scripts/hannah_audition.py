@@ -186,6 +186,8 @@ class SynthesisMeasure:
     persist_error: Optional[str] = None
     path: Optional[str] = None
     audio_bytes: Optional[bytes] = field(default=None, repr=False, compare=False)
+    error_code: Optional[str] = None
+    permanent_error: bool = False
 
 
 @dataclass
@@ -478,6 +480,10 @@ def _measure_synthesis(
 
         if audio is None:
             measure.cancelled = bool(report.requested)
+            measure.error_code = (
+                engine.last_error_code.value if engine.last_error_code else None
+            )
+            measure.permanent_error = bool(engine.last_error_permanent)
             if report.requested:
                 measure.error = report.note or "cancellation requested before response"
             else:
@@ -1062,6 +1068,7 @@ class LiveOptions:
     confirm_free_tier: bool = False
     confirm_cloud_tts: bool = False
     reset_budget: bool = False
+    single_request: bool = False
 
 
 def _run_live(
@@ -1077,6 +1084,7 @@ def _run_live(
         diagnostic_reason=cloud_tts_diagnostic_reason(),
         budget_limit=LIVE_REQUEST_BUDGET,
         budget_remaining=max(0, engine._budget.remaining()),
+        budget_scope="single_request" if options.single_request else "audition",
     )
     preflight_ok, preflight_checks = _live_preflight(options, budget_path)
     result.security_checks = list(dry_checks) + preflight_checks
@@ -1092,6 +1100,10 @@ def _run_live(
     measures: list[SynthesisMeasure] = []
     for sample in [*AUDITION_SAMPLES, *RESERVED_SAMPLES]:
         measures.append(_measure_synthesis(engine, sample, output_dir=OUTPUT_DIR))
+        if measures[-1].permanent_error:
+            # Permanent provider/HTTP failure (4xx, model_terms_required, 429,
+            # provider_not_authorized): stop the batch immediately. No retries.
+            break
 
     budget_after = engine._budget.used
     counted = sum(1 for measure in measures if measure.budget_counted)
@@ -1185,6 +1197,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     reset_budget = "--reset-budget" in argv
     confirm_free_tier = "--confirm-free-tier" in argv
     confirm_cloud_tts = "--confirm-cloud-tts" in argv
+    single_request = "--single-request" in argv
 
     if reset_budget and not (live and confirm_cloud_tts):
         print("Refusing --reset-budget: require --live --confirm-cloud-tts (explicit, audited reset).", file=sys.stderr)
@@ -1194,8 +1207,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         confirm_free_tier=confirm_free_tier,
         confirm_cloud_tts=confirm_cloud_tts,
         reset_budget=reset_budget,
+        single_request=single_request,
     )
     budget_path = OUTPUT_DIR / ".hannah_budget.json"
+    single_request_budget_path = budget_path.with_name(".hannah_single_request_budget.json")
 
     if live:
         if not confirm_free_tier or not confirm_cloud_tts:
@@ -1207,6 +1222,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                     path.unlink()
                 except FileNotFoundError:
                     pass
+        if single_request:
+            # Single-request auditions use a separate persistent one-request
+            # budget; never reset it implicitly (preserves previous evidence).
+            try:
+                single_request_budget_path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
         if os.getenv("FRIDAY_MODE", "").strip().lower() in ("offline", "private") or (
             os.getenv("FRIDAY_PRIVATE_SESSION") == "1"
         ):
@@ -1217,11 +1239,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         os.environ["FRIDAY_MODE"] = "online"
         # The user's explicit cloud-TTS consent is the only environment change.
         os.environ["CLOUD_TTS_AUTHORIZED"] = "true"
-        engine = GroqOrpheusTTSEngine(
-            request_limit=LIVE_REQUEST_BUDGET,
-            per_minute=None,
-            budget_state_path=budget_path,
-        )
+        if single_request:
+            engine = GroqOrpheusTTSEngine(
+                request_limit=1,
+                per_minute=None,
+                budget_state_path=single_request_budget_path,
+                single_request=True,
+                single_request_state_path=single_request_budget_path,
+            )
+        else:
+            engine = GroqOrpheusTTSEngine(
+                request_limit=LIVE_REQUEST_BUDGET,
+                per_minute=None,
+                budget_state_path=budget_path,
+            )
         with tempfile.TemporaryDirectory(prefix="hannah-dryrun-") as tmp:
             dry = _run_dry_run_from_dir(Path(tmp))
         if not dry.mandatory_passed:
