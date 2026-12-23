@@ -15,7 +15,7 @@ import pytest
 from friday import app, privacy
 from friday.audio import hannah, hannah_final
 from friday.audio.engines import groq_orpheus
-from friday.audio.engines.neural import NeuralTTSEngine
+from friday.audio.engines.neural import PCMPlayer
 from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
 from friday.audio.tts import TTSEngine
 from friday.cli import main
@@ -27,6 +27,8 @@ FLAGS = ["--mode", "online", "--confirm-cloud-tts", "--confirm-free-tier"]
 @pytest.fixture(autouse=True)
 def isolated_context(tmp_path, monkeypatch):
     privacy.reset_provider_authorization()
+    monkeypatch.setattr("friday.runtime_mode._sample", None)
+    monkeypatch.setattr("friday.runtime_mode._provider_sample", None)
     monkeypatch.delenv("FRIDAY_MODE", raising=False)
     monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
     monkeypatch.delenv("FRIDAY_PRIVATE_SESSION", raising=False)
@@ -166,10 +168,10 @@ def test_normal_cli_hannah_pipeline(monkeypatch, reply, expected_requests, expec
         return True
 
     monkeypatch.setattr(app, "run_friday", run_friday)
-    monkeypatch.setattr(NeuralTTSEngine, "play_samples", play_samples)
+    monkeypatch.setattr(PCMPlayer, "play_samples", play_samples)
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
-        assert main([*FLAGS, "--hannah"]) == 0
+        assert main([*FLAGS, "--speak"]) == 0
     assert len(requests) == expected_requests
     assert len(played) == expected_playbacks
     assert str(requests[0].url) == groq_orpheus.ENDPOINT
@@ -216,9 +218,8 @@ def test_missing_authorization_produces_actionable_error(monkeypatch, capsys):
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
     engine = TTSEngine(voice="hannah")
     assert not engine.speak(hannah.ACCEPTANCE_TEXT)
-    with pytest.raises(SystemExit, match="2"):
-        main(["--mode", "online", "--voice", "hannah"])
-    assert "--hannah --confirm-cloud-tts --confirm-free-tier" in capsys.readouterr().err
+    assert main(["--mode", "online", "--voice-info", "--voice", "hannah"]) == 0
+    assert "unavailable; text only" in capsys.readouterr().out
 
 
 def test_mocked_acceptance_rerun_is_denied(tmp_path, monkeypatch):
@@ -262,7 +263,7 @@ def test_interactive_response_reaches_hannah_playback(monkeypatch, capsys):
         output.append(samples)
         return True
 
-    monkeypatch.setattr(NeuralTTSEngine, "play_samples", play_samples)
+    monkeypatch.setattr(PCMPlayer, "play_samples", play_samples)
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
         assert main([*FLAGS, "--hannah", "--quiet", "--no-memory", "--provider", "ollama"]) == 0
@@ -668,3 +669,81 @@ def test_final_output_failure_keeps_diagnostics_and_spends_reservation(tmp_path,
     report = json.loads((directory / "diagnostics.json").read_text())
     assert report["validation_reason"] == "ok"
     assert report["artifact_write_failed"] and report["request_reserved"]
+
+
+@pytest.mark.parametrize("options", [
+    ["--mode", "offline", "--confirm-cloud-tts", "--confirm-free-tier"],
+    ["--mode", "online", "--private", "--confirm-cloud-tts", "--confirm-free-tier"],
+    ["--mode", "online", "--confirm-cloud-tts"],
+    ["--mode", "online", "--confirm-free-tier"],
+])
+def test_voice_enabled_startup_without_authorization_is_text_only(options, monkeypatch):
+    def run_friday(**kwargs):
+        assert kwargs["speak"] is True
+        assert kwargs["voice_mode"] is False
+        engine = TTSEngine()
+        assert engine.voice == "hannah"
+        assert engine.hannah_engine is None
+        assert not engine.speak(hannah.ACCEPTANCE_TEXT)
+
+    monkeypatch.setattr(app, "run_friday", run_friday)
+    monkeypatch.setattr(PCMPlayer, "__init__", Mock(side_effect=AssertionError("audio initialized")))
+    assert main([*options, "--speak"]) == 0
+
+
+def test_text_only_cli_does_not_request_audio(monkeypatch):
+    run_friday = Mock()
+    monkeypatch.setattr(app, "run_friday", run_friday)
+    assert main(["--mode", "offline"]) == 0
+    assert not run_friday.call_args.kwargs["voice_mode"]
+    assert not run_friday.call_args.kwargs.get("speak")
+
+
+def test_legacy_preferences_cannot_change_provider_or_speaker(monkeypatch, capsys):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, content=_response_wav(), headers={"content-type": "audio/wav"})
+
+    def run_friday(**kwargs):
+        engine = TTSEngine(voice="Samantha", engine_type="native")
+        assert engine.configured_voice == "Samantha"
+        assert engine.speak(hannah.ACCEPTANCE_TEXT, voice="libra-nina")
+
+    monkeypatch.setenv("TTS_PROVIDER", "sarvam")
+    monkeypatch.setenv("TTS_VOICE", "hinata")
+    monkeypatch.setenv("FRIDAY_TTS_VOICE", "bf_lily")
+    monkeypatch.setenv("TTS_VOICE_PROFILE", "friday-standard")
+    monkeypatch.setattr(app, "run_friday", run_friday)
+    monkeypatch.setattr(PCMPlayer, "play_samples", Mock(return_value=True))
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main([*FLAGS, "--speak", "--voice", "tara"]) == 0
+    assert "Legacy voice selection ignored" in capsys.readouterr().out
+    assert len(requests) == 1
+    assert str(requests[0].url) == groq_orpheus.ENDPOINT
+    assert json.loads(requests[0].content)["voice"] == "hannah"
+
+
+@pytest.mark.parametrize("failure", ["missing_credential", "quota", "disconnected"])
+def test_production_pre_dispatch_failure_is_text_only(failure, tmp_path, monkeypatch):
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    if failure == "missing_credential":
+        monkeypatch.delenv("GROQ_API_KEY")
+        monkeypatch.delenv("GROQ_API", raising=False)
+    elif failure == "quota":
+        (tmp_path / "production-budget.json").write_text('{"requests": 10, "limit": 10}')
+    else:
+        monkeypatch.setattr("friday.runtime_mode.get_connectivity_status", lambda: "unavailable")
+
+    def reject(request):
+        pytest.fail("Unexpected outbound TTS request")
+
+    with httpx.Client(transport=httpx.MockTransport(reject)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        engine = TTSEngine()
+        assert not engine.is_available()
+        assert not engine.speak(hannah.ACCEPTANCE_TEXT)
+        assert engine.hannah_diagnostic["request_reserved"] is False

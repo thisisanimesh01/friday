@@ -50,8 +50,8 @@ class DiagnosticsSnapshot:
     # Optional fields with defaults
     configured_llm_provider: str = "auto"
     planned_llm_provider: str = "ollama"
-    planned_tts_provider: str = "kokoro"
-    planned_tts_speaker: str = "bf_lily"
+    planned_tts_provider: str = "groq"
+    planned_tts_speaker: str = "hannah"
     configured_stt_provider: str = "local"
     configured_tts_provider: str = "default"
     llm_status: str = "inactive"
@@ -242,28 +242,22 @@ class DiagnosticsCollector:
             stt_model = getattr(stt_engine, "model", None) or getattr(stt_engine, "model_name", "unknown")
             stt_language = getattr(stt_engine, "language", default_lang)
 
-        # TTS (Phase 9.2/9.3.6: Sarvam retired; use active VoiceProfile)
-        from friday.core.runtime_profile import get_voice_profile
+        from friday.audio.engines.groq_orpheus import MODEL, SPEAKER
 
-        _vp = get_voice_profile()
-        tts_provider = _vp.engine
-        tts_model = "kokoro-v1.0.onnx"
-        tts_speaker = _vp.voice_id
-
-        if tts_engine is not None and getattr(tts_engine, "voice", None) == "bf_lily":
-            tts_speaker = "bf_lily"
-            tts_provider = "kokoro"
+        tts_provider = "groq"
+        tts_model = MODEL
+        tts_speaker = SPEAKER
 
         configured_tts = os.getenv("TTS_PROVIDER") or os.getenv("TTS_ENGINE") or tts_provider
         tts_status = "inactive"
         if audio_output_requested:
-            if tts_engine is None or mode in {"offline", "private"}:
-                tts_status = "unavailable"
-            else:
-                tts_status = "initialized"
-                tts_provider = getattr(tts_engine, "engine_type", None) or type(tts_engine).__name__
-                tts_speaker = getattr(tts_engine, "voice", "N/A")
-                tts_model = "N/A"
+            available = (
+                tts_engine is not None
+                and getattr(tts_engine, "engine_type", None) == "hannah"
+                and mode == "online"
+                and tts_engine.is_available()
+            )
+            tts_status = "initialized" if available else "unavailable"
 
         # Audio lifecycle
         audio_state = AudioState.IDLE.value
@@ -291,13 +285,7 @@ class DiagnosticsCollector:
                 "code_switched": stt_result.get("code_switched", False),
             }
 
-        # Voice router decision
-        tts_language_code = getattr(tts_engine, "last_sarvam_language_code", None)
-        if voice_router_decision is not None and tts_status == "initialized":
-            tts_language_code = voice_router_decision.language_code
-            if voice_router_decision.profile_id and voice_router_decision.profile_id.startswith("sarvam-"):
-                tts_provider = "sarvam"
-                tts_speaker = voice_router_decision.profile.primary_voice if voice_router_decision.profile else "simran_enhi_customer"
+        tts_language_code = "en" if tts_status == "initialized" else None
 
         if stt_status != "effective":
             stt_provider = stt_model = "N/A"
@@ -333,8 +321,8 @@ class DiagnosticsCollector:
             connectivity=connectivity,
             configured_llm_provider=configured_llm,
             planned_llm_provider=planned_llm,
-            planned_tts_provider=_vp.engine,
-            planned_tts_speaker=_vp.voice_id,
+            planned_tts_provider="groq",
+            planned_tts_speaker=SPEAKER,
             configured_stt_provider=configured_stt,
             configured_tts_provider=configured_tts,
             llm_status=llm_status,

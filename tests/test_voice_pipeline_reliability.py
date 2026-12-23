@@ -9,7 +9,7 @@ from friday.audio.engines import neural
 from friday.audio.speech_segmenter import SpeechSegmenter
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.audio.stt import WhisperEngine
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import LegacyTTSEngine
 from friday.audio.vad import SpeechEndpointDetector
 
 
@@ -100,7 +100,7 @@ def test_stopping_during_synthesis_never_starts_audio(monkeypatch, tmp_path):
 
 def test_hinata_stream_and_direct_voice_keep_default_neural_rate(monkeypatch):
     monkeypatch.delenv("TTS_RATE", raising=False)
-    engine = TTSEngine(voice="hinata", engine_type="neural")
+    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine, "is_available", lambda: True)
     # Isolate from the installed Kokoro model: force the non-stream speak path so
     # the default neural rate is asserted deterministically on every host.
@@ -114,7 +114,7 @@ def test_hinata_stream_and_direct_voice_keep_default_neural_rate(monkeypatch):
 
 
 def test_neural_synthesizes_next_segment_during_current_playback(monkeypatch):
-    engine = TTSEngine(voice="hinata", engine_type="neural")
+    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine, "supports_stream_audio", lambda: True)
     started = threading.Event()
     prepared_next = threading.Event()
@@ -144,7 +144,7 @@ def test_neural_synthesizes_next_segment_during_current_playback(monkeypatch):
 
 
 def test_neural_mode_does_not_switch_to_native_on_synthesis_failure(monkeypatch):
-    engine = TTSEngine(voice="hinata", engine_type="neural")
+    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine.neural_engine, "is_available", lambda: True)
     monkeypatch.setattr(engine.neural_engine, "speak", lambda *args, **kwargs: False)
     native_speak = Mock()

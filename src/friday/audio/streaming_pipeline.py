@@ -104,7 +104,7 @@ class BoundedAudioQueue:
 
 
 class NativeStreamingSpeechPipeline:
-    """Coordinates incremental text chunking, Kokoro bf_lily synthesis, and bounded queuing."""
+    """Coordinates incremental text chunking, injected synthesis, and bounded queuing."""
 
     def __init__(
         self,

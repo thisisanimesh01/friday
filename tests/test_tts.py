@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 from friday.audio.playback import PlaybackManager
 from friday.audio.session import ContinuousListener, ConversationState
-from friday.audio.tts import TTSEngine, Voice, prepare_speech_text
+from friday.audio.tts import LegacyTTSEngine, Voice, prepare_speech_text
 
 
 def test_prepare_speech_text():
@@ -23,21 +23,21 @@ def test_prepare_speech_text():
 
 
 def test_tts_engine_defaults_and_availability():
-    engine = TTSEngine(voice="hinata", rate=165)
+    engine = LegacyTTSEngine(voice="hinata", rate=165)
     assert engine.voice == "hinata"
     assert engine.rate == 165
     assert engine.engine_type == "neural"
 
 
 def test_tts_engine_native_mode():
-    engine = TTSEngine(voice="Samantha", rate=185, engine_type="native")
+    engine = LegacyTTSEngine(voice="Samantha", rate=185, engine_type="native")
     assert engine.voice == "Samantha"
     assert engine.rate == 185
     assert engine.engine_type == "native"
 
 
 def test_tts_engine_hindi_voice_selection():
-    engine = TTSEngine(voice="Samantha")
+    engine = LegacyTTSEngine(voice="Samantha")
     # Mock list_voices returning Lekha and Samantha
     with patch.object(
         engine,
@@ -54,7 +54,7 @@ def test_tts_engine_hindi_voice_selection():
 
 
 def test_tts_mocked_speak_execution():
-    engine = TTSEngine(engine_type="native")
+    engine = LegacyTTSEngine(engine_type="native")
     engine.native_engine._say_bin = "/usr/bin/say"
     mock_proc = MagicMock()
     mock_proc.returncode = 0
@@ -71,7 +71,7 @@ def test_tts_mocked_speak_execution():
 
 
 def test_playback_manager_microphone_gating():
-    tts_engine = TTSEngine()
+    tts_engine = LegacyTTSEngine()
     manager = PlaybackManager(tts_engine=tts_engine)
     listener = ContinuousListener()
     listener.start()

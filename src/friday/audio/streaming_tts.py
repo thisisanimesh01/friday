@@ -323,7 +323,7 @@ class StreamingTTSCoordinator:
         delaying the audio itself. Falls back to :meth:`stream_and_speak` when the
         engine cannot overlap synthesis with playback (native / non-stream voice).
         """
-        if not (isinstance(self.tts, TTSEngine) and self.tts.supports_stream_audio()):
+        if getattr(self.tts, "supports_stream_audio", lambda: False)() is not True:
             yield from self.stream_and_speak(token_stream, explicit_style=explicit_style)
             return
 
@@ -484,7 +484,7 @@ class StreamingTTSCoordinator:
         finished = False
         workers = []
         try:
-            if listener is None and isinstance(self.tts, TTSEngine) and self.tts.supports_stream_audio():
+            if listener is None and getattr(self.tts, "supports_stream_audio", lambda: False)() is True:
                 self._worker_thread = threading.Thread(
                     target=self._play_simran_audio if self._simran else self._play_audio_worker,
                     daemon=True, name="StreamingTTSPlayback",

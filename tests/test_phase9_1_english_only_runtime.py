@@ -26,7 +26,7 @@ def test_voice_profile_is_english_female_without_auto_switching(monkeypatch) -> 
     profile = get_voice_profile()
     assert profile.language == "en"
     assert profile.gender == "female"
-    assert profile.fallback_provider == "kokoro"
+    assert profile.fallback_provider is None
     assert profile.auto_multilingual_switching is False
 
 
@@ -35,7 +35,7 @@ def test_multilingual_mode_requires_explicit_opt_in(monkeypatch) -> None:
     assert is_english_only_runtime() is False
     assert get_runtime_language() == "auto"
     assert get_stt_language() == "auto"
-    assert get_voice_profile().auto_multilingual_switching is True
+    assert get_voice_profile().auto_multilingual_switching is False
 
 
 def test_english_command_routing_and_ambiguous_input_safety() -> None:

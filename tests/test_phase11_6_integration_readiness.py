@@ -132,12 +132,12 @@ def test_private_mode_and_disabled_memory_isolation(isolated_env):
 
 def test_english_only_kokoro_bf_lily_105_and_streaming_speed_boundary(isolated_env):
     from friday.audio.streaming_tts import StreamingTTSCoordinator
-    from friday.audio.tts import TTSEngine
+    from friday.audio.tts import LegacyTTSEngine, TTSEngine
 
-    # Verify approved English-only Kokoro bf_lily @ 1.05x default via TTSEngine
+    # Verify approved English-only Kokoro bf_lily @ 1.05x default via the legacy engine
     mock_neural = MagicMock()
     mock_neural.is_available.return_value = True
-    real_tts = TTSEngine(voice="bf_lily", engine_type="neural")
+    real_tts = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
     real_tts.neural_engine = mock_neural
     real_tts.synthesize_segment("English readiness check.")
     assert mock_neural.synthesize.call_args.kwargs["stock_voice"] == "bf_lily"

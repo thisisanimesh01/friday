@@ -217,7 +217,7 @@ def test_stock_style_is_loaded_once(monkeypatch, tmp_path):
     engine._kokoro = model
     monkeypatch.setattr(tts, "_SHARED_NEURAL_ENGINE", engine)
     monkeypatch.setenv("TTS_SPEED", "1.05")
-    voice = tts.TTSEngine(voice="bf_lily")
+    voice = tts.LegacyTTSEngine(voice="bf_lily")
     for _ in range(3):
         voice.synthesize_segment("Synthetic sentence.")
     model.get_voice_style.assert_called_once_with("bf_lily")

@@ -8,7 +8,7 @@ import requests
 
 from friday.audio.engines.neural import SarvamTTSEngine
 from friday.audio.stt import GroqSTTEngine
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import LegacyTTSEngine
 from friday.network.gateway import NetworkGateway
 from friday.privacy import (
     authorize_cloud_operation,
@@ -68,7 +68,7 @@ def test_cloud_speech_permissions_do_not_imply_each_other(monkeypatch, mode, rec
     monkeypatch.setattr(requests, "Session", SyntheticSession)
     monkeypatch.setattr(requests, "post", fake_post)
     recognition_engine = GroqSTTEngine(api_key="dummy", model="whisper-large-v3")
-    tts = TTSEngine.__new__(TTSEngine)
+    tts = LegacyTTSEngine.__new__(LegacyTTSEngine)
     tts.engine_type = "sarvam"
     tts.sarvam_engine = SarvamTTSEngine(api_key="dummy")
     transcript = recognition_engine.transcribe_pcm16(b"\x01\x00" * 1600)

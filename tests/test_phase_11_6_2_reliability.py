@@ -11,7 +11,7 @@ import pytest
 from friday import runtime_mode
 from friday.audio.engines.neural import NeuralTTSEngine
 from friday.audio.streaming_pipeline import sanitize_speakable_text
-from friday.audio.tts import TTSEngine, prepare_speech_text
+from friday.audio.tts import LegacyTTSEngine, prepare_speech_text
 from friday.cognition.core import SessionContext, TurnKind, get_core
 from friday.core.provider_selector import ProviderHealthTracker
 from friday.core.runtime_profile import get_voice_profile
@@ -26,10 +26,10 @@ def test_bf_lily_base_speed_is_115_across_runtime(monkeypatch):
     monkeypatch.delenv("TTS_SPEED", raising=False)
     monkeypatch.delenv("TTS_VOICE", raising=False)
     vp = get_voice_profile()
-    assert vp.voice_id == "bf_lily"
+    assert vp.voice_id == "hannah"
     assert vp.speed == 1.15
 
-    engine = TTSEngine(voice="bf_lily", engine_type="neural")
+    engine = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
     assert pytest.approx(engine.neural_engine.speed, rel=1e-3) == 1.15
 
     p_eng = PersonalityEngine()

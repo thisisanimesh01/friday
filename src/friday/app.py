@@ -732,13 +732,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     conversation_history: list[tuple[str, str]] = []
     cloud_context_history: list[tuple[str, str]] = []
     cloud_voice_input = os.getenv("STT_PROVIDER", "").strip().lower() == "groq"
-    cloud_voice_output = (
-        os.getenv("TTS_PROVIDER", "").strip().lower() == "sarvam"
-        or os.getenv("TTS_VOICE", "").lower().startswith("sarvam")
-        or os.getenv("TTS_VOICE", "").strip().lower() == "hannah"
-    )
-    if cleanup is not None and os.getenv("TTS_VOICE", "").casefold() == "bf_lily":
-        cloud_voice_output = False
+    cloud_voice_output = True  # Production speech always uses scoped cloud TTS.
     turn_allows_cloud = False
     user_input = ""
     previous_verification = None
@@ -929,9 +923,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
             tts_engine = TTSEngine()
             if cleanup is not None and diagnostics_enabled:
-                backend = {"neural": "Kokoro-82M ONNX", "sarvam": "Sarvam", "libra": "Libra", "native": "native"}
-                voice = tts_engine.voice if tts_engine.voice in {"bf_lily", "hinata", "sarvam-simran", "libra-nina", "Samantha", "Lekha"} else "custom"
-                print(f"[Audio] TTS backend {backend.get(tts_engine.engine_type, 'unknown')}, voice {voice}", flush=True)
+                effective = "Hannah" if tts_engine.is_available() else "unavailable (text only)"
+                print(f"[Audio] Production voice Hannah, effective output {effective}", flush=True)
         return tts_engine
 
     def initialize_microphone() -> bool:

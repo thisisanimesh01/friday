@@ -28,7 +28,7 @@ def test_bounded_audio_queue_rejects_stale_and_cancelled_turns() -> None:
     assert len(q) == 0
 
 
-def test_native_streaming_pipeline_uses_bf_lily_at_105_speed(monkeypatch) -> None:
+def test_native_streaming_pipeline_uses_production_voice_profile(monkeypatch) -> None:
     monkeypatch.delenv("FRIDAY_TTS_VOICE", raising=False)
     monkeypatch.delenv("FRIDAY_TTS_SPEED", raising=False)
     pipeline = NativeStreamingSpeechPipeline(
@@ -39,5 +39,5 @@ def test_native_streaming_pipeline_uses_bf_lily_at_105_speed(monkeypatch) -> Non
     assert first_ms < 50.0
     c0 = pipeline.queue.pop()
     c1 = pipeline.queue.pop()
-    assert c0 is not None and c0.voice_id == "bf_lily" and c0.speed == 1.15
-    assert c1 is not None and c1.audio == b"bf_lily:1.15:Systems online."
+    assert c0 is not None and c0.voice_id == "hannah" and c0.speed == 1.15
+    assert c1 is not None and c1.audio == b"hannah:1.15:Systems online."

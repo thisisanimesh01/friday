@@ -9,9 +9,8 @@ and Hinglish.
 
 FRIDAY operates online first with Groq as the primary intelligence provider and
 Gemini as the secondary provider. Voice recognition uses Groq
-`whisper-large-v3`. Spoken replies use one voice across all three languages:
-Sarvam `bulbul:v4-flash`, speaker `simran_enhi_customer`, profile
-`sarvam-simran`, at 1.00× pace.
+`whisper-large-v3`. Production spoken replies use Hannah in English through Groq
+`canopylabs/orpheus-v1-english`. Other replies remain available as text.
 
 Automatic mode falls back to local Ollama for text-only operation when offline
 and resumes cloud operation when connectivity returns. Conversational context
@@ -38,9 +37,20 @@ model before testing offline operation.
 friday --help
 friday --mode auto --no-memory
 friday --mode offline --provider ollama --no-memory
-friday --conversation-test --mode auto --language auto
+friday --mode online --speak --confirm-cloud-tts --confirm-free-tier
+friday --voice-info
 ```
 
-Conversation test mode uses the live microphone and cloud speech providers
-with desktop actions and persistent memory disabled. Use synthetic prompts
-when testing. Type `quit` in text mode or press Ctrl+C to end the session.
+The CLI starts in text mode. `--speak` enables voice output for a text session
+and automatically selects Hannah. `--hannah` is an equivalent explicit
+selection. Microphone input requires a separate input option. The two
+confirmation flags authorize cloud speech and attest to free-tier eligibility
+for the invocation. Production speech requires online mode and working Groq
+credentials. Offline or private mode, unavailable connectivity, missing
+authorization or credentials, exhausted quota, provider errors, and invalid
+audio leave the response in text.
+
+Legacy voice, profile, and provider selections have no effect on production
+speech. `--voice-info` reports the production voice and availability under
+the current authorization. Use the mocked Hannah dry-run check for validation
+without live inference.

@@ -10,7 +10,7 @@ from friday import cli
 from friday.audio.engines import neural as neural_mod
 from friday.audio.engines.neural import NeuralTTSEngine
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-from friday.audio.tts import TTSEngine, prepare_speech_text
+from friday.audio.tts import LegacyTTSEngine, prepare_speech_text
 from friday.personality.engine import PersonalityEngine
 from friday.personality.preferences import handle_preference_command
 
@@ -109,7 +109,7 @@ def test_streaming_coordinator_bounded_recovery_and_real_tts_contract(tmp_path, 
     monkeypatch.setattr(neural_mod, "KOKORO_AVAILABLE", True)
     monkeypatch.setattr(neural_mod, "Kokoro", _FakeKokoro, raising=False)
 
-    tts = TTSEngine(voice="bf_lily", engine_type="neural")
+    tts = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
     tts.neural_engine = NeuralTTSEngine(model_dir=model_dir)
 
     played: list[np.ndarray] = []
@@ -145,7 +145,7 @@ def test_streaming_coordinator_marks_failure_on_silent_audio_or_playback_error(t
         raising=False,
     )
 
-    tts = TTSEngine(voice="bf_lily", engine_type="neural")
+    tts = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
     tts.neural_engine = NeuralTTSEngine(model_dir=model_dir)
     coord = StreamingTTSCoordinator(tts_engine=tts, min_segment_chars=5)
     list(coord.stream_and_speak_synchronized(iter(["Silent failure test."])))
@@ -159,7 +159,7 @@ def test_streaming_coordinator_marks_failure_on_silent_audio_or_playback_error(t
         lambda mp, vp: _FakeKokoro(mp, vp, mode="ok"),
         raising=False,
     )
-    tts2 = TTSEngine(voice="bf_lily", engine_type="neural")
+    tts2 = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
     tts2.neural_engine = NeuralTTSEngine(model_dir=model_dir)
     monkeypatch.setattr(tts2, "play_segment", lambda _samples, _cancel=None: False)
     coord2 = StreamingTTSCoordinator(tts_engine=tts2, min_segment_chars=5)
@@ -185,5 +185,5 @@ def test_conversational_quality_preference_ambiguity_and_voice_info(capsys):
     rc = cli.main(["--voice-info"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "bf_lily" in out
-    assert "1.15" in out
+    assert "Hannah" in out
+    assert "text only" in out

@@ -20,7 +20,7 @@ from friday.audio.multilingual import (
     MultilingualTTS,
     speech_normalize,
 )
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import LegacyTTSEngine
 from friday.language_detection import Language
 
 _CONTROL_MARKUP = ("<short pause>", "<long pause>", "<pause>")
@@ -123,9 +123,9 @@ def test_tts_production_defaults_warm_and_selective():
     selective_devanagari Hinglish (settings reach production synthesis)."""
     import inspect
 
-    sig = inspect.signature(TTSEngine.speak_multilingual)
+    sig = inspect.signature(LegacyTTSEngine.speak_multilingual)
     assert sig.parameters["style"].default == "warm"
     assert sig.parameters["hinglish_variant"].default == HINGLISH_VARIANT_SELECTIVE_DEVANAGARI
-    sig = inspect.signature(TTSEngine.synthesize_multilingual)
+    sig = inspect.signature(LegacyTTSEngine.synthesize_multilingual)
     assert sig.parameters["style"].default == "warm"
     assert sig.parameters["hinglish_variant"].default == HINGLISH_VARIANT_SELECTIVE_DEVANAGARI

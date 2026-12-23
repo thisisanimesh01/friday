@@ -288,7 +288,7 @@ def test_duplex_continuous_scenarios_metrics_and_clean_shutdown(tmp_path: Path) 
 
 
 def test_p1_english_stt_diagnostics_short_commands_and_voice_profile() -> None:
-    """Verify P1 runtime corrections: English STT, diagnostics, short commands, bf_lily 1.05x."""
+    """Verify P1 runtime corrections: English STT, diagnostics, short commands, and the production voice."""
     # 1. Default English STT
     assert get_stt_language() == "en"
     with patch.dict(os.environ, {"STT_PROVIDER": "local"}, clear=False):
@@ -312,10 +312,10 @@ def test_p1_english_stt_diagnostics_short_commands_and_voice_profile() -> None:
         assert snap_eng.stt_model == "base"
         assert snap_eng.stt_language == "en"
 
-    # 3. Kokoro bf_lily at 1.15x preserved
+    # 3. The production profile selects Hannah
     vp = get_voice_profile()
-    assert vp.engine == "kokoro"
-    assert vp.voice_id == "bf_lily"
+    assert vp.engine == "groq"
+    assert vp.voice_id == "hannah"
     assert vp.speed == 1.15
 
     # 4. SpeechSegmenter first_min_chars=12 reduces first-audio wait for Kokoro

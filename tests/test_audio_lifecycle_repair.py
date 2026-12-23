@@ -14,7 +14,7 @@ import numpy as np
 
 from friday.audio.lifecycle import AudioLifecycle, AudioState
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import LegacyTTSEngine
 
 
 def _fake_sounddevice(behaviour):
@@ -119,7 +119,7 @@ def test_one_hundred_synthetic_lifecycle_cycles(monkeypatch):
 
 
 def _stream_engine(monkeypatch, delay_s=0.0):
-    engine = TTSEngine(voice="hinata", engine_type="neural")
+    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine, "supports_stream_audio", lambda: True)
     starts = []
 
@@ -161,7 +161,7 @@ def test_synchronized_preserves_full_text_and_order(monkeypatch):
 
 
 def test_synchronized_falls_back_for_non_stream_engine(monkeypatch):
-    engine = TTSEngine(voice="hinata", engine_type="neural")
+    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine, "supports_stream_audio", lambda: False)
     speak = Mock(return_value=True)
     monkeypatch.setattr(engine.voice_manager, "speak", speak)

@@ -30,13 +30,13 @@ import pytest
 
 from friday.audio.lifecycle import AudioLifecycle, AudioState
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import LegacyTTSEngine
 from friday.audio.voice_profile import VoiceRegistry
 
 
 def _simran_stub(synthesize, play):
     """Create a stub TTSEngine that mimics Sarvam Simran streaming behavior."""
-    engine = TTSEngine.__new__(TTSEngine)
+    engine = LegacyTTSEngine.__new__(LegacyTTSEngine)
     engine.engine_type = "sarvam"
     engine.supports_stream_audio = lambda: True
     engine.synthesize_segment = synthesize
@@ -47,7 +47,7 @@ def _simran_stub(synthesize, play):
 
 def _simple_stub(synthesize, play):
     """Create a stub TTSEngine for non-Sarvam streaming."""
-    engine = TTSEngine.__new__(TTSEngine)
+    engine = LegacyTTSEngine.__new__(LegacyTTSEngine)
     engine.engine_type = "neural"
     engine.supports_stream_audio = lambda: True
     engine.synthesize_segment = synthesize
@@ -57,7 +57,7 @@ def _simple_stub(synthesize, play):
 
 
 def _stream_engine(monkeypatch, delay_s=0.0):
-    engine = TTSEngine(voice="hinata", engine_type="neural")
+    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
     monkeypatch.setattr(engine, "supports_stream_audio", lambda: True)
     starts = []
 
@@ -174,8 +174,8 @@ class TestSimranVoiceConsistency:
 
     def test_sarvam_multilingual_uses_single_speaker(self):
         """Sarvam TTS should use simran_enhi_customer for all languages."""
-        from friday.audio.tts import TTSEngine
-        engine = TTSEngine(voice="sarvam-simran", engine_type="sarvam")
+        from friday.audio.tts import LegacyTTSEngine
+        engine = LegacyTTSEngine(voice="sarvam-simran", engine_type="sarvam")
         assert engine.engine_type == "sarvam"
 
     def test_voice_router_sarvam_uses_same_profile_all_languages(self, monkeypatch):
@@ -393,8 +393,8 @@ class TestLanguageSwitching:
         monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
         monkeypatch.setattr("friday.runtime_mode.external_network_allowed", lambda: True)
 
-        from friday.audio.tts import TTSEngine
-        engine = TTSEngine(voice="sarvam-simran", engine_type="sarvam")
+        from friday.audio.tts import LegacyTTSEngine
+        engine = LegacyTTSEngine(voice="sarvam-simran", engine_type="sarvam")
         monkeypatch.setattr(engine, "is_available", lambda: True)
 
         played = []
