@@ -11,60 +11,76 @@ PCM_GUID = bytes.fromhex("0100000000001000800000aa00389b71")
 
 
 def decode_wav(data: bytes, metadata: dict) -> tuple[str, np.ndarray | None]:
+    def reject(category: str, reason: str) -> tuple[str, None]:
+        metadata.update(validation_stage="wav", validation_reason=reason)
+        return category, None
+
     if len(data) > MAX_RESPONSE_BYTES:
-        return "response_too_large", None
+        return reject("response_too_large", "response_size_limit")
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-        return "invalid_wav_container", None
-    end = struct.unpack_from("<I", data, 4)[0] + 8
+        return reject("invalid_wav_container", "invalid_riff_wave_signature")
+    riff_size = struct.unpack_from("<I", data, 4)[0]
+    metadata.update(riff_declared_length=riff_size, riff_length_is_all_ones=riff_size == 0xFFFFFFFF)
+    end = riff_size + 8
     if end > len(data):
-        return "truncated_audio", None
+        return reject("truncated_audio", "riff_exceeds_response")
     if end != len(data):
-        return "invalid_wav_container", None
+        return reject("invalid_wav_container", "bytes_after_riff")
     fmt = pcm = None
     pos = 12
     while pos + 8 <= end:
         kind, size = struct.unpack_from("<4sI", data, pos)
         start = pos + 8
         pos = start + size + (size & 1)
+        if kind == b"data" and pcm is None:
+            metadata.update(
+                data_declared_length=size,
+                data_offset=start,
+                available_pcm_bytes=min(size, end - start),
+                data_length_is_all_ones=size == 0xFFFFFFFF,
+            )
         if start + size > end or (pos > end and kind != b"data"):
-            return "truncated_audio", None
+            return reject("truncated_audio", "chunk_exceeds_riff")
         if kind == b"fmt ":
             if fmt is not None:
-                return "invalid_wav_container", None
+                return reject("invalid_wav_container", "duplicate_format_chunk")
             fmt = memoryview(data)[start:start + size]
         if kind == b"data":
             if pcm is not None:
-                return "invalid_wav_container", None
+                return reject("invalid_wav_container", "duplicate_data_chunk")
             pcm = memoryview(data)[start:start + size]
     if (pos != end and pos != end + 1) or fmt is None or pcm is None or len(fmt) < 16:
-        return "invalid_wav_container", None
+        return reject("invalid_wav_container", "invalid_chunk_layout")
 
     encoding, channels, rate, byte_rate, alignment, bits = struct.unpack_from("<HHIIHH", fmt)
     width = bits // 8
-    metadata.update(sample_rate=rate, channels=channels, sample_width=width)
+    metadata.update(
+        format_tag=encoding, sample_rate=rate, channels=channels, sample_width=width,
+        bits_per_sample=bits, block_alignment=alignment, byte_rate=byte_rate,
+    )
     if rate not in SUPPORTED_RATES:
-        return "unsupported_sample_rate", None
+        return reject("unsupported_sample_rate", "unsupported_sample_rate")
     if channels not in (1, 2):
-        return "unsupported_channel_count", None
+        return reject("unsupported_channel_count", "unsupported_channel_count")
     if encoding == 0xFFFE:
         if len(fmt) < 40 or struct.unpack_from("<H", fmt, 16)[0] < 22:
-            return "invalid_wav_container", None
+            return reject("invalid_wav_container", "invalid_extensible_format")
         if fmt[24:40] != PCM_GUID or struct.unpack_from("<H", fmt, 18)[0] != bits:
-            return "unsupported_pcm_encoding", None
+            return reject("unsupported_pcm_encoding", "unsupported_extensible_pcm")
     elif encoding != 1:
-        return "unsupported_pcm_encoding", None
+        return reject("unsupported_pcm_encoding", "unsupported_format_tag")
     if bits not in (8, 16, 24, 32):
-        return "unsupported_pcm_encoding", None
+        return reject("unsupported_pcm_encoding", "unsupported_bit_depth")
     if alignment != channels * width or byte_rate != rate * alignment:
-        return "invalid_wav_container", None
+        return reject("invalid_wav_container", "inconsistent_pcm_alignment_or_rate")
     frames, remainder = divmod(len(pcm), alignment)
-    metadata["frame_count"] = frames
+    metadata.update(frame_count=frames, frame_aligned=remainder == 0)
     if remainder:
-        return "truncated_audio", None
+        return reject("truncated_audio", "incomplete_pcm_frame")
     if not frames:
-        return "empty_audio", None
+        return reject("empty_audio", "no_pcm_frames")
     if frames > 60 * rate:
-        return "response_too_large", None
+        return reject("response_too_large", "duration_limit")
 
     if width == 1:
         samples = np.frombuffer(pcm, dtype=np.uint8).astype(np.float32) - 128
@@ -80,5 +96,6 @@ def decode_wav(data: bytes, metadata: dict) -> tuple[str, np.ndarray | None]:
         positions = np.arange(max(1, round(frames * SAMPLE_RATE / rate))) * (rate / SAMPLE_RATE)
         samples = np.interp(positions, np.arange(frames), samples).astype(np.float32)
     if not samples.any():
-        return "silent_audio", None
+        return reject("silent_audio", "silent_pcm")
+    metadata.update(validation_stage="wav", validation_reason="ok")
     return "ok", samples

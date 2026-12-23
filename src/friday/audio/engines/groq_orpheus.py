@@ -573,12 +573,24 @@ class GroqOrpheusTTSEngine:
         ):
             self._record_http_metadata(response.status_code, response.headers)
             body = bytearray()
-            self.response_metadata["response_bytes"] = 0
-            for chunk in response.iter_bytes(chunk_size=65536):
+            self.response_metadata.update(response_bytes=0, transport_complete=False)
+            length = response.headers.get("content-length", "")
+            identity = response.headers.get("content-encoding", "identity").strip().lower() == "identity"
+            expected = None
+            if identity and "transfer-encoding" not in response.headers:
+                if length.isascii() and length.isdecimal() and len(length) <= 19:
+                    expected = int(length)
+                    self.response_metadata["content_length"] = expected
+            # Let HTTPX yield decoded chunks without rebuffering a partial tail.
+            for chunk in response.iter_bytes():
                 self.response_metadata["response_bytes"] = len(body) + len(chunk)
                 if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
                     raise AudioResponseTooLarge
                 body.extend(chunk)
+            if expected is not None and len(body) != expected:
+                self.response_metadata["validation_reason"] = "content_length_mismatch"
+                raise httpx.RemoteProtocolError("Speech body length differs from Content-Length")
+            self.response_metadata["transport_complete"] = True
             return bytes(body)
 
     def synthesize(
@@ -702,6 +714,7 @@ class GroqOrpheusTTSEngine:
             )
             return None
         except AudioResponseTooLarge:
+            self.response_metadata.update(validation_stage="transport", validation_reason="response_size_limit")
             self._diag.last_error = "response_too_large"
             self._reset_attempt(
                 attempted=True, counted=True, latency_ms=(time.perf_counter() - start) * 1000,
@@ -727,6 +740,10 @@ class GroqOrpheusTTSEngine:
                 note = "truncated_audio"
             else:
                 note = "transport_error"
+            self.response_metadata["validation_stage"] = "transport"
+            self.response_metadata.setdefault(
+                "validation_reason", "incomplete_http_body" if note == "truncated_audio" else note,
+            )
             self._diag.last_error = classified.code.value
             logger.warning("Groq Orpheus synthesis failed: %s (%s)", note, classified.code.value)
             self._reset_attempt(

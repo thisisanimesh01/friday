@@ -210,7 +210,9 @@ def test_wav_conversion_preserves_duration_and_frequency(rate, channels, width):
     metadata = {}
     category, samples = decode_wav(buffer.getvalue(), metadata)
     assert category == "ok"
-    assert metadata == {"sample_rate": rate, "channels": channels, "sample_width": width, "frame_count": frames}
+    assert (metadata["sample_rate"], metadata["channels"], metadata["sample_width"]) == (rate, channels, width)
+    assert metadata["frame_count"] == frames
+    assert metadata["frame_aligned"]
     assert len(samples) == 2400
     frequencies = np.fft.rfftfreq(len(samples), 1 / 24000)
     assert frequencies[np.argmax(abs(np.fft.rfft(samples)))] == 440
@@ -357,3 +359,56 @@ def test_sdk_debug_logging_omits_speech_text_and_response_headers(monkeypatch, c
     assert "Synthetic logging control" in caplog.text
     assert "Synthetic private speech text." not in caplog.text
     assert "private header text" not in caplog.text
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ("riff", "riff_exceeds_response"),
+    ("data", "chunk_exceeds_riff"),
+    ("frame", "incomplete_pcm_frame"),
+    ("sentinel", "riff_exceeds_response"),
+])
+def test_wav_length_failure_reasons(change, reason):
+    import struct
+
+    from friday.audio.hannah_wav import decode_wav
+
+    body = bytearray(_response_wav())
+    if change == "riff":
+        struct.pack_into("<I", body, 4, len(body))
+    elif change == "sentinel":
+        struct.pack_into("<I", body, 4, 0xFFFFFFFF)
+    elif change == "data":
+        struct.pack_into("<I", body, 40, len(body))
+    else:
+        body.pop()
+        struct.pack_into("<I", body, 4, len(body) - 8)
+        struct.pack_into("<I", body, 40, len(body) - 44)
+    metadata = {}
+    assert decode_wav(bytes(body), metadata) == ("truncated_audio", None)
+    assert metadata["validation_stage"] == "wav"
+    assert metadata["validation_reason"] == reason
+
+
+def test_acceptance_reports_partial_http_body(monkeypatch, capsys):
+    class IncompleteBody(httpx.SyncByteStream):
+        def __iter__(self):
+            yield _response_wav()[:45]
+            raise httpx.RemoteProtocolError("private transport detail")
+
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, stream=IncompleteBody(), headers={"content-type": "audio/wav", "content-length": "544"},
+        )
+    )) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main([*FLAGS, "--hannah-check", "live"]) == 1
+    output = capsys.readouterr().out
+    report = json.loads(output.split("Hannah check: ", 1)[1])
+    assert report["category"] == "truncated_audio"
+    assert report["validation_stage"] == "transport"
+    assert report["validation_reason"] == "incomplete_http_body"
+    assert report["content_length"] == 544
+    assert report["response_bytes"] == 45
+    assert report["transport_complete"] is False
+    assert report["request_reserved"]
+    assert "private transport detail" not in output
