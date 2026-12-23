@@ -10,6 +10,56 @@ SUPPORTED_RATES = frozenset({8000, 16000, 22050, 24000, 32000, 44100, 48000})
 PCM_GUID = bytes.fromhex("0100000000001000800000aa00389b71")
 
 
+def normalize_groq_streaming_wav(data: bytes, metadata: dict) -> bytes:
+    """Replace the two Groq streaming size fields after a complete HTTP response.
+
+    Call only in the approved Orpheus WAV path or with verified retained evidence.
+    The caller must strictly decode the result before saving or playing it.
+    """
+    if (
+        metadata.get("transport_complete") is not True
+        or metadata.get("http_status") != 200
+        or metadata.get("content_type") != "audio/wav"
+        or metadata.get("response_bytes") != len(data)
+        or metadata.get("content_length") not in (None, len(data))
+        or not 12 <= len(data) <= MAX_RESPONSE_BYTES
+        or data[:12] != b"RIFF\xff\xff\xff\xffWAVE"
+    ):
+        return data
+
+    position = 12
+    has_format = False
+    while position + 8 <= len(data):
+        kind, size = struct.unpack_from("<4sI", data, position)
+        start = position + 8
+        if kind == b"data":
+            pcm_size = len(data) - start
+            if (
+                not has_format or size != 0xFFFFFFFF
+                or not 0 < pcm_size <= 60 * SAMPLE_RATE * 2
+                or pcm_size % 2 or not any(memoryview(data)[start:])
+            ):
+                return data
+            corrected = bytearray(data)
+            struct.pack_into("<I", corrected, 4, len(data) - 8)
+            struct.pack_into("<I", corrected, position + 4, pcm_size)
+            metadata["streaming_wav_normalized"] = True
+            return bytes(corrected)
+
+        position = start + size + (size & 1)
+        if position > len(data) or (size & 1 and data[position - 1] != 0):
+            return data
+        if kind == b"fmt ":
+            if has_format or size != 16:
+                return data
+            if struct.unpack_from("<HHIIHH", data, start) != (1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16):
+                return data
+            has_format = True
+        elif kind not in (b"LIST", b"JUNK"):
+            return data
+    return data
+
+
 def decode_wav(data: bytes, metadata: dict) -> tuple[str, np.ndarray | None]:
     def reject(category: str, reason: str) -> tuple[str, None]:
         metadata.update(validation_stage="wav", validation_reason=reason)

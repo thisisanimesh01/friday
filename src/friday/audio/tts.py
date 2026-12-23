@@ -243,7 +243,7 @@ class TTSEngine:
 
     def synthesize_hannah(self, text: str) -> tuple[bytes, np.ndarray] | None:
         """Synthesize English and validate the complete PCM WAV before playback."""
-        from friday.audio.hannah_wav import decode_wav
+        from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
         from friday.audio.multilingual import detect_response_language
         from friday.runtime_mode import get_mode, is_strict_offline
 
@@ -282,6 +282,7 @@ class TTSEngine:
         }
         if data is None:
             return None
+        data = normalize_groq_streaming_wav(data, self.hannah_diagnostic)
         category, samples = decode_wav(data, self.hannah_diagnostic)
         self.hannah_diagnostic["category"] = category
         return (data, samples) if samples is not None else None

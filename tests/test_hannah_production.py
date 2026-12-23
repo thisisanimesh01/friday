@@ -4,16 +4,19 @@ import io
 import json
 import os
 import socket
+import struct
 import wave
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import httpx
 import pytest
 
 from friday import app, privacy
-from friday.audio import hannah
+from friday.audio import hannah, hannah_final
 from friday.audio.engines import groq_orpheus
 from friday.audio.engines.neural import NeuralTTSEngine
+from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
 from friday.audio.tts import TTSEngine
 from friday.cli import main
 from friday.outbound import authorize_outbound, is_authorized_verdict
@@ -49,8 +52,89 @@ def _response_wav():
     return data.getvalue()
 
 
+def _streaming_wav(metadata_size=26, pcm=b"\xff\x0f" * 250):
+    fmt = _response_wav()[12:36]
+    marker = b"\xff" * 4
+    metadata = b"LIST" + struct.pack("<I", metadata_size) + bytes(metadata_size + metadata_size % 2)
+    return b"RIFF" + marker + b"WAVE" + fmt + metadata + b"data" + marker + pcm
+
+
+def _complete_response(body):
+    return dict(http_status=200, content_type="audio/wav", transport_complete=True, response_bytes=len(body))
+
+
+@pytest.mark.parametrize("metadata_size", [25, 26, 128])
+def test_streaming_wav_preserves_pcm(metadata_size):
+    # A 1 kHz synthetic square wave at 24 kHz, with the observed frame count.
+    pcm = (struct.pack("<24h", *([4096] * 12 + [-4096] * 12)) * 3360)[:161272]
+    body = _streaming_wav(metadata_size, pcm)
+    corrected = normalize_groq_streaming_wav(body, _complete_response(body))
+    validation = {}
+    assert decode_wav(corrected, validation)[0] == "ok"
+    assert validation["data_offset"] == 52 + metadata_size + metadata_size % 2
+    assert validation["frame_count"] == 80636
+    assert validation["sample_rate"] == 24000
+    with wave.open(io.BytesIO(corrected)) as reader:
+        assert reader.getframerate() == 24000
+        assert reader.getnframes() / reader.getframerate() == pytest.approx(3.36, abs=0.001)
+        assert reader.readframes(reader.getnframes()) == pcm
+
+
+@pytest.mark.parametrize("case", [
+    "interrupted", "partial_frame", "finite_data", "finite_riff", "bad_chunk", "oversized", "silent",
+])
+def test_streaming_wav_rejects_invalid_evidence(case):
+    body = _streaming_wav(pcm=bytes(500)) if case == "silent" else _streaming_wav()
+    if case == "partial_frame":
+        body = body[:-1]
+    if case == "finite_data":
+        body = body[:74] + struct.pack("<I", 502) + body[78:]
+    if case == "finite_riff":
+        body = body[:4] + struct.pack("<I", len(body) - 7) + body[8:]
+    if case == "bad_chunk":
+        body = body[:40] + b"\xff" * 4 + body[44:]
+    if case == "oversized":
+        body += bytes(groq_orpheus.MAX_RESPONSE_BYTES)
+    metadata = _complete_response(body)
+    metadata["transport_complete"] = case != "interrupted"
+    assert normalize_groq_streaming_wav(body, metadata) is body
+    assert decode_wav(body, {})[0] != "ok"
+
+
+def test_offline_recovery_preserves_evidence_and_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(httpx.Client, "send", Mock(side_effect=AssertionError("network request")))
+    monkeypatch.setattr(hannah, "production_engine", Mock(side_effect=AssertionError("engine requested")))
+    root = tmp_path / "Desktop" / "friday_workspace" / hannah.WORKSPACE_FOLDER
+    directory = root / hannah_final.DIRECTORY
+    directory.mkdir(parents=True, mode=0o700)
+    body = _streaming_wav()
+    report = {
+        **_complete_response(body), "request_reserved": True, "quarantine_transport_complete": True,
+        "artifact_write_failed": False, "artifact": hannah_final.QUARANTINE, "validation_stage": "wav",
+        "validation_reason": "riff_exceeds_response", "wav_header": hannah_final._probe(body),
+    }
+    original = {
+        directory / hannah_final.QUARANTINE: body,
+        directory / hannah_final.REPORT: json.dumps(report).encode(),
+        root / "acceptance-final-budget.json": b'{"used":1}',
+    }
+    for path, content in original.items():
+        path.write_bytes(content)
+        path.chmod(0o600)
+    assert hannah_final.recover_final() == 0
+    recovered = directory / hannah_final.RECOVERED_WAV
+    assert recovered.stat().st_mode & 0o777 == 0o600
+    corrected = recovered.read_bytes()
+    assert corrected[78:] == body[78:]
+    assert decode_wav(corrected, {})[0] == "ok"
+    assert hannah_final.recover_final() == 1
+    assert recovered.read_bytes() == corrected
+    assert all(path.read_bytes() == content for path, content in original.items())
+
+
 @pytest.mark.parametrize("reply, expected_requests, expected_playbacks", [
-    ("valid", 1, 1), ("invalid", 1, 0), ("denied", 1, 0),
+    ("valid", 1, 1), ("streaming", 1, 1), ("invalid", 1, 0), ("denied", 1, 0),
 ])
 def test_normal_cli_hannah_pipeline(monkeypatch, reply, expected_requests, expected_playbacks):
     requests = []
@@ -60,8 +144,9 @@ def test_normal_cli_hannah_pipeline(monkeypatch, reply, expected_requests, expec
         requests.append(request)
         if reply == "denied":
             return httpx.Response(403, json={"error": {"message": "Forbidden"}})
+        body = {"valid": _response_wav, "streaming": _streaming_wav}.get(reply)
         return httpx.Response(
-            200, content=_response_wav() if reply == "valid" else b"Malformed audio",
+            200, content=body() if body else b"Malformed audio",
             headers={"content-type": "audio/wav"},
         )
 
@@ -70,7 +155,7 @@ def test_normal_cli_hannah_pipeline(monkeypatch, reply, expected_requests, expec
         engine = TTSEngine()
         assert engine.voice == "hannah"
         assert engine.engine_type == "hannah"
-        assert engine.speak(hannah.ACCEPTANCE_TEXT) is (reply == "valid")
+        assert engine.speak(hannah.ACCEPTANCE_TEXT) is (reply in {"valid", "streaming"})
         if reply == "denied":
             assert not engine.speak(hannah.ACCEPTANCE_TEXT)
 
@@ -419,15 +504,13 @@ FINAL_FLAGS = [*FLAGS, "--hannah-check", "final", "--approve-hannah-final"]
 
 @pytest.mark.parametrize(("body_kind", "retain", "reason", "artifact"), [
     ("valid", False, "ok", "acceptance.wav"),
-    ("sentinel", True, "riff_exceeds_response", "rejected-response.bin"),
-    ("sentinel", False, "riff_exceeds_response", None),
+    ("sentinel", True, "ok", "acceptance.wav"),
+    ("sentinel", False, "ok", "acceptance.wav"),
     ("partial", True, "incomplete_http_body", "rejected-response.bin"),
     ("oversized", True, "response_size_limit", None),
     ("error_body", True, "invalid_riff_wave_signature", None),
 ])
 def test_final_verification_evidence(tmp_path, monkeypatch, capsys, body_kind, retain, reason, artifact):
-    import struct
-
     directory = tmp_path / "acceptance-final"
     historical = {}
     for base in ("acceptance-budget.json", "acceptance-follow-up-budget.json"):
@@ -478,7 +561,12 @@ def test_final_verification_evidence(tmp_path, monkeypatch, capsys, body_kind, r
         if artifact:
             path = directory / artifact
             assert path.stat().st_mode & 0o777 == 0o600
-            assert path.read_bytes() == (body[:46] if body_kind == "partial" else body)
+            saved = path.read_bytes()
+            if body_kind == "sentinel":
+                assert report["streaming_wav_normalized"] is True
+                assert saved == _response_wav()
+            else:
+                assert saved == (body[:46] if body_kind == "partial" else body)
         capsys.readouterr()
         assert main(["--hannah-check", "inspect-final"]) == 1
         inspected = capsys.readouterr().out
@@ -561,7 +649,6 @@ def test_final_reservation_serializes_processes(tmp_path):
 
 
 def test_final_output_failure_keeps_diagnostics_and_spends_reservation(tmp_path, monkeypatch):
-    from friday.audio import hannah_final
 
     link = os.link
 

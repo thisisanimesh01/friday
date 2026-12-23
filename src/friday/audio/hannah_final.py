@@ -1,14 +1,16 @@
 """One-shot Hannah acceptance and confined offline WAV inspection."""
 
+import argparse
 import json
 import os
 import stat
 import struct
+from pathlib import Path
 from uuid import uuid4
 
 from friday.audio import hannah
 from friday.audio.engines.groq_orpheus import MAX_RESPONSE_BYTES
-from friday.audio.hannah_wav import decode_wav
+from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
 from friday.security.privacy_guard import PrivacyViolationError
 
 DIRECTORY = "acceptance-final"
@@ -155,6 +157,7 @@ def verify_final(*, approved: bool, retain_invalid: bool) -> int:
             return 1
         samples = None
         if wav is not None:
+            wav = normalize_groq_streaming_wav(wav, report)
             category, samples = decode_wav(wav, report)
             report["category"] = category
         report.update(artifact=None, artifact_write_failed=False)
@@ -205,3 +208,62 @@ def inspect_final() -> int:
     report["category"] = category
     _print_report(report)
     return int(category != "ok")
+
+RECOVERED_WAV = "acceptance-recovered.wav"
+
+
+def _read_evidence(fd: int, name: str, limit: int) -> bytes:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=fd), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise PrivacyViolationError("Unexpected Hannah evidence permissions or file type")
+        content = stream.read(limit + 1)
+        if len(content) > limit:
+            raise ValueError("Hannah evidence exceeds its size limit")
+        return content
+
+
+def recover_final() -> int:
+    """Recover a verified WAV from the fixed one-shot evidence directory."""
+    path = Path.home() / "Desktop" / "friday_workspace" / hannah.WORKSPACE_FOLDER / DIRECTORY
+    try:
+        if path.resolve(strict=True) != path:
+            raise PrivacyViolationError("Unexpected Hannah evidence path")
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise PrivacyViolationError("Unexpected Hannah evidence directory permissions")
+            metadata = json.loads(_read_evidence(fd, REPORT, 65536))
+            body = _read_evidence(fd, QUARANTINE, MAX_RESPONSE_BYTES)
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("request_reserved") is not True
+                or metadata.get("quarantine_transport_complete") is not True
+                or metadata.get("artifact_write_failed") is not False
+                or metadata.get("artifact") != QUARANTINE
+                or metadata.get("validation_stage") != "wav"
+                or metadata.get("validation_reason") != "riff_exceeds_response"
+                or metadata.get("wav_header") != _probe(body)
+            ):
+                raise ValueError("Hannah diagnostics do not match the retained response")
+            validation = {}
+            corrected = normalize_groq_streaming_wav(body, metadata)
+            if corrected is body or decode_wav(corrected, validation)[0] != "ok":
+                raise ValueError("Hannah streaming WAV could not be verified")
+            _write(fd, RECOVERED_WAV, corrected)
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, PrivacyViolationError):
+        _print_report({"category": "offline_recovery_failed"})
+        return 1
+    _print_report({"category": "ok", "artifact": RECOVERED_WAV, **validation})
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    parser = argparse.ArgumentParser(description="Recover Hannah's retained final WAV offline.")
+    parser.add_argument("--recover-final", action="store_true", required=True)
+    parser.parse_args()
+    raise SystemExit(recover_final())
