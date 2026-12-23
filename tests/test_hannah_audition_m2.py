@@ -189,6 +189,49 @@ def test_budget_counts_failures_and_every_segment(tmp_path):
     assert segmented._budget.used == 2
 
 
+def test_timeout_counts_toward_budget_and_stops_before_exceeding(tmp_path):
+    class _TimeoutThenOk:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, text, api_key, timeout, cancel_event):
+            self.calls += 1
+            if self.calls == 1:
+                raise TimeoutError("synthetic transport timeout")
+            return ha._wav_bytes(0.05)
+
+    transport = _TimeoutThenOk()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=2,
+        per_minute=None,
+        budget_state_path=tmp_path / "timeout.json",
+    )
+    assert engine.synthesize("First timed out.", expression="neutral") is None
+    assert engine.synthesize("Second allowed after timeout.", expression="neutral") is not None
+    assert engine.synthesize("Third must not be sent.", expression="neutral") is None
+    assert transport.calls == 2
+    assert engine._budget.used == 2
+
+
+def test_openai_client_disables_implicit_retries(monkeypatch):
+    import sys
+    import types
+
+    captured = {}
+    fake_openai = types.ModuleType("openai")
+
+    class _FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    fake_openai.OpenAI = _FakeOpenAI
+    monkeypatch.setitem(sys.modules, "openai", fake_openai)
+    engine = GroqOrpheusTTSEngine()
+    engine._ensure_client()
+    assert captured.get("max_retries") == 0
+
+
 def test_concurrent_budget_acquisition_is_atomic(tmp_path):
     budget = RequestBudget(10, state_path=tmp_path / "concurrent.json")
     results: list[bool] = []
