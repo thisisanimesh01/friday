@@ -13,6 +13,8 @@ import os
 import re
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -22,9 +24,30 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+_SPEECH_SDK_CALL = ContextVar("groq_speech_sdk_call", default=False)
+
+
+def _allow_sdk_log(_record: logging.LogRecord) -> bool:
+    return not _SPEECH_SDK_CALL.get()
+
+
+logging.getLogger("groq._base_client").addFilter(_allow_sdk_log)
+
+
+@contextmanager
+def _suppress_speech_sdk_debug():
+    """Groq debug logging can include the full speech request or response headers."""
+    token = _SPEECH_SDK_CALL.set(True)
+    try:
+        yield
+    finally:
+        _SPEECH_SDK_CALL.reset(token)
+
+
 MODEL = "canopylabs/orpheus-v1-english"
 SPEAKER = "hannah"
 SAMPLE_RATE = 24000
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 ENDPOINT = "https://api.groq.com/openai/v1/audio/speech"
 
 # Single shared, long-lived HTTP client for the Groq SDK. Redirects are
@@ -96,6 +119,10 @@ def sanitize_error(message: str) -> str:
     if len(text) > 500:
         text = text[:500] + "..."
     return text
+
+
+class AudioResponseTooLarge(ValueError):
+    """The provider exceeded the bounded speech response size."""
 
 
 class ProviderErrorCode(str, Enum):
@@ -368,6 +395,8 @@ class GroqOrpheusTTSEngine:
         self._client = None
         self._lock = threading.Lock()
         self._diag = GroqOrpheusDiagnostics()
+        self.response_metadata: dict[str, Any] = {}
+        self._availability_error: str | None = None
         self._single_request = bool(single_request)
         if self._single_request:
             # A single-request audition uses a dedicated, persistent one-request
@@ -437,25 +466,26 @@ class GroqOrpheusTTSEngine:
         return False
 
     def is_available(self, *, offline: bool = False) -> bool:
+        self._availability_error = None
         if offline:
             return False
         if self._effective_mode() in ("offline", "private"):
-            self._diag.last_error = "Groq TTS unavailable: offline or private mode"
+            self._availability_error = "Groq TTS unavailable: offline or private mode"
             return False
         try:
             from friday.runtime_mode import is_strict_offline
 
             if is_strict_offline():
-                self._diag.last_error = "Groq TTS unavailable: strict offline mode"
+                self._availability_error = "Groq TTS unavailable: strict offline mode"
                 return False
-        except Exception as exc:
+        except Exception:
             # Fail closed: an unreadable strict-offline policy must not permit
             # an outbound cloud request.
-            self._diag.last_error = f"Groq TTS strict-offline check failed: {sanitize_error(str(exc))}"
-            logger.warning("Groq strict-offline check failed: %s", self._diag.last_error)
+            self._availability_error = "Groq TTS strict-offline check failed"
+            logger.warning("Groq strict-offline check failed: %s", self._availability_error)
             return False
         if self._quota_exhausted():
-            self._diag.last_error = "Groq TTS quota exhausted (request budget exhausted)"
+            self._availability_error = "Groq TTS quota exhausted (request budget exhausted)"
             return False
         return bool(self._get_api_key())
 
@@ -515,6 +545,14 @@ class GroqOrpheusTTSEngine:
                 )
         return self._client
 
+    def _record_http_metadata(self, status: int, headers: httpx.Headers) -> None:
+        self.response_metadata["http_status"] = status
+        media = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        self.response_metadata["content_type"] = (
+            media if media in {"audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream",
+                               "application/json", "text/html", "text/plain"} else "unknown"
+        )
+
     def _default_transport(
         self,
         payload_text: str,
@@ -524,15 +562,24 @@ class GroqOrpheusTTSEngine:
     ) -> bytes:
         del cancel_event  # the HTTP transport is not interruptible here
         client = self._ensure_client()
-        resp = client.audio.speech.create(
-            model=MODEL,
-            voice=SPEAKER,
-            input=payload_text,
-            response_format="wav",
-        )
-        if hasattr(resp, "read"):
-            return resp.read()
-        return resp.content
+        with (
+            _suppress_speech_sdk_debug(),
+            client.audio.speech.with_streaming_response.create(
+                model=MODEL,
+                voice=SPEAKER,
+                input=payload_text,
+                response_format="wav",
+            ) as response,
+        ):
+            self._record_http_metadata(response.status_code, response.headers)
+            body = bytearray()
+            self.response_metadata["response_bytes"] = 0
+            for chunk in response.iter_bytes(chunk_size=65536):
+                self.response_metadata["response_bytes"] = len(body) + len(chunk)
+                if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                    raise AudioResponseTooLarge
+                body.extend(chunk)
+            return bytes(body)
 
     def synthesize(
         self,
@@ -540,18 +587,25 @@ class GroqOrpheusTTSEngine:
         *,
         expression: Optional[str] = None,
     ) -> Optional[bytes]:
+        self.response_metadata = {}
         if not text or not text.strip():
             return None
         if len(text) > MAX_INPUT_CHARS:
             self._diag.last_error = f"Input exceeds {MAX_INPUT_CHARS} chars"
             self._reset_attempt(budget_exhausted=False, note="input_too_long")
             return None
+        self._diag.last_error = None
         self._last_error_code = None
         self._last_error_permanent = False
         if not self.is_available():
-            if self._diag.last_error is None or "unauthorized" in self._diag.last_error:
-                self._diag.last_error = "Groq unavailable or unauthorized"
-            self._reset_attempt(note="unavailable")
+            self._diag.last_error = self._availability_error
+            if not self._get_api_key() and not self._diag.last_error:
+                note = "missing_credential"
+            elif self._quota_exhausted() and "quota exhausted" in (self._diag.last_error or ""):
+                note = "budget_exhausted"
+            else:
+                note = "runtime_restricted"
+            self._reset_attempt(note=note)
             return None
         if not self._effective_consent():
             self._diag.last_error = "Cloud TTS consent required before outbound synthesis"
@@ -582,9 +636,9 @@ class GroqOrpheusTTSEngine:
                 self._last_error_permanent = True
                 self._reset_attempt(note=f"outbound_denied:{verdict.reason}")
                 return None
-        except Exception as exc:
+        except Exception:
             # Fail closed: an authorization error must never permit a request.
-            self._diag.last_error = f"Outbound authorization error: {sanitize_error(str(exc))}"
+            self._diag.last_error = "Outbound authorization error"
             self._reset_attempt(note="outbound_authorization_error")
             return None
 
@@ -602,9 +656,8 @@ class GroqOrpheusTTSEngine:
         # fail fast and consume zero budget; only an actual dispatch counts.
         try:
             self._ensure_client()
-        except Exception as exc:
-            self._diag.last_error = f"{type(exc).__name__}: {sanitize_error(str(exc))}"
-            logger.warning("Groq Orpheus client preparation failed: %s", self._diag.last_error)
+        except Exception:
+            self._diag.last_error = "SDK initialization failed"
             self._reset_attempt(note="client_preparation_failed")
             return None
 
@@ -614,7 +667,13 @@ class GroqOrpheusTTSEngine:
             payload_text = f"[{direction}] {text}"
 
         # Enforce the hard budget immediately before the outbound request.
-        if not self._budget.try_acquire():
+        try:
+            reserved = self._budget.try_acquire()
+        except OSError:
+            self._diag.last_error = "Persistent budget unavailable"
+            self._reset_attempt(note="workspace_write_failure")
+            return None
+        if not reserved:
             self._diag.last_error = "Groq TTS quota exhausted (request budget exhausted)"
             self._reset_attempt(counted=False, budget_exhausted=True, note="budget_exhausted")
             return None
@@ -642,26 +701,51 @@ class GroqOrpheusTTSEngine:
                 note="transport_interrupted",
             )
             return None
+        except AudioResponseTooLarge:
+            self._diag.last_error = "response_too_large"
+            self._reset_attempt(
+                attempted=True, counted=True, latency_ms=(time.perf_counter() - start) * 1000,
+                note="response_too_large",
+            )
+            return None
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
             classified = classify_provider_error(exc)
             self._last_error_code = classified.code
             self._last_error_permanent = classified.code in PERMANENT_CODES
-            self._diag.last_error = (
-                f"{type(exc).__name__}: {sanitize_error(str(exc))} [{classified.code.value}]"
-            )
-            logger.warning("Groq Orpheus synthesis failed: %s", self._diag.last_error)
+            status = getattr(exc, "status_code", None)
+            if type(status) is int and 100 <= status <= 599:
+                response = getattr(exc, "response", None)
+                if isinstance(response, httpx.Response):
+                    self._record_http_metadata(status, response.headers)
+                else:
+                    self.response_metadata["http_status"] = status
+                note = "provider_rejection"
+            elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or type(exc).__name__ == "APITimeoutError":
+                note = "network_timeout"
+            elif isinstance(exc, httpx.RemoteProtocolError) and self.response_metadata.get("http_status") == 200:
+                note = "truncated_audio"
+            else:
+                note = "transport_error"
+            self._diag.last_error = classified.code.value
+            logger.warning("Groq Orpheus synthesis failed: %s (%s)", note, classified.code.value)
             self._reset_attempt(
                 attempted=True,
                 counted=True,
                 requested=self._cancel.is_set(),
                 requested_at=self._cancel_requested_at,
                 latency_ms=elapsed_ms,
-                note="transport_error",
+                note=note,
             )
             return None
 
         completion = time.perf_counter()
+        if not isinstance(data, bytes) or not data:
+            note = "empty_response" if isinstance(data, bytes) else "unexpected_response_type"
+            self._diag.last_error = note
+            self._reset_attempt(attempted=True, counted=True, latency_ms=(completion - start) * 1000, note=note)
+            return None
+        self.response_metadata["response_bytes"] = len(data)
         requested_at = self._cancel_requested_at
         if self._cancel.is_set() and requested_at is not None and start <= requested_at < completion:
             elapsed_ms = (completion - start) * 1000.0
@@ -699,6 +783,7 @@ class GroqOrpheusTTSEngine:
                 attempted=True,
                 counted=True,
                 requested=False,
+                latency_ms=(completion - start) * 1000,
                 note="completed",
             )
         self._diag.requests_this_minute += 1
@@ -724,5 +809,7 @@ class GroqOrpheusTTSEngine:
         report["budget_remaining"] = self._budget.remaining()
         report["last_cancellation"] = dataclasses.asdict(self._last_cancellation)
         report["last_error_code"] = self._last_error_code.value if self._last_error_code else None
+        report["availability_error"] = self._availability_error
+        report["response_metadata"] = dict(self.response_metadata)
         report["last_error_permanent"] = self._last_error_permanent
         return report

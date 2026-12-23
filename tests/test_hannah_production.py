@@ -185,3 +185,175 @@ def test_interactive_response_reaches_hannah_playback(monkeypatch, capsys):
     assert payloads[0]["input"] == "RAM is working memory."
     assert all(payload["voice"] == "hannah" for payload in payloads)
     assert len(output) == len(payloads)
+
+
+@pytest.mark.parametrize("rate, channels, width", [
+    (24000, 1, 2), (48000, 2, 2), (16000, 1, 1), (44100, 2, 3), (22050, 1, 4),
+])
+def test_wav_conversion_preserves_duration_and_frequency(rate, channels, width):
+    import numpy as np
+
+    from friday.audio.hannah_wav import decode_wav
+
+    frames = rate // 10
+    signal = np.sin(2 * np.pi * 440 * np.arange(frames) / rate)
+    scale = 2 ** (width * 8 - 2)
+    pcm = b"".join(
+        int(sample * scale + (128 if width == 1 else 0)).to_bytes(width, "little", signed=width != 1)
+        * channels
+        for sample in signal
+    )
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as output:
+        output.setparams((channels, width, rate, 0, "NONE", "not compressed"))
+        output.writeframes(pcm)
+    metadata = {}
+    category, samples = decode_wav(buffer.getvalue(), metadata)
+    assert category == "ok"
+    assert metadata == {"sample_rate": rate, "channels": channels, "sample_width": width, "frame_count": frames}
+    assert len(samples) == 2400
+    frequencies = np.fft.rfftfreq(len(samples), 1 / 24000)
+    assert frequencies[np.argmax(abs(np.fft.rfft(samples)))] == 440
+
+
+@pytest.mark.parametrize("response, category", [
+    (b"", "empty_response"),
+    (b"private response text", "invalid_wav_container"),
+    (_response_wav()[:-1], "truncated_audio"),
+    (_response_wav()[:44] + b"\x00" * 500, "silent_audio"),
+    (b"x" * (groq_orpheus.MAX_RESPONSE_BYTES + 1), "response_too_large"),
+])
+def test_acceptance_reports_audio_failure_without_exposing_body(monkeypatch, capsys, response, category):
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=response, headers={"content-type": "audio/wav"})
+    )) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main([*FLAGS, "--hannah-check", "live"]) == 1
+    output = capsys.readouterr().out
+    report = json.loads(output.split("Hannah check: ", 1)[1])
+    assert report["category"] == category
+    assert report["http_status"] == 200
+    assert report["request_reserved"]
+    assert "private response text" not in output
+
+
+def test_follow_up_preserves_failed_record_and_consumes_once(tmp_path, monkeypatch, capsys):
+    previous = tmp_path / "acceptance-budget.json"
+    previous.write_text('{"requests": 1, "limit": 1}\n')
+    lock = tmp_path / "acceptance-budget.json.lock"
+    lock.touch()
+    old_state = previous.stat()
+    old_lock = lock.stat()
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(403, json={"error": {"message": "private response text"}})
+
+    with pytest.raises(SystemExit, match="2"):
+        main([*FLAGS, "--hannah-check", "follow-up"])
+    command = [*FLAGS, "--hannah-check", "follow-up", "--approve-hannah-follow-up"]
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main(command) == 1
+        assert main(command) == 1
+    output = capsys.readouterr().out
+    assert '"category": "provider_rejection"' in output
+    assert '"http_status": 403' in output
+    assert '"category": "budget_exhausted"' in output
+    assert "private response text" not in output
+    assert len(requests) == 1
+    assert previous.stat().st_mtime_ns == old_state.st_mtime_ns
+    assert previous.read_text() == '{"requests": 1, "limit": 1}\n'
+    assert lock.stat().st_ino == old_lock.st_ino
+    assert json.loads((tmp_path / "acceptance-follow-up-budget.json").read_text())["requests"] == 1
+
+
+def test_provider_outcome_survives_availability_and_diagnostics(monkeypatch):
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    engine = hannah.production_engine(acceptance=True)
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(403, json={"error": {"message": "private response text"}})
+    )) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert engine.synthesize(hannah.ACCEPTANCE_TEXT) is None
+    assert not engine.is_available()
+    report = engine.diagnostics()
+    assert report["last_error"] == "permanent_failure"
+    assert report["last_cancellation"]["note"] == "provider_rejection"
+    assert report["quota_exhausted"]
+    assert "private response text" not in str(report)
+
+
+def test_extensible_pcm_with_ancillary_chunk():
+    import struct
+
+    from friday.audio.hannah_wav import PCM_GUID, decode_wav
+
+    fmt = struct.pack("<HHIIHHHHI", 0xFFFE, 1, 48000, 96000, 2, 16, 22, 16, 4) + PCM_GUID
+    chunks = b"JUNK" + struct.pack("<I", 1) + b"x\0"
+    chunks += b"fmt " + struct.pack("<I", len(fmt)) + fmt
+    chunks += b"data" + struct.pack("<I", 480) + b"\xff\x0f" * 240
+    data = b"RIFF" + struct.pack("<I", len(chunks) + 4) + b"WAVE" + chunks
+    metadata = {}
+    category, samples = decode_wav(data, metadata)
+    assert category == "ok"
+    assert len(samples) == 120
+    assert metadata["sample_rate"] == 48000
+
+
+def test_acceptance_reports_network_timeout(monkeypatch, capsys):
+    def timeout(request):
+        raise httpx.ReadTimeout("private request text", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(timeout)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main([*FLAGS, "--hannah-check", "live"]) == 1
+    output = capsys.readouterr().out
+    assert '"category": "network_timeout"' in output
+    assert '"request_reserved": true' in output
+    assert "private request text" not in output
+
+
+def test_follow_up_budget_serializes_independent_engines(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    engines = [hannah.production_engine(follow_up=True) for _ in range(4)]
+    pending = Barrier(len(engines))
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, content=_response_wav())
+
+    def generate(engine):
+        pending.wait(timeout=5)
+        return engine.synthesize(hannah.ACCEPTANCE_TEXT)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        with ThreadPoolExecutor(max_workers=len(engines)) as pool:
+            results = list(pool.map(generate, engines))
+    assert len(requests) == 1
+    assert sum(result is not None for result in results) == 1
+
+
+def test_sdk_debug_logging_omits_speech_text_and_response_headers(monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    engine = hannah.production_engine(acceptance=True)
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=_response_wav(), headers={"x-example": "private header text"})
+    )) as client, caplog.at_level(logging.DEBUG, logger="groq._base_client"):
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert engine.synthesize("Synthetic private speech text.") is not None
+        logging.getLogger("groq._base_client").debug("Synthetic logging control")
+    assert "Synthetic logging control" in caplog.text
+    assert "Synthetic private speech text." not in caplog.text
+    assert "private header text" not in caplog.text

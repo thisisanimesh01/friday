@@ -33,12 +33,14 @@ def configure_hannah(*, consent: bool, free_tier: bool) -> bool:
     )
 
 
-def production_engine(*, acceptance: bool = False):
+def production_engine(*, acceptance: bool = False, follow_up: bool = False):
     if not has_scoped_cloud_consent("groq", "tts", groq_orpheus.ENDPOINT):
         return None
     if get_mode() != "online" or is_strict_offline():
         return None
     name = "acceptance-budget.json" if acceptance else "production-budget.json"
+    if follow_up:
+        name = "acceptance-follow-up-budget.json"
     try:
         directory = get_workspace_path(WORKSPACE_FOLDER)
         path = directory / name
@@ -48,40 +50,55 @@ def production_engine(*, acceptance: bool = False):
     except (OSError, PrivacyViolationError):
         return None
     return groq_orpheus.GroqOrpheusTTSEngine(
-        request_limit=1 if acceptance else PRODUCTION_REQUEST_LIMIT,
+        request_limit=1 if acceptance or follow_up else PRODUCTION_REQUEST_LIMIT,
         budget_state_path=path,
     )
 
 
-def acceptance_check(*, dry_run: bool) -> int:
+def acceptance_check(*, dry_run: bool, follow_up: bool = False) -> int:
     from friday.audio.tts import TTSEngine
 
     if not dry_run:
         if not (os.getenv("GROQ_API_KEY") or os.getenv("GROQ_API")):
-            print("Hannah check requires an existing Groq credential.")
+            print('Hannah check: {"category": "missing_credential", "request_reserved": false}')
             return 1
         try:
             directory = get_workspace_path(WORKSPACE_FOLDER)
-            output = validate_workspace_path("acceptance.wav", WORKSPACE_FOLDER)
-            if output != directory / "acceptance.wav" or output.exists():
+            if follow_up:
+                previous = validate_workspace_path("acceptance-budget.json", WORKSPACE_FOLDER)
+                if previous != directory / "acceptance-budget.json" or not previous.is_file():
+                    print("Hannah follow-up requires the original consumed acceptance record.")
+                    return 1
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                with os.fdopen(os.open(previous, flags), "rb") as stream:
+                    record = json.loads(stream.read(1024))
+                    if (record != {"requests": 1, "limit": 1}
+                            or any(type(value) is not int for value in record.values())):
+                        print("Hannah follow-up requires the original consumed acceptance record.")
+                        return 1
+            filename = "acceptance-follow-up.wav" if follow_up else "acceptance.wav"
+            output = validate_workspace_path(filename, WORKSPACE_FOLDER)
+            if output != directory / filename or output.exists():
                 print("Hannah acceptance WAV path is unavailable.")
                 return 1
-            engine = TTSEngine(voice="hannah", hannah_acceptance=True)
+            engine = TTSEngine(voice="hannah", hannah_acceptance=True, hannah_follow_up=follow_up)
             audio = engine.synthesize_hannah(ACCEPTANCE_TEXT)
-        except (OSError, PrivacyViolationError):
-            print("Hannah check could not access its authorized workspace.")
+        except (OSError, PrivacyViolationError, ValueError):
+            print('Hannah check: {"category": "workspace_unavailable"}')
             return 1
         if audio is None:
-            print("Hannah check failed. Check runtime mode, consent, credential, and persistent quota.")
+            print("Hannah check: " + json.dumps(engine.hannah_diagnostic, sort_keys=True))
             return 1
         try:
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
             with os.fdopen(os.open(output, flags, 0o600), "wb") as stream:
                 stream.write(audio[0])
         except OSError:
-            print("Hannah request was consumed, but the acceptance WAV could not be saved.")
+            engine.hannah_diagnostic["category"] = "workspace_write_failure"
+            print("Hannah check: " + json.dumps(engine.hannah_diagnostic, sort_keys=True))
             return 1
-        print("Hannah check saved verified PCM audio as production_hannah/acceptance.wav.")
+        print("Hannah check: " + json.dumps(engine.hannah_diagnostic, sort_keys=True))
+        print(f"Hannah check saved verified PCM audio as production_hannah/{filename}.")
         return 0
 
     from unittest.mock import patch

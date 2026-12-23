@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -58,12 +57,14 @@ def _authorize_outbound(monkeypatch, verdict=OutboundVerdict.AUTHORIZED, reason=
 
 
 def _synthesize_client(monkeypatch, audio=b"synthetic-wav-bytes"):
-    def fake_create(*, model, voice, input, response_format):
-        assert model == MODEL
-        assert voice == SPEAKER
-        assert response_format == "wav"
-        return SimpleNamespace(content=audio)
-    client = SimpleNamespace(audio=SimpleNamespace(speech=SimpleNamespace(create=fake_create)))
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload["model"] == MODEL
+        assert payload["voice"] == SPEAKER
+        assert payload["response_format"] == "wav"
+        return httpx.Response(200, content=audio)
+
+    client = _grove_speech_client(handler)
     monkeypatch.setattr(
         GroqOrpheusTTSEngine, "_ensure_client", lambda self: client,
     )
@@ -210,13 +211,13 @@ def test_synthesize_sentences_yields_in_order(monkeypatch):
     _authorize_outbound(monkeypatch)
     captured = []
 
-    def capture_create(*, model, voice, input, response_format):
-        captured.append(input)
-        return SimpleNamespace(content=b"synthetic-wav-bytes")
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content)["input"])
+        return httpx.Response(200, content=b"synthetic-wav-bytes")
 
     monkeypatch.setattr(
         GroqOrpheusTTSEngine, "_ensure_client",
-        lambda self: SimpleNamespace(audio=SimpleNamespace(speech=SimpleNamespace(create=capture_create))),
+        lambda self: _grove_speech_client(handler),
     )
     engine = GroqOrpheusTTSEngine()
     results = list(engine.synthesize_sentences(
@@ -409,7 +410,7 @@ def test_missing_groq_sdk_consumes_zero_budget(monkeypatch):
     assert engine.synthesize("Hello world.") is None
     assert engine._budget.used == 0
     assert engine._diag.last_error is not None
-    assert "groq" in engine._diag.last_error
+    assert engine.last_cancellation.note == "client_preparation_failed"
     # Never claim successful audio or cancellation when no audio was produced.
     report = engine.last_cancellation
     assert report.attempted is False
@@ -431,7 +432,8 @@ def test_client_preparation_failure_consumes_zero_budget(monkeypatch):
     assert engine.synthesize("Hello world.") is None
     assert engine._budget.used == 0
     assert engine._diag.last_error is not None
-    assert "synthetic client failure" in engine._diag.last_error
+    assert "synthetic client failure" not in engine._diag.last_error
+    assert engine.last_cancellation.note == "client_preparation_failed"
 
 
 def test_transport_failure_consumes_budget_without_retry(monkeypatch):
@@ -459,7 +461,8 @@ def test_transport_failure_consumes_budget_without_retry(monkeypatch):
     assert engine._budget.used == 1
     assert engine._diag.last_error is not None
     # The SDK wraps transport errors into APIConnectionError; no retry occurs.
-    assert "APIConnectionError" in engine._diag.last_error or "Connection error" in engine._diag.last_error
+    assert engine.last_cancellation.note == "transport_error"
+    assert "synthetic transport failure" not in engine._diag.last_error
     report = engine.last_cancellation
     assert report.attempted is True
     assert report.counted is True

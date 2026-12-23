@@ -8,14 +8,12 @@ Provides a safe speech synthesis interface supporting:
 - Sanitization, parameter normalization, and text preprocessing.
 """
 
-import io
 import logging
 import os
 import re
 import shutil
 import subprocess
 import threading
-import wave
 from typing import Optional
 
 import numpy as np
@@ -107,6 +105,7 @@ class TTSEngine:
         engine_type: Optional[str] = None,
         *,
         hannah_acceptance: bool = False,
+        hannah_follow_up: bool = False,
     ):
         # Engine type: neural (local Kokoro), libra (local Libra-TTS), sarvam (online), native
         # Auto-detect engine type from voice name if not explicitly provided
@@ -116,12 +115,13 @@ class TTSEngine:
         resolved_voice = voice or os.getenv("TTS_VOICE", default_voice)
         voice_lower = resolved_voice.lower()
         self.hannah_engine = None
+        self.hannah_diagnostic: dict = {}
         self._hannah_lock = threading.Lock()
         if voice_lower == "hannah":
             self.engine_type = "hannah"
             from friday.audio.hannah import production_engine
 
-            self.hannah_engine = production_engine(acceptance=hannah_acceptance)
+            self.hannah_engine = production_engine(acceptance=hannah_acceptance, follow_up=hannah_follow_up)
         elif engine_type is None:
             if voice_lower == "bf_lily":
                 self.engine_type = "neural"
@@ -203,7 +203,13 @@ class TTSEngine:
             if target_voice.lower() != "hannah":
                 return False
             audio = self.synthesize_hannah(cleaned)
-            return audio is not None and self.play_segment(audio[1], threading.Event())
+            if audio is None:
+                return False
+            if not self.play_segment(audio[1], threading.Event()):
+                self.hannah_diagnostic["category"] = "playback_failure"
+                logger.warning("Hannah playback failed.")
+                return False
+            return True
 
         # If user explicitly requested Samantha or native say, use native
         if target_voice.lower() in ("samantha", "lekha") or self.engine_type == "native":
@@ -237,37 +243,48 @@ class TTSEngine:
 
     def synthesize_hannah(self, text: str) -> tuple[bytes, np.ndarray] | None:
         """Synthesize English and validate the complete PCM WAV before playback."""
-        from friday.audio.engines.groq_orpheus import SAMPLE_RATE
+        from friday.audio.hannah_wav import decode_wav
         from friday.audio.multilingual import detect_response_language
-        from friday.runtime_mode import get_mode
+        from friday.runtime_mode import get_mode, is_strict_offline
 
-        if get_mode() != "online":
+        self.hannah_diagnostic = {"category": "runtime_restricted", "request_reserved": False}
+        if get_mode() != "online" or is_strict_offline():
             return None
         engine = self.hannah_engine
         if engine is None:
+            self.hannah_diagnostic["category"] = "missing_scoped_authorization"
             logger.warning("Hannah requires --hannah --confirm-cloud-tts --confirm-free-tier.")
             return None
         if (detect_response_language(text).value != "en"
                 or any(ch.isalpha() and not ch.isascii() for ch in text)):
+            self.hannah_diagnostic["category"] = "unsupported_language"
             return None
         with self._hannah_lock:
             if engine.last_error_permanent:
+                self.hannah_diagnostic["category"] = "provider_halted"
                 return None
             data = engine.synthesize(text)
-        if not data:
+            report = engine.last_cancellation
+            metadata = dict(engine.response_metadata)
+            if engine.last_error_code is not None:
+                metadata["provider_error_code"] = engine.last_error_code.value
+        category = {
+            "consent_required": "missing_consent",
+            "client_preparation_failed": "sdk_initialization_failure",
+            "outbound_denied:provider_not_authorized:groq": "missing_scoped_authorization",
+            "outbound_denied:provider_not_zero_cost_eligible:groq": "zero_cost_eligibility_denied",
+        }.get(report.note, report.note)
+        self.hannah_diagnostic = {
+            "category": category,
+            "request_reserved": report.counted,
+            "latency_ms": round(report.latency_ms, 2) if report.latency_ms is not None else None,
+            **metadata,
+        }
+        if data is None:
             return None
-        try:
-            with wave.open(io.BytesIO(data), "rb") as wav:
-                if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, SAMPLE_RATE):
-                    return None
-                frames = wav.getnframes()
-                pcm = wav.readframes(frames)
-                if not frames or len(pcm) != frames * 2:
-                    return None
-        except (wave.Error, EOFError):
-            return None
-        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
-        return (data, samples) if samples.any() else None
+        category, samples = decode_wav(data, self.hannah_diagnostic)
+        self.hannah_diagnostic["category"] = category
+        return (data, samples) if samples is not None else None
 
     def supports_stream_audio(self) -> bool:
         """Whether this engine can overlap neural synthesis with playback."""

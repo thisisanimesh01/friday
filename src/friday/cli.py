@@ -52,7 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hannah", action="store_true", help="Select Groq Hannah for spoken responses.")
     parser.add_argument("--confirm-cloud-tts", action="store_true", help="Consent to sending eligible speech text to Groq.")
     parser.add_argument("--confirm-free-tier", action="store_true", help="Confirm Groq speech is eligible for your free tier.")
-    parser.add_argument("--hannah-check", choices=["dry-run", "live"], help="Run the Hannah production acceptance check.")
+    parser.add_argument("--approve-hannah-follow-up", action="store_true", help="Authorize the one-time Hannah follow-up request.")
+    parser.add_argument("--hannah-check", choices=["dry-run", "live", "follow-up"], help="Run the Hannah production acceptance check.")
     parser.add_argument(
         "--list-mics",
         action="store_true",
@@ -1181,6 +1182,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.voice and args.voice.strip().lower() == "hannah" and not (args.hannah or args.hannah_check):
         parser.error("Select Hannah with --hannah --confirm-cloud-tts --confirm-free-tier")
+    if (args.hannah_check == "follow-up") != args.approve_hannah_follow_up:
+        parser.error("Hannah follow-up requires --hannah-check follow-up --approve-hannah-follow-up")
     if args.hannah or args.hannah_check:
         if not (args.confirm_cloud_tts and args.confirm_free_tier):
             parser.error("Hannah requires --confirm-cloud-tts and --confirm-free-tier")
@@ -1198,7 +1201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not configure_hannah(consent=args.confirm_cloud_tts, free_tier=args.confirm_free_tier):
             parser.error("Hannah requires an authorized online runtime")
         if args.hannah_check:
-            return acceptance_check(dry_run=args.hannah_check == "dry-run")
+            return acceptance_check(dry_run=args.hannah_check == "dry-run", follow_up=args.hannah_check == "follow-up")
         args.voice = "hannah"
         args.speak = True
 
