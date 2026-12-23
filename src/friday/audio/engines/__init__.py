@@ -6,8 +6,9 @@ Provides modular backends:
 - OrpheusTTSEngine: pretrained Orpheus TTS (Tara, English-only, 4-bit MLX).
 """
 
+from friday.audio.engines.groq_orpheus import GroqOrpheusTTSEngine
 from friday.audio.engines.native import NativeTTSEngine
 from friday.audio.engines.neural import NeuralTTSEngine
 from friday.audio.engines.orpheus import OrpheusTTSEngine
 
-__all__ = ["NativeTTSEngine", "NeuralTTSEngine", "OrpheusTTSEngine"]
+__all__ = ["NativeTTSEngine", "NeuralTTSEngine", "OrpheusTTSEngine", "GroqOrpheusTTSEngine"]
