@@ -7,12 +7,15 @@ Uses Groq's official OpenAI-compatible speech endpoint:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +73,128 @@ class GroqOrpheusDiagnostics:
 
 MAX_INPUT_CHARS = 200
 
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)\b(api[_-]?key|token|secret|password|bearer)\b\s*[:=]\s*\S+"),
+    re.compile(r"\b(sk|pk|ghp|gs|xox)[_-]?[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\b[A-Za-z0-9_-]{32,}\b"),
+)
+
+
+def sanitize_error(message: str) -> str:
+    """Redact credential-like material before logging or reporting an error."""
+    text = str(message)
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub("[redacted]", text)
+    if len(text) > 500:
+        text = text[:500] + "..."
+    return text
+
+
+class TransportCancelled(Exception):
+    """Raised by a transport that supports true in-flight interruption."""
+
+
+class RequestBudget:
+    """Hard, concurrency-safe outbound request budget.
+
+    The counter is incremented immediately before an outbound request reaches
+    the transport boundary, so failures, timeouts, and cancellations that
+    already reached the transport all consume budget. When ``state_path`` is
+    supplied the used count is persisted atomically, preserving the remaining
+    audition budget across process executions. Cross-process races are
+    serialized with an advisory file lock (fcntl) in addition to the thread
+    lock. This is an audition limit, not the production daily quota.
+    """
+
+    def __init__(
+        self,
+        limit: int,
+        *,
+        per_minute: Optional[int] = None,
+        state_path: Optional[Path] = None,
+    ):
+        if limit < 0:
+            raise ValueError("request budget limit must be non-negative")
+        self._lock = threading.Lock()
+        self._limit = int(limit)
+        self._per_minute = int(per_minute) if per_minute is not None else None
+        self._state_path = Path(state_path) if state_path is not None else None
+        self._used = 0
+        self._timestamps: list[float] = []
+        if self._state_path is not None:
+            self._used = self._load_used()
+
+    def _load_used(self) -> int:
+        try:
+            data = json.loads(self._state_path.read_text(encoding="utf-8"))
+            return max(0, int(data.get("requests", 0)))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0
+
+    def _persist(self) -> None:
+        if self._state_path is None:
+            return
+        self._state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._state_path.with_name(self._state_path.name + ".tmp")
+        tmp.write_text(
+            json.dumps({"requests": self._used, "limit": self._limit}), encoding="utf-8"
+        )
+        os.replace(tmp, self._state_path)
+
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    @property
+    def per_minute(self) -> Optional[int]:
+        return self._per_minute
+
+    @property
+    def used(self) -> int:
+        with self._lock:
+            if self._state_path is None:
+                self._prune_locked()
+            return self._used
+
+    def remaining(self) -> int:
+        return max(0, self._limit - self.used)
+
+    def _prune_locked(self) -> None:
+        if self._per_minute is None:
+            return
+        now = time.monotonic()
+        self._timestamps = [t for t in self._timestamps if now - t < 60.0]
+
+    def try_acquire(self) -> bool:
+        """Reserve one request immediately before it reaches the transport."""
+        with self._lock:
+            if self._state_path is None:
+                self._prune_locked()
+                if self._per_minute is not None and len(self._timestamps) >= self._per_minute:
+                    return False
+                if self._used >= self._limit:
+                    return False
+                self._used += 1
+                self._timestamps.append(time.monotonic())
+                return True
+
+            # Cross-process-safe persisted budget: serialize on a sidecar lock.
+            import fcntl
+
+            lock_path = self._state_path.with_name(self._state_path.name + ".lock")
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(lock_path, "a+") as lock_file:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                try:
+                    self._used = self._load_used()
+                    if self._used >= self._limit:
+                        return False
+                    self._used += 1
+                    self._persist()
+                    return True
+                finally:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
 
 def segment_text(text: str) -> list[str]:
     """Split text into ordered sentence segments (bounded)."""
@@ -88,8 +213,36 @@ def segment_text(text: str) -> list[str]:
     return out or ([text.strip()] if text.strip() else [])
 
 
+@dataclass
+class CancellationReport:
+    attempted: bool = False
+    counted: bool = False
+    requested: bool = False
+    requested_at: Optional[float] = None
+    response_discarded: bool = False
+    playback_prevented: bool = False
+    interrupted: bool = False
+    transport_cancellation_claimed: bool = False
+    latency_ms: Optional[float] = None
+    budget_exhausted: bool = False
+    late_cancellation: bool = False
+    note: str = ""
+
+
 class GroqOrpheusTTSEngine:
-    def __init__(self, voice: str = SPEAKER, timeout: float = 30.0):
+    def __init__(
+        self,
+        voice: str = SPEAKER,
+        timeout: float = 30.0,
+        *,
+        transport: Optional[Callable[[str, Optional[str], float, threading.Event], bytes]] = None,
+        transport_cancellable: bool = False,
+        request_limit: Optional[int] = None,
+        per_minute: Optional[int] = None,
+        budget_state_path: Optional[Path] = None,
+        mode_override: Optional[str] = None,
+        consent_verified: Optional[bool] = None,
+    ):
         if voice.strip().lower() != SPEAKER:
             raise ValueError(f"Groq Orpheus adapter supports only '{SPEAKER}'; got '{voice}'.")
         self.voice = SPEAKER
@@ -98,40 +251,103 @@ class GroqOrpheusTTSEngine:
         self._client = None
         self._lock = threading.Lock()
         self._diag = GroqOrpheusDiagnostics()
+        self._budget = RequestBudget(
+            request_limit if request_limit is not None else QUOTA_REQUESTS_PER_DAY,
+            per_minute=per_minute,
+            state_path=budget_state_path,
+        )
+        self._diag.requests_today = self._budget.used
+        self._diag.quota_daily = self._budget.limit
+        self._diag.quota_per_minute = self._budget.per_minute or QUOTA_REQUESTS_PER_MINUTE
+        self._transport = transport
+        self._transport_cancellable = bool(transport_cancellable)
+        self._mode_override = mode_override
+        self._consent_override = consent_verified
+        self._cancel = threading.Event()
+        self._cancel_requested_at: Optional[float] = None
+        self._last_cancellation = CancellationReport()
+        self._minute_attempts: list[float] = []
 
     def _get_api_key(self) -> Optional[str]:
         return os.getenv("GROQ_API_KEY") or os.getenv("GROQ_API")
 
-    def _quota_exhausted(self) -> bool:
-        """Return True when the local synthetic quota guard is exhausted.
+    def _effective_mode(self) -> str:
+        if self._mode_override is not None:
+            return self._mode_override.strip().lower()
+        from friday.runtime_mode import get_mode
 
-        This is a local cap only (default 10 requests/day), never a live Groq
-        billing claim. It exists so tests and the audition can observe quota
-        exhaustion without touching the network.
+        return get_mode()
+
+    def _effective_consent(self) -> bool:
+        if self._consent_override is not None:
+            return bool(self._consent_override)
+        return os.getenv("CLOUD_TTS_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
+
+    def _quota_exhausted(self) -> bool:
+        """Return True when the local request budget is exhausted.
+
+        The audition supplies an explicit persisted limit; production uses the
+        default synthetic quota. Neither is a live Groq billing claim.
         """
-        return self._diag.quota_exhausted
+        if self._budget.used >= self._budget.limit:
+            return True
+        if self._diag.requests_today >= self._diag.quota_daily:
+            return True
+        if self._budget.per_minute is not None:
+            now = time.monotonic()
+            self._minute_attempts = [t for t in self._minute_attempts if now - t < 60.0]
+            if len(self._minute_attempts) >= self._budget.per_minute:
+                return True
+        return False
 
     def is_available(self, *, offline: bool = False) -> bool:
         if offline:
             return False
+        if self._effective_mode() in ("offline", "private"):
+            self._diag.last_error = "Groq TTS unavailable: offline or private mode"
+            return False
         try:
-            from friday.runtime_mode import is_offline_mode, is_strict_offline
-            if is_offline_mode() or is_strict_offline():
+            from friday.runtime_mode import is_strict_offline
+
+            if is_strict_offline():
+                self._diag.last_error = "Groq TTS unavailable: strict offline mode"
                 return False
-        except Exception:
-            pass
+        except Exception as exc:
+            # Fail closed: an unreadable strict-offline policy must not permit
+            # an outbound cloud request.
+            self._diag.last_error = f"Groq TTS strict-offline check failed: {sanitize_error(str(exc))}"
+            logger.warning("Groq strict-offline check failed: %s", self._diag.last_error)
+            return False
         if self._quota_exhausted():
-            self._diag.last_error = "Groq TTS quota exhausted"
+            self._diag.last_error = "Groq TTS quota exhausted (request budget exhausted)"
             return False
         return bool(self._get_api_key())
 
     def stop(self) -> None:
-        """Best-effort cancellation: drop the active HTTP client so no further
-        request is issued through this engine instance. A fresh :meth:`synthesize`
-        call rebuilds the client on demand.
+        """Request cancellation.
+
+        This prevents any new request through this engine and discards the
+        response if one has not yet been returned. It does not claim to abort
+        an in-flight HTTP request: the Groq/OpenAI transport is not queried
+        for interruption support. A subsequent :meth:`synthesize` refuses to
+        run while the cancellation is active.
         """
         with self._lock:
+            if self._cancel_requested_at is None:
+                self._cancel_requested_at = time.monotonic()
+            self._cancel.set()
             self._client = None
+
+    @property
+    def last_cancellation(self) -> CancellationReport:
+        return self._last_cancellation
+
+    def _reset_attempt(self, **changes: Any) -> CancellationReport:
+        report = CancellationReport()
+        for key, value in changes.items():
+            setattr(report, key, value)
+        self._last_cancellation = report
+        return report
 
     def _ensure_client(self):
         if self._client is not None:
@@ -139,56 +355,176 @@ class GroqOrpheusTTSEngine:
         with self._lock:
             if self._client is None:
                 from openai import OpenAI
-                self._client = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=self._get_api_key(), timeout=self.timeout)
+
+                # Implicit SDK retries would consume budget without accounting
+                # for every actual request, so they are explicitly disabled.
+                self._client = OpenAI(
+                    base_url="https://api.groq.com/openai/v1",
+                    api_key=self._get_api_key(),
+                    timeout=self.timeout,
+                    max_retries=0,
+                )
         return self._client
 
-    def synthesize(self, text: str, *, expression: Optional[str] = None) -> Optional[bytes]:
+    def _default_transport(
+        self,
+        payload_text: str,
+        api_key: Optional[str],
+        timeout: float,
+        cancel_event: threading.Event,
+    ) -> bytes:
+        del cancel_event  # the HTTP transport is not interruptible here
+        client = self._ensure_client()
+        resp = client.audio.speech.create(
+            model=MODEL,
+            voice=SPEAKER,
+            input=payload_text,
+            response_format="wav",
+        )
+        return resp.content if hasattr(resp, "content") else resp.read()
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        expression: Optional[str] = None,
+    ) -> Optional[bytes]:
         if not text or not text.strip():
+            return None
+        if len(text) > MAX_INPUT_CHARS:
+            self._diag.last_error = f"Input exceeds {MAX_INPUT_CHARS} chars"
+            self._reset_attempt(budget_exhausted=False, note="input_too_long")
             return None
         if not self.is_available():
             if self._diag.last_error is None or "unauthorized" in self._diag.last_error:
                 self._diag.last_error = "Groq unavailable or unauthorized"
+            self._reset_attempt(note="unavailable")
             return None
-        # outbound privacy gateway (fail-closed)
+        if not self._effective_consent():
+            self._diag.last_error = "Cloud TTS consent required before outbound synthesis"
+            self._reset_attempt(note="consent_required")
+            return None
+
+        # Outbound privacy gateway (fail-closed, actual consent/mode checks).
         try:
             from friday.outbound import authorize_outbound, is_authorized_verdict
+
             verdict = authorize_outbound(
                 ENDPOINT,
                 operation="tts",
                 payload=text,
                 provider="groq",
-                consent_verified=True,
+                consent_verified=self._effective_consent(),
             )
             if not is_authorized_verdict(verdict.verdict):
                 self._diag.last_error = f"Outbound authorization denied: {verdict.reason}"
+                self._reset_attempt(note=f"outbound_denied:{verdict.reason}")
                 return None
-        except Exception:
-            pass
-        if len(text) > MAX_INPUT_CHARS:
-            self._diag.last_error = f"Input exceeds {MAX_INPUT_CHARS} chars"
+        except Exception as exc:
+            # Fail closed: an authorization error must never permit a request.
+            self._diag.last_error = f"Outbound authorization error: {sanitize_error(str(exc))}"
+            self._reset_attempt(note="outbound_authorization_error")
             return None
+
+        if self._cancel.is_set():
+            self._reset_attempt(
+                requested=True,
+                requested_at=self._cancel_requested_at,
+                playback_prevented=True,
+                note="cancellation_requested_before_transport",
+            )
+            return None
+
         direction = EMOTION_TO_DIRECTION.get((expression or "neutral").strip().lower())
         payload_text = text
         if direction:
             payload_text = f"[{direction}] {text}"
+
+        # Enforce the hard budget immediately before the outbound request.
+        if not self._budget.try_acquire():
+            self._diag.last_error = "Groq TTS quota exhausted (request budget exhausted)"
+            self._reset_attempt(counted=False, budget_exhausted=True, note="budget_exhausted")
+            return None
+        self._diag.requests_today = max(self._diag.requests_today, self._budget.used)
+
+        start = time.perf_counter()
         try:
-            client = self._ensure_client()
-            resp = client.audio.speech.create(
-                model=MODEL,
-                voice=SPEAKER,
-                input=payload_text,
-                response_format="wav",
+            if self._transport is None:
+                data = self._default_transport(payload_text, self._get_api_key(), self.timeout, self._cancel)
+            else:
+                data = self._transport(payload_text, self._get_api_key(), self.timeout, self._cancel)
+        except TransportCancelled:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            self._diag.last_error = "Transport cancelled"
+            self._reset_attempt(
+                attempted=True,
+                counted=True,
+                requested=self._cancel.is_set(),
+                requested_at=self._cancel_requested_at,
+                response_discarded=True,
+                playback_prevented=True,
+                interrupted=True,
+                transport_cancellation_claimed=self._transport_cancellable,
+                latency_ms=elapsed_ms,
+                note="transport_interrupted",
             )
-            data = resp.content if hasattr(resp, "content") else resp.read()
+            return None
+        except Exception as exc:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            self._diag.last_error = f"{type(exc).__name__}: {sanitize_error(str(exc))}"
+            logger.warning("Groq Orpheus synthesis failed: %s", self._diag.last_error)
+            self._reset_attempt(
+                attempted=True,
+                counted=True,
+                requested=self._cancel.is_set(),
+                requested_at=self._cancel_requested_at,
+                latency_ms=elapsed_ms,
+                note="transport_error",
+            )
+            return None
+
+        completion = time.perf_counter()
+        requested_at = self._cancel_requested_at
+        if self._cancel.is_set() and requested_at is not None and start <= requested_at < completion:
+            elapsed_ms = (completion - start) * 1000.0
+            self._diag.last_error = "Cancellation requested; response discarded"
+            self._reset_attempt(
+                attempted=True,
+                counted=True,
+                requested=True,
+                requested_at=requested_at,
+                response_discarded=True,
+                playback_prevented=True,
+                interrupted=False,
+                transport_cancellation_claimed=False,
+                latency_ms=elapsed_ms,
+                note="response_discarded_after_cancellation",
+            )
+            return None
+        if self._cancel.is_set() and requested_at is not None and requested_at >= completion:
+            # The request completed before cancellation arrived; this is a late
+            # cancellation, not a failed synthesis.
+            self._diag.last_error = None
+            self._reset_attempt(
+                attempted=True,
+                counted=True,
+                requested=True,
+                requested_at=requested_at,
+                playback_prevented=False,
+                late_cancellation=True,
+                note="late_cancellation_after_completion",
+            )
+        else:
             self._diag.available = True
             self._diag.last_error = None
-            self._diag.requests_today += 1
-            self._diag.requests_this_minute += 1
-            return data
-        except Exception as exc:
-            self._diag.last_error = f"{type(exc).__name__}: {exc}"
-            logger.warning("Groq Orpheus synthesis failed: %s", self._diag.last_error)
-            return None
+            self._reset_attempt(
+                attempted=True,
+                counted=True,
+                requested=False,
+                note="completed",
+            )
+        self._diag.requests_this_minute += 1
+        return data
 
     def synthesize_sentences(self, text: str, *, expression: Optional[str] = None):
         for seg in segment_text(text):
@@ -196,7 +532,17 @@ class GroqOrpheusTTSEngine:
 
     def diagnostics(self) -> dict[str, Any]:
         import dataclasses
+
         self._diag.available = self.is_available()
+        # Preserve an explicitly raised counter (test/diagnostic hook) while
+        # keeping the enforced budget authoritative for new requests.
+        self._diag.requests_today = max(self._budget.used, self._diag.requests_today)
         report = dataclasses.asdict(self._diag)
-        report["quota_exhausted"] = self._diag.quota_exhausted
+        report["quota_exhausted"] = (
+            self._quota_exhausted() or self._diag.requests_today >= self._diag.quota_daily
+        )
+        report["budget_used"] = self._budget.used
+        report["budget_limit"] = self._budget.limit
+        report["budget_remaining"] = self._budget.remaining()
+        report["last_cancellation"] = dataclasses.asdict(self._last_cancellation)
         return report

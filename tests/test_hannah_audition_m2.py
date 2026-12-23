@@ -1,0 +1,524 @@
+"""Phase 2 M2 audition correctness and security recovery tests.
+
+All live-path tests use in-process transport doubles. No test opens a socket,
+reads ``.env``, touches protected directories, or performs a real Groq request.
+"""
+
+from __future__ import annotations
+
+import socket
+import sys
+import threading
+import wave
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import hannah_audition as ha
+
+from friday.audio.engines.groq_orpheus import GroqOrpheusTTSEngine, RequestBudget, sanitize_error
+from friday.privacy import (
+    authorize_cloud_operation,
+    authorize_provider,
+    reset_provider_authorization,
+    verify_zero_cost_eligibility,
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_privacy():
+    reset_provider_authorization()
+    authorize_provider("groq")
+    authorize_cloud_operation("groq", "tts")
+    verify_zero_cost_eligibility("groq")
+    yield
+    reset_provider_authorization()
+
+
+@pytest.fixture(autouse=True)
+def _online_groq_env(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
+    monkeypatch.setenv("TTS_VOICE", "hannah")
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("FRIDAY_PRIVATE_SESSION", raising=False)
+    monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
+    monkeypatch.delenv("ALLOW_CLOUD_FALLBACK", raising=False)
+    monkeypatch.delenv("GROQ_API", raising=False)
+
+
+class _ScriptTransport:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.payloads: list[str] = []
+        self.started = threading.Event()
+
+    def __call__(self, text: str, api_key, timeout: float, cancel_event: threading.Event) -> bytes:
+        self.calls += 1
+        self.payloads.append(text)
+        self.started.set()
+        if "longer segment" in text:
+            if cancel_event.wait(timeout=5.0):
+                from friday.audio.engines.groq_orpheus import TransportCancelled
+
+                raise TransportCancelled("mock interruption")
+            return ha._wav_bytes(0.05)
+        return ha._wav_bytes(0.05)
+
+
+class _RaisingTransport:
+    def __init__(self, fail_on_call: int) -> None:
+        self.fail_on_call = fail_on_call
+        self.calls = 0
+
+    def __call__(self, text: str, api_key, timeout: float, cancel_event: threading.Event) -> bytes:
+        self.calls += 1
+        if self.calls == self.fail_on_call:
+            raise RuntimeError("synthetic transport failure")
+        return ha._wav_bytes(0.05)
+
+
+def _expected_payloads(samples):
+    from friday.audio.engines.groq_orpheus import EMOTION_TO_DIRECTION
+
+    out = []
+    for sample in samples:
+        direction = EMOTION_TO_DIRECTION.get(sample.expression.strip().lower())
+        out.append(f"[{direction}] {sample.text}" if direction else sample.text)
+    return out
+
+
+def test_samples_are_typed_and_preserve_dialogue_and_expression():
+    assert len(ha.AUDITION_SAMPLES) == 8
+    assert len(ha.RESERVED_SAMPLES) == 2
+    for sample in [*ha.AUDITION_SAMPLES, *ha.RESERVED_SAMPLES]:
+        assert isinstance(sample, ha.Sample)
+        assert sample.text and sample.expression
+        assert sample.name == sample.name.strip()
+    assert ha.AUDITION_SAMPLES[0].text == (
+        "Good morning, sir. Everything is ready. What would you like to work on today?"
+    )
+    assert ha.AUDITION_SAMPLES[2].expression == "happy"
+    assert ha.AUDITION_SAMPLES[5].expression == "humorous"
+    assert ha.RESERVED_SAMPLES[1].cancel_after_ms == 300
+
+
+def test_argument_order_reaches_adapter_exactly(tmp_path, monkeypatch):
+    monkeypatch.setattr(ha, "OUTPUT_DIR", tmp_path / "out")
+    budget = tmp_path / "budget.json"
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=budget,
+    )
+    result = ha._run_live(
+        engine,
+        ha.LiveOptions(confirm_free_tier=True, confirm_cloud_tts=True),
+        budget,
+        ha._security_matrix(tmp_path / "dry"),
+    )
+    assert result.mandatory_passed is True
+    assert transport.calls == 10
+    assert transport.payloads == _expected_payloads(
+        [*ha.AUDITION_SAMPLES, *ha.RESERVED_SAMPLES]
+    )
+    assert engine._budget.used == 10
+    # The eleventh request must not be sent, even on the same engine.
+    assert engine.synthesize("Eleventh request that must never be sent.") is None
+    assert transport.calls == 10
+
+
+def test_persisted_budget_survives_new_process_engine(tmp_path, monkeypatch):
+    monkeypatch.setattr(ha, "OUTPUT_DIR", tmp_path / "out")
+    budget = tmp_path / "budget.json"
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=budget,
+    )
+    result = ha._run_live(
+        engine,
+        ha.LiveOptions(confirm_free_tier=True, confirm_cloud_tts=True),
+        budget,
+        ha._security_matrix(tmp_path / "dry"),
+    )
+    assert result.mandatory_passed is True
+    # Simulate a new script execution: a fresh engine loading the same persisted
+    # budget must refuse immediately without opening a transport.
+    reopened = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=budget,
+    )
+    assert reopened.synthesize("Eleventh request after process restart.") is None
+    assert transport.calls == 10
+    assert reopened._budget.used == 10
+
+
+def test_budget_counts_failures_and_every_segment(tmp_path):
+    transport = _RaisingTransport(fail_on_call=2)
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=3,
+        per_minute=None,
+        budget_state_path=tmp_path / "failures.json",
+    )
+    assert engine.synthesize("First.", expression="neutral") is not None
+    assert engine.synthesize("Second failing request.", expression="neutral") is None
+    assert engine.synthesize("Third after failure.", expression="neutral") is not None
+    assert engine._budget.used == 3
+    assert transport.calls == 3
+
+    segmented = GroqOrpheusTTSEngine(
+        transport=_ScriptTransport(),
+        request_limit=2,
+        per_minute=None,
+        budget_state_path=tmp_path / "segments.json",
+    )
+    results = list(segmented.synthesize_sentences("One. Two. Three.", expression="neutral"))
+    assert [segment for segment, _ in results] == ["One.", "Two.", "Three."]
+    assert results[0][1] is not None and results[1][1] is not None
+    assert results[2][1] is None
+    assert segmented._budget.used == 2
+
+
+def test_concurrent_budget_acquisition_is_atomic(tmp_path):
+    budget = RequestBudget(10, state_path=tmp_path / "concurrent.json")
+    results: list[bool] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        acquired = budget.try_acquire()
+        with lock:
+            results.append(acquired)
+
+    threads = [threading.Thread(target=worker) for _ in range(25)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert sum(results) == 10
+    assert budget.used == 10
+    assert budget.remaining() == 0
+
+
+def test_eleventh_request_cannot_be_sent(tmp_path):
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=tmp_path / "eleventh.json",
+    )
+    for index in range(10):
+        assert engine.synthesize(f"Sample {index}.", expression="neutral") is not None
+    assert transport.calls == 10
+    assert engine.synthesize("Eleventh request that must never be sent.") is None
+    assert transport.calls == 10
+    assert engine._budget.used == 10
+
+
+def test_stop_before_transport_does_not_count_or_succeed(tmp_path):
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=tmp_path / "pre_cancel.json",
+    )
+    engine.stop()
+    assert engine.synthesize("Should not be sent.", expression="neutral") is None
+    assert engine.last_cancellation.requested is True
+    assert engine.last_cancellation.counted is False
+    assert engine.last_cancellation.playback_prevented is True
+    assert transport.calls == 0
+    assert engine._budget.used == 0
+
+
+def test_late_stop_does_not_mark_successful_synthesis_cancelled(tmp_path):
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=tmp_path / "late.json",
+    )
+    measure = ha._measure_synthesis(
+        engine,
+        ha.Sample("late", "This completes before the late cancellation.", "neutral", cancel_after_ms=1000),
+        output_dir=tmp_path / "out",
+    )
+    assert measure.ok is True, measure.error
+    assert measure.cancelled is False
+    assert measure.response_discarded is False
+    assert transport.calls == 1
+    # A stop requested after completion must not retroactively mark the
+    # successful synthesis as cancelled or discard the valid audio.
+    engine.stop()
+    assert measure.ok is True
+    assert measure.cancelled is False
+    assert measure.response_discarded is False
+
+
+def test_cancellation_during_active_synthesis_is_discarded_not_successful(tmp_path):
+    transport = _ScriptTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        transport_cancellable=True,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=tmp_path / "cancel.json",
+    )
+    measure = ha._measure_synthesis(
+        engine,
+        ha.Sample(
+            "cancel",
+            "This is a longer segment used only to verify cancellation responsiveness. "
+            "It should be stopped part-way through so the remaining audio is never played.",
+            "neutral",
+            cancel_after_ms=100,
+        ),
+        output_dir=tmp_path / "out",
+    )
+    assert measure.ok is False
+    assert measure.cancelled is True
+    assert measure.cancellation_requested is True
+    assert measure.cancellation_interrupted is True
+    assert measure.response_discarded is True
+    assert measure.playback_prevented is True
+    assert measure.transport_cancellation_claimed is True
+    assert measure.bytes == 0
+    assert not (tmp_path / "out" / "cancel.wav").exists()
+
+
+def test_non_cancellable_transport_does_not_claim_transport_cancellation(tmp_path):
+    class _LateTransport:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, text, api_key, timeout, cancel_event):
+            self.calls += 1
+            cancel_event.wait(timeout=5.0)
+            return ha._wav_bytes(0.05)
+
+    transport = _LateTransport()
+    engine = GroqOrpheusTTSEngine(
+        transport=transport,
+        transport_cancellable=False,
+        request_limit=10,
+        per_minute=None,
+        budget_state_path=tmp_path / "late_transport.json",
+    )
+    measure = ha._measure_synthesis(
+        engine,
+        ha.Sample("cancel", "Cancellation probe. " * 8, "neutral", cancel_after_ms=100),
+        output_dir=tmp_path / "out",
+    )
+    assert measure.ok is False
+    assert measure.cancelled is True
+    assert measure.response_discarded is True
+    assert measure.playback_prevented is True
+    assert measure.cancellation_interrupted is False
+    assert measure.transport_cancellation_claimed is False
+    assert transport.calls == 1
+    assert engine._budget.used == 1
+
+
+def test_wav_validity_persistence_and_no_silent_failure(tmp_path):
+    measure = ha._measure_synthesis(
+        GroqOrpheusTTSEngine(
+            transport=_ScriptTransport(),
+            request_limit=10,
+            per_minute=None,
+            budget_state_path=tmp_path / "wav.json",
+        ),
+        ha.Sample("valid", "Valid synthetic dialogue.", "neutral"),
+        output_dir=tmp_path / "out",
+    )
+    assert measure.ok is True, measure.error
+    assert measure.persisted is True
+    assert measure.wav_valid is True
+    assert measure.sample_rate == ha.SAMPLE_RATE
+    assert measure.audio_duration_s and measure.audio_duration_s > 0
+    path = Path(measure.path)
+    assert path.is_file()
+    with wave.open(str(path), "rb") as wav:
+        assert wav.getframerate() == ha.SAMPLE_RATE
+        assert wav.getnframes() > 0
+
+    invalid = ha._measure_synthesis(
+        GroqOrpheusTTSEngine(
+            transport=lambda text, key, timeout, cancel_event: b"not a wav",
+            request_limit=10,
+            per_minute=None,
+            budget_state_path=tmp_path / "invalid.json",
+        ),
+        ha.Sample("invalid", "Invalid audio dialogue.", "neutral"),
+        output_dir=tmp_path / "out_invalid",
+    )
+    assert invalid.ok is False
+    assert invalid.wav_valid is False
+    assert invalid.error is not None
+    assert not (tmp_path / "out_invalid" / "invalid.wav").exists()
+
+
+def test_dry_run_mocked_matrix_passes_and_uses_no_network(tmp_path, monkeypatch):
+    def forbidden_socket(*args, **kwargs):
+        raise AssertionError("dry run attempted a network socket")
+
+    monkeypatch.setattr(socket, "socket", forbidden_socket)
+    result = ha._run_dry_run()
+    assert result.mandatory_passed is True
+    assert result.requests_attempted == 0
+    assert result.budget_used == 0
+    assert result.live is False
+    names = {check["name"] for check in result.security_checks}
+    for required in (
+        "argument_order_exact_dialogue",
+        "outbound_unauthorized_provider",
+        "outbound_missing_consent",
+        "outbound_offline_mode",
+        "outbound_private_mode",
+        "outbound_missing_credentials",
+        "wrong_speaker_rejected",
+        "budget_exhaustion",
+        "budget_persistence",
+        "cancellation_active_synthesis",
+        "cancellation_no_transport_claim",
+        "wav_validity_measured",
+        "no_implicit_cloud_stt_or_llm",
+    ):
+        assert required in names
+    assert all(
+        check["passed"] for check in result.security_checks if check["mandatory"]
+    )
+
+
+def test_dry_run_nonzero_when_mandatory_check_fails(tmp_path, monkeypatch):
+    def broken_matrix(workdir):
+        return [
+            {
+                "name": "intentional_failure",
+                "kind": "mocked",
+                "mandatory": True,
+                "passed": False,
+                "detail": "intentional",
+            }
+        ]
+
+    monkeypatch.setattr(ha, "_security_matrix", broken_matrix)
+    monkeypatch.setattr(ha, "OUTPUT_DIR", tmp_path / "out")
+    assert ha.main([]) == 1
+
+
+def test_dry_run_does_not_consume_persistent_budget(tmp_path, monkeypatch):
+    budget = tmp_path / ".hannah_budget.json"
+    budget.write_text('{"requests": 4, "limit": 10}', encoding="utf-8")
+    monkeypatch.setattr(ha, "OUTPUT_DIR", tmp_path / "out")
+    result = ha._run_dry_run()
+    assert result.mandatory_passed is True
+    assert ha._budget_used(budget) == 4
+
+
+def test_live_requires_explicit_flags_and_consent(tmp_path, monkeypatch):
+    monkeypatch.setattr(ha, "OUTPUT_DIR", tmp_path / "out")
+    budget = tmp_path / ".hannah_budget.json"
+    assert ha.main(["--live"]) == 2
+    assert ha.main(["--live", "--confirm-free-tier"]) == 2
+    assert ha.main(["--live", "--confirm-cloud-tts"]) == 2
+    assert not budget.exists()
+
+
+def test_live_preflight_rejects_private_offline_missing_consent_credential_and_speaker(tmp_path, monkeypatch):
+    budget = tmp_path / ".hannah_budget.json"
+    options = ha.LiveOptions(confirm_free_tier=True, confirm_cloud_tts=True)
+
+    def base_env(monkeypatch):
+        monkeypatch.setenv("GROQ_API_KEY", "synthetic-key")
+        monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
+        monkeypatch.setenv("TTS_VOICE", "hannah")
+        monkeypatch.setenv("FRIDAY_MODE", "online")
+        monkeypatch.delenv("FRIDAY_PRIVATE_SESSION", raising=False)
+        monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
+        monkeypatch.delenv("ALLOW_CLOUD_FALLBACK", raising=False)
+
+    base_env(monkeypatch)
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is True
+    assert all(check["passed"] for check in checks if check["mandatory"])
+
+    monkeypatch.setenv("FRIDAY_PRIVATE_SESSION", "1")
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is False
+    assert not next(c for c in checks if c["name"] == "reject_active_private_session")["passed"]
+
+    monkeypatch.delenv("FRIDAY_PRIVATE_SESSION")
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is False
+    assert not next(c for c in checks if c["name"] == "reject_explicit_offline_restriction")["passed"]
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("GROQ_API_KEY")
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is False
+    assert not next(c for c in checks if c["name"] == "require_valid_groq_credential")["passed"]
+
+    monkeypatch.setenv("GROQ_API_KEY", "synthetic-key")
+    monkeypatch.setenv("TTS_VOICE", "tara")
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is False
+    assert not next(c for c in checks if c["name"] == "require_hannah_only_configuration")["passed"]
+
+    monkeypatch.setenv("TTS_VOICE", "hannah")
+    monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "false")
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is False
+    assert not next(c for c in checks if c["name"] == "require_explicit_cloud_tts_consent")["passed"]
+
+    monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
+    budget.write_text('{"requests": 10, "limit": 10}', encoding="utf-8")
+    ok, checks = ha._live_preflight(options, budget)
+    assert ok is False
+    assert not next(c for c in checks if c["name"] == "budget_remaining_available")["passed"]
+
+
+def test_live_preflight_accepts_explicit_user_operated_online_session(tmp_path, monkeypatch):
+    budget = tmp_path / ".hannah_budget.json"
+    monkeypatch.setenv("GROQ_API_KEY", "synthetic-key")
+    monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
+    monkeypatch.setenv("TTS_VOICE", "hannah")
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.delenv("FRIDAY_PRIVATE_SESSION", raising=False)
+    monkeypatch.delenv("FRIDAY_STRICT_OFFLINE", raising=False)
+    monkeypatch.delenv("ALLOW_CLOUD_FALLBACK", raising=False)
+    ok, checks = ha._live_preflight(
+        ha.LiveOptions(confirm_free_tier=True, confirm_cloud_tts=True), budget
+    )
+    assert ok is True
+    assert all(check["passed"] for check in checks if check["mandatory"])
+
+
+def test_sanitize_error_redacts_credentials():
+    redacted = sanitize_error("failed with token=abcdef1234567890abcdef1234567890")
+    assert "abcdef1234567890" not in redacted
+    assert "[redacted]" in redacted
+    assert sanitize_error("x " * 600).endswith("...")
+
+
+def test_wav_info_reports_actual_header_and_rejects_invalid():
+    data = ha._wav_bytes(0.25)
+    info = ha._wav_info(data)
+    assert info["valid"] is True
+    assert info["sample_rate"] == ha.SAMPLE_RATE
+    assert info["channels"] == 1
+    assert info["sample_width"] == 2
+    assert info["duration_s"] == pytest.approx(0.25, abs=0.001)
+    assert ha._wav_info(b"not a wav")["valid"] is False
