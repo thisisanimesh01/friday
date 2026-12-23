@@ -278,10 +278,17 @@ class RequestBudget:
             return
         self._state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._state_path.with_name(self._state_path.name + ".tmp")
-        tmp.write_text(
-            json.dumps({"requests": self._used, "limit": self._limit}), encoding="utf-8"
-        )
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(tmp, flags, 0o600), "w", encoding="utf-8") as stream:
+            json.dump({"requests": self._used, "limit": self._limit}, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
         os.replace(tmp, self._state_path)
+        directory_fd = os.open(self._state_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
 
     @property
     def limit(self) -> int:
@@ -559,6 +566,8 @@ class GroqOrpheusTTSEngine:
         api_key: Optional[str],
         timeout: float,
         cancel_event: threading.Event,
+        *,
+        capture_response: Callable[[bytes], None] | None = None,
     ) -> bytes:
         del cancel_event  # the HTTP transport is not interruptible here
         client = self._ensure_client()
@@ -581,23 +590,37 @@ class GroqOrpheusTTSEngine:
                 if length.isascii() and length.isdecimal() and len(length) <= 19:
                     expected = int(length)
                     self.response_metadata["content_length"] = expected
-            # Let HTTPX yield decoded chunks without rebuffering a partial tail.
-            for chunk in response.iter_bytes():
-                self.response_metadata["response_bytes"] = len(body) + len(chunk)
-                if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
-                    raise AudioResponseTooLarge
-                body.extend(chunk)
-            if expected is not None and len(body) != expected:
-                self.response_metadata["validation_reason"] = "content_length_mismatch"
-                raise httpx.RemoteProtocolError("Speech body length differs from Content-Length")
-            self.response_metadata["transport_complete"] = True
-            return bytes(body)
+            try:
+                # Let HTTPX yield decoded chunks without rebuffering a partial tail.
+                for chunk in response.iter_bytes():
+                    self.response_metadata["response_bytes"] = len(body) + len(chunk)
+                    if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise AudioResponseTooLarge
+                    body.extend(chunk)
+                if expected is not None and len(body) != expected:
+                    self.response_metadata["validation_reason"] = "content_length_mismatch"
+                    raise httpx.RemoteProtocolError("Speech body length differs from Content-Length")
+                self.response_metadata["transport_complete"] = True
+                return bytes(body)
+            finally:
+                if (
+                    capture_response is not None
+                    and 200 == response.status_code
+                    and 0 < len(body) <= MAX_RESPONSE_BYTES
+                    and self.response_metadata["response_bytes"] <= MAX_RESPONSE_BYTES
+                    and self.response_metadata["content_type"] in {
+                        "audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream",
+                    }
+                    and body.startswith(b"RIFF") and body[8:12] == b"WAVE"
+                ):
+                    capture_response(bytes(body))
 
     def synthesize(
         self,
         text: str,
         *,
         expression: Optional[str] = None,
+        capture_response: Callable[[bytes], None] | None = None,
     ) -> Optional[bytes]:
         self.response_metadata = {}
         if not text or not text.strip():
@@ -693,7 +716,11 @@ class GroqOrpheusTTSEngine:
 
         start = time.perf_counter()
         try:
-            if self._transport is None:
+            if self._transport is None and capture_response is not None:
+                data = self._default_transport(
+                    payload_text, self._get_api_key(), self.timeout, self._cancel, capture_response=capture_response,
+                )
+            elif self._transport is None:
                 data = self._default_transport(payload_text, self._get_api_key(), self.timeout, self._cancel)
             else:
                 data = self._transport(payload_text, self._get_api_key(), self.timeout, self._cancel)

@@ -33,13 +33,15 @@ def configure_hannah(*, consent: bool, free_tier: bool) -> bool:
     )
 
 
-def production_engine(*, acceptance: bool = False, follow_up: bool = False):
+def production_engine(*, acceptance: bool = False, follow_up: bool = False, final: bool = False):
     if not has_scoped_cloud_consent("groq", "tts", groq_orpheus.ENDPOINT):
         return None
     if get_mode() != "online" or is_strict_offline():
         return None
     name = "acceptance-budget.json" if acceptance else "production-budget.json"
-    if follow_up:
+    if final:
+        name = "acceptance-final-budget.json"
+    elif follow_up:
         name = "acceptance-follow-up-budget.json"
     try:
         directory = get_workspace_path(WORKSPACE_FOLDER)
@@ -50,7 +52,7 @@ def production_engine(*, acceptance: bool = False, follow_up: bool = False):
     except (OSError, PrivacyViolationError):
         return None
     return groq_orpheus.GroqOrpheusTTSEngine(
-        request_limit=1 if acceptance or follow_up else PRODUCTION_REQUEST_LIMIT,
+        request_limit=1 if acceptance or follow_up or final else PRODUCTION_REQUEST_LIMIT,
         budget_state_path=path,
     )
 

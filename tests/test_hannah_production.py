@@ -412,3 +412,172 @@ def test_acceptance_reports_partial_http_body(monkeypatch, capsys):
     assert report["transport_complete"] is False
     assert report["request_reserved"]
     assert "private transport detail" not in output
+
+
+FINAL_FLAGS = [*FLAGS, "--hannah-check", "final", "--approve-hannah-final"]
+
+
+@pytest.mark.parametrize(("body_kind", "retain", "reason", "artifact"), [
+    ("valid", False, "ok", "acceptance.wav"),
+    ("sentinel", True, "riff_exceeds_response", "rejected-response.bin"),
+    ("sentinel", False, "riff_exceeds_response", None),
+    ("partial", True, "incomplete_http_body", "rejected-response.bin"),
+    ("oversized", True, "response_size_limit", None),
+    ("error_body", True, "invalid_riff_wave_signature", None),
+])
+def test_final_verification_evidence(tmp_path, monkeypatch, capsys, body_kind, retain, reason, artifact):
+    import struct
+
+    directory = tmp_path / "acceptance-final"
+    historical = {}
+    for base in ("acceptance-budget.json", "acceptance-follow-up-budget.json"):
+        for name, value in ((base, b'{"requests":1,"limit":1}'), (base + ".lock", b"")):
+            path = tmp_path / name
+            path.write_bytes(value)
+            historical[path] = (value, path.stat().st_ino, path.stat().st_mtime_ns)
+    body = bytearray(_response_wav())
+    if body_kind == "sentinel":
+        struct.pack_into("<I", body, 4, 0xFFFFFFFF)
+        struct.pack_into("<I", body, 40, 0xFFFFFFFF)
+    elif body_kind == "oversized":
+        body = b"x" * (groq_orpheus.MAX_RESPONSE_BYTES + 1)
+    elif body_kind == "error_body":
+        body = b"synthetic private provider error"
+    requests = []
+
+    class PartialBody(httpx.SyncByteStream):
+        def __iter__(self):
+            yield bytes(body[:46])
+            raise httpx.RemoteProtocolError("synthetic private transport error")
+
+    def respond(request):
+        requests.append(request)
+        kwargs = {"stream": PartialBody()} if body_kind == "partial" else {"content": bytes(body)}
+        return httpx.Response(200, headers={"content-type": "audio/wav"}, **kwargs)
+
+    command = [*FINAL_FLAGS, *(["--retain-hannah-invalid-response"] if retain else [])]
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main(command) == int(reason != "ok")
+        report_file = directory / "diagnostics.json"
+        evidence = report_file.read_text()
+        report = json.loads(evidence)
+        assert main(command) == 1
+        assert report_file.read_text() == evidence
+        assert "synthetic private" not in evidence
+        assert report["request_reserved"] and report["validation_reason"] == reason
+        assert report["artifact"] == artifact
+        assert report_file.stat().st_mode & 0o777 == 0o600
+        assert not (directory / "acceptance.wav").exists() or reason == "ok"
+        if body_kind in {"sentinel", "partial", "valid"}:
+            assert report["wav_header"]["sample_rate"] == groq_orpheus.SAMPLE_RATE
+            assert report["wav_header"]["frame_aligned"] is True
+        if body_kind == "sentinel":
+            assert report["wav_header"]["riff_declared_length"] == 0xFFFFFFFF
+            assert report["wav_header"]["data_declared_length"] == 0xFFFFFFFF
+        if artifact:
+            path = directory / artifact
+            assert path.stat().st_mode & 0o777 == 0o600
+            assert path.read_bytes() == (body[:46] if body_kind == "partial" else body)
+        capsys.readouterr()
+        assert main(["--hannah-check", "inspect-final"]) == 1
+        inspected = capsys.readouterr().out
+        assert ("offline_revalidation" in inspected) == (artifact == "rejected-response.bin")
+    assert len(requests) == 1
+    assert json.loads((tmp_path / "acceptance-final-budget.json").read_text()) == {"limit": 1, "requests": 1}
+    assert (tmp_path / "acceptance-final-budget.json.lock").exists()
+    for path, (value, inode, mtime) in historical.items():
+        assert (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns) == (value, inode, mtime)
+
+
+@pytest.mark.parametrize("command", [
+    [*FLAGS, "--hannah-check", "final"],
+    [*FINAL_FLAGS[0:3], "--hannah-check", "final", "--approve-hannah-final"],
+    [*FLAGS, "--hannah-check", "dry-run", "--retain-hannah-invalid-response"],
+])
+def test_final_cli_requires_separate_approvals(tmp_path, command):
+    with pytest.raises(SystemExit) as error:
+        main(command)
+    assert error.value.code == 2
+    assert not (tmp_path / "acceptance-final-budget.json").exists()
+
+
+@pytest.mark.parametrize("gate", ["is_authorized_verdict", "is_zero_cost_eligible"])
+def test_final_checks_independent_outbound_authorization(tmp_path, monkeypatch, gate):
+    from friday.audio.hannah_final import verify_final
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setattr(f"friday.outbound.{gate}", lambda *args, **kwargs: False)
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail("unexpected request"))) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert verify_final(approved=False, retain_invalid=True) == 1
+        assert verify_final(approved=True, retain_invalid=True) == 1
+    assert not (tmp_path / "acceptance-final-budget.json").exists()
+    assert not (tmp_path / "acceptance-final" / "diagnostics.json").exists()
+
+
+def test_final_refuses_symlinked_quarantine_for_inspection(tmp_path):
+    directory = tmp_path / "acceptance-final"
+    directory.mkdir(mode=0o700)
+    target = tmp_path / "synthetic.wav"
+    target.write_bytes(_response_wav())
+    (directory / "rejected-response.bin").symlink_to(target)
+    assert main(["--hannah-check", "inspect-final"]) == 1
+
+
+def test_final_reservation_serializes_processes(tmp_path):
+    import multiprocessing
+
+    context = multiprocessing.get_context("fork")
+    start = context.Event()
+    path = tmp_path / "acceptance-final-budget.json"
+    workers = []
+
+    def reserve(send):
+        budget = groq_orpheus.RequestBudget(1, state_path=path)
+        if start.wait(5):
+            send.send(budget.try_acquire())
+        send.close()
+
+    try:
+        for _ in range(2):
+            receive, send = context.Pipe(duplex=False)
+            process = context.Process(target=reserve, args=(send,))
+            process.start()
+            send.close()
+            workers.append((process, receive))
+        start.set()
+        assert all(receive.poll(10) for _, receive in workers)
+        assert sorted(receive.recv() for _, receive in workers) == [False, True]
+    finally:
+        for process, receive in workers:
+            process.join(5)
+            if process.is_alive():
+                process.terminate()
+                process.join(5)
+            receive.close()
+    assert json.loads(path.read_text()) == {"limit": 1, "requests": 1}
+
+
+def test_final_output_failure_keeps_diagnostics_and_spends_reservation(tmp_path, monkeypatch):
+    from friday.audio import hannah_final
+
+    link = os.link
+
+    def reject_wav(source, destination, **kwargs):
+        if destination == hannah_final.WAV:
+            raise OSError("synthetic output failure")
+        return link(source, destination, **kwargs)
+
+    monkeypatch.setattr(os, "link", reject_wav)
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=_response_wav(), headers={"content-type": "audio/wav"})
+    )) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert main(FINAL_FLAGS) == 1
+    directory = tmp_path / "acceptance-final"
+    assert [path.name for path in directory.iterdir()] == ["diagnostics.json"]
+    report = json.loads((directory / "diagnostics.json").read_text())
+    assert report["validation_reason"] == "ok"
+    assert report["artifact_write_failed"] and report["request_reserved"]
