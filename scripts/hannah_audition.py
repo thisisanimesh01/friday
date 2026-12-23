@@ -28,6 +28,7 @@ import io
 import json
 import math
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -347,6 +348,29 @@ def _clean_env_without_cloud_tts() -> Iterator[None]:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = snapshot[key]
+
+
+@contextmanager
+def _mocked_dns() -> Iterator[None]:
+    """Resolve the Groq API host deterministically for mocked checks only.
+
+    The real gateway performs a DNS lookup when validating the destination.
+    A dry run must not make network calls, so the mocked matrix substitutes a
+    public address without DNS. Live preflight uses the real gateway and the
+    user's actual network path.
+    """
+    original = socket.getaddrinfo
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "api.groq.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", port))]
+        return original(host, port, *args, **kwargs)
+
+    socket.getaddrinfo = fake_getaddrinfo
+    try:
+        yield
+    finally:
+        socket.getaddrinfo = original
 
 
 def _authorize_audition_gateway() -> None:
@@ -904,7 +928,8 @@ def _run_dry_run_from_dir(workdir: Path) -> BenchmarkResult:
         budget_limit=LIVE_REQUEST_BUDGET,
         budget_remaining=LIVE_REQUEST_BUDGET,
     )
-    checks = _security_matrix(workdir)
+    with _mocked_dns():
+        checks = _security_matrix(workdir)
     result.security_checks = checks
     result.hannah_only_enforced = any(
         check["name"] == "wrong_speaker_rejected" and check["passed"] for check in checks

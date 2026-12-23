@@ -38,6 +38,21 @@ def _isolate_privacy():
 
 
 @pytest.fixture(autouse=True)
+def _mocked_dns(monkeypatch):
+    """Mocked tests must not perform real DNS/network lookups."""
+    import socket
+
+    original = socket.getaddrinfo
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "api.groq.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", port))]
+        return original(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+
+
+@pytest.fixture(autouse=True)
 def _online_groq_env(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "synthetic-test-key")
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
