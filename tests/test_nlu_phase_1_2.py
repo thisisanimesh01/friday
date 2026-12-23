@@ -98,14 +98,14 @@ def test_entities_carry_source_span():
 
 
 # ── RAM / system resource mapping (the reported defect) ─────────────────────
-def test_ram_available_maps_to_ram_not_processor():
+def test_ram_available_maps_to_ram_not_processor(synthetic_hardware_metrics):
     out = _core("How much RAM is available?")
     assert out.kind == TurnKind.RESPOND
     assert "RAM" in out.response
     assert "Processor" not in out.response
 
 
-def test_ram_do_i_have_maps_to_ram():
+def test_ram_do_i_have_maps_to_ram(synthetic_hardware_metrics):
     out = _core("How much RAM do I have?")
     assert "RAM" in out.response
     assert "Processor" not in out.response

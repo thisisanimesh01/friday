@@ -8,12 +8,14 @@ Provides a safe speech synthesis interface supporting:
 - Sanitization, parameter normalization, and text preprocessing.
 """
 
+import io
 import logging
 import os
 import re
 import shutil
 import subprocess
 import threading
+import wave
 from typing import Optional
 
 import numpy as np
@@ -103,6 +105,8 @@ class TTSEngine:
         voice: Optional[str] = None,
         rate: Optional[int] = None,
         engine_type: Optional[str] = None,
+        *,
+        hannah_acceptance: bool = False,
     ):
         # Engine type: neural (local Kokoro), libra (local Libra-TTS), sarvam (online), native
         # Auto-detect engine type from voice name if not explicitly provided
@@ -111,7 +115,14 @@ class TTSEngine:
         default_voice = get_voice_profile().voice_id
         resolved_voice = voice or os.getenv("TTS_VOICE", default_voice)
         voice_lower = resolved_voice.lower()
-        if engine_type is None:
+        self.hannah_engine = None
+        self._hannah_lock = threading.Lock()
+        if voice_lower == "hannah":
+            self.engine_type = "hannah"
+            from friday.audio.hannah import production_engine
+
+            self.hannah_engine = production_engine(acceptance=hannah_acceptance)
+        elif engine_type is None:
             if voice_lower == "bf_lily":
                 self.engine_type = "neural"
             elif voice_lower.startswith("sarvam"):
@@ -139,6 +150,7 @@ class TTSEngine:
             allow_native_fallback=False,
         )
 
+        self._hannah_player = NeuralTTSEngine() if self.engine_type == "hannah" else None
         self._say_bin = shutil.which("say")
         self._active_proc: Optional[subprocess.Popen[bytes]] = None
         self._lock = threading.Lock()
@@ -151,6 +163,8 @@ class TTSEngine:
 
     def is_available(self) -> bool:
         """Return True if speech synthesis backend is available."""
+        if self.engine_type == "hannah":
+            return self.hannah_engine is not None and self.hannah_engine.is_available()
         if self.engine_type == "native" or self.voice.lower() in ("samantha", "lekha"):
             return self.native_engine.is_available()
         if self.engine_type == "libra":
@@ -185,6 +199,11 @@ class TTSEngine:
 
         target_voice = voice or self.voice
         target_rate = rate or self.rate
+        if self.engine_type == "hannah":
+            if target_voice.lower() != "hannah":
+                return False
+            audio = self.synthesize_hannah(cleaned)
+            return audio is not None and self.play_segment(audio[1], threading.Event())
 
         # If user explicitly requested Samantha or native say, use native
         if target_voice.lower() in ("samantha", "lekha") or self.engine_type == "native":
@@ -216,6 +235,40 @@ class TTSEngine:
         # Default: local neural (Hinata) via voice manager
         return self.voice_manager.speak(cleaned, voice=target_voice, rate=rate or self._neural_rate)
 
+    def synthesize_hannah(self, text: str) -> tuple[bytes, np.ndarray] | None:
+        """Synthesize English and validate the complete PCM WAV before playback."""
+        from friday.audio.engines.groq_orpheus import SAMPLE_RATE
+        from friday.audio.multilingual import detect_response_language
+        from friday.runtime_mode import get_mode
+
+        if get_mode() != "online":
+            return None
+        engine = self.hannah_engine
+        if engine is None:
+            logger.warning("Hannah requires --hannah --confirm-cloud-tts --confirm-free-tier.")
+            return None
+        if (detect_response_language(text).value != "en"
+                or any(ch.isalpha() and not ch.isascii() for ch in text)):
+            return None
+        with self._hannah_lock:
+            if engine.last_error_permanent:
+                return None
+            data = engine.synthesize(text)
+        if not data:
+            return None
+        try:
+            with wave.open(io.BytesIO(data), "rb") as wav:
+                if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, SAMPLE_RATE):
+                    return None
+                frames = wav.getnframes()
+                pcm = wav.readframes(frames)
+                if not frames or len(pcm) != frames * 2:
+                    return None
+        except (wave.Error, EOFError):
+            return None
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        return (data, samples) if samples.any() else None
+
     def supports_stream_audio(self) -> bool:
         """Whether this engine can overlap neural synthesis with playback."""
         return self.engine_type == "sarvam" or (
@@ -232,6 +285,9 @@ class TTSEngine:
         clean_text = prepare_speech_text(text)
         if not clean_text:
             return None
+        if self.engine_type == "hannah":
+            audio = self.synthesize_hannah(clean_text)
+            return audio[1] if audio is not None else None
         if self.engine_type == "sarvam":
             return self.synthesize_sarvam_multilingual(
                 clean_text, speaker="simran_enhi_customer",
@@ -350,6 +406,8 @@ class TTSEngine:
         and motivational responses. ``hinglish_variant`` controls Hinglish
         normalization (4.6.4, default selective_devanagari).
         """
+        if self.engine_type == "hannah":
+            return self.speak(text)
         samples = self.synthesize_multilingual(
             text, response_lang, speed=speed, style=style,
             hinglish_variant=hinglish_variant,
@@ -382,6 +440,8 @@ class TTSEngine:
     def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
         """Play a prepared segment without changing the selected voice."""
         engine = self.sarvam_engine if self.engine_type == "sarvam" else self.neural_engine
+        if self._hannah_player is not None:
+            engine = self._hannah_player
         submit = getattr(self, "on_audio_submit", None)
         if submit is not None:
             submit()
@@ -406,7 +466,7 @@ class TTSEngine:
                     cancelled=cancelled,
                     on_audio_start=started,
                 )
-            if self.engine_type == "sarvam" or self.voice.lower() == "bf_lily" or reference is not None:
+            if self.engine_type in ("sarvam", "hannah") or self.voice.lower() == "bf_lily" or reference is not None:
                 return engine.play_samples(samples, cancelled=cancelled, on_audio_start=started)
             return engine.play_samples(samples, cancelled=cancelled)
         finally:
@@ -418,6 +478,10 @@ class TTSEngine:
         native_session = getattr(self, "native_voice_session", None)
         if native_session is not None and getattr(native_session, "active", False):
             native_session.cancel()
+            return
+        if self.hannah_engine is not None:
+            self.hannah_engine.stop()
+            self._hannah_player.stop()
             return
         self.voice_manager.stop()
         self.sarvam_engine.stop()

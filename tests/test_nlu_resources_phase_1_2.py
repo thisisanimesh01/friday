@@ -16,7 +16,7 @@ def _interp(text):
     return get_interpreter().interpret(text)
 
 
-def test_available_ram_reports_available_not_installed():
+def test_available_ram_reports_available_not_installed(synthetic_hardware_metrics):
     out = _core("How much RAM is available?")
     assert out.kind == TurnKind.RESPOND
     assert "Available RAM" in out.response
@@ -24,18 +24,18 @@ def test_available_ram_reports_available_not_installed():
     assert "Processor" not in out.response
 
 
-def test_how_much_ram_do_i_have_reports_installed():
+def test_how_much_ram_do_i_have_reports_installed(synthetic_hardware_metrics):
     out = _core("How much RAM do I have?")
     assert "Total installed RAM" in out.response
     assert "Processor" not in out.response
 
 
-def test_total_ram_reports_installed():
+def test_total_ram_reports_installed(synthetic_hardware_metrics):
     out = _core("Show total RAM.")
     assert "Total installed RAM" in out.response
 
 
-def test_memory_usage_reports_used_and_available():
+def test_memory_usage_reports_used_and_available(synthetic_hardware_metrics):
     out = _core("Check memory usage.")
     assert "Current memory usage" in out.response
     assert "used" in out.response

@@ -49,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Set operating mode. Interactive text and microphone sessions default to automatic hybrid; standalone commands default to offline.",
     )
+    parser.add_argument("--hannah", action="store_true", help="Select Groq Hannah for spoken responses.")
+    parser.add_argument("--confirm-cloud-tts", action="store_true", help="Consent to sending eligible speech text to Groq.")
+    parser.add_argument("--confirm-free-tier", action="store_true", help="Confirm Groq speech is eligible for your free tier.")
+    parser.add_argument("--hannah-check", choices=["dry-run", "live"], help="Run the Hannah production acceptance check.")
     parser.add_argument(
         "--list-mics",
         action="store_true",
@@ -1143,9 +1147,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return diagnose_native()
 
-    # Load environment variables from .env file
-    from dotenv import load_dotenv
-    load_dotenv()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.hannah_check != "dry-run":
+        from dotenv import load_dotenv
+
+        load_dotenv()
 
     # Always silence diagnostic logs immediately before parsing and imports
     from friday.logger import configure_logging
@@ -1153,8 +1160,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     verbose_flag = ("-v" in sys.argv or "--verbose" in sys.argv) if argv is None else ("-v" in argv or "--verbose" in argv)
     configure_logging(debug=debug_flag, verbose=verbose_flag)
 
-    parser = build_parser()
-    args = parser.parse_args(argv)
     if args.dry_run or getattr(args, "conversation_test", False):
         from friday import _storage
         if _storage.MODE == "production":
@@ -1173,6 +1178,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     if getattr(args, "verbose", False):
         os.environ["FRIDAY_VERBOSE"] = "1"
     configure_logging(debug=args.debug, verbose=getattr(args, "verbose", False))
+
+    if args.voice and args.voice.strip().lower() == "hannah" and not (args.hannah or args.hannah_check):
+        parser.error("Select Hannah with --hannah --confirm-cloud-tts --confirm-free-tier")
+    if args.hannah or args.hannah_check:
+        if not (args.confirm_cloud_tts and args.confirm_free_tier):
+            parser.error("Hannah requires --confirm-cloud-tts and --confirm-free-tier")
+        if args.dry_run or args.conversation_test or args.private:
+            parser.error("Hannah requires an authorized online runtime")
+        if args.voice and args.voice.strip().lower() != "hannah":
+            parser.error("Hannah cannot be combined with another speaker")
+        if os.getenv("FRIDAY_MODE", "").strip().lower() in {"offline", "private"}:
+            parser.error("Hannah cannot override an offline or private runtime")
+        if args.mode != "online":
+            parser.error("Hannah requires --mode online")
+        os.environ["FRIDAY_MODE"] = "online"
+        from friday.audio.hannah import acceptance_check, configure_hannah
+
+        if not configure_hannah(consent=args.confirm_cloud_tts, free_tier=args.confirm_free_tier):
+            parser.error("Hannah requires an authorized online runtime")
+        if args.hannah_check:
+            return acceptance_check(dry_run=args.hannah_check == "dry-run")
+        args.voice = "hannah"
+        args.speak = True
 
     if args.provider:
         os.environ["LLM_PROVIDER"] = args.provider

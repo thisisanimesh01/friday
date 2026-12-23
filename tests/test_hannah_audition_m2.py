@@ -798,3 +798,12 @@ def test_run_live_stops_batch_on_permanent_failure(tmp_path, monkeypatch):
     assert result.measures[0].permanent_error is True
     assert result.measures[0].error_code == "permanent_failure"
     assert result.measures[0].ok is False
+
+
+@pytest.mark.parametrize("state", ["{}", '{"requests": -1}', '{"requests": true}', '{"requests": 0.5}', "[]"])
+def test_corrupt_persistent_budget_is_not_replaced(tmp_path, state):
+    path = tmp_path / "budget.json"
+    path.write_text(state, encoding="utf-8")
+    budget = RequestBudget(1, state_path=path)
+    assert not budget.try_acquire()
+    assert path.read_text(encoding="utf-8") == state

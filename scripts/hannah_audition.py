@@ -57,6 +57,7 @@ from friday.audio.engines.groq_orpheus import (  # noqa: E402
     SAMPLE_RATE,
     SPEAKER,
     GroqOrpheusTTSEngine,
+    RequestBudget,
     TransportCancelled,
     sanitize_error,
 )
@@ -1005,12 +1006,12 @@ def _live_preflight(options: "LiveOptions", budget_path: Path) -> tuple[bool, li
         voice in ("", SPEAKER),
         f"TTS_VOICE={voice or '<default Hannah>'}; alternatives are rejected",
     )
+    limit = 1 if options.single_request else LIVE_REQUEST_BUDGET
+    used = _budget_used(budget_path, limit)
     add(
         "budget_remaining_available",
-        options.reset_budget
-        or not budget_path.exists()
-        or _budget_used(budget_path) < LIVE_REQUEST_BUDGET,
-        f"budget_used={_budget_used(budget_path) if budget_path.exists() else 0} limit={LIVE_REQUEST_BUDGET}",
+        used < limit,
+        f"budget_used={used} limit={limit}",
     )
 
     # No implicit cloud STT/LLM: the audition must not enable them.
@@ -1056,18 +1057,14 @@ def _live_preflight(options: "LiveOptions", budget_path: Path) -> tuple[bool, li
     return all(check["passed"] for check in checks if check["mandatory"]), checks
 
 
-def _budget_used(path: Path) -> int:
-    try:
-        return int(json.loads(path.read_text(encoding="utf-8")).get("requests", 0))
-    except (OSError, ValueError, TypeError, AttributeError):
-        return 0
+def _budget_used(path: Path, limit: int = LIVE_REQUEST_BUDGET) -> int:
+    return RequestBudget(limit, state_path=path).used
 
 
 @dataclass
 class LiveOptions:
     confirm_free_tier: bool = False
     confirm_cloud_tts: bool = False
-    reset_budget: bool = False
     single_request: bool = False
 
 
@@ -1082,7 +1079,7 @@ def _run_live(
         live=True,
         credential_loaded=_available_credential(),
         diagnostic_reason=cloud_tts_diagnostic_reason(),
-        budget_limit=LIVE_REQUEST_BUDGET,
+        budget_limit=engine._budget.limit,
         budget_remaining=max(0, engine._budget.remaining()),
         budget_scope="single_request" if options.single_request else "audition",
     )
@@ -1194,19 +1191,17 @@ def _print_summary(result: BenchmarkResult) -> None:
 def main(argv: Optional[list[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     live = "--live" in argv
-    reset_budget = "--reset-budget" in argv
     confirm_free_tier = "--confirm-free-tier" in argv
     confirm_cloud_tts = "--confirm-cloud-tts" in argv
     single_request = "--single-request" in argv
 
-    if reset_budget and not (live and confirm_cloud_tts):
-        print("Refusing --reset-budget: require --live --confirm-cloud-tts (explicit, audited reset).", file=sys.stderr)
+    if "--reset-budget" in argv:
+        print("Refusing --reset-budget: persistent request budgets cannot be reset.", file=sys.stderr)
         return 2
 
     options = LiveOptions(
         confirm_free_tier=confirm_free_tier,
         confirm_cloud_tts=confirm_cloud_tts,
-        reset_budget=reset_budget,
         single_request=single_request,
     )
     budget_path = OUTPUT_DIR / ".hannah_budget.json"
@@ -1216,19 +1211,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not confirm_free_tier or not confirm_cloud_tts:
             print("Refusing --live: explicit --confirm-free-tier and --confirm-cloud-tts are required.", file=sys.stderr)
             return 2
-        if reset_budget:
-            for path in (budget_path, budget_path.with_name(budget_path.name + ".lock")):
-                try:
-                    path.unlink()
-                except FileNotFoundError:
-                    pass
-        if single_request:
-            # Single-request auditions use a separate persistent one-request
-            # budget; never reset it implicitly (preserves previous evidence).
-            try:
-                single_request_budget_path.unlink(missing_ok=True)
-            except FileNotFoundError:
-                pass
         if os.getenv("FRIDAY_MODE", "").strip().lower() in ("offline", "private") or (
             os.getenv("FRIDAY_PRIVATE_SESSION") == "1"
         ):
@@ -1263,7 +1245,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             _write_result(result)
             _print_summary(result)
             return 1
-        result = _run_live(engine, options, budget_path, dry.security_checks)
+        active_budget_path = single_request_budget_path if single_request else budget_path
+        result = _run_live(engine, options, active_budget_path, dry.security_checks)
     else:
         with tempfile.TemporaryDirectory(prefix="hannah-dryrun-") as tmp:
             result = _run_dry_run_from_dir(Path(tmp))

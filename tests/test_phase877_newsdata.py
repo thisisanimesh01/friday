@@ -26,16 +26,13 @@ from friday.network.newsdata_quota import (
 class TestNewsDataProvider:
     """Tests for NewsData.io provider."""
 
-    def setup_method(self):
-        self.provider = NewsDataProvider()
-        # Reset singleton
+    @pytest.fixture(autouse=True)
+    def isolate_provider(self, tmp_path, monkeypatch):
         import friday.network.newsdata as nd
-        nd._default_newsdata_provider = None
 
-    def teardown_method(self):
-        # Ensure provider is disabled after each test
-        provider = get_newsdata_provider()
-        provider.disable()
+        monkeypatch.setenv("FRIDAY_CONFIG_DIR", str(tmp_path))
+        monkeypatch.setattr(nd, "_default_newsdata_provider", None)
+        self.provider = NewsDataProvider()
 
     def test_provider_disabled_by_default(self):
         """NewsData.io provider should be disabled by default."""

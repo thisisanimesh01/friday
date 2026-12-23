@@ -92,6 +92,8 @@ _AVAILABLE_PROVIDERS: set[str] = set()
 _PRIVACY_APPROVED_PROVIDERS: set[str] = set()
 _OPERATION_APPROVED: dict[str, set[str]] = {}
 _ZERO_COST_VERIFIED: set[str] = set()
+_SCOPED_PRIVACY_APPROVALS: set[tuple[str, str, str]] = set()
+_SCOPED_ZERO_COST_APPROVALS: set[tuple[str, str, str]] = set()
 _DENIED_PROVIDERS: set[str] = set()
 _UNAVAILABLE_PROVIDERS: set[str] = set()
 
@@ -222,8 +224,32 @@ def deny_provider(provider_name: str) -> None:
     _DENIED_PROVIDERS.add(_normalize_provider(provider_name))
 
 
-def is_zero_cost_eligible(provider_name: str) -> bool:
-    return _normalize_provider(provider_name) in _ZERO_COST_VERIFIED
+def authorize_scoped_cloud_operation(
+    provider_name: str,
+    operation: str,
+    destination: str,
+    *,
+    consent_verified: bool,
+    free_tier_confirmed: bool,
+) -> bool:
+    """Register explicit approvals for a single provider, operation and URL."""
+    scope = (_normalize_provider(provider_name), operation.strip().lower(), destination)
+    if not (all(scope) and consent_verified and free_tier_confirmed):
+        return False
+    _SCOPED_PRIVACY_APPROVALS.add(scope)
+    _SCOPED_ZERO_COST_APPROVALS.add(scope)
+    return True
+
+
+def has_scoped_cloud_consent(provider_name: str, operation: str, destination: str) -> bool:
+    return (_normalize_provider(provider_name), operation, destination) in _SCOPED_PRIVACY_APPROVALS
+
+
+def is_zero_cost_eligible(
+    provider_name: str, *, operation: str = "", destination: str = ""
+) -> bool:
+    name = _normalize_provider(provider_name)
+    return name in _ZERO_COST_VERIFIED or (name, operation, destination) in _SCOPED_ZERO_COST_APPROVALS
 
 
 def provider_authorization_state(provider_name: str) -> ProviderAuthorizationState | None:
@@ -233,7 +259,7 @@ def provider_authorization_state(provider_name: str) -> ProviderAuthorizationSta
         return ProviderAuthorizationState.DENIED
     if name in _UNAVAILABLE_PROVIDERS:
         return ProviderAuthorizationState.TEMPORARILY_UNAVAILABLE
-    if name in _OPERATION_APPROVED and _OPERATION_APPROVED[name]:
+    if any(scope[0] == name for scope in _SCOPED_PRIVACY_APPROVALS) or _OPERATION_APPROVED.get(name):
         return ProviderAuthorizationState.OPERATION_APPROVED
     if name in _ZERO_COST_VERIFIED:
         return ProviderAuthorizationState.ZERO_COST_VERIFIED
@@ -246,7 +272,9 @@ def provider_authorization_state(provider_name: str) -> ProviderAuthorizationSta
     return None
 
 
-def provider_dispatch_permitted(provider_name: str, operation: str = DEFAULT_OPERATION) -> bool:
+def provider_dispatch_permitted(
+    provider_name: str, operation: str = DEFAULT_OPERATION, *, destination: str = ""
+) -> bool:
     """Return True only when a provider is fully eligible to receive an outbound
     payload for an operation.
 
@@ -260,6 +288,8 @@ def provider_dispatch_permitted(provider_name: str, operation: str = DEFAULT_OPE
         return False
     if name in _UNAVAILABLE_PROVIDERS:
         return False
+    if has_scoped_cloud_consent(name, op, destination):
+        return (name, op, destination) in _SCOPED_ZERO_COST_APPROVALS
     if name not in _PRIVACY_APPROVED_PROVIDERS:
         return False
     if op not in _OPERATION_APPROVED.get(name, set()):
@@ -276,6 +306,8 @@ def reset_provider_authorization() -> None:
     _PRIVACY_APPROVED_PROVIDERS.clear()
     _OPERATION_APPROVED.clear()
     _ZERO_COST_VERIFIED.clear()
+    _SCOPED_PRIVACY_APPROVALS.clear()
+    _SCOPED_ZERO_COST_APPROVALS.clear()
     _DENIED_PROVIDERS.clear()
     _UNAVAILABLE_PROVIDERS.clear()
 

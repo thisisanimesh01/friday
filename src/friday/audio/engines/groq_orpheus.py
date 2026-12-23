@@ -233,11 +233,14 @@ class RequestBudget:
     def _load_used(self) -> int:
         try:
             data = json.loads(self._state_path.read_text(encoding="utf-8"))
-            return max(0, int(data.get("requests", 0)))
+            used = data["requests"]
+            if type(used) is not int or used < 0:
+                return self._limit
+            return used
         except FileNotFoundError:
             # No persisted state yet: a fresh budget starts at zero.
             return 0
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, KeyError):
             # File exists but is corrupt/unreadable: fail closed, preserve the
             # previous audition budget as exhausted so no fresh requests slip
             # through a damaged state file.
@@ -410,6 +413,10 @@ class GroqOrpheusTTSEngine:
     def _effective_consent(self) -> bool:
         if self._consent_override is not None:
             return bool(self._consent_override)
+        from friday.privacy import has_scoped_cloud_consent
+
+        if has_scoped_cloud_consent("groq", "tts", ENDPOINT):
+            return True
         return os.getenv("CLOUD_TTS_AUTHORIZED", "false").strip().lower() in ("1", "true", "yes")
 
     def _quota_exhausted(self) -> bool:
