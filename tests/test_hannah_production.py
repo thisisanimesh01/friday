@@ -26,7 +26,11 @@ FLAGS = ["--mode", "online", "--confirm-cloud-tts", "--confirm-free-tier"]
 
 @pytest.fixture(autouse=True)
 def isolated_context(tmp_path, monkeypatch):
+    from friday.memory import memory_manager
+
     privacy.reset_provider_authorization()
+    monkeypatch.setattr(memory_manager, "_private_session", False)
+    monkeypatch.setattr(memory_manager, "_memory_enabled", True)
     monkeypatch.setattr("friday.runtime_mode._sample", None)
     monkeypatch.setattr("friday.runtime_mode._provider_sample", None)
     monkeypatch.delenv("FRIDAY_MODE", raising=False)
