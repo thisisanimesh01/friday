@@ -17,12 +17,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+import httpx
+
 logger = logging.getLogger(__name__)
 
 MODEL = "canopylabs/orpheus-v1-english"
 SPEAKER = "hannah"
 SAMPLE_RATE = 24000
 ENDPOINT = "https://api.groq.com/openai/v1/audio/speech"
+
+# Single shared, long-lived HTTP client for the Groq SDK. Redirects are
+# explicitly disabled so the adapter never follows an off-endpoint location;
+# the client opens no socket until the first real request.
+_GROQ_HTTP_CLIENT = httpx.Client(follow_redirects=False)
 
 # Local quota guard (synthetic, never a live Groq billing claim). The live
 # audition budget is 10 requests; defaults keep the guard below that ceiling.
@@ -354,15 +361,18 @@ class GroqOrpheusTTSEngine:
             return self._client
         with self._lock:
             if self._client is None:
-                from openai import OpenAI
+                from groq import Groq
 
                 # Implicit SDK retries would consume budget without accounting
                 # for every actual request, so they are explicitly disabled.
-                self._client = OpenAI(
-                    base_url="https://api.groq.com/openai/v1",
+                # Redirects are disabled on the shared HTTP client so no
+                # request can be silently forwarded off the Groq endpoint.
+                self._client = Groq(
+                    base_url="https://api.groq.com",
                     api_key=self._get_api_key(),
                     timeout=self.timeout,
                     max_retries=0,
+                    http_client=_GROQ_HTTP_CLIENT,
                 )
         return self._client
 
@@ -381,7 +391,9 @@ class GroqOrpheusTTSEngine:
             input=payload_text,
             response_format="wav",
         )
-        return resp.content if hasattr(resp, "content") else resp.read()
+        if hasattr(resp, "read"):
+            return resp.read()
+        return resp.content
 
     def synthesize(
         self,
@@ -433,6 +445,17 @@ class GroqOrpheusTTSEngine:
                 playback_prevented=True,
                 note="cancellation_requested_before_transport",
             )
+            return None
+
+        # Initialize and validate the SDK client before any request budget is
+        # consumed. Missing dependencies and local preparation failures must
+        # fail fast and consume zero budget; only an actual dispatch counts.
+        try:
+            self._ensure_client()
+        except Exception as exc:
+            self._diag.last_error = f"{type(exc).__name__}: {sanitize_error(str(exc))}"
+            logger.warning("Groq Orpheus client preparation failed: %s", self._diag.last_error)
+            self._reset_attempt(note="client_preparation_failed")
             return None
 
         direction = EMOTION_TO_DIRECTION.get((expression or "neutral").strip().lower())

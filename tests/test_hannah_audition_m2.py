@@ -229,22 +229,25 @@ def test_timeout_counts_toward_budget_and_stops_before_exceeding(tmp_path):
     assert engine._budget.used == 2
 
 
-def test_openai_client_disables_implicit_retries(monkeypatch):
+def test_groq_client_disables_implicit_retries_and_redirects(monkeypatch):
     import sys
     import types
 
     captured = {}
-    fake_openai = types.ModuleType("openai")
+    fake_groq = types.ModuleType("groq")
 
-    class _FakeOpenAI:
+    class _FakeGroq:
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    fake_openai.OpenAI = _FakeOpenAI
-    monkeypatch.setitem(sys.modules, "openai", fake_openai)
+    fake_groq.Groq = _FakeGroq
+    monkeypatch.setitem(sys.modules, "groq", fake_groq)
     engine = GroqOrpheusTTSEngine()
     engine._ensure_client()
     assert captured.get("max_retries") == 0
+    assert captured.get("base_url") == "https://api.groq.com"
+    assert captured.get("http_client") is not None
+    assert captured["http_client"].follow_redirects is False
 
 
 def test_concurrent_budget_acquisition_is_atomic(tmp_path):

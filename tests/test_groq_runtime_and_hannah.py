@@ -7,13 +7,19 @@ every test by ``tests/conftest.py``.
 
 from __future__ import annotations
 
+import json
+import sys
 from types import SimpleNamespace
+from typing import Any
 
+import httpx
 import pytest
 
 from friday.audio.engines.groq_orpheus import (
+    ENDPOINT,
     MAX_INPUT_CHARS,
     MODEL,
+    SAMPLE_RATE,
     SPEAKER,
     GroqOrpheusTTSEngine,
     segment_text,
@@ -321,3 +327,140 @@ def test_input_too_long_returns_none(monkeypatch):
 def test_canonical_import_resolves():
     from friday.audio.engines.groq_orpheus import GroqOrpheusTTSEngine as Canonical  # noqa: F401
     assert Canonical is GroqOrpheusTTSEngine
+
+
+# ── Engine: Groq SDK transport with mocked HTTP (real SDK, no network) ──
+
+
+def _grove_speech_client(handler) -> Any:
+    """Build a real Groq client whose HTTP calls are captured by a mock transport."""
+    from groq import Groq
+
+    return Groq(
+        base_url="https://api.groq.com",
+        api_key=GROQ_KEY,
+        timeout=30.0,
+        max_retries=0,
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(handler), follow_redirects=False
+        ),
+    )
+
+
+def _wav_payload() -> bytes:
+    import io
+    import wave
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(b"\x00\x00" * 2400)
+    return buffer.getvalue()
+
+
+def test_speech_request_exact_destination_and_payload(monkeypatch):
+    _online_groq_env(monkeypatch, "GROQ_API_KEY")
+    monkeypatch.setattr(
+        "friday.runtime_mode.cloud_provider_available", lambda *a, **k: True,
+    )
+    _authorize_outbound(monkeypatch)
+
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, content=_wav_payload())
+
+    monkeypatch.setattr(
+        GroqOrpheusTTSEngine,
+        "_ensure_client",
+        lambda self: _grove_speech_client(handler),
+    )
+    engine = GroqOrpheusTTSEngine()
+    audio = engine.synthesize("Good morning, Hannah.", expression="neutral")
+    assert audio is not None
+    assert len(captured) == 1
+    request = captured[0]
+    assert str(request.url) == ENDPOINT
+    assert request.method == "POST"
+    body = json.loads(request.content)
+    assert body["model"] == MODEL
+    assert body["voice"] == SPEAKER
+    assert body["input"] == "Good morning, Hannah."
+    assert body["response_format"] == "wav"
+    # Every actual dispatch consumes budget exactly once.
+    assert engine._budget.used == 1
+    report = engine.last_cancellation
+    assert report.attempted is True
+    assert report.counted is True
+    assert report.response_discarded is False
+
+
+def test_missing_groq_sdk_consumes_zero_budget(monkeypatch):
+    _online_groq_env(monkeypatch, "GROQ_API_KEY")
+    monkeypatch.setattr(
+        "friday.runtime_mode.cloud_provider_available", lambda *a, **k: True,
+    )
+    _authorize_outbound(monkeypatch)
+    monkeypatch.setitem(sys.modules, "groq", None)
+    engine = GroqOrpheusTTSEngine()
+    assert engine.synthesize("Hello world.") is None
+    assert engine._budget.used == 0
+    assert engine._diag.last_error is not None
+    assert "groq" in engine._diag.last_error
+    # Never claim successful audio or cancellation when no audio was produced.
+    report = engine.last_cancellation
+    assert report.attempted is False
+    assert report.counted is False
+
+
+def test_client_preparation_failure_consumes_zero_budget(monkeypatch):
+    _online_groq_env(monkeypatch, "GROQ_API_KEY")
+    monkeypatch.setattr(
+        "friday.runtime_mode.cloud_provider_available", lambda *a, **k: True,
+    )
+    _authorize_outbound(monkeypatch)
+    monkeypatch.setattr(
+        GroqOrpheusTTSEngine,
+        "_ensure_client",
+        lambda self: (_ for _ in ()).throw(RuntimeError("synthetic client failure")),
+    )
+    engine = GroqOrpheusTTSEngine()
+    assert engine.synthesize("Hello world.") is None
+    assert engine._budget.used == 0
+    assert engine._diag.last_error is not None
+    assert "synthetic client failure" in engine._diag.last_error
+
+
+def test_transport_failure_consumes_budget_without_retry(monkeypatch):
+    _online_groq_env(monkeypatch, "GROQ_API_KEY")
+    monkeypatch.setattr(
+        "friday.runtime_mode.cloud_provider_available", lambda *a, **k: True,
+    )
+    _authorize_outbound(monkeypatch)
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("synthetic transport failure")
+
+    monkeypatch.setattr(
+        GroqOrpheusTTSEngine,
+        "_ensure_client",
+        lambda self: _grove_speech_client(handler),
+    )
+    engine = GroqOrpheusTTSEngine()
+    assert engine.synthesize("Hello world.") is None
+    assert calls == 1
+    assert engine._budget.used == 1
+    assert engine._diag.last_error is not None
+    # The SDK wraps transport errors into APIConnectionError; no retry occurs.
+    assert "APIConnectionError" in engine._diag.last_error or "Connection error" in engine._diag.last_error
+    report = engine.last_cancellation
+    assert report.attempted is True
+    assert report.counted is True
+    assert report.response_discarded is False
