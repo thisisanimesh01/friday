@@ -8,12 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import numpy as np
 import pytest
 
 from friday import app, brain, runtime_mode
-from friday.audio import tts
-from friday.audio.engines import neural
 from friday.cognition import SessionContext, get_core
 from friday.cognition.verification import public_request
 from friday.memory import local, memory_manager
@@ -208,22 +205,6 @@ def test_weather_fallback_needs_new_approval(cli, monkeypatch):
     assert reader.call_args_list[-1].kwargs["detail"] == "openweather"
 
 
-def test_stock_style_is_loaded_once(monkeypatch, tmp_path):
-    style = np.ones((510, 1, 256), dtype=np.float32)
-    model = Mock()
-    model.get_voice_style.return_value = style
-    model.create.return_value = (np.ones(480), 24000)
-    engine = neural.NeuralTTSEngine(model_dir=tmp_path)
-    engine._kokoro = model
-    monkeypatch.setattr(tts, "_SHARED_NEURAL_ENGINE", engine)
-    monkeypatch.setenv("TTS_SPEED", "1.05")
-    voice = tts.LegacyTTSEngine(voice="bf_lily")
-    for _ in range(3):
-        voice.synthesize_segment("Synthetic sentence.")
-    model.get_voice_style.assert_called_once_with("bf_lily")
-    assert model.create.call_count == 3
-    assert model.create.call_args.kwargs["voice"] is style
-    assert model.create.call_args.kwargs["speed"] == 1.05
 
 
 @pytest.mark.parametrize("backend", ["NewsAPI", "NewsData.io"])

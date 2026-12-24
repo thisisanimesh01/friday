@@ -104,16 +104,7 @@ def test_online_workflow_speech_is_redacted_and_offline_is_text_only(monkeypatch
     monkeypatch.setattr(tts, "TTSEngine", lambda: engine)
     spoken = []
 
-    class SyntheticCoordinator:
-        def __init__(self, *, tts_engine):
-            assert tts_engine is engine
-            self.output_failed = False
-
-        def stream_and_speak(self, chunks):
-            spoken.extend(chunks)
-            return iter(())
-
-    monkeypatch.setattr(app, "StreamingTTSCoordinator", SyntheticCoordinator)
+    engine.speak.side_effect = lambda text: spoken.append(text) or True
     turns = iter(("Create a synthetic fixture folder in my workspace and set volume to 30 percent.",
                   "No, cancel it.", "exit"))
     monkeypatch.setattr("builtins.input", lambda _: next(turns))

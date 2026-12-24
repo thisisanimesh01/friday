@@ -26,14 +26,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-import threading
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
-
-import numpy as np
-
-if TYPE_CHECKING:
-    from friday.audio.engines.neural import LibraTTSEngine
+from typing import Optional
 
 from friday.language_config import active_stt_language
 from friday.language_detection import Language, detect_language
@@ -176,11 +169,6 @@ _SUPPORTED_HINGLISH_VARIANTS = frozenset({
     HINGLISH_VARIANT_MIXED,
 })
 
-# Emotional delivery styles offered for refinement (4.6.4). Only these plus
-# None (default) are used; unsupported styles fall back to default delivery.
-SUPPORTED_EMOTIONAL_STYLES = frozenset({"warm", "tender", "calm", "cheerful"})
-
-
 def _pronounce_decimal(whole: str, fractional: str) -> str:
     """Pronounce a decimal number (e.g., '3.14' -> 'three point one four')."""
     whole_words = _pronounce_number(whole)
@@ -240,41 +228,10 @@ def _selective_devanagari_normalize(text: str) -> str:
     return out
 
 
-def _validate_emotional_style(style: Optional[str]) -> Optional[str]:
-    """Return ``style`` if supported, else None (default delivery).
-
-    Never invents or fabricates unsupported emotion/prosody controls.
-    """
-    if style is None or style in SUPPORTED_EMOTIONAL_STYLES:
-        return style
-    logger.warning("Unsupported emotional style '%s'; using default delivery.", style)
-    return None
-
-
 # Devanagari danda / double danda (used by Hinglish text that carries them);
 # converted to ordinary sentence punctuation, never spoken as markup.
 _DANDA = "\u0964"
 _DOUBLE_DANDA = "\u0965"
-
-
-# Shared Libra-TTS MLX engine (model loaded once, reused across calls). Without
-# this, every MultilingualTTS() constructed a fresh LibraTTSEngine and reloaded
-# the ~1 GB MLX model on every synthesis (~5 s of the ~13 s turn latency).
-_SHARED_LIBRA_ENGINE: Optional["LibraTTSEngine"] = None
-_SHARED_LIBRA_LOCK = threading.Lock()
-
-
-def _get_shared_libra_engine():
-    """Return a lazily-created, shared LibraTTSEngine (model loaded once)."""
-    from friday.audio.engines.neural import LibraTTSEngine
-
-    global _SHARED_LIBRA_ENGINE
-    if _SHARED_LIBRA_ENGINE is None:
-        with _SHARED_LIBRA_LOCK:
-            if _SHARED_LIBRA_ENGINE is None:
-                _SHARED_LIBRA_ENGINE = LibraTTSEngine()
-    return _SHARED_LIBRA_ENGINE
-
 
 def _latin_pause_tags(text: str) -> str:
     """Normalize Latin-script speech text without spoken control markup.
@@ -342,51 +299,6 @@ def _baseline_speech_normalize(text: str, lang: str) -> str:
     out = expand_abbrev(text)
     out = re.sub(r"\s+", " ", out).strip()
     return out
-
-
-def time_stretch_ola(samples: np.ndarray, speed_factor: float) -> np.ndarray:
-    """Pitch-preserving time stretch via overlap-add (OLA).
-
-    Changes duration without changing pitch, so speaker identity, pronunciation
-    and emotional style are preserved; only the tempo changes.
-    ``speed_factor > 1`` shortens the audio (faster); ``speed_factor < 1``
-    lengthens it (slower); ``speed_factor == 1`` returns the input unchanged.
-
-    Implemented in pure numpy (no scipy/librosa dependency) so it works on
-    Apple Silicon without extra installs.
-    """
-    if speed_factor == 1.0 or samples.size == 0:
-        return samples
-    samples = np.asarray(samples, dtype=np.float32)
-    n = len(samples)
-    frame_size = 1024
-    analysis_hop = 256
-    synthesis_hop = max(1, int(round(analysis_hop / speed_factor)))
-    window = np.hanning(frame_size).astype(np.float32)
-
-    n_frames = max(1, (n - frame_size) // analysis_hop + 1)
-    frames = np.empty((n_frames, frame_size), dtype=np.float32)
-    for i in range(n_frames):
-        start = i * analysis_hop
-        frames[i] = samples[start:start + frame_size] * window
-
-    out_len = (n_frames - 1) * synthesis_hop + frame_size
-    out = np.zeros(out_len, dtype=np.float32)
-    for i in range(n_frames):
-        start = i * synthesis_hop
-        out[start:start + frame_size] += frames[i] * window
-
-    w2 = window * window
-    norm = np.zeros(out_len, dtype=np.float32)
-    for i in range(n_frames):
-        start = i * synthesis_hop
-        norm[start:start + frame_size] += w2
-    norm[norm < 1e-6] = 1.0
-    out = out / norm
-
-    return np.clip(out, -1.0, 1.0).astype(np.float32)
-
-
 def has_devanagari(text: str) -> bool:
     """Return True if ``text`` contains any Devanagari character."""
     return bool(_DEVANAGARI.search(text or ""))
@@ -522,55 +434,6 @@ def speech_normalize(
     return out
 
 
-@dataclass(frozen=True)
-class TTSSegment:
-    """One bounded synthesis segment and its phonemization language."""
-
-    text: str
-    lang: str
-
-
-def _primary_tts_lang(text: str, response_lang: Language | str) -> str:
-    """Choose one synthesis language for the whole response (no switching).
-
-    Hinglish (Romanized Hindi, Latin script) is read as ``en`` so English words
-    are preserved and Nina reads the Romanized Hindi words as natural code
-    switching. Devanagari Hindi is read as ``hi``. Mixed responses follow the
-    dominant script.
-    """
-    lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-    if lang == Language.ENGLISH.value or lang == Language.HINGLISH.value:
-        return TTS_LANG_EN
-    if lang == Language.HINDI.value:
-        return TTS_LANG_HI
-    # Mixed: use Devanagari if it dominates the letters, else English.
-    dev = len(_DEVANAGARI.findall(text))
-    lat = len(_LATIN.findall(text))
-    return TTS_LANG_HI if dev >= lat and dev > 0 else TTS_LANG_EN
-
-
-def plan_tts_segments(text: str, response_lang: Language | str) -> list[TTSSegment]:
-    """Return a single bounded synthesis segment for the whole response.
-
-    The whole response is synthesized in one primary language so there is **no
-    intra-sentence voice switching** (which sounds disjointed and multiplies
-    engine calls). Mixed Hindi/English sentences are read with the dominant
-    language's phonemizer; embedded technical terms are a documented limitation
-    (H.5), not a reason to switch voices mid-sentence.
-    """
-    if not text or not text.strip():
-        return []
-    return [TTSSegment(text.strip(), _primary_tts_lang(text, response_lang))]
-
-
-def tts_language_for_response(response_lang: Language | str) -> str:
-    """Return the *primary* TTS language for a response (for reporting)."""
-    lang = response_lang.value if isinstance(response_lang, Language) else str(response_lang)
-    if lang == Language.HINGLISH.value:
-        return TTS_LANG_EN
-    return TTS_LANG_HI if lang in (Language.HINDI.value, Language.MIXED.value) else TTS_LANG_EN
-
-
 # Honest, concise indication that natural Hinglish speech is temporarily
 # unavailable (H.5 conditional closure). Shown at most once per session; the
 # complete Hinglish text response is always preserved.
@@ -585,141 +448,6 @@ def is_hinglish_response(response_lang: Language | str) -> bool:
     return lang in (Language.HINGLISH.value, Language.MIXED.value)
 
 
-class MultilingualTTS:
-    """Libra-TTS MLX synthesis for English, Hindi and Hinglish with the Nina voice.
-
-    English, Devanagari Hindi and Romanized Hinglish are all synthesized with the
-    same Libra Nina female voice (``voice="nina"``), returning real float32 audio
-    at 24 kHz. Hinglish text is normalized to Devanagari for *speech only* before
-    synthesis so Nina reads it as Hindi; the displayed text and stored memory are
-    never modified.
-
-    Returns ``None`` on guard failure or when the Libra backend is unavailable
-    (honest fallback / fail closed). It never substitutes Kokoro or Hinata
-    assets, and it never plays audio or touches the microphone (the caller owns
-    playback).
-    """
-
-    def __init__(self, engine=None, *, gap_ms: int = 120):
-        # A caller-supplied engine is used as-is (a dummy / missing engine means
-        # "no usable backend" → honest None). Otherwise default to the shared
-        # Libra-TTS Nina engine so the MLX model loads once and is reused.
-        if engine is not None:
-            self.engine = engine
-        else:
-            self.engine = _get_shared_libra_engine()
-        self.gap_ms = max(0, int(gap_ms))
-
-    def is_available(self) -> bool:
-        try:
-            return bool(self.engine.is_available())
-        except Exception:
-            return False
-
-    @property
-    def approved_speed(self) -> float:
-        return float(getattr(self.engine, "speed", 1.0) or 1.0)
-
-    def synthesize(
-        self,
-        text: str,
-        response_lang: Language | str = Language.ENGLISH,
-        *,
-        speed: float | None = None,
-        style: Optional[str] = None,
-        baseline: bool = False,
-        hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
-    ) -> Optional[np.ndarray]:
-        """Synthesize ``text`` to float32 samples with Libra Nina, or ``None``.
-
-        English and Hinglish (Romanized, Latin script) use ``lang="en"`` so
-        English words are preserved and Hinglish sounds like natural code
-        switching. Hindi (Devanagari) and devanagari-dominant mixed responses
-        use ``lang="hi"``. The same Nina voice is used for all languages.
-        Hinglish is synthesized as real audio (not a text fallback); callers
-        that prefer text output can still ignore the returned samples.
-
-        ``style`` selects a supported Libra-TTS emotional delivery (warm,
-        tender, calm, cheerful). Unsupported styles fall back to default
-        delivery; the emotional style is never changed merely to alter speed.
-
-        ``speed`` applies pitch-preserving time stretching (overlap-add) after
-        synthesis, so pitch, speaker identity, pronunciation and emotional style
-        are preserved while only the tempo changes. The default speed is 1.00x;
-        no time stretching is applied at 1.00x.
-
-        ``baseline`` restores the 4.6.1 normalization (Hinglish converted to
-        Devanagari and read as Hindi; English without pause tags).
-
-        ``hinglish_variant`` controls how Hinglish text is normalized (only
-        applies when ``response_lang`` is Hinglish/Mixed and ``baseline`` is
-        False): ``selective_devanagari`` (default, common Hindi words ->
-        Devanagari, English terms kept Latin), ``romanized`` (all Latin), or
-        ``mixed`` (as-written input).
-        """
-        # Bounded guard: skip synthesis (honest text fallback) for over-long text
-        # or text dominated by an unsupported script (e.g. Arabic/Urdu), which
-        # can otherwise stall the phonemizer.
-        if not text or len(text) > _MAX_SYNTH_CHARS:
-            return None
-        if _ARABIC.search(text) and not _DEVANAGARI.search(text):
-            return None
-        if not self.is_available():
-            return None
-        style = _validate_emotional_style(style)
-        # Normalize first (honors baseline vs optimized), then choose the
-        # phonemization language from the *normalized* script so that baseline
-        # Hinglish (converted to Devanagari) is read as Hindi while optimized
-        # Hinglish (kept in Latin) is read as English.
-        normalized = speech_normalize(
-            text, response_lang, baseline=baseline,
-            hinglish_variant=hinglish_variant,
-        )
-        if not normalized or not normalized.strip():
-            return None
-        tts_lang = "hi" if _DEVANAGARI.search(normalized) else "en"
-        # Synthesize at the approved baseline speed (1.00x) with the requested
-        # emotional style. ``speed`` is NOT passed to the backend because
-        # Libra-TTS pace requires a style and would alter the emotional
-        # delivery. Instead we stretch in the time domain to preserve pitch
-        # and style. No stretching is applied at 1.00x.
-        samples = self.engine.synthesize(
-            normalized,
-            voice=self.engine.VOICE_NAME,
-            lang=tts_lang,
-            style=style,
-        )
-        if samples is None:
-            return None
-        target_speed = float(speed) if speed is not None else 1.0
-        if target_speed != 1.0:
-            samples = time_stretch_ola(samples, target_speed)
-        return samples
-
-    def synthesize_segment(
-        self,
-        text: str,
-        lang: str,
-        *,
-        speed: float | None = None,
-        style: Optional[str] = None,
-        baseline: bool = False,
-        hinglish_variant: str = HINGLISH_VARIANT_ROMANIZED,
-    ):
-        """Synthesize one pre-planned segment (used by streaming paths)."""
-        if not self.is_available():
-            return None
-        style = _validate_emotional_style(style)
-        target_speed = float(speed) if speed is not None else self.approved_speed
-        tts_lang = "hi" if lang == Language.HINDI.value else "en"
-        samples = self.engine.synthesize(
-            text,
-            voice=self.engine.VOICE_NAME,
-            lang=tts_lang,
-            style=style,
-        )
-        if samples is None:
-            return None
-        if target_speed != 1.0:
-            samples = time_stretch_ola(samples, target_speed)
-        return samples
+# Back-compat aliases for code that still imports from the legacy voice router.
+ResponseLanguage = Language
+classify_response = detect_response_language

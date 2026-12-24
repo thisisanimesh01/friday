@@ -5,8 +5,6 @@ framework. All tests use simulated/mocked audio — no physical microphone or
 speaker activation during unattended testing.
 """
 
-import logging
-
 import numpy as np
 import pytest
 
@@ -31,12 +29,7 @@ from friday.audio.baseline import (
     measure_voice_consistency,
     run_full_baseline_session,
 )
-from friday.audio.multilingual import Language, MultilingualTTS
 from friday.language_detection import Language as DetectionLanguage
-
-# Silence logging during tests
-logging.disable(logging.CRITICAL)
-
 
 # -----------------------------------------------------------------------------
 # Mock synthesis and playback functions for testing
@@ -475,76 +468,6 @@ class TestAcceptanceFramework:
 
 
 # -----------------------------------------------------------------------------
-# Integration Test with Real MultilingualTTS (when available)
-# -----------------------------------------------------------------------------
-
-def _multilingual_tts_available() -> bool:
-    """Check if MultilingualTTS can be instantiated (Libra model present)."""
-    try:
-        tts = MultilingualTTS()
-        return tts.is_available()
-    except Exception:
-        return False
-
-
-@pytest.mark.skipif(
-    not _multilingual_tts_available(),
-    reason="MultilingualTTS (Libra Nina) not available on this machine",
-)
-class TestBaselineSynthesis:
-    """Integration tests using real MultilingualTTS synthesis (no physical playback)."""
-
-    def setup_method(self):
-        self.tts = MultilingualTTS()
-
-    def test_real_synthesis_english(self):
-        """Real English synthesis should produce non-empty audio."""
-        samples = self.tts.synthesize("Hello, I am Friday.", Language.ENGLISH)
-        assert samples is not None
-        assert len(samples) > 0
-        assert samples.dtype == np.float32
-
-    def test_real_synthesis_hindi(self):
-        """Real Hindi synthesis should produce non-empty audio."""
-        samples = self.tts.synthesize("नमस्ते, आप कैसे हैं?", Language.HINDI)
-        assert samples is not None
-        assert len(samples) > 0
-
-    def test_real_synthesis_hinglish(self):
-        """Real Hinglish synthesis should produce non-empty audio."""
-        samples = self.tts.synthesize("Hello, aap kaise hain?", Language.HINGLISH)
-        assert samples is not None
-        assert len(samples) > 0
-
-    def test_real_baseline_session_subset(self):
-        """Run a small baseline session with real synthesis (mocked playback)."""
-        test_cases = [
-            c for c in get_all_cases()
-            if c.category in (
-                EvaluationCategory.ENGLISH_GREETING,
-                EvaluationCategory.HINDI_DEVANAGARI,
-                EvaluationCategory.HINGLISH_CODE_SWITCH,
-            )
-        ][:3]
-
-        def real_synthesize(text: str, lang: DetectionLanguage) -> np.ndarray | None:
-            return self.tts.synthesize(text, lang)
-
-        session = run_full_baseline_session(real_synthesize, mock_play, tuple(test_cases))
-
-        # Should have real measurements
-        audio_latencies = session.get_measurements(MeasurementType.FIRST_AUDIO_LATENCY, MeasurementSource.ACTUAL)
-        assert len(audio_latencies) > 0
-        for m in audio_latencies:
-            assert m.value != float("inf"), "Synthesis should succeed"
-
-        # Voice consistency should be high
-        consistency = session.get_latest(MeasurementType.VOICE_CONSISTENCY, MeasurementSource.ACTUAL)
-        assert consistency is not None
-        assert consistency.value > 0.5  # At least some success
-
-
-# -----------------------------------------------------------------------------
 # Safe Evaluation Commands Tests
 # -----------------------------------------------------------------------------
 
@@ -558,9 +481,7 @@ class TestSafeEvaluationCommands:
 
         expected = [
             "run_baseline_tests",
-            "run_baseline_with_audio",
-            "run_synthesis_only",
-            "run_sarvam_baseline",
+            "run_hannah_mocked",
             "check_diagnostics",
             "lint_tests",
             "compile_check",

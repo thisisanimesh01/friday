@@ -921,13 +921,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--voice-reference",
         type=str,
         default=None,
-        help="Path to an authorized local reference WAV audio file for voice conditioning.",
-    )
-    parser.add_argument(
-        "--validate-reference",
-        type=str,
-        default=None,
-        help="Validate a local audio reference file (format, duration, signal RMS).",
+        help="Legacy reference option, accepted for compatibility without voice conditioning.",
     )
     parser.add_argument(
         "--stream-speech",
@@ -961,11 +955,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Suppress startup banner and non-essential status messages.",
     )
-    parser.add_argument("--diagnose-native-audio", action="store_true", help="Open native voice I/O briefly without playback or STT.")
     parser.add_argument(
         "--diagnostics",
         action="store_true",
         help="Enable runtime diagnostics showing operating mode, providers, latency, and audio lifecycle.",
+    )
+    parser.add_argument(
+        "--diagnose-native-audio",
+        action="store_true",
+        help="Run the owner-operated native CoreAudio Voice Processing I/O diagnostic.",
     )
     parser.add_argument(
         "--analyze-project",
@@ -1055,7 +1053,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "--conversation-test", action="store_true",
-        help="Start live Groq/Simran conversation with desktop actions and persistent memory disabled.",
+        help="Open microphone conversation diagnostics with desktop actions and persistent memory disabled.",
     )
     return parser
 
@@ -1145,13 +1143,15 @@ def _public_lookup(args):
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    if list(sys.argv[1:] if argv is None else argv) == ["--diagnose-native-audio"]:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.diagnose_native_audio:
+        if list(sys.argv[1:] if argv is None else argv) != ["--diagnose-native-audio"]:
+            parser.error("--diagnose-native-audio must be used alone")
         from friday.audio.native_voice import diagnose_native
 
         return diagnose_native()
 
-    parser = build_parser()
-    args = parser.parse_args(argv)
     if args.hannah_check not in {"dry-run", "inspect-final"} and not args.dry_run:
         from dotenv import load_dotenv
 
@@ -1167,8 +1167,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         from friday import _storage
         if _storage.MODE == "production":
             parser.error("Start a fresh process with the dry-run flag before importing Friday")
-    if args.diagnose_native_audio:
-        parser.error("--diagnose-native-audio must be used alone")
 
     if args.public_research_permission:
         if args.dry_run:
@@ -2344,20 +2342,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(format_action_result(res))
         return 0 if res.success or res.requires_confirmation else 1
-
-    if args.validate_reference:
-        from friday.audio.voice_reference import VoiceReferenceValidator
-
-        validator = VoiceReferenceValidator()
-        res = validator.validate_file(args.validate_reference)
-        if res.is_valid:
-            print(f"Voice reference '{res.path}' is valid.")
-            print(f"  Duration: {res.duration_s}s | Sample Rate: {res.sample_rate}Hz | Channels: {res.channels}")
-            print(f"  RMS Level: {res.rms} | Peak: {res.peak} | Clipped: {res.clipped}")
-            return 0
-        else:
-            print(f"Voice reference validation failed: {res.error}")
-            return 1
 
     if args.test_tts:
         from friday.audio.tts import TTSEngine

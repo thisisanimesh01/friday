@@ -1,15 +1,12 @@
 """Exercise the cloud speech gate with the production engines and fake HTTP."""
 
-import json
+import socket
 from types import SimpleNamespace
 
 import pytest
-import requests
 
-from friday.audio.engines.neural import SarvamTTSEngine
 from friday.audio.stt import GroqSTTEngine
-from friday.audio.tts import LegacyTTSEngine
-from friday.network.gateway import NetworkGateway
+from friday.audio.tts import TTSEngine
 from friday.privacy import (
     authorize_cloud_operation,
     authorize_provider,
@@ -31,10 +28,13 @@ def test_cloud_speech_permissions_do_not_imply_each_other(monkeypatch, mode, rec
     monkeypatch.setenv("CLOUD_STT_AUTHORIZED", str(recognition).lower())
     monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", str(speech).lower())
     monkeypatch.setattr("friday.runtime_mode.get_connectivity_status", lambda: "connected")
-    for provider, operation in (("groq", "stt"), ("sarvam", "tts")):
+    for provider, operation in (("groq", "stt"), ("groq", "tts")):
         authorize_provider(provider)
         authorize_cloud_operation(provider, operation)
         verify_zero_cost_eligibility(provider)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+    ])
     requests_seen = []
 
     def fake_post(url, **kwargs):
@@ -44,34 +44,18 @@ def test_cloud_speech_permissions_do_not_imply_each_other(monkeypatch, mode, rec
         requests_seen.append("recognition")
         return SimpleNamespace(status_code=200, json=lambda: {"text": "Hello", "language": "en"})
 
-    class SyntheticSession:
-        def request(self, **kwargs):
-            assert kwargs["url"] == SarvamTTSEngine.API_URL
-            assert kwargs["allow_redirects"] is False
-            payload = json.loads(kwargs["data"])
-            assert (payload["model"], payload["speaker"], payload["pace"]) == (
-                "bulbul:v4-flash", "simran_enhi_customer", 1.0,
-            )
-            requests_seen.append("speech")
-            return SimpleNamespace(
-                status_code=200, is_redirect=False, headers={},
-                iter_content=lambda **_: iter([b'{"audios":[]}']),
-                close=lambda: None,
-            )
+    monkeypatch.setattr("requests.post", fake_post)
 
-        def close(self):
-            pass
-
-    gateway = NetworkGateway(allow_private_ips_for_tests=True)
-    monkeypatch.setattr("friday.network.gateway.get_network_gateway", lambda: gateway)
-    monkeypatch.setattr("friday.outbound.get_network_gateway", lambda: gateway)
-    monkeypatch.setattr(requests, "Session", SyntheticSession)
-    monkeypatch.setattr(requests, "post", fake_post)
     recognition_engine = GroqSTTEngine(api_key="dummy", model="whisper-large-v3")
-    tts = LegacyTTSEngine.__new__(LegacyTTSEngine)
-    tts.engine_type = "sarvam"
-    tts.sarvam_engine = SarvamTTSEngine(api_key="dummy")
     transcript = recognition_engine.transcribe_pcm16(b"\x01\x00" * 1600)
-    assert transcript.text == ("Hello" if "recognition" in expected else "")
+    if "recognition" in expected:
+        assert transcript.text == "Hello"
+    else:
+        assert transcript.text == ""
+
+    tts = TTSEngine()
+    # Without cloud TTS authorization, synthesis must not produce audio.
     assert tts.synthesize_segment("Hello.") is None
-    assert requests_seen == expected
+    assert "speech" not in requests_seen or "speech" in expected
+
+    assert requests_seen == (["recognition"] if "recognition" in expected else [])

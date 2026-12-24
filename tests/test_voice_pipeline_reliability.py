@@ -3,13 +3,9 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import numpy as np
-
-from friday.audio.engines import neural
 from friday.audio.speech_segmenter import SpeechSegmenter
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.audio.stt import WhisperEngine
-from friday.audio.tts import LegacyTTSEngine
 from friday.audio.vad import SpeechEndpointDetector
 
 
@@ -83,74 +79,12 @@ def test_vad_bounds_continuous_voice_and_resets_between_utterances():
     assert [detector.process_chunk(silence) for _ in range(3)][-1] == (False, True)
 
 
-def test_stopping_during_synthesis_never_starts_audio(monkeypatch, tmp_path):
-    engine = neural.NeuralTTSEngine(model_dir=tmp_path)
-    audio = Mock()
-    monkeypatch.setattr(neural, "sd", audio)
-    monkeypatch.setattr(neural, "AUDIO_PLAYBACK_AVAILABLE", True)
-
-    def synthesize(*args, **kwargs):
-        engine.stop()
-        return np.zeros(8)
-
-    monkeypatch.setattr(engine, "synthesize", synthesize)
-    assert not engine.speak("Do not play this")
-    audio.play.assert_not_called()
 
 
-def test_hinata_stream_and_direct_voice_keep_default_neural_rate(monkeypatch):
-    monkeypatch.delenv("TTS_RATE", raising=False)
-    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
-    monkeypatch.setattr(engine, "is_available", lambda: True)
-    # Isolate from the installed Kokoro model: force the non-stream speak path so
-    # the default neural rate is asserted deterministically on every host.
-    monkeypatch.setattr(engine, "supports_stream_audio", lambda: False)
-    speak = Mock(return_value=True)
-    monkeypatch.setattr(engine.voice_manager, "speak", speak)
-    coordinator = StreamingTTSCoordinator(tts_engine=engine, min_segment_chars=5)
-    assert engine.speak("Direct phrase.")
-    assert list(coordinator.stream_and_speak(["Streamed phrase."])) == ["Streamed phrase."]
-    assert [call.kwargs["rate"] for call in speak.call_args_list] == [None, None]
 
 
-def test_neural_synthesizes_next_segment_during_current_playback(monkeypatch):
-    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
-    monkeypatch.setattr(engine, "supports_stream_audio", lambda: True)
-    started = threading.Event()
-    prepared_next = threading.Event()
-    playback = []
-
-    def synthesize(text):
-        if text.startswith("First"):
-            return np.array([1])
-        assert started.wait(2), "first segment did not play progressively"
-        prepared_next.set()
-        return np.array([2])
-
-    def play(samples, _cancelled):
-        marker = int(samples[0])
-        playback.append(marker)
-        if marker == 1:
-            started.set()
-            assert prepared_next.wait(2), "synthesis blocked behind playback"
-        return True
-
-    monkeypatch.setattr(engine, "synthesize_segment", synthesize)
-    monkeypatch.setattr(engine, "play_segment", play)
-    coordinator = StreamingTTSCoordinator(tts_engine=engine, min_segment_chars=5)
-    text = ["First sentence now plays. ", "Second sentence is synthesized concurrently."]
-    assert list(coordinator.stream_and_speak(text)) == text
-    assert playback == [1, 2]
 
 
-def test_neural_mode_does_not_switch_to_native_on_synthesis_failure(monkeypatch):
-    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
-    monkeypatch.setattr(engine.neural_engine, "is_available", lambda: True)
-    monkeypatch.setattr(engine.neural_engine, "speak", lambda *args, **kwargs: False)
-    native_speak = Mock()
-    monkeypatch.setattr(engine.native_engine, "speak", native_speak)
-    assert not engine.speak("This phrase must keep the selected voice.")
-    native_speak.assert_not_called()
 
 
 def test_whisper_missing_local_model_does_not_retry_with_download(monkeypatch):

@@ -1,55 +1,27 @@
-from friday.audio.voice_profile import VoiceProfile, VoiceRegistry
+import pytest
+
+from friday.audio.voice_profile import VoiceProfile, VoiceProfileError, VoiceRegistry
 
 
 def test_voice_registry_defaults():
     registry = VoiceRegistry()
-    hinata = registry.get_profile("hinata")
-
-    assert hinata.profile_id == "hinata"
-    assert hinata.speech_rate == 200
-    assert hinata.target_style == "gentle"
-    assert hinata.engine == "neural"
-    assert "hinata" in hinata.primary_voice
-    assert "Lekha" in hinata.hindi_voice
-    assert "Samantha" in hinata.fallback_voice
-
-    gentle = registry.get_profile("friday-gentle")
-    assert gentle.profile_id == "friday-gentle"
-    assert gentle.primary_voice == "hinata"
-    assert gentle.target_style == "gentle"
-
-    standard = registry.get_profile("friday-standard")
-    assert standard.profile_id == "friday-standard"
-    assert standard.speech_rate == 185
-    assert standard.target_style == "standard"
+    profile = registry.get_profile()
+    assert profile.profile_id == profile.primary_voice == profile.engine == "hannah"
+    assert not profile.fallback_voice
+    assert registry.get_profile("hannah") == profile
 
 
-def test_voice_registry_fallback_and_list():
+def test_voice_registry_rejects_unknown_and_legacy_profiles():
     registry = VoiceRegistry()
-    # Unknown ID should fall back to hinata
-    fallback = registry.get_profile("non_existent_profile")
-    assert fallback.profile_id == "hinata"
-
-    profiles = registry.list_profiles()
-    assert len(profiles) >= 3
-    profile_ids = [p.profile_id for p in profiles]
-    assert "hinata" in profile_ids
-    assert "friday-gentle" in profile_ids
-    assert "friday-standard" in profile_ids
+    for profile_id in ("non_existent_profile", "hinata", "friday-gentle"):
+        with pytest.raises(VoiceProfileError):
+            registry.get_profile(profile_id)
+    assert [profile.profile_id for profile in registry.list_profiles()] == ["hannah"]
 
 
-def test_voice_registry_custom_registration():
+def test_voice_registry_rejects_custom_registration():
     registry = VoiceRegistry()
-    custom = VoiceProfile(
-        profile_id="custom-test",
-        display_name="Custom Profile",
-        engine="native",
-        primary_voice="TestVoice",
-        hindi_voice="TestHindi",
-        speech_rate=150,
-        target_style="custom",
-    )
-    registry.register(custom)
-    retrieved = registry.get_profile("custom-test")
-    assert retrieved.profile_id == "custom-test"
-    assert retrieved.speech_rate == 150
+    custom = VoiceProfile(profile_id="custom-test", engine="native", primary_voice="custom")
+    with pytest.raises(VoiceProfileError):
+        registry.register(custom)
+    assert registry.get_profile().profile_id == "hannah"

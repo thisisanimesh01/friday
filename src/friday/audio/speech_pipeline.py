@@ -1,9 +1,9 @@
-"""FRIDAY H.4 — Unified multilingual speech lifecycle (one turn, no playback).
+"""One-turn speech recognition pipeline for the Hannah-exclusive route.
 
 Integrates the existing components through the real runtime:
 
     speech input -> Whisper STT -> CognitiveCore -> authorized response ->
-    language-aware Kokoro synthesis -> raw audio (caller plays)
+    language-aware Hannah synthesis -> raw audio (caller plays)
 
 Design constraints honoured here:
   * One conversational response per turn; one resident model per session
@@ -26,11 +26,7 @@ from typing import Optional
 
 import numpy as np
 
-from friday.audio.multilingual import (
-    MultilingualTTS,
-    detect_response_language,
-    resolve_stt_language,
-)
+from friday.audio.multilingual import detect_response_language, resolve_stt_language
 from friday.cognition import SessionContext, TurnKind
 
 logger = logging.getLogger(__name__)
@@ -84,13 +80,13 @@ def _record(session: SessionContext, question: str, answer: str) -> None:
 
 
 class MultilingualSpeechPipeline:
-    """One-turn multilingual speech pipeline reusing the shared engines."""
+    """One-turn speech pipeline reusing the shared engines (Hannah synthesis)."""
 
     def __init__(
         self,
         core=None,
         stt_engine=None,
-        tts: Optional[MultilingualTTS] = None,
+        tts: Optional[object] = None,
         *,
         low_confidence_threshold: float = 0.5,
         uncertain_threshold: float = 0.7,
@@ -99,8 +95,6 @@ class MultilingualSpeechPipeline:
         self._stt = stt_engine
         self._tts = tts
         self.low_confidence_threshold = float(low_confidence_threshold)
-        # Above the low-confidence floor but still uncertain: an action-like
-        # transcript is clarified, never dispatched (H.5 §7).
         self.uncertain_threshold = float(uncertain_threshold)
 
     @property
@@ -120,9 +114,7 @@ class MultilingualSpeechPipeline:
         return self._stt
 
     @property
-    def tts(self) -> MultilingualTTS:
-        if self._tts is None:
-            self._tts = MultilingualTTS()
+    def tts(self):
         return self._tts
 
     def process(
@@ -139,6 +131,8 @@ class MultilingualSpeechPipeline:
             is_incomplete_transcription,
             is_unsupported_transcription,
         )
+        from friday.authorization_guard import mentions_action
+        from friday.brain import PROVIDER_UNAVAILABLE
         from friday.macos.desktop_context import DesktopSession
         from friday.macos.router import (
             classify_context_query,
@@ -182,10 +176,6 @@ class MultilingualSpeechPipeline:
         # Uncertain but above the floor: an action-like transcript is clarified
         # rather than risking an unrelated explanation or a wrong dispatch (H.5
         # §7). The original transcript is never used to authorize anything here.
-        from friday.authorization_guard import mentions_action
-
-        # Only inspect the raw wording here when it can affect recognition
-        # recovery or transcript selection. Core always checks the final input.
         desktop_query = screenshot = None
         ocr_request = False
         if raw != transcript or confidence is None or confidence < self.uncertain_threshold:
@@ -220,8 +210,6 @@ class MultilingualSpeechPipeline:
         ):
             return SpeechTurnResult(ok=False, reason="uncertain",
                                     response_text="Could you repeat the full request?")
-        # Like the typed loop, own an empty session handle. Construction
-        # opens no observer. Only a scoped core query can request an observation.
         if session.desktop_session is None:
             session.desktop_session = DesktopSession()
         session.input_source = "voice"
@@ -251,7 +239,6 @@ class MultilingualSpeechPipeline:
                      and cloud_fallback_allowed())
             gen = ask_friday_stream(
                 outcome.model_request.prompt,
-                # This adapter has no separate cloud-safe history.
                 local_context="" if cloud else outcome.model_request.local_context,
                 prefer_cloud=cloud,
                 allow_cloud=cloud,
@@ -269,7 +256,6 @@ class MultilingualSpeechPipeline:
         else:
             response_text = outcome.response or ""
         llm_ms = (time.perf_counter() - t0) * 1000.0
-        from friday.brain import PROVIDER_UNAVAILABLE
 
         if PROVIDER_UNAVAILABLE in response_text and outcome.kind == TurnKind.MODEL:
             from friday.cognition.verification import EvidenceState, Requirement, Verification
@@ -288,8 +274,8 @@ class MultilingualSpeechPipeline:
         audio = None
         used_fallback = True
         try:
-            if speech_text:
-                audio = self.tts.synthesize(speech_text, response_language)
+            if speech_text and self._tts is not None:
+                audio = self._tts.synthesize(speech_text, response_language)
             used_fallback = audio is None
         except Exception as exc:  # noqa: BLE001
             logger.debug("TTS failed: %s", type(exc).__name__)

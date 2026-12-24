@@ -11,7 +11,6 @@ import importlib.util
 import os
 import sys
 
-from friday.audio.engines import neural
 from friday.audio.lifecycle import AudioLifecycle
 from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.audio.stt import WhisperEngine
@@ -47,12 +46,10 @@ def test_harness_records_stdin_keyboard_turns():
         "stdin": sys.stdin,
         "input": builtins.input,
         "transcribe": WhisperEngine.transcribe_pcm16,
-        "speak": TTSEngine.speak,
+        "play": TTSEngine.play_segment,
         "sync": StreamingTTSCoordinator.stream_and_speak_synchronized,
         "open": AudioLifecycle._open_stream,
     }
-    had_play = hasattr(neural.NeuralTTSEngine, "play_segment")
-    saved_play = getattr(neural.NeuralTTSEngine, "play_segment", None)
     sys.stdin = FakeStdin()
     try:
         harness._install_hooks()
@@ -67,11 +64,9 @@ def test_harness_records_stdin_keyboard_turns():
         sys.stdin = saved["stdin"]
         builtins.input = saved["input"]
         WhisperEngine.transcribe_pcm16 = saved["transcribe"]
-        TTSEngine.speak = saved["speak"]
+        TTSEngine.play_segment = saved["play"]
         StreamingTTSCoordinator.stream_and_speak_synchronized = saved["sync"]
         AudioLifecycle._open_stream = saved["open"]
-        if had_play:
-            neural.NeuralTTSEngine.play_segment = saved_play
         harness.events.clear()
 
 

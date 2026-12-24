@@ -75,16 +75,15 @@ def _load_harness():
 
 def test_harness_transcribe_wrapper_forwards_language_hint():
     """The harness monkeypatch must accept ``language_hint`` (regression guard)."""
-    from friday.audio.engines import neural
+    from friday.audio.lifecycle import AudioLifecycle
 
     saved = {
+        "open": AudioLifecycle._open_stream,
         "transcribe": WhisperEngine.transcribe_pcm16,
-        "speak": TTSEngine.speak,
+        "play": TTSEngine.play_segment,
         "sync": StreamingTTSCoordinator.stream_and_speak_synchronized,
         "input": builtins.input,
     }
-    had_play = hasattr(neural.NeuralTTSEngine, "play_segment")
-    saved_play = getattr(neural.NeuralTTSEngine, "play_segment", None)
     try:
         harness = _load_harness()
         harness._install_hooks()
@@ -97,12 +96,11 @@ def test_harness_transcribe_wrapper_forwards_language_hint():
         result = WhisperEngine.transcribe_pcm16(Dummy(), b"", language_hint="hi")
         assert result.text == ""
     finally:
+        AudioLifecycle._open_stream = saved["open"]
         WhisperEngine.transcribe_pcm16 = saved["transcribe"]
-        TTSEngine.speak = saved["speak"]
+        TTSEngine.play_segment = saved["play"]
         StreamingTTSCoordinator.stream_and_speak_synchronized = saved["sync"]
         builtins.input = saved["input"]
-        if had_play:
-            neural.NeuralTTSEngine.play_segment = saved_play
 
 
 def test_harness_patches_do_not_leak():

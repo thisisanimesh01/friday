@@ -6,35 +6,15 @@ import subprocess
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-import pytest
-
 from friday import runtime_mode
-from friday.audio.engines.neural import NeuralTTSEngine
 from friday.audio.streaming_pipeline import sanitize_speakable_text
-from friday.audio.tts import LegacyTTSEngine, prepare_speech_text
+from friday.audio.tts import prepare_speech_text
 from friday.cognition.core import SessionContext, TurnKind, get_core
 from friday.core.provider_selector import ProviderHealthTracker
-from friday.core.runtime_profile import get_voice_profile
 from friday.macos.apps_windows import minimize_window, position_window, restore_window
 from friday.macos.router import route_macos_intent
 from friday.personality.engine import PersonalityEngine
 from friday.personality.preferences import parse_turn_preference_overrides
-
-
-def test_bf_lily_base_speed_is_115_across_runtime(monkeypatch):
-    monkeypatch.delenv("FRIDAY_TTS_SPEED", raising=False)
-    monkeypatch.delenv("TTS_SPEED", raising=False)
-    monkeypatch.delenv("TTS_VOICE", raising=False)
-    vp = get_voice_profile()
-    assert vp.voice_id == "hannah"
-    assert vp.speed == 1.15
-
-    engine = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
-    assert pytest.approx(engine.neural_engine.speed, rel=1e-3) == 1.15
-
-    p_eng = PersonalityEngine()
-    dec = p_eng.decide("Hello")
-    assert dec.delivery.base_speed == 1.15
 
 
 def test_dns_brief_queries_stay_on_model_path_and_extract_concise():
@@ -181,9 +161,6 @@ def test_speech_sanitizers_strip_markdown_links_code_and_emojis():
     assert "🚀" not in cleaned_pipe
 
 
-def test_neural_tts_warm_up_safe_when_weights_missing(tmp_path):
-    engine = NeuralTTSEngine(model_dir=tmp_path)
-    assert engine.warm_up() is False
 
 
 def test_production_cli_interactive_path_phase_11_6_2(monkeypatch, capsys):

@@ -6,7 +6,7 @@ import threading
 import time
 import warnings
 from collections import deque
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Optional
 
 warnings.filterwarnings("ignore")
@@ -25,7 +25,6 @@ os.environ.setdefault("CT2_VERBOSE", "0")
 from friday import runtime_mode
 from friday.adaptive_policy import record_feedback  # noqa: F401
 from friday.audio.lifecycle import AudioLifecycle, AudioState
-from friday.audio.streaming_tts import StreamingTTSCoordinator
 from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
 from friday.cognition import SessionContext, TurnKind, get_core
 from friday.cognition.contextual_interpretation import repair_spoken_conversation
@@ -825,7 +824,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     else:
         print("Friday is ready.\n", flush=True)
 
-    voice_active = voice_mode or speak
+    speech_requested = voice_mode or speak
+    voice_active = speech_requested
     mic_active = voice_mode
 
     # Single authoritative audio lifecycle (state + stream ownership + recovery).
@@ -864,7 +864,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     @contextmanager
     def monitor_speech(coordinator):
-        if duplex is None or not getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
+        if duplex is None:
             yield False
             return
         def first_audio():
@@ -890,32 +890,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             coordinator.tts.on_playback_finished = None
             coordinator.tts.native_voice_session = None
 
-    def monitored_chunks(coordinator, source, *, synchronized=False):
-        nonlocal interrupted_response
-        with monitor_speech(coordinator) as monitored:
-            if monitored:
-                with closing(coordinator.stream_and_speak_synchronized(source, interruptible=True)) as chunks:
-                    yield from chunks
-            elif synchronized:
-                yield from coordinator.stream_and_speak_synchronized(source)
-            else:
-                yield from coordinator.stream_and_speak(source)
-        if monitored and coordinator.cancelled:
-            interrupted_response = True
-            audio_event("Queue cleared")
-    # H.5: show the honest "natural Hinglish speech unavailable" note at most
-    # once per session (the full Hinglish text reply is always shown).
-    hinglish_note_shown = {"shown": False}
-
-    # Phase 4.2: one deterministic voice/language router for the whole session.
-    # It classifies the actual response text, resolves the language (response >
-    # user preference > session hint), verifies profile usability/authorization,
-    # and locks one approved profile per response (no mid-sentence switching).
-    from friday.audio.voice_profile import VoiceRegistry
-    from friday.audio.voice_router import RoutingMode, VoiceRouter
-
-    voice_router = VoiceRouter(registry=VoiceRegistry())
-
+    # Production English speech through the authorized Hannah route.
     def speech_engine():
         nonlocal tts_engine
         if tts_engine is None:
@@ -937,14 +912,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return False
         try:
             from friday.audio.devices import get_default_microphone
-            from friday.audio.native_voice import is_native_voice_supported
             from friday.audio.stt import make_stt_engine
             from friday.audio.vad import SpeechEndpointDetector
 
-            if cleanup is None or not is_native_voice_supported()[0]:
-                mic = get_default_microphone()
-                if mic is None:
-                    return False
+            mic = get_default_microphone()
+            if mic is None:
+                return False
             if speaker_verifier is not None and cloud_voice_input:
                 # A local similarity score cannot authorize sending a bystander's
                 # voice to a provider. Use only already-installed English weights.
@@ -969,13 +942,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 stt_engine = stt
                 threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
             if voice_active and not dry_run and not conversation_test:
-                engine = speech_engine()
-                if cleanup is not None and getattr(engine, "voice", None) == "bf_lily":
-                    warm = getattr(engine.neural_engine, "prewarm_lily", None)
-                    if warm is not None:
-                        worker = threading.Thread(target=warm, name="FridayTTSWarmup")
-                        worker.start()
-                        cleanup.callback(worker.join)
+                speech_engine()
             mic_detector = SpeechEndpointDetector(
                 speech_end_silence_ms=2000 if is_multilingual_enabled() else (1000 if cleanup is not None else 1200),
                 min_speech_duration_ms=220,
@@ -1008,9 +975,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             last_hybrid_connected = connected
             if connected:
                 if not dry_run:
-                    voice_active = True
-                    speak = True
-                    if not mic_active:
+                    voice_active = speech_requested
+                    speak = speech_requested
+                    if voice_mode and not mic_active:
                         mic_active = initialize_microphone()
                     if mic_active and lifecycle.state != AudioState.LISTENING:
                         lifecycle.transition(AudioState.LISTENING)
@@ -1138,139 +1105,42 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         except Exception:
             pass
 
-    def response_coordinator(engine):
-        if duplex is None:
-            return StreamingTTSCoordinator(tts_engine=engine)
-        return StreamingTTSCoordinator(tts_engine=engine, on_stage=collector.mark_stage)
+    def speak_response(text: str) -> None:
+        from friday.audio.streaming_tts import StreamingTTSCoordinator
+
+        nonlocal _active_coordinator, interrupted_response, tts_engine
+        engine = speech_engine()
+        coordinator = StreamingTTSCoordinator(tts_engine=engine)
+        _active_coordinator = coordinator
+        lifecycle.transition(AudioState.SPEAKING)
+        engine.on_audio_start = collector.mark_first_audio
+        try:
+            with monitor_speech(coordinator):
+                if not engine.speak(text) and not coordinator.cancelled:
+                    print(describe_tts_failure_note("Hannah TTS output"))
+        except KeyboardInterrupt:
+            coordinator.cancel()
+            raise
+        finally:
+            if coordinator.cancelled:
+                interrupted_response = True
+                tts_engine = None
+                audio_event("Queue cleared")
+            _active_coordinator = None
+            lifecycle.transition(AudioState.LISTENING)
 
     def display_response(text: str, speak: bool = False, *, local_only: bool = False,
                          public_speech: str | None = None, retain_response: bool = True):
         clean_text = sanitize_terminal_text(str(text))
         try:
             prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
-            if local_only:
-                print(f"\n{prefix} {clean_text}\n", flush=True)
-                collector.mark_first_text()
-                if (public_speech and voice_active and not dry_run and (cloud_voice_output or duplex is not None)
-                        and not conversation_test and speech_available()):
-                    lifecycle.transition(AudioState.SPEAKING)
-                    try:
-                        engine = speech_engine()
-                        if getattr(engine, "engine_type", None) == "hannah":
-                            engine.speak(public_speech)
-                        else:
-                            coordinator = response_coordinator(engine)
-                            for _ in monitored_chunks(coordinator, iter((public_speech,))):
-                                pass
-                    except Exception as exc:
-                        _logger.error("Workflow speech failed (%s)", type(exc).__name__)
-                    finally:
-                        lifecycle.transition(AudioState.LISTENING)
-                return
-            should_speak = (voice_active or speak) and bool(clean_text) and speech_available()
-            if should_speak:
-                engine = speech_engine()
-                # Language-aware synthesis (multilingual mode only). English keeps
-                # the approved en-us + Hinata + 1.14x streaming path unchanged;
-                # Hindi / Hinglish responses use the validated Hindi phonemization
-                # path with the same approved embedding. Playback echo can never
-                # authorize actions: authorization already happened on the input.
-                if cloud_voice_output:
-                    print(f"\n{prefix} {clean_text}\n", flush=True)
-                    collector.mark_first_text()
-                    engine.on_audio_start = collector.mark_first_audio
-                    engine.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
-                    lifecycle.transition(AudioState.SPEAKING)
-                    try:
-                        if getattr(engine, "engine_type", None) == "hannah":
-                            if not engine.speak(clean_text):
-                                print(describe_tts_failure_note("Hannah TTS output"))
-                        else:
-                            coordinator = response_coordinator(engine)
-                            for _ in monitored_chunks(coordinator, iter((clean_text,))):
-                                pass
-                            if coordinator.output_failed:
-                                print(describe_tts_failure_note("streaming TTS output", None if duplex is not None else coordinator.output_error))
-                    finally:
-                        lifecycle.transition(AudioState.LISTENING)
-                    return
-                decision = None
-                if is_multilingual_enabled():
-                    try:
-                        decision = voice_router.route(clean_text)
-                    except Exception:  # noqa: BLE001 - fall back to English path
-                        decision = None
-                use_multilingual_tts = decision is not None and decision.mode is not RoutingMode.NEURAL
-                if use_multilingual_tts:
-                    print(f"\n{prefix} {clean_text}\n", flush=True)
-                    collector.mark_first_text()
-                    # H.5: Hinglish / mixed responses use an honest text fallback
-                    # (no rejected Hinglish speech). Show a concise note once per
-                    # session and keep the complete text reply; never force Hindi.
-                    from friday.audio.multilingual import HINGLISH_SPEECH_UNAVAILABLE_NOTE
-
-                    if decision.is_text_fallback:
-                        if not hinglish_note_shown["shown"]:
-                            hinglish_note_shown["shown"] = True
-                            print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
-                        return
-                    lifecycle.transition(AudioState.SPEAKING)
-                    played = False
-                    detail: Optional[str] = None
-                    try:
-                        # Use Sarvam TTS for sarvam-* profiles, Libra-TTS for others
-                        if decision.profile_id and decision.profile_id.startswith("sarvam-"):
-                            # Extract speaker from profile (e.g., "simran_enhi_customer")
-                            speaker = decision.profile.primary_voice if decision.profile else "simran_enhi_customer"
-                            played = engine.speak_sarvam_multilingual(clean_text, decision.language_code, speaker=speaker)
-                        else:
-                            played = engine.speak_multilingual(clean_text, decision.language_code)
-                        if played:
-                            collector.mark_first_audio()
-                    except KeyboardInterrupt:
-                        engine.stop()
-                    except Exception as exc:  # noqa: BLE001
-                        detail = describe_audio_error(exc)
-                        _logger.error("Multilingual TTS failed: %s", detail)
-                    lifecycle.transition(AudioState.LISTENING)
-                    if played is False:
-                        print(describe_tts_failure_note("multilingual TTS playback", detail), flush=True)
-                    return
-                if getattr(engine, "supports_stream_audio", lambda: False)():
-                    # Coordinated path: reveal text as each spoken segment starts.
-                    print(f"\n{prefix} ", end="", flush=True)
-                    collector.mark_first_text()
-                    lifecycle.transition(AudioState.SPEAKING)
-                    coordinator = response_coordinator(engine)
-                    try:
-                        for chunk in monitored_chunks(coordinator, iter((clean_text,)), synchronized=True):
-                            if duplex is None and not collector._first_audio_time:
-                                collector.mark_first_audio()
-                            print(chunk, end="", flush=True)
-                    except KeyboardInterrupt:
-                        engine.stop()
-                    print("\n", flush=True)
-                    lifecycle.transition(AudioState.LISTENING)
-                    if coordinator.output_failed:
-                        print(
-                            describe_tts_failure_note(
-                                "streaming TTS output", None if duplex is not None else coordinator.output_error
-                            ),
-                            flush=True,
-                        )
-                    return
             print(f"\n{prefix} {clean_text}\n", flush=True)
             collector.mark_first_text()
-            if should_speak:
-                try:
-                    if engine.speak(clean_text) is False:
-                        print(describe_tts_failure_note("neural TTS playback"), flush=True)
-                    else:
-                        collector.mark_first_audio()
-                except KeyboardInterrupt:
-                    engine.stop()
-                except Exception as exc:
-                    _logger.error("Neural TTS failed: %s", describe_audio_error(exc))
+            speech_text = public_speech if local_only and not (dry_run or conversation_test) else None
+            if not local_only:
+                speech_text = clean_text
+            if (voice_active or speak) and speech_text and speech_available():
+                speak_response(speech_text)
         finally:
             if not local_only and retain_response and not interrupted_response:
                 record_turn(clean_text)
@@ -1401,60 +1271,17 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 lifecycle.transition(AudioState.LISTENING)
                 if cleanup is not None and duplex is None:
                     from friday.audio.duplex import DuplexMicrophone
-                    from friday.audio.native_voice import (
-                        NativeVoiceSession,
-                        is_native_voice_supported,
-                        safe_failure,
-                    )
 
                     def confirm_interrupt():
-                        # Only the input loop consumes terminal data. Never read
-                        # pipes or turn a non-interactive EOF into consent.
                         try:
                             return sys.stdin.isatty() and bool(select.select([sys.stdin], [], [], 0)[0])
                         except (ValueError, OSError, AttributeError):
                             return False
 
-                    native_session = None
-                    native_ok, native_reason = is_native_voice_supported()
-                    if native_ok:
-                        candidate = NativeVoiceSession(
-                            on_error=lambda msg: audio_event(f"Native audio warning: {msg}")
-                        )
-                        try:
-                            candidate.start()
-                            native_session = candidate
-                        except Exception as exc:  # noqa: BLE001 - fall back cleanly to sounddevice
-                            candidate.close()
-                            native_reason = safe_failure(str(exc))
-
-                    if native_session is not None and native_session.voice_processing_active:
-                        backend_label = native_session.metadata.get("backend", "voice_processing_io")
-                        audio_event(f"Backend: {backend_label} (automatic hands-free interruption enabled)")
-                        microphone = DuplexMicrophone(
-                            lifecycle,
-                            mic,
-                            audio_event,
-                            speaker_verifier=speaker_verifier,
-                            confirm=None,
-                            native_session=native_session,
-                        )
-                    else:
-                        if mic is None:
-                            from friday.audio.devices import get_default_microphone
-
-                            fallback_mic = get_default_microphone()
-                            if fallback_mic is None:
-                                raise OSError("No microphone device")
-                        else:
-                            fallback_mic = mic
-                        print("[Audio] Degraded mode: press Enter while speaking to interrupt.", flush=True)
-                        audio_event(
-                            f"Backend: sounddevice (fallback; Enter confirmation required: {native_reason})"
-                        )
-                        microphone = DuplexMicrophone(
-                            lifecycle, fallback_mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
-                        )
+                    print("[Audio] Degraded mode: press Enter while speaking to interrupt.", flush=True)
+                    microphone = DuplexMicrophone(
+                        lifecycle, mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
+                    )
                     microphone.start()
                     cleanup.callback(microphone.close)
                     duplex = microphone
@@ -1903,152 +1730,21 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             # stream, then synthesize with the validated Hindi phonemization path
             # (same approved embedding). English keeps the streaming path unchanged.
             lang_hint = outcome.model_request.language
-            use_multilingual = is_multilingual_enabled() and getattr(
-                lang_hint, "value", "en") not in ("en",)
-            sarvam_stream = speak_turn and getattr(speech_engine(), "engine_type", None) == "sarvam"
             hannah_selected = speak_turn and getattr(speech_engine(), "engine_type", None) == "hannah"
-            if speak_turn and use_multilingual and not (sarvam_stream or hannah_selected):
-                first_text_marked = False
-                for chunk in stream_gen:
-                    clean_chunk = sanitize_terminal_text(chunk)
-                    if not first_text_marked and clean_chunk:
-                        collector.mark_first_text()
-                        first_text_marked = True
-                    print(clean_chunk, end="", flush=True)
-                    response_chunks.append(clean_chunk)
-                print("\n")
-                response = postprocess_model_response("".join(response_chunks).strip())
-                # Phase 4.2: the router classifies the actual response text and
-                # locks one approved profile. Hinglish / unsupported → honest text
-                # fallback (no rejected speech); Hindi → approved multilingual path.
-                from friday.audio.multilingual import HINGLISH_SPEECH_UNAVAILABLE_NOTE
-
-                decision = voice_router.route(
-                    response, language_hint=lang_hint, session_context=session
-                )
-                if decision.is_text_fallback:
-                    if not hinglish_note_shown["shown"]:
-                        hinglish_note_shown["shown"] = True
-                        print(HINGLISH_SPEECH_UNAVAILABLE_NOTE, flush=True)
-                else:
-                    lifecycle.transition(AudioState.SPEAKING)
-                    played = False
-                    detail: Optional[str] = None
-                    sarvam_error_category: Optional[str] = None
-                    try:
-                        # Use Sarvam TTS for sarvam-* profiles, Libra-TTS for others
-                        if decision.profile_id and decision.profile_id.startswith("sarvam-"):
-                            speaker = decision.profile.primary_voice if decision.profile else "simran_enhi_customer"
-                            engine = speech_engine()
-                            played = engine.speak_sarvam_multilingual(
-                                response, decision.language_code or lang_hint, speaker=speaker
-                            )
-                            # Capture Sarvam error category if available
-                            if hasattr(engine, 'sarvam_engine') and engine.sarvam_engine:
-                                sarvam_error_category = engine.sarvam_engine.get_last_error_category()
-                        else:
-                            played = speech_engine().speak_multilingual(
-                                response, decision.language_code or lang_hint
-                            )
-                        if played:
-                            collector.mark_first_audio()
-                    except KeyboardInterrupt:
-                        speech_engine().stop()
-                    except Exception as exc:  # noqa: BLE001
-                        detail = describe_audio_error(exc)
-                        _logger.error("Multilingual TTS failed: %s", detail)
-                    lifecycle.transition(AudioState.LISTENING)
-                    if played is False:
-                        # Include Sarvam error category in failure note
-                        if sarvam_error_category:
-                            detail = f"Sarvam TTS error: {sarvam_error_category}"
-                        print(describe_tts_failure_note("multilingual TTS playback", detail))
-            elif speak_turn and not hannah_selected:
-                from friday.personality import get_personality_engine
-
-                _eng = get_personality_engine()
-                _last_dec = _eng.get_last_decision()
-                _turn_delivery = (
-                    _last_dec.delivery
-                    if _last_dec is not None
-                    else _eng.decide(user_input, history=conversation_history).delivery
-                )
-                coordinator = StreamingTTSCoordinator(tts_engine=speech_engine(), on_stage=collector.mark_stage)
-                _active_coordinator = coordinator
-                if _turn_delivery is not None:
-                    coordinator._explicit_style = _turn_delivery.speech_expression.value
-                    coordinator._explicit_speed_ratio = round(
-                        _turn_delivery.effective_speed / (_turn_delivery.base_speed or 1.15), 4
-                    )
-                if duplex is not None and getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
-                    lifecycle.transition(AudioState.SPEAKING)
-                    chunks_iter = monitored_chunks(coordinator, stream_gen, synchronized=True)
-                    gaps = []
-                elif getattr(coordinator.tts, "supports_stream_audio", lambda: False)():
-                    lifecycle.transition(AudioState.SPEAKING)
-                    coordinator.tts.on_audio_start = collector.mark_first_audio
-                    if sarvam_stream:
-                        coordinator.tts.on_synthesis_start = lambda: collector.mark_stage("First TTS request")
-                        gaps = []
-                        coordinator.tts.on_audio_gap = lambda gap: gaps.append(round(gap * 1000, 2)) if len(gaps) < 64 else None
-                        chunks_iter = coordinator.stream_and_speak(stream_gen)
-                    else:
-                        chunks_iter = coordinator.stream_and_speak_synchronized(stream_gen)
-                else:
-                    chunks_iter = coordinator.stream_and_speak(stream_gen)
-                first_text_marked = False
-                try:
-                    for chunk in chunks_iter:
-                        if auto_hybrid and runtime_mode.get_connectivity_status() == "unavailable":
-                            coordinator.cancel()
-                            sync_hybrid_connectivity(announce=True)
-                            break
-                        clean_chunk = sanitize_terminal_text(chunk)
-                        if not first_text_marked and clean_chunk:
-                            collector.mark_first_text()
-                            first_text_marked = True
-                        print(clean_chunk, end="", flush=True)
-                        response_chunks.append(clean_chunk)
-                finally:
-                    _active_coordinator = None
-                if sarvam_stream:
-                    streaming_metrics = coordinator.streaming_metrics
-                    if gaps:
-                        streaming_metrics["Max estimated feed gap (ms)"] = max(gaps)
-                    if not interrupted_response and collector.get_latencies()[1] is not None:
-                        collector.mark_stage("Playback completed")
-                    coordinator.tts.on_audio_gap = None
-                lifecycle.transition(AudioState.LISTENING)
-                collector.mark_stage("Microphone ready")
-                if coordinator.output_failed:
-                    detail = None if duplex is not None else coordinator.output_error
-                    print(
-                        "\n" + describe_tts_failure_note(
-                            "streaming TTS output", detail
-                        )
-                    )
-            else:
-                first_text_marked = False
-                for chunk in stream_gen:
-                    clean_chunk = sanitize_terminal_text(chunk)
-                    if not first_text_marked and clean_chunk:
-                        collector.mark_first_text()
-                        first_text_marked = True
-                    print(clean_chunk, end="", flush=True)
-                    response_chunks.append(clean_chunk)
+            first_text_marked = False
+            for chunk in stream_gen:
+                clean_chunk = sanitize_terminal_text(chunk)
+                if not first_text_marked and clean_chunk:
+                    collector.mark_first_text()
+                    first_text_marked = True
+                print(clean_chunk, end="", flush=True)
+                response_chunks.append(clean_chunk)
             print("\n")
             response = "".join(response_chunks).strip()
             detected_language = getattr(lang_hint, "language", lang_hint)
             language_code = getattr(detected_language, "value", detected_language)
             if hannah_selected and response and language_code in (None, "en"):
-                engine = speech_engine()
-                engine.on_audio_start = collector.mark_first_audio
-                lifecycle.transition(AudioState.SPEAKING)
-                try:
-                    if not engine.speak(postprocess_model_response(response)):
-                        print(describe_tts_failure_note("Hannah TTS output"))
-                finally:
-                    lifecycle.transition(AudioState.LISTENING)
+                speak_response(postprocess_model_response(response))
         except KeyboardInterrupt:
             print("\n[Response interrupted by user]")
             break

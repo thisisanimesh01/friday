@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import time
-from unittest.mock import MagicMock
 
 import pytest
 
-from friday.audio.tts import LegacyTTSEngine
 from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.conversation import apply_turn, reset_preferences
@@ -122,25 +120,6 @@ def test_neutral_mode_reset_and_user_preferences():
         assert d_neut.emotional_state.intensity == 0.0
 
 
-def test_kokoro_bf_lily_expressive_delivery_and_honest_capabilities():
-    engine = get_personality_engine()
-
-    d_alert = engine.decide("Urgent security alert!", is_security=True)
-    assert d_alert.delivery is not None
-    assert d_alert.delivery.base_speed == 1.15
-    assert 0.96 <= d_alert.delivery.effective_speed <= 1.24
-    assert d_alert.delivery.supports_acoustic_emotion is False
-    assert d_alert.delivery.pause_style == "deliberate"
-
-    # Verify TTSEngine preserves bf_lily at 1.15x default speed
-    mock_neural = MagicMock()
-    mock_neural.is_available.return_value = True
-    tts = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
-    tts.neural_engine = mock_neural
-    tts.synthesize_segment("System check complete.")
-    mock_neural.synthesize.assert_called_once()
-    assert mock_neural.synthesize.call_args.kwargs["stock_voice"] == "bf_lily"
-    assert mock_neural.synthesize.call_args.kwargs["speed"] == 1.15
 
 
 def test_non_manipulative_rewriting_and_authorization_invariance():
