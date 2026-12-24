@@ -27,6 +27,8 @@ class AudioState(str, Enum):
     """Lifecycle states for the authoritative audio pipeline."""
 
     IDLE = "idle"
+    STANDBY = "standby"
+    INTERRUPTED = "interrupted"
     LISTENING = "listening"
     TRANSCRIBING = "transcribing"
     THINKING = "thinking"
@@ -38,18 +40,24 @@ class AudioState(str, Enum):
 # Allowed transitions. Any transition not listed is rejected (and logged) so an
 # invalid ordering can never leave the pipeline in an inconsistent state.
 _VALID_TRANSITIONS: dict[AudioState, frozenset[AudioState]] = {
-    AudioState.IDLE: frozenset({AudioState.LISTENING, AudioState.STOPPED}),
+    AudioState.IDLE: frozenset({AudioState.STANDBY, AudioState.LISTENING, AudioState.THINKING, AudioState.STOPPED}),
+    AudioState.STANDBY: frozenset(
+        {AudioState.LISTENING, AudioState.THINKING, AudioState.RECOVERING, AudioState.IDLE, AudioState.STOPPED}
+    ),
+    AudioState.INTERRUPTED: frozenset(
+        {AudioState.LISTENING, AudioState.THINKING, AudioState.IDLE, AudioState.RECOVERING, AudioState.STOPPED}
+    ),
     AudioState.LISTENING: frozenset(
-        {AudioState.TRANSCRIBING, AudioState.RECOVERING, AudioState.STOPPED, AudioState.IDLE}
+        {AudioState.TRANSCRIBING, AudioState.RECOVERING, AudioState.STOPPED, AudioState.IDLE, AudioState.STANDBY}
     ),
     AudioState.TRANSCRIBING: frozenset(
         {AudioState.THINKING, AudioState.RECOVERING, AudioState.LISTENING, AudioState.STOPPED}
     ),
     AudioState.THINKING: frozenset(
-        {AudioState.SPEAKING, AudioState.LISTENING, AudioState.RECOVERING, AudioState.STOPPED}
+        {AudioState.SPEAKING, AudioState.INTERRUPTED, AudioState.LISTENING, AudioState.RECOVERING, AudioState.STOPPED}
     ),
     AudioState.SPEAKING: frozenset(
-        {AudioState.LISTENING, AudioState.RECOVERING, AudioState.STOPPED, AudioState.IDLE}
+        {AudioState.LISTENING, AudioState.INTERRUPTED, AudioState.RECOVERING, AudioState.STOPPED, AudioState.IDLE}
     ),
     AudioState.RECOVERING: frozenset(
         {AudioState.LISTENING, AudioState.STOPPED, AudioState.IDLE}
@@ -80,6 +88,7 @@ class AudioLifecycle:
 
         self._state = AudioState.IDLE
         self._lock = threading.Lock()
+        self._capture_owner = threading.Lock()
         self._recovery_count = 0
         self._streams_opened = 0
         self._streams_closed = 0
@@ -127,6 +136,7 @@ class AudioLifecycle:
         last_error: Exception | None = None
         attempts = self.max_recovery_attempts + 1
         for attempt in range(attempts):
+            stream = None
             try:
                 stream = sd.InputStream(
                     samplerate=self.samplerate,
@@ -143,6 +153,11 @@ class AudioLifecycle:
                 return stream
             except Exception as exc:  # noqa: BLE001 - CoreAudio/PortAudio raise broadly
                 last_error = exc
+                if callable(close := getattr(stream, "close", None)):
+                    try:
+                        close()
+                    except Exception:
+                        logger.debug("Failed to release the partially opened input stream.", exc_info=True)
                 with self._lock:
                     self._recovery_count += 1
                     self._state = AudioState.RECOVERING
@@ -168,16 +183,21 @@ class AudioLifecycle:
     @contextlib.contextmanager
     def capture(self, mic, callback: Callable) -> Iterator[object]:
         """Own the microphone stream for one utterance with guaranteed teardown."""
-        stream = self._open_stream(mic, callback)
+        if not self._capture_owner.acquire(blocking=False):
+            raise RuntimeError("Audio input stream is already open")
         try:
-            yield stream
-        finally:
+            stream = self._open_stream(mic, callback)
             try:
-                stream.__exit__(None, None, None)
-            except Exception:  # noqa: BLE001 - teardown must never raise
-                logger.debug("Audio input close raised; ignoring.", exc_info=True)
-            with self._lock:
-                self._streams_closed += 1
+                yield stream
+            finally:
+                try:
+                    stream.__exit__(None, None, None)
+                except Exception:  # noqa: BLE001 - teardown must never raise
+                    logger.debug("Audio input close raised; ignoring.", exc_info=True)
+                with self._lock:
+                    self._streams_closed += 1
+        finally:
+            self._capture_owner.release()
 
     def stop(self) -> None:
         """Terminate the pipeline and release any logical ownership."""

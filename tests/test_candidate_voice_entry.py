@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import resource
 import select
 import subprocess
 import sys
@@ -52,6 +53,44 @@ def _voice_fixture(root, env, capture_number, *, timeout, marker=None):
         assert child.returncode == 0, re.sub(r"\b[0-9]{8}\b", "[code]", output)
         assert marker in observed, "Synthetic conversation did not complete before the test deadline"
         return output
+
+
+def test_keyboard_interrupt_closes_old_generation_before_next_turn(tmp_path, local_voice_providers):
+    root = Path(__file__).resolve().parents[1]
+    env = {
+        **os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(root / "src"),
+        "FRIDAY_MEMORY_ENABLED": "false", "FRIDAY_SYNTHETIC_ACTIVATION": "continuous-interrupt",
+    }
+    output = _voice_fixture(root, env, 2, timeout=15, marker=b"PLAYED A prism bends light.")
+    assert output.count("TRANSCRIBED") == 1
+    assert output.count("PLAYED ") == 1
+    assert "Stale response" not in output
+    assert output.index("GENERATION CLOSED") < output.index("PLAYED A prism bends light.")
+    assert "[Response interrupted]" in output
+
+
+@pytest.mark.parametrize("activation,turns", [("continuous-idle", 1), ("continuous-soak", 100)])
+def test_continuous_voice_session_idle_and_soak(tmp_path, activation, turns, local_voice_providers):
+    root = Path(__file__).resolve().parents[1]
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PYTHONPATH": str(root / "src"),
+        "FRIDAY_MEMORY_ENABLED": "false",
+        "FRIDAY_SYNTHETIC_ACTIVATION": activation,
+    }
+    marker = b"Listening paused. Type start listening to resume." if turns == 1 else b"CAPTURE 101 OPEN"
+    start = time.monotonic()
+    usage_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    output = _voice_fixture(root, env, turns + 1, timeout=65, marker=marker)
+    assert output.count("TRANSCRIBED") == turns
+    assert output.count("PLAYED ") == turns
+    assert output.count(" OPEN") == output.count(" CLOSED") == turns + 1
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu = (usage.ru_utime - usage_before.ru_utime) + (usage.ru_stime - usage_before.ru_stime)
+    rss_mib = usage.ru_maxrss / (2**20 if sys.platform == "darwin" else 2**10)
+    print(f"Synthetic continuous turns={turns}, elapsed_s={time.monotonic() - start:.3f}, "
+          f"child_cpu_s={cpu:.3f}, child_peak_rss_mib={rss_mib:.2f}")
 
 
 @pytest.mark.parametrize("activation", ["m", "--voice-input", "--wake-word", "--hands-free", "--continuous", "overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval", *sorted(SCREEN_ACTIVATIONS)])
@@ -389,7 +428,8 @@ def _run_synthetic_launcher(main_path):
                     overflow_at = 10
                     samples = [3500] * 30 + [0] * 35 + samples
                 for index, amplitude in enumerate(samples):
-                    if self.stop.wait(0.02 if self.duplex else 0.002):
+                    paced = self.duplex and os.environ["FRIDAY_SYNTHETIC_ACTIVATION"] != "continuous-soak"
+                    if self.stop.wait(0.02 if paced else 0.002):
                         break
                     frame = amplitude.to_bytes(2, "little", signed=True) * 320
                     status = SimpleNamespace(input_overflow=index == overflow_at)
@@ -403,6 +443,7 @@ def _run_synthetic_launcher(main_path):
             has_script_turn = (
                 activation == SCREEN_SCRIPT_ACTIVATION and captures <= len(script)
                 or activation == "desktop-followup" and captures <= 4
+                or activation == "continuous-soak" and captures <= 100
             )
             self.worker = threading.Thread(target=produce if captures == 1 or repeat or has_script_turn else lambda: None)
             self.worker.start()
@@ -548,6 +589,44 @@ def _run_synthetic_launcher(main_path):
     wake_word.WakeWordEngine = SyntheticWakeDetector
     activation = os.environ["FRIDAY_SYNTHETIC_ACTIVATION"]
     sys.argv = [main_path, "m" if activation in {"overflow", "workflow", "desktop-read", "unclear-greeting", "workflow-approval"} | screen_activations else activation, "--mode", "online", "--no-memory"]
+    if activation == "continuous-interrupt":
+        original_stdin = sys.stdin
+        original_select = select.select
+        queued_lines = []
+
+        class TerminalInput:
+            def isatty(self):
+                return True
+
+            def fileno(self):
+                return original_stdin.fileno()
+
+            def readline(self):
+                return queued_lines.pop(0) if queued_lines else original_stdin.readline()
+
+        def terminal_select(read, write, errors, timeout):
+            if sys.stdin in read and queued_lines:
+                return [sys.stdin], [], []
+            return original_select(read, write, errors, timeout)
+
+        def interruptible_model(prompt, **_):
+            if "prism" in prompt.lower():
+                yield "A prism bends light."
+                return
+            try:
+                yield "Rainbows form when sunlight bends."
+                queued_lines.append("Explain a prism.\n")
+                yield "Stale response should never be spoken."
+            finally:
+                print("GENERATION CLOSED", flush=True)
+
+        sys.stdin = TerminalInput()
+        select.select = terminal_select
+        app.ask_friday_stream = interruptible_model
+    if activation in {"continuous-idle", "continuous-soak", "continuous-interrupt"}:
+        sys.argv = [main_path, "--continuous", "--mode", "online", "--no-memory"]
+        if activation == "continuous-idle":
+            sys.argv.extend(("--session-timeout", "1"))
     if activation in {"desktop-read", "workflow-approval"} | screen_activations:
         from friday.macos.registry import default_registry
 

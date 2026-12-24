@@ -234,6 +234,7 @@ class NativeVoiceSession:
         self._stdout = None
         self._proc: Optional[subprocess.Popen[bytes]] = None
         self._write_lock = threading.Lock()
+        self._close_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._reader: Optional[threading.Thread] = None
         self._ready = threading.Event()
@@ -305,10 +306,14 @@ class NativeVoiceSession:
 
         return dict(self.metadata)
 
-    def _send(self, payload: bytes) -> bool:
-        if self._closed.is_set() or self._stdin is None:
-            return False
+    def _send(self, payload: bytes, *, cancelled: threading.Event | None = None, final: bool = False) -> bool:
         with self._write_lock:
+            if self._closed.is_set() or (cancelled is not None and cancelled.is_set()):
+                return False
+            if final:
+                self._closed.set()
+            if self._stdin is None:
+                return False
             try:
                 pending = memoryview(payload)
                 while pending:
@@ -471,7 +476,7 @@ class NativeVoiceSession:
             pb = _ActivePlayback(playback_id, on_audio_start)
             self._playbacks[playback_id] = pb
 
-        if not self._send(encode_play_command(playback_id, int(sample_rate), pcm_bytes)):
+        if not self._send(encode_play_command(playback_id, int(sample_rate), pcm_bytes), cancelled=cancelled):
             with self._state_lock:
                 self._playbacks.pop(playback_id, None)
             return False
@@ -481,11 +486,12 @@ class NativeVoiceSession:
                 return False
             if cancelled is not None and cancelled.is_set():
                 self.cancel(playback_id)
-                pb.finished.wait(timeout=0.5)
+                if not pb.finished.wait(timeout=0.5):
+                    self.close()
                 return False
             pb.finished.wait(timeout=0.01)
 
-        return not pb.cancelled
+        return not pb.cancelled and not (cancelled is not None and cancelled.is_set())
 
     def cancel(self, playback_id: int = 0) -> None:
         """Immediately stop scheduled playback while keeping AEC locked."""
@@ -493,10 +499,13 @@ class NativeVoiceSession:
 
     def close(self) -> None:
         """Shut down the helper cleanly and release all audio resources."""
-        if self._closed.is_set():
-            return
-        self._send(encode_quit_command())
-        self._closed.set()
+        with self._close_lock:
+            if self._closed.is_set():
+                return
+            self._send(encode_quit_command(), final=True)
+            self._release_transport()
+
+    def _release_transport(self):
         if self._proc is not None:
             try:
                 self._proc.wait(timeout=2.0)

@@ -6,7 +6,7 @@ import threading
 import time
 import warnings
 from collections import deque
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from typing import Optional
 
 warnings.filterwarnings("ignore")
@@ -708,7 +708,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
             use_cleanup = (not conversation_test) and (continuous or auto_hybrid) and runtime_mode.external_network_allowed()
             _run_session(voice_mode, persist_turn, wake_engine, session_timeout, language, speak,
                          dry_run, conversation_test,
-                         cleanup=cleanup if use_cleanup else None,
+                         cleanup=cleanup if use_cleanup else None, continuous=continuous,
                          owner_voice=owner_voice)
     finally:
         stop_connectivity_monitor()
@@ -718,7 +718,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False,
-                 conversation_test=False, *, cleanup=None, owner_voice: bool | None = None):
+                 conversation_test=False, *, cleanup=None, continuous=False, owner_voice: bool | None = None):
     from friday.language_config import is_multilingual_enabled
     from friday.macos.desktop_context import DesktopSession
 
@@ -795,7 +795,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         residency = None
         session_model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     last_input = None
-    wake_deadline = 0.0
+    wake_activated = False
+    listening_requested = voice_mode
+    follow_up_paused = False
     if not conversation_test:
         load_plugins()
 
@@ -830,6 +832,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     # Single authoritative audio lifecycle (state + stream ownership + recovery).
     lifecycle = AudioLifecycle()
+    if cleanup is not None:
+        cleanup.callback(lifecycle.stop)
 
     # Hardware microphone & STT initialization if voice mode requested
     mic = None
@@ -940,7 +944,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 if not stt.is_available():
                     return False
                 stt_engine = stt
-                threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
+                if not continuous:
+                    threading.Thread(target=stt_engine.prewarm, daemon=True, name="FridaySTTWarmup").start()
             if voice_active and not dry_run and not conversation_test:
                 speech_engine()
             mic_detector = SpeechEndpointDetector(
@@ -960,7 +965,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     _active_coordinator = None
 
     def _reset_lifecycle_idle() -> None:
-        if lifecycle.state in (AudioState.TRANSCRIBING, AudioState.THINKING, AudioState.RECOVERING):
+        if lifecycle.state in (AudioState.TRANSCRIBING, AudioState.THINKING, AudioState.RECOVERING, AudioState.SPEAKING):
             lifecycle.transition(AudioState.LISTENING)
         if lifecycle.state != AudioState.IDLE:
             lifecycle.transition(AudioState.IDLE)
@@ -978,7 +983,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 if not dry_run:
                     voice_active = speech_requested
                     speak = speech_requested
-                    if voice_mode and not mic_active:
+                    if listening_requested and not mic_active:
                         mic_active = initialize_microphone()
                     if mic_active and lifecycle.state != AudioState.LISTENING:
                         lifecycle.transition(AudioState.LISTENING)
@@ -1051,7 +1056,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     if cleanup is not None:
         cleanup.callback(runtime_mode.unregister_connectivity_listener, _on_connectivity_change)
 
-    if (voice_active or speak) and not _skip_hardware_and_model and not dry_run and not conversation_test and os.getenv("FRIDAY_TEST_MODE") != "1":
+    if (voice_active or speak) and not continuous and not _skip_hardware_and_model and not dry_run and not conversation_test and os.getenv("FRIDAY_TEST_MODE") != "1":
         threading.Thread(target=lambda: speech_engine().warm_up(), name="friday-tts-warmup", daemon=True).start()
 
     if diagnostics_enabled:
@@ -1101,10 +1106,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if not used_memory and turn_allows_cloud and cloud_link_available():
             cloud_context_history.append((user_input, text))
         del cloud_context_history[:-6]
-        try:
-            persist_turn(user_input, text)
-        except Exception:
-            pass
+        if input_source == "text":
+            try:
+                persist_turn(user_input, text)
+            except Exception:
+                pass
 
     def speak_response(text: str) -> None:
         from friday.audio.streaming_tts import StreamingTTSCoordinator
@@ -1128,7 +1134,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 tts_engine = None
                 audio_event("Queue cleared")
             _active_coordinator = None
-            lifecycle.transition(AudioState.LISTENING)
+            lifecycle.transition(AudioState.INTERRUPTED if coordinator.cancelled else AudioState.LISTENING)
 
     def display_response(text: str, speak: bool = False, *, local_only: bool = False,
                          public_speech: str | None = None, retain_response: bool = True):
@@ -1140,7 +1146,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             speech_text = public_speech if local_only and not (dry_run or conversation_test) else None
             if not local_only:
                 speech_text = clean_text
-            if (voice_active or speak) and speech_text and speech_available():
+            if ((voice_active and not follow_up_paused) or speak) and speech_text and speech_available():
                 speak_response(speech_text)
         finally:
             if not local_only and retain_response and not interrupted_response:
@@ -1153,7 +1159,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         re-open attempts before falling back to keyboard for this turn. The
         microphone is never permanently abandoned after a recoverable error.
         """
-        nonlocal mic_active, wake_deadline, conversation_language, stt_result_dict, input_source, local_capture_stt, local_capture_available, duplex
+        nonlocal mic_active, wake_activated, listening_requested, follow_up_paused, conversation_language, stt_result_dict, input_source, local_capture_stt, local_capture_available, duplex
         input_source = "text"
         collector.mark_turn_start()
         stt_result_dict = None
@@ -1240,6 +1246,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                 last_retry_notice = message
 
         stage = "capture"
+        follow_up_deadline = time.monotonic() + session_timeout
+        timed_out = False
         try:
             while True:
                 if use_cloud_stt and not turn_stt.is_available():
@@ -1333,6 +1341,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     if duplex is not None:
                         # Confirmed handoff already contains a sustained speech window.
                         mic_detector.min_speech_duration_ms = 120 if interrupted_capture else 220
+                    if interrupted_capture and wake_engine is not None:
+                        wake_activated = True
+                    if wake_engine is not None and not wake_activated and not local_confirmation:
+                        lifecycle.transition(AudioState.STANDBY)
                     collector.mark_stage("Microphone listening")
                     if interrupted_capture and select.select([sys.stdin], [], [], 0)[0]:
                         line = sys.stdin.readline()
@@ -1341,6 +1353,19 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         if line.strip():
                             return line.strip()
                     while True:
+                        if ((continuous or wake_engine is not None) and not local_confirmation and not speech_buffer
+                                and time.monotonic() >= follow_up_deadline):
+                            if wake_engine is None:
+                                timed_out = True
+                                break
+                            if wake_activated:
+                                wake_activated = False
+                                preroll.clear()
+                                wake_buffer.clear()
+                                if callable(reset := getattr(wake_engine, "reset", None)):
+                                    reset()
+                                lifecycle.transition(AudioState.STANDBY)
+                                print("\n[Waiting for the wake word. You can also type.]", flush=True)
                         if capture_review is not None and time.monotonic() >= capture_review["expires"]:
                             return "[screenshot review expired]"
                         if (
@@ -1364,6 +1389,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             speech_buffer.clear()
                             preroll.clear()
                             wake_buffer.clear()
+                            if not wake_activated and callable(reset := getattr(wake_engine, "reset", None)):
+                                reset()
                             mic_detector.reset()
                             suppressor.reset()
                             pending_pcm.clear()
@@ -1391,13 +1418,15 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             chunk = bytes(pending_pcm[:FRAME_BYTES])
                             del pending_pcm[:FRAME_BYTES]
                         if (not recovering and not local_confirmation and wake_engine is not None
-                                and time.monotonic() >= wake_deadline and not speech_buffer):
+                                and not wake_activated and not speech_buffer):
                             wake_buffer.extend(chunk)
                             if len(wake_buffer) >= 2560:
                                 event = wake_engine.process_frame(bytes(wake_buffer))
                                 wake_buffer.clear()
                                 if event is not None:
-                                    wake_deadline = time.monotonic() + session_timeout
+                                    wake_activated = True
+                                    follow_up_deadline = time.monotonic() + session_timeout
+                                    lifecycle.transition(AudioState.LISTENING)
                                     print("\n[Wake word detected. Listening.]", flush=True)
                             continue
                         if software_noise_filter:
@@ -1423,6 +1452,16 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.append(chunk)
                         if completed:
                             break
+                if timed_out:
+                    mic_active = False
+                    listening_requested = False
+                    follow_up_paused = True
+                    if duplex is not None:
+                        duplex.close()
+                        duplex = None
+                    lifecycle.transition(AudioState.IDLE)
+                    print("\n[Listening paused. Type start listening to resume.]", flush=True)
+                    return input("admin: ").strip()
                 # Finish an utterance that started under the local guard with
                 # the same recognizer, even if the guard expired mid-capture.
                 if (
@@ -1546,8 +1585,6 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     # Keep conversation_language as "auto" for multilingual sessions to allow
                     # free language switching. Only update if user explicitly requests a language.
                     # The STT engine handles auto-detection per utterance.
-                    if wake_engine is not None:
-                        wake_deadline = time.monotonic() + session_timeout
                     ocr_request = raw_ocr is not None
                     shown = "[screenshot confirmation]" if capture_confirmation else sanitize_terminal_text(transcribed)
                     if ocr_request:
@@ -1644,14 +1681,36 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             return input("admin: ").strip()
 
     user_input = ""
+    silent_shutdown = continuous or voice_mode
+    queued_keyboard_input: str | None = None
+
+    def check_generation_input() -> None:
+        nonlocal queued_keyboard_input
+        if queued_keyboard_input is not None or not continuous or not sys.stdin.isatty():
+            return
+        import select
+
+        if select.select([sys.stdin], [], [], 0)[0]:
+            line = sys.stdin.readline()
+            if not line:
+                raise KeyboardInterrupt
+            queued_keyboard_input = line.strip()
+            if queued_keyboard_input == ":interrupt":
+                queued_keyboard_input = ""
+
     while True:
         sync_hybrid_connectivity(announce=True)
         interrupted_response = False
         used_memory = False
         try:
-            user_input = get_input()
+            if queued_keyboard_input is None:
+                user_input = get_input()
+            else:
+                user_input, queued_keyboard_input = queued_keyboard_input, None
+                input_source = "text"
+                stt_result_dict = None
         except (EOFError, KeyboardInterrupt):
-            display_response("Alright, see you later 👋")
+            display_response("Alright, see you later 👋", local_only=silent_shutdown, retain_response=not silent_shutdown)
             break
 
         if not user_input:
@@ -1660,6 +1719,10 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         # including idle time spent waiting for the user to speak or type.
         if input_source != "voice":
             collector.mark_turn_start()
+            if continuous:
+                if lifecycle.state == AudioState.LISTENING:
+                    lifecycle.transition(AudioState.IDLE)
+                lifecycle.transition(AudioState.THINKING)
         elif duplex is not None:
             duplex.transition("THINKING")
         turn_allows_cloud = cloud_link_available() and _online_eligible
@@ -1670,7 +1733,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         exit_commands = ["exit", "quit"]
         if user_input.lower().strip() in exit_commands or is_farewell(user_input):
-            display_response("Alright, see you later 👋")
+            display_response("Alright, see you later 👋", local_only=silent_shutdown, retain_response=not silent_shutdown)
             break
 
         if input_source == "local_capture_code" and pending_action:
@@ -1707,10 +1770,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         if fx.voice_active is not None:
             voice_active = fx.voice_active
         if fx.mic_active is not None:
-            mic_active = fx.mic_active
-            if not mic_active and duplex is not None:
-                duplex.close()
-                duplex = None
+            listening_requested = fx.mic_active
+            mic_active = listening_requested and not runtime_mode.is_offline_mode() and not runtime_mode.is_strict_offline()
+            if mic_active and mic_detector is None:
+                mic_active = initialize_microphone()
+            if mic_active:
+                follow_up_paused = False
+            else:
+                wake_activated = False
+                if callable(reset := getattr(wake_engine, "reset", None)):
+                    reset()
+                if duplex is not None:
+                    duplex.close()
+                    duplex = None
+                _reset_lifecycle_idle()
         if fx.set_mode is not None:
             set_mode(fx.set_mode)
         if fx.clear_history:
@@ -1732,7 +1805,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         if outcome.kind == TurnKind.EXIT:
             if outcome.response:
-                display_response(outcome.response)
+                display_response(outcome.response, local_only=silent_shutdown, retain_response=not silent_shutdown)
             break
 
         if outcome.kind != TurnKind.MODEL:
@@ -1747,7 +1820,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         streaming_metrics = {}
         decision = None
         try:
-            speak_turn = voice_active and speech_available()
+            speak_turn = voice_active and not follow_up_paused and speech_available()
             prefix = f"{CYAN}friday:{RESET} " if use_color else "friday: "
             print(f"\n{prefix}", end="", flush=True)
 
@@ -1796,14 +1869,33 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             lang_hint = outcome.model_request.language
             hannah_selected = speak_turn and getattr(speech_engine(), "engine_type", None) == "hannah"
             first_text_marked = False
-            for chunk in stream_gen:
-                clean_chunk = sanitize_terminal_text(chunk)
-                if not first_text_marked and clean_chunk:
-                    collector.mark_first_text()
-                    first_text_marked = True
-                print(clean_chunk, end="", flush=True)
-                response_chunks.append(clean_chunk)
+            listening_during_generation = (
+                duplex.thinking() if continuous and mic_active and duplex is not None else nullcontext()
+            )
+            with listening_during_generation as spoken_interrupt, closing(stream_gen):
+                check_generation_input()
+                while queued_keyboard_input is None and not (spoken_interrupt and spoken_interrupt.is_set()):
+                    try:
+                        chunk = next(stream_gen)
+                    except StopIteration:
+                        break
+                    check_generation_input()
+                    if queued_keyboard_input is not None or (spoken_interrupt and spoken_interrupt.is_set()):
+                        break
+                    clean_chunk = sanitize_terminal_text(chunk)
+                    if not first_text_marked and clean_chunk:
+                        collector.mark_first_text()
+                        first_text_marked = True
+                    print(clean_chunk, end="", flush=True)
+                    response_chunks.append(clean_chunk)
+                check_generation_input()
             print("\n")
+            if queued_keyboard_input is not None or (spoken_interrupt is not None and spoken_interrupt.is_set()):
+                if queued_keyboard_input is not None and duplex is not None:
+                    duplex.discard_handoff()
+                lifecycle.transition(AudioState.INTERRUPTED)
+                print("[Response interrupted]", flush=True)
+                continue
             response = "".join(response_chunks).strip()
             detected_language = getattr(lang_hint, "language", lang_hint)
             language_code = getattr(detected_language, "value", detected_language)
@@ -1860,6 +1952,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             print(collector.format_snapshot(snapshot), flush=True)
 
     if cleanup is None:
+        lifecycle.stop()
         desktop_session.close()
 
 
