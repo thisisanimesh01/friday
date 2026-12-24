@@ -14,7 +14,6 @@ import numpy as np
 
 from friday.audio.lifecycle import AudioLifecycle, AudioState
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-from friday.audio.tts import LegacyTTSEngine
 
 
 def _fake_sounddevice(behaviour):
@@ -119,8 +118,16 @@ def test_one_hundred_synthetic_lifecycle_cycles(monkeypatch):
 
 
 def _stream_engine(monkeypatch, delay_s=0.0):
-    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
-    monkeypatch.setattr(engine, "supports_stream_audio", lambda: True)
+    voice_manager = SimpleNamespace()
+    calls = []
+
+    def speak(text, **_):
+        calls.append(text)
+        return True
+
+    voice_manager.speak = speak
+    engine = SimpleNamespace(voice_manager=voice_manager)
+    engine.supports_stream_audio = lambda: True
     starts = []
 
     def synthesize(text):
@@ -132,8 +139,9 @@ def _stream_engine(monkeypatch, delay_s=0.0):
             time.sleep(delay_s)
         return True
 
-    monkeypatch.setattr(engine, "synthesize_segment", synthesize)
-    monkeypatch.setattr(engine, "play_segment", play)
+    engine.synthesize_segment = synthesize
+    engine.play_segment = play
+    engine.stop = lambda: None
     return engine, starts
 
 
@@ -161,10 +169,10 @@ def test_synchronized_preserves_full_text_and_order(monkeypatch):
 
 
 def test_synchronized_falls_back_for_non_stream_engine(monkeypatch):
-    engine = LegacyTTSEngine(voice="hinata", engine_type="neural")
-    monkeypatch.setattr(engine, "supports_stream_audio", lambda: False)
     speak = Mock(return_value=True)
-    monkeypatch.setattr(engine.voice_manager, "speak", speak)
+    engine = SimpleNamespace(voice_manager=SimpleNamespace(speak=speak))
+    engine.speak = speak
+    engine.supports_stream_audio = lambda: False
     coordinator = StreamingTTSCoordinator(tts_engine=engine, min_segment_chars=5)
     out = "".join(coordinator.stream_and_speak_synchronized(iter(["Fallback phrase here."])))
     assert out == "Fallback phrase here."

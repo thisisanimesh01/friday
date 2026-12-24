@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-from friday.audio.voice_profile import VoiceRegistry
 from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.conversation import apply_turn, reset_preferences
@@ -104,35 +103,19 @@ def test_correction_handling_and_anti_repetition_polish():
     assert polished == "Python uses a GIL."
 
 
-def test_expressive_delivery_reaches_streaming_tts_synthesis_boundary():
+def test_expressive_delivery_cannot_modify_speech_rate():
     engine = get_personality_engine()
     decision = engine.decide("Urgent security alert!", is_security=True)
     assert decision.delivery is not None
     assert decision.delivery.speech_expression.value == "concerned"
 
     mock_tts = MagicMock()
-    mock_tts.engine_type = "neural"
-    mock_tts.voice = "bf_lily"
+    mock_tts.supports_stream_audio.return_value = False
     mock_tts.speak.return_value = True
-    mock_playback = MagicMock()
-    mock_playback.speak.return_value = True
-
-    from dataclasses import replace
-
-    profile = replace(VoiceRegistry().get_profile(), primary_voice="bf_lily")
-    base_rate = profile.speech_rate
-    coord = StreamingTTSCoordinator(
-        tts_engine=mock_tts,
-        voice_profile=profile,
-        min_segment_chars=10,
-    )
-    list(coord.stream_and_speak(
-        iter(["Security confirmation is required before proceeding."]),
-        explicit_style=decision.delivery.speech_expression.value,
-    ))
-    mock_tts.speak.assert_called()
-    called_rate = mock_tts.speak.call_args.kwargs["rate"]
-    assert called_rate == int(base_rate * 0.88)  # CONCERNED rate_multiplier=0.88
+    coord = StreamingTTSCoordinator(tts_engine=mock_tts, min_segment_chars=10)
+    text = "Security confirmation is required before proceeding."
+    assert "".join(coord.stream_and_speak([text], explicit_style="concerned")) == text
+    mock_tts.speak.assert_called_once_with(text)
 
 
 def test_provider_independence_and_authorization_invariance():

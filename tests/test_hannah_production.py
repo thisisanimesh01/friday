@@ -15,9 +15,8 @@ import pytest
 from friday import app, privacy
 from friday.audio import hannah, hannah_final
 from friday.audio.engines import groq_orpheus
-from friday.audio.engines.neural import PCMPlayer
 from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
-from friday.audio.tts import TTSEngine
+from friday.audio.tts import PCMPlayer, TTSEngine
 from friday.cli import main
 from friday.outbound import authorize_outbound, is_authorized_verdict
 
@@ -751,3 +750,30 @@ def test_production_pre_dispatch_failure_is_text_only(failure, tmp_path, monkeyp
         assert not engine.is_available()
         assert not engine.speak(hannah.ACCEPTANCE_TEXT)
         assert engine.hannah_diagnostic["request_reserved"] is False
+
+
+def test_hannah_dispatch_strips_control_markup_and_preserves_pcm(monkeypatch):
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    original = b"\xff\x0f" * 250
+    expected = 4095 / 32768
+    played = []
+
+    def respond(request):
+        assert json.loads(request.content)["input"] == "There was a long pause before the alarm."
+        return httpx.Response(
+            200, content=_streaming_wav(pcm=original), headers={"content-type": "audio/wav"},
+        )
+
+    def play(self, samples, **kwargs):
+        assert self.sample_rate == 24000
+        assert len(samples) == 250
+        assert all(sample == expected for sample in samples)
+        played.append(True)
+        return True
+
+    monkeypatch.setattr(PCMPlayer, "play_samples", play)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert TTSEngine().speak("There was a long pause <short pause> before the alarm.")
+    assert played == [True]

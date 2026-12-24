@@ -265,11 +265,16 @@ def test_wake_waiting_consumer():
 
 def test_cancel_and_reuse_coordinator():
     engine = TTSEngine.__new__(TTSEngine)
-    engine.engine_type = "sarvam"
     engine.supports_stream_audio = lambda: True
-    engine.synthesize_segment = lambda text: [text]
+    synthesized = []
+
+    def synthesize(text):
+        synthesized.append(text)
+        return [len(synthesized)]
+
+    engine.synthesize_segment = synthesize
     played = []
-    engine.play_segment = lambda data, cancel: played.extend(data) or True
+    engine.play_segment = lambda data, cancel: played.append(synthesized[int(data[0]) - 1]) or True
     engine.stop = lambda: None
     coordinator = StreamingTTSCoordinator(tts_engine=engine, max_queue_size=1)
     stream = coordinator.stream_and_speak(grounded_stream(iter(["A safe ordinary sentence. ", "I opened Notes."]), "Hi"))

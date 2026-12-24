@@ -1,56 +1,18 @@
-"""Production Hannah speech, legacy adapters, and speech text preparation."""
+"""Production Hannah speech through the authorized voice route."""
 
 import logging
 import os
 import re
-import shutil
-import subprocess
 import threading
-from typing import Optional
 
 import numpy as np
 
-from friday.audio.engines.native import NativeTTSEngine, Voice
-from friday.audio.engines.neural import LibraTTSEngine, NeuralTTSEngine, PCMPlayer, SarvamTTSEngine
-from friday.audio.multilingual import HINGLISH_VARIANT_SELECTIVE_DEVANAGARI
-from friday.audio.voice_manager import VoiceManager
-from friday.runtime_mode import external_network_allowed
+try:
+    import sounddevice as sd
+except (ImportError, OSError):
+    sd = None
 
 logger = logging.getLogger(__name__)
-
-# Module-level singletons to prevent repeated model loading across the session
-_SHARED_NEURAL_ENGINE: Optional[NeuralTTSEngine] = None
-_SHARED_LIBRA_ENGINE: Optional[LibraTTSEngine] = None
-_SHARED_SARVAM_ENGINE: Optional[SarvamTTSEngine] = None
-_SHARED_VOICE_MANAGER: Optional[VoiceManager] = None
-_SINGLETON_LOCK = threading.Lock()
-
-
-def get_shared_neural_engine() -> NeuralTTSEngine:
-    global _SHARED_NEURAL_ENGINE
-    if _SHARED_NEURAL_ENGINE is None:
-        with _SINGLETON_LOCK:
-            if _SHARED_NEURAL_ENGINE is None:
-                _SHARED_NEURAL_ENGINE = NeuralTTSEngine()
-    return _SHARED_NEURAL_ENGINE
-
-
-def get_shared_libra_engine() -> LibraTTSEngine:
-    global _SHARED_LIBRA_ENGINE
-    if _SHARED_LIBRA_ENGINE is None:
-        with _SINGLETON_LOCK:
-            if _SHARED_LIBRA_ENGINE is None:
-                _SHARED_LIBRA_ENGINE = LibraTTSEngine()
-    return _SHARED_LIBRA_ENGINE
-
-
-def get_shared_sarvam_engine() -> SarvamTTSEngine:
-    global _SHARED_SARVAM_ENGINE
-    if _SHARED_SARVAM_ENGINE is None:
-        with _SINGLETON_LOCK:
-            if _SHARED_SARVAM_ENGINE is None:
-                _SHARED_SARVAM_ENGINE = SarvamTTSEngine()
-    return _SHARED_SARVAM_ENGINE
 
 
 def prepare_speech_text(text: str) -> str:
@@ -82,334 +44,76 @@ def prepare_speech_text(text: str) -> str:
     # 7. Strip emoji / pictograph symbols so TTS never spells or stumbles on them
     cleaned = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", " ", cleaned)
 
+    cleaned = re.sub(r"<\s*(?:(?:short|long)\s+)?pause\s*/?\s*>", "", cleaned, flags=re.I)
+
     # 8. Collapse excessive whitespace
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
 
-class LegacyTTSEngine:
-    """Legacy speech adapter retained for offline development and regression tests."""
+class PCMPlayer:
+    """Play prepared PCM without initializing a synthesis model."""
 
-    def __init__(
+    def __init__(self, sample_rate: int = 24000):
+        self.sample_rate = sample_rate
+        self._playback_lock = threading.Lock()
+        self._playback_generation = 0
+
+    def play_samples(
         self,
-        voice: Optional[str] = None,
-        rate: Optional[int] = None,
-        engine_type: Optional[str] = None,
-    ):
-        # Engine type: neural (local Kokoro), libra (local Libra-TTS), sarvam (online), native
-        # Auto-detect engine type from voice name if not explicitly provided
-        default_voice = "bf_lily"
-        resolved_voice = voice or os.getenv("TTS_VOICE", default_voice)
-        voice_lower = resolved_voice.lower()
-        if engine_type is None:
-            if voice_lower == "bf_lily":
-                self.engine_type = "neural"
-            elif voice_lower.startswith("sarvam"):
-                self.engine_type = "sarvam"
-            elif voice_lower in ("libra-nina", "nina"):
-                self.engine_type = "libra"
-            elif voice_lower in ("samantha", "lekha"):
-                self.engine_type = "native"
-            else:
-                self.engine_type = os.getenv("TTS_ENGINE", "neural")
-        else:
-            self.engine_type = engine_type
-        self.voice = resolved_voice
-        configured_rate = os.getenv("TTS_RATE")
-        self.rate = int(rate if rate is not None else (configured_rate or "165"))
-        self._neural_rate = self.rate if rate is not None or configured_rate else None
-
-        self.native_engine = NativeTTSEngine(voice="Samantha", rate=self.rate)
-        self.neural_engine = get_shared_neural_engine()
-        self.libra_engine = get_shared_libra_engine()
-        self.sarvam_engine = get_shared_sarvam_engine()
-        self.voice_manager = VoiceManager(
-            neural_engine=self.neural_engine,
-            native_engine=self.native_engine,
-            allow_native_fallback=False,
-        )
-
-        self._say_bin = shutil.which("say")
-        self._active_proc: Optional[subprocess.Popen[bytes]] = None
-        self._lock = threading.Lock()
-
-    def warm_up(self) -> bool:
-        """Pre-warm local neural TTS model if active."""
-        if self.engine_type == "neural" and self.neural_engine is not None:
-            return self.neural_engine.warm_up(stock_voice=self.voice.lower() == "bf_lily")
-        return False
-
-    def is_available(self) -> bool:
-        """Return True if speech synthesis backend is available."""
-        if self.engine_type == "native" or self.voice.lower() in ("samantha", "lekha"):
-            return self.native_engine.is_available()
-        if self.engine_type == "libra":
-            return self.libra_engine.is_available()
-        if self.engine_type == "sarvam":
-            # Sarvam requires network access and API key
-            if not external_network_allowed():
-                return False
-            return self.sarvam_engine.is_available()
-        if self.voice.lower() == "bf_lily":
-            return self.neural_engine.is_available(stock_voice=True)
-        return self.neural_engine.is_available()
-
-    def list_voices(self) -> list[Voice]:
-        """List available voices across all engines."""
-        return self.voice_manager.list_voices()
-
-    def select_voice_for_text(self, text: str) -> str:
-        """Auto-select Hindi or English voice based on text script."""
-        has_devanagari = any("\u0900" <= ch <= "\u097F" for ch in text)
-        if has_devanagari:
-            installed = {v.name.lower(): v.name for v in self.list_voices()}
-            if "lekha" in installed:
-                return installed["lekha"]
-        return self.voice
-
-    def speak(self, text: str, voice: Optional[str] = None, rate: Optional[int] = None) -> bool:
-        """Synthesize and speak text using the configured backend."""
-        cleaned = prepare_speech_text(text)
-        if not cleaned:
-            return False
-
-        target_voice = voice or self.voice
-        target_rate = rate or self.rate
-        # If user explicitly requested Samantha or native say, use native
-        if target_voice.lower() in ("samantha", "lekha") or self.engine_type == "native":
-            return self.native_engine.speak(cleaned, voice=target_voice, rate=target_rate)
-
-        # Sarvam online backend
-        if self.engine_type == "sarvam":
-            if not external_network_allowed():
-                logger.warning("Sarvam TTS requires online mode; network not allowed")
-                return False
-            # Simran (simran_enhi_customer) is the approved default female voice for all languages.
-            # Language changes NEVER switch speakers — one voice across EN/HI/Hinglish.
-            speaker = os.getenv("SARVAM_SPEAKER", "simran_enhi_customer")
-            lang_map = {"en": "en-IN", "hi": "hi-IN", "hinglish": "en-IN"}
-            # Determine language from text
-            from friday.audio.multilingual import detect_response_language
-            response_lang = detect_response_language(cleaned)
-            language_code = lang_map.get(response_lang.value, "en-IN")
-            return self.sarvam_engine.speak(cleaned, speaker=speaker, language_code=language_code)
-
-        # Libra local multilingual backend
-        if self.engine_type == "libra":
-            return self.voice_manager.neural_libra_nina.speak(cleaned, speed=self._neural_rate)
-
-        if target_voice.lower() == "bf_lily":
-            samples = self.synthesize_segment(cleaned, voice=target_voice, rate=rate)
-            return samples is not None and self.play_segment(samples, threading.Event())
-
-        # Default: local neural (Hinata) via voice manager
-        return self.voice_manager.speak(cleaned, voice=target_voice, rate=rate or self._neural_rate)
-
-    def supports_stream_audio(self) -> bool:
-        """Whether this engine can overlap neural synthesis with playback."""
-        return self.engine_type == "sarvam" or (
-            self.engine_type == "neural" and self.voice.lower() == "bf_lily"
-        ) or (
-            self.engine_type == "neural"
-            and self.voice.lower() == "hinata"
-            and self.voice_manager.is_neural_ready
-            and self.voice_manager.preferred_engine != "native"
-        )
-
-    def synthesize_segment(self, text: str, *, voice: str | None = None, rate: int | None = None) -> np.ndarray | None:
-        """Synthesize an approved-voice segment without operating the speakers."""
-        clean_text = prepare_speech_text(text)
-        if not clean_text:
-            return None
-        if self.engine_type == "sarvam":
-            return self.synthesize_sarvam_multilingual(
-                clean_text, speaker="simran_enhi_customer",
-            )
-        speed = round(self._neural_rate / 175.0, 2) if self._neural_rate else None
-        if (voice or self.voice).lower() == "bf_lily":
-            speed = round(rate / 175.0, 2) if rate else float(os.getenv("TTS_SPEED") or "1.15")
-            return self.neural_engine.synthesize(clean_text, speed=speed, lang="en-gb", stock_voice="bf_lily")
-        return self.neural_engine.synthesize(clean_text, speed=speed)
-
-    def synthesize_multilingual(
-        self, text: str, response_lang=None, *,
-        speed: float | None = None, style: Optional[str] = "warm",
-        hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
-    ) -> np.ndarray | None:
-        """Synthesize ``text`` for English / Hindi / Hinglish without playback.
-
-        Uses the Libra-TTS MLX backend (Libra Nina voice) shared across English,
-        Hindi and Hinglish. Returns ``None`` on unavailability/failure so callers
-        fall back to text. The displayed response and stored memory are never
-        modified.
-
-        ``style`` selects a supported Libra-TTS emotional delivery (warm,
-        tender, calm, cheerful) and defaults to warm for friendly, supportive
-        and motivational responses.
-        ``hinglish_variant`` controls Hinglish normalization (4.6.4, default
-        selective_devanagari).
-        """
-        from friday.audio.multilingual import MultilingualTTS
-
-        clean_text = prepare_speech_text(text)
-        if not clean_text:
-            return None
-        if response_lang is None:
-            from friday.audio.multilingual import detect_response_language
-
-            response_lang = detect_response_language(clean_text)
-        return MultilingualTTS().synthesize(
-            clean_text, response_lang, speed=speed, style=style,
-            hinglish_variant=hinglish_variant,
-        )
-
-    def synthesize_sarvam_multilingual(
-        self, text: str, response_lang=None, *,
-        speaker: str = "ishita_enhi_customer",
-        style: Optional[str] = None,
-    ) -> np.ndarray | None:
-        """Synthesize ``text`` for English / Hindi / Hinglish using Sarvam online TTS.
-
-        Uses the Sarvam Bulbul v4 Flash model with approved female speakers.
-        Returns ``None`` on unavailability/failure so callers fall back to text.
-        Requires online mode and valid SARVAM_API_KEY.
-
-        ``speaker`` selects the voice (ishita_enhi_customer, simran_enhi_customer, ritu_hi_customer_warm).
-        ``style`` is not directly supported by Sarvam API (pace/pitch/loudness used instead).
-        """
-        if not external_network_allowed():
-            logger.warning("Sarvam TTS requires online mode; network not allowed")
-            return None
-
-        clean_text = prepare_speech_text(text)
-        if not clean_text:
-            return None
-        if response_lang is None:
-            from friday.audio.multilingual import detect_response_language
-
-            response_lang = detect_response_language(clean_text)
-
-        # Apply enhanced speech normalization for natural delivery
-        from friday.audio.multilingual import (
-            Language,
-            expand_abbrev,
-            romanized_to_devanagari,
-            script_of,
-        )
-
-        # Use the improved speech normalization for better prosody
-        clean_text = expand_abbrev(clean_text)
-
-        script = script_of(clean_text)
-        if response_lang in (Language.HINGLISH, Language.MIXED) and script == "latin":
-            # Preserve the ambiguous English words "main" and "mat" in technical
-            # text. Replace only the clearer conversational forms here.
-            clean_text, _ = romanized_to_devanagari(clean_text, preserve_ambiguous=True)
-        language_code = "hi-IN" if (
-            response_lang in (Language.HINDI, Language.HINGLISH)
-            or script_of(clean_text) in ("mixed", "devanagari")
-        ) else "en-IN"
-
-        # Validate speaker
-        if not self.sarvam_engine.is_speaker_approved(speaker):
-            logger.warning("Speaker '%s' not approved for Sarvam TTS", speaker)
-            return None
-
-        self.last_sarvam_language_code = language_code
-        on_synthesis_start = getattr(self, "on_synthesis_start", None)
-        if on_synthesis_start is not None and self.sarvam_engine.is_available():
-            on_synthesis_start()
-        return self.sarvam_engine.synthesize(
-            clean_text, speaker=speaker, language_code=language_code
-        )
-
-    def speak_multilingual(
-        self, text: str, response_lang=None, *,
-        speed: float | None = None, style: Optional[str] = "warm",
-        hinglish_variant: str = HINGLISH_VARIANT_SELECTIVE_DEVANAGARI,
+        samples: np.ndarray,
+        *,
+        generation: int | None = None,
+        cancelled: threading.Event | None = None,
+        on_audio_start=None,
     ) -> bool:
-        """Synthesize and play ``text`` with language-aware phonemization.
-
-        Uses the Libra Nina engine (``voice_manager.neural_libra_nina``) for
-        playback so the same Libra Nina voice is heard across English, Hindi and
-        Hinglish, never the shared Hinata/Kokoro engine.
-
-        ``style`` selects a supported Libra-TTS emotional delivery (warm,
-        tender, calm, cheerful) and defaults to warm for friendly, supportive
-        and motivational responses. ``hinglish_variant`` controls Hinglish
-        normalization (4.6.4, default selective_devanagari).
-        """
-        samples = self.synthesize_multilingual(
-            text, response_lang, speed=speed, style=style,
-            hinglish_variant=hinglish_variant,
-        )
-        if samples is None:
+        """Play a prepared waveform, unless this response has been cancelled."""
+        if sd is None:
+            logger.error("PCM playback failed: sounddevice is not available.")
             return False
-        return self.voice_manager.neural_libra_nina.play_samples(samples)
 
-    def speak_sarvam_multilingual(
-        self, text: str, response_lang=None, *,
-        speaker: str = "simran_enhi_customer",
-        style: Optional[str] = None,
-    ) -> bool:
-        """Synthesize and play ``text`` using Sarvam online TTS with approved female voice.
-
-        Uses the same speaker (Simran) across English, Hindi and Hinglish.
-        Requires online mode and valid SARVAM_API_KEY.
-        """
-        samples = self.synthesize_sarvam_multilingual(text, response_lang, speaker=speaker)
         if samples is None:
+            logger.error("PCM playback refused: no waveform was provided.")
             return False
-        return self.sarvam_engine.play_samples(samples)
-
-    def play_continuous_segments(self, segments, cancelled) -> bool:
-        return self.sarvam_engine.play_continuous_segments(
-            segments, cancelled, on_audio_start=getattr(self, "on_audio_start", None),
-            on_gap=getattr(self, "on_audio_gap", None),
-        )
-
-    def play_segment(self, samples: np.ndarray, cancelled: threading.Event) -> bool:
-        """Play a prepared segment without changing the selected voice."""
-        engine = self.sarvam_engine if self.engine_type == "sarvam" else self.neural_engine
-        submit = getattr(self, "on_audio_submit", None)
-        if submit is not None:
-            submit()
-        reference = getattr(self, "on_playback_reference", None)
-        finished = getattr(self, "on_playback_finished", None)
-
-        def started():
-            callback = getattr(self, "on_audio_start", None)
-            if callback is not None:
-                callback()
-            if reference is not None:
-                reference(samples, engine.sample_rate)
+        try:
+            samples = np.asarray(samples)
+        except Exception as e:
+            logger.error("PCM playback failed: invalid waveform (%s: %s)",
+                         type(e).__name__, e)
+            return False
+        if samples.size == 0 or not np.isfinite(samples).all() or not samples.any():
+            logger.error("PCM playback refused: empty or silent waveform.")
+            return False
 
         try:
-            native_session = getattr(self, "native_voice_session", None)
-            if native_session is not None:
-                if not native_session.active:
+            with self._playback_lock:
+                if (generation is not None and generation != self._playback_generation) or (
+                    cancelled is not None and cancelled.is_set()
+                ):
                     return False
-                return native_session.play_samples(
-                    samples,
-                    engine.sample_rate,
-                    cancelled=cancelled,
-                    on_audio_start=started,
-                )
-            if self.engine_type == "sarvam" or self.voice.lower() == "bf_lily" or reference is not None:
-                return engine.play_samples(samples, cancelled=cancelled, on_audio_start=started)
-            return engine.play_samples(samples, cancelled=cancelled)
-        finally:
-            if finished is not None:
-                finished()
+                generation = self._playback_generation
+                sd.stop()
+                sd.play(samples, samplerate=self.sample_rate)
+                stream = sd.get_stream()
+            if stream is not None and stream.active and on_audio_start is not None:
+                on_audio_start()
+            while stream is not None and stream.active:
+                sd.sleep(20)
+            with self._playback_lock:
+                return generation == self._playback_generation
+        except Exception as e:
+            logger.error("Audio playback error: %s", e)
+            return False
 
     def stop(self) -> None:
-        """Immediately cancel active speech synthesis and playback."""
-        native_session = getattr(self, "native_voice_session", None)
-        if native_session is not None and getattr(native_session, "active", False):
-            native_session.cancel()
-            return
-        self.voice_manager.stop()
-        self.sarvam_engine.stop()
+        """Immediately interrupt active playback."""
+        with self._playback_lock:
+            self._playback_generation += 1
+            if sd is not None:
+                try:
+                    sd.stop()
+                except Exception:
+                    pass
 
 
 class TTSEngine:

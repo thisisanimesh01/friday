@@ -705,10 +705,10 @@ def test_stabilization_workflow_marker_symlink_and_stale_pid_safety(monkeypatch:
     assert (stat.S_IMODE(real_ctrl.stat().st_mode) & 0o077) == 0
 
 
-def test_stabilization_libra_tts_is_available_false_in_test_mode(monkeypatch: pytest.MonkeyPatch):
-    """Stabilization #2: LibraTTSEngine.is_available() is deterministically False under FRIDAY_TEST_MODE=1."""
-    from friday.audio.engines.neural import LibraTTSEngine
+def test_stabilization_retired_tts_modules_are_absent():
+    from importlib.util import find_spec
 
-    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
-    engine = LibraTTSEngine()
-    assert engine.is_available() is False
+    assert find_spec("friday.audio.engines.neural") is None
+    assert find_spec("friday.audio.engines.native") is None
+    assert find_spec("friday.audio.engines.orpheus") is None
+    assert find_spec("friday.audio.engines.orpheus_gguf") is None

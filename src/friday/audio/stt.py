@@ -688,7 +688,7 @@ class MultilingualSTTEngine(WhisperEngine):
         # Code-switch detection: Hinglish classification, or Devanagari + Latin in
         # one utterance (pure Hindi/English is not a switch).
         try:
-            from friday.audio.voice_router import ResponseLanguage, classify_response
+            from friday.audio.multilingual import ResponseLanguage, classify_response
 
             has_dev = bool(re.search(r"[\u0900-\u097F]", raw))
             has_lat = bool(re.search(r"[A-Za-z]", raw))

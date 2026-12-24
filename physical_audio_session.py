@@ -60,7 +60,6 @@ def _mark_visible():
 
 
 def _install_hooks():
-    from friday.audio.engines import neural
     from friday.audio.lifecycle import AudioLifecycle
     from friday.audio.streaming_tts import StreamingTTSCoordinator
     from friday.audio.stt import WhisperEngine
@@ -80,28 +79,16 @@ def _install_hooks():
 
     WhisperEngine.transcribe_pcm16 = transcribe
 
-    orig_speak = TTSEngine.speak
+    orig_play = TTSEngine.play_segment
 
-    def speak(self, text, *a, **k):
-        _log("audio_start", text=str(text)[:60])
+    def play(self, samples, cancelled):
+        _log("audio_start", via="pcm")
         try:
-            return orig_speak(self, text, *a, **k)
+            return orig_play(self, samples, cancelled)
         finally:
-            _log("audio_end", text=str(text)[:60])
+            _log("audio_end", via="pcm")
 
-    TTSEngine.speak = speak
-
-    if hasattr(neural.NeuralTTSEngine, "play_segment"):
-        orig_play = neural.NeuralTTSEngine.play_segment
-
-        def play(self, samples, cancelled):
-            _log("audio_start", via="stream")
-            try:
-                return orig_play(self, samples, cancelled)
-            finally:
-                _log("audio_end", via="stream")
-
-        neural.NeuralTTSEngine.play_segment = play
+    TTSEngine.play_segment = play
 
     # Coordinated streaming path: visible text is released when audio starts.
     orig_sync = StreamingTTSCoordinator.stream_and_speak_synchronized

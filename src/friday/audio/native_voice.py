@@ -1,13 +1,17 @@
-"""Native macOS Voice Processing I/O bridge.
+"""Native macOS Voice Processing I/O bridge for the retained audio infrastructure.
 
-Manages a tiny compiled Swift helper (``native/voice_io.swift``) that runs
-CoreAudio ``kAudioUnitSubType_VoiceProcessingIO`` directly for full-duplex
+Manages a compiled Swift helper (``native/voice_io.swift``) that runs CoreAudio
+``kAudioUnitSubType_VoiceProcessingIO`` directly for full-duplex,
 hardware-synchronized capture and render inside one audio unit.
 
 Because capture (bus 1) and render (bus 0) share the same CoreAudio Voice
-Processing I/O unit, the helper receives the exact hardware render reference
-and delivers echo-cancelled, noise-suppressed 16 kHz mono Int16 frames over
-a framed binary pipe.
+Processing I/O unit, the helper receives the exact hardware render reference and
+delivers echo-cancelled, noise-suppressed 16 kHz mono Int16 frames over a framed
+binary pipe.
+
+This module is part of the *retained native audio infrastructure* (AEC, noise
+suppression, native macOS audio sessions). It does not synthesize speech and is
+not a legacy voice engine.
 
 No hardware is ever opened during import or when ``FRIDAY_TEST_MODE=1``.
 """
@@ -94,7 +98,7 @@ def build_native_helper(
     prebuilt = os.environ.get("FRIDAY_NATIVE_VOICE_HELPER")
     if prebuilt:
         candidate = Path(prebuilt)
-        if candidate.is_file() and os.access(candidate, os.X_OK):
+        if candidate.is_file() and os.access(prebuilt, os.X_OK):
             return candidate
         raise RuntimeError(f"FRIDAY_NATIVE_VOICE_HELPER is not executable: {prebuilt}")
 
@@ -118,6 +122,7 @@ def build_native_helper(
         return target_bin
 
     target_dir.mkdir(parents=True, exist_ok=True)
+
     fd, tmp_name = tempfile.mkstemp(prefix=".friday-voice-io-", dir=str(target_dir))
     os.close(fd)
     tmp_path = Path(tmp_name)
@@ -434,7 +439,7 @@ class NativeVoiceSession:
         cancelled: Optional[threading.Event] = None,
         on_audio_start: Optional[Callable[[], None]] = None,
     ) -> bool:
-        """Render mono PCM through the native Voice Processing I/O unit so AEC uses the exact render reference."""
+        """Render mono PCM through the native Voice Processing I/O unit."""
         if not self.active:
             return False
         if cancelled is not None and cancelled.is_set():
@@ -531,7 +536,7 @@ def safe_failure(message: str) -> str:
 
 
 def _run_probe(mode: str) -> tuple[int, bytes]:
-    if os.getenv("FRIDAY_TEST_MODE") == "1":
+    if os.environ.get("FRIDAY_TEST_MODE") == "1":
         raise RuntimeError("disabled in test mode")
     result = subprocess.run(
         [str(build_native_helper()), "--probe-" + mode],
@@ -548,7 +553,6 @@ def _probe(mode: str) -> bool:
     except Exception as exc:
         print(f"probe={mode}", safe_failure(str(exc)))
         return False
-    # Never echo arbitrary subprocess output, device names or process IDs.
     if not re.fullmatch(
         rf"stage=({_SAFE_STAGES}) code=-?[0-9]{{1,10}}"
         r"(?: mic=[0-9]{1,6}x[0-9]{1,3} tap=[0-9]{1,6}x[0-9]{1,3}"
@@ -566,7 +570,6 @@ def diagnose_native() -> int:
     if not is_native_voice_supported()[0]:
         print("Native audio unavailable or disabled. Check macOS, swiftc and test mode.")
         return 2
-    # Each process exits and releases its device before starting the next graph.
     if not _probe("basic"):
         return 1
     if not _probe("vp"):

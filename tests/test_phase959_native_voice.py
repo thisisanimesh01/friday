@@ -326,7 +326,7 @@ def test_native_aec_auto_interrupts_without_enter(pitch, level):
 
 
 def test_tts_engine_routes_and_cancels_via_native_session(monkeypatch):
-    from friday.audio.engines.neural import PCMPlayer
+    from friday.audio.tts import PCMPlayer
 
     monkeypatch.setattr("friday.audio.hannah.production_engine", lambda **kwargs: None)
     calls: list[tuple] = []
@@ -373,25 +373,6 @@ def test_app_fallback_requires_confirmation_when_native_unavailable():
         for i, frame in enumerate(user_speech.reshape(-1, 320)):
             assert mic._detect_interruption(mic._playback_start + i * 0.02, float32_to_pcm16_bytes(frame)) is None
     assert mic.confirmed == 0
-
-
-def test_mlx_probe_disabled_in_test_mode(monkeypatch):
-    from friday.audio.engines import neural
-
-    monkeypatch.setenv("FRIDAY_TEST_MODE", "1")
-    called = False
-
-    def _boom(*args, **kwargs):
-        nonlocal called
-        called = True
-        raise AssertionError("LibraTTS must not be initialized in FRIDAY_TEST_MODE=1")
-
-    monkeypatch.setattr(neural, "LibraTTS", _boom)
-    assert neural._probe_mlx_available() is False
-    engine = neural.LibraTTSEngine()
-    monkeypatch.setattr(engine, "is_available", lambda: True)
-    assert engine._ensure_loaded() is False
-    assert not called
 
 
 _PROBE_FORMATS = (b" mic=48000x1 tap=48000x1 mixer=48000x2 out=48000x2"

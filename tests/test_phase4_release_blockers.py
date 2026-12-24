@@ -155,69 +155,6 @@ def test_groq_transcription_payload(monkeypatch, hint, text, detected):
     assert result.code_switched is (hint == "auto")
 
 
-@pytest.mark.parametrize(("text", "language"), [
-    ("**Hello**, Friday.", "en-IN"),
-    ("तुम कैसी हो?", "hi-IN"),
-    ("Mujhe Python aur Java ka difference samjhao.", "hi-IN"),
-    ("आज आपका क्या plan है?", "hi-IN"),
-])
-def test_simran_stream_segment_matches_audition(monkeypatch, text, language):
-    import json
-
-    from friday.audio.engines.neural import SarvamTTSEngine
-    from friday.audio.tts import LegacyTTSEngine
-    from friday.network.gateway import NetworkGateway
-    from friday.privacy import (
-        authorize_cloud_operation,
-        authorize_provider,
-        verify_zero_cost_eligibility,
-    )
-
-    authorize_provider("sarvam")
-    authorize_cloud_operation("sarvam", "tts")
-    verify_zero_cost_eligibility("sarvam")
-
-    monkeypatch.setenv("FRIDAY_MODE", "online")
-    monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "false")
-    tts = LegacyTTSEngine.__new__(LegacyTTSEngine)
-    tts.engine_type = "sarvam"
-    tts.sarvam_engine = SarvamTTSEngine(api_key="dummy")
-    payloads = []
-
-    class SyntheticSession:
-        def request(self, **kwargs):
-            assert kwargs["url"] == SarvamTTSEngine.API_URL
-            assert kwargs["allow_redirects"] is False
-            payloads.append(json.loads(kwargs["data"]))
-            return SimpleNamespace(
-                status_code=200, is_redirect=False, headers={},
-                iter_content=lambda **_: iter([b'{"audios":[]}']),
-                close=lambda: None,
-            )
-
-        def close(self):
-            pass
-
-    gateway = NetworkGateway(allow_private_ips_for_tests=True)
-    monkeypatch.setattr("friday.network.gateway.get_network_gateway", lambda: gateway)
-    monkeypatch.setattr("requests.Session", SyntheticSession)
-    assert tts.synthesize_segment(text) is None
-    assert not payloads
-    monkeypatch.setenv("CLOUD_TTS_AUTHORIZED", "true")
-    assert tts.supports_stream_audio()
-    tts.synthesize_segment(text)
-    assert payloads == [{
-        "text": (
-            "मुझे Python और Java का difference समझाओ."
-            if text.startswith("Mujhe") else text.replace("*", "")
-        ),
-        "language_code": language,
-        "model": "bulbul:v4-flash",
-        "speaker": "simran_enhi_customer",
-        "pace": 1.0,
-        "pitch": 0.0,
-        "loudness": 1.0,
-    }]
 
 
 def test_conversation_test_cli_never_dispatches_desktop_or_plugins(monkeypatch, capsys):
@@ -358,14 +295,14 @@ def test_study_plan_reaches_model_in_conversation_test(monkeypatch):
     assert "पढ़ाई का प्लान बना दो" in outcome.model_request.prompt
 
 
-def test_simran_long_response_drains_ordered_playback_before_next_turn(monkeypatch):
+def test_shared_stream_long_response_drains_ordered_playback_before_next_turn(monkeypatch):
     import numpy as np
 
     from friday.audio.streaming_tts import StreamingTTSCoordinator
-    from friday.audio.tts import LegacyTTSEngine
+    from friday.audio.tts import TTSEngine
 
-    engine = LegacyTTSEngine.__new__(LegacyTTSEngine)
-    engine.engine_type = "sarvam"
+    engine = TTSEngine.__new__(TTSEngine)
+    engine.supports_stream_audio = lambda: True
     engine.stop = lambda: None
     played = []
     synthesized = []
@@ -394,16 +331,6 @@ def test_simran_long_response_drains_ordered_playback_before_next_turn(monkeypat
     assert not coordinator.output_failed
 
 
-def test_sarvam_skips_input_without_letters_or_numbers(monkeypatch):
-    from friday.audio.engines.neural import SarvamTTSEngine
-
-    def unexpected_request(*args, **kwargs):
-        pytest.fail("Sarvam must not receive input without letters or numbers")
-
-    monkeypatch.setattr("requests.post", unexpected_request)
-    engine = SarvamTTSEngine(api_key="dummy")
-    for text in ("", " \t ", "...", "… ।!?"):
-        assert engine.synthesize(text) is None
 
 
 def test_diagnostics_reports_offline_fallback_and_online_recovery(monkeypatch):
@@ -426,14 +353,13 @@ def test_diagnostics_reports_offline_fallback_and_online_recovery(monkeypatch):
 
 
 @pytest.mark.parametrize("synchronized", [False, True])
-def test_empty_sarvam_segment_keeps_text_and_plays_other_segments_once(monkeypatch, synchronized):
+def test_empty_segment_keeps_text_and_plays_other_segments_once(monkeypatch, synchronized):
     import numpy as np
 
     from friday.audio.streaming_tts import StreamingTTSCoordinator
-    from friday.audio.tts import LegacyTTSEngine
+    from friday.audio.tts import TTSEngine
 
-    engine = LegacyTTSEngine.__new__(LegacyTTSEngine)
-    engine.engine_type = "sarvam"
+    engine = TTSEngine.__new__(TTSEngine)
     engine.supports_stream_audio = lambda: True
     attempted = []
     played = []

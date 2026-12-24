@@ -72,19 +72,15 @@ def test_tts_engine_defaults_to_hannah(monkeypatch):
 
 
 
-def test_neural_tts_resolves_project_kokoro_weights(monkeypatch, tmp_path):
-    """NeuralTTSEngine must resolve project models/kokoro when present, without crashing on missing HOME."""
-    from friday.audio.engines.neural import NeuralTTSEngine
+def test_legacy_kokoro_weights_do_not_select_production_voice(monkeypatch, tmp_path):
+    from friday.audio.tts import TTSEngine
 
-    fake_kokoro = tmp_path / "models" / "kokoro"
-    fake_kokoro.mkdir(parents=True)
-    (fake_kokoro / "kokoro-v1.0.onnx").write_bytes(b"onnx")
-    (fake_kokoro / "voices-v1.0.bin").write_bytes(b"voices")
-
-    monkeypatch.setenv("HOME", str(tmp_path / "empty_home"))
-    monkeypatch.setattr(NeuralTTSEngine, "PROJECT_KOKORO_DIR", fake_kokoro)
-    engine = NeuralTTSEngine()
-    assert engine.model_path == fake_kokoro / "kokoro-v1.0.onnx"
+    (tmp_path / "kokoro-v1.0.onnx").write_bytes(b"synthetic")
+    monkeypatch.setenv("TTS_VOICE", "hinata")
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    engine = TTSEngine()
+    assert engine.voice == "hannah"
+    assert not engine.is_available()
 
 
 def test_cognitive_educational_api_key_questions_allowed():

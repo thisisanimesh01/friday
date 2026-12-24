@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 import tracemalloc
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -130,53 +130,24 @@ def test_private_mode_and_disabled_memory_isolation(isolated_env):
     assert "personality:response_length" not in memory_manager.get_all_preferences()
 
 
-def test_english_only_kokoro_bf_lily_105_and_streaming_speed_boundary(isolated_env):
+def test_english_only_hannah_ignores_personality_speed_preference(isolated_env):
     from friday.audio.streaming_tts import StreamingTTSCoordinator
-    from friday.audio.tts import LegacyTTSEngine, TTSEngine
+    from friday.audio.tts import TTSEngine
 
-    # Verify approved English-only Kokoro bf_lily @ 1.05x default via the legacy engine
-    mock_neural = MagicMock()
-    mock_neural.is_available.return_value = True
-    real_tts = LegacyTTSEngine(voice="bf_lily", engine_type="neural")
-    real_tts.neural_engine = mock_neural
-    real_tts.synthesize_segment("English readiness check.")
-    assert mock_neural.synthesize.call_args.kwargs["stock_voice"] == "bf_lily"
-    assert mock_neural.synthesize.call_args.kwargs["speed"] == 1.15
+    assert TTSEngine(voice="bf_lily").voice == "hannah"
+    isolated_env.set_preference("speech_delivery_speed", "slower", scope="session")
+    decision = isolated_env.decide("Explain async mutexes.")
+    assert decision.language == "en"
+    assert decision.delivery.effective_speed < decision.delivery.base_speed
+    assert isolated_env.get_last_decision() is decision
 
     mock_tts = MagicMock(spec=TTSEngine)
-    mock_tts.voice = "bf_lily"
-    mock_tts.rate = 175
     mock_tts.supports_stream_audio.return_value = False
-
-    isolated_env.set_preference("speech_delivery_speed", "slower", scope="session")
-    dec = isolated_env.decide("Explain async mutexes.")
-    assert dec.language == "en"
-    assert dec.delivery.base_speed == 1.15
-    assert 0.96 <= dec.delivery.effective_speed < 1.15
-
-    # get_last_decision() reuses decision without re-incrementing state turn_count
-    assert isolated_env.get_last_decision() is dec
-
-    from dataclasses import replace
-
-    from friday.audio.voice_profile import VoiceRegistry
-
-    profile = replace(VoiceRegistry().get_profile(), primary_voice="bf_lily")
-    coord = StreamingTTSCoordinator(tts_engine=mock_tts, voice_profile=profile, min_segment_chars=10)
-    coord._explicit_style = dec.delivery.speech_expression.value
-    coord._explicit_speed_ratio = round(dec.delivery.effective_speed / dec.delivery.base_speed, 4)
-
-    captured_rates: list[int] = []
-    with patch.object(
-        coord,
-        "_enqueue",
-        side_effect=lambda q, item: captured_rates.append(item[-1]) if isinstance(item, tuple) else None,
-    ):
-        list(coord.stream_and_speak(iter(["Async mutexes coordinate ", "concurrent tasks cleanly."])))
-
-    non_none_rates = [r for r in captured_rates if r is not None]
-    assert non_none_rates
-    assert all(r < int(coord.profile.speech_rate * 1.15) for r in non_none_rates)
+    mock_tts.speak.return_value = True
+    coordinator = StreamingTTSCoordinator(tts_engine=mock_tts, min_segment_chars=10)
+    text = "Async mutexes coordinate concurrent tasks cleanly."
+    assert "".join(coordinator.stream_and_speak([text])) == text
+    mock_tts.speak.assert_called_once_with(text)
 
 
 def test_m1_8gb_performance_and_memory_stability_benchmark(isolated_env):

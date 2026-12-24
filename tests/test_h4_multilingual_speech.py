@@ -32,17 +32,12 @@ def test_multilingual_planning_and_normalization():
     from friday.audio.multilingual import (
         HINGLISH_VARIANT_ROMANIZED,
         detect_response_language,
-        plan_tts_segments,
         speech_normalize,
     )
     from friday.language_detection import Language
 
-    # English stays en-us, single segment.
-    segs = plan_tts_segments("Hello, I am Friday.", Language.ENGLISH)
-    assert len(segs) == 1 and segs[0].lang == "en-us"
-    # Hindi stays hi, single segment (no mid-sentence switching).
-    segs = plan_tts_segments("नमस्ते, मैं फ्राइडे हूँ।", Language.HINDI)
-    assert len(segs) == 1 and segs[0].lang == "hi"
+    assert detect_response_language("Hello, I am Friday.") is Language.ENGLISH
+    assert detect_response_language("नमस्ते, मैं फ्राइडे हूँ।") is Language.HINDI
     # Romanized Hinglish keeps its Latin script (English words preserved, no
     # pure-Hindi conversion) and no spoken control markup is inserted.
     norm = speech_normalize(
@@ -53,23 +48,26 @@ def test_multilingual_planning_and_normalization():
     assert "मेरा" not in norm and "काला" not in norm
     assert "<long pause>" not in norm
     assert "<short pause>" not in norm
-    # Mixed response uses one primary language.
-    segs = plan_tts_segments("मेरा project Orion है।", Language.MIXED)
-    assert len(segs) == 1
     assert detect_response_language("नमस्ते आप कैसे हैं").value == "hi"
 
 
-def test_tts_bounded_guard():
-    from friday.audio.multilingual import _MAX_SYNTH_CHARS, MultilingualTTS
-    from friday.language_detection import Language
+def test_tts_bounded_guard(monkeypatch):
+    from unittest.mock import Mock
 
-    tts = MultilingualTTS()
-    # Unsupported script must fail fast (honest None), never stall.
-    assert tts.synthesize("مرح ترکی، میں اپنی سوچی ہوں", Language.HINGLISH) is None
-    # Over-long text beyond the configured limit must fail fast.
-    assert tts.synthesize("x" * (_MAX_SYNTH_CHARS + 1), Language.ENGLISH) is None
-    # Text within the limit should be allowed (doesn't fail the guard).
-    # Note: actual synthesis may return None if engine unavailable, but guard should pass.
+    from friday.audio.engines.groq_orpheus import MAX_INPUT_CHARS
+    from friday.audio.tts import TTSEngine
+
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    monkeypatch.setattr("friday.runtime_mode.get_connectivity_status", lambda: "connected")
+    engine = TTSEngine()
+    engine.hannah_engine = Mock()
+    assert engine.synthesize_segment("مرح ترکی، میں اپنی سوچی ہوں") is None
+    engine.hannah_engine.synthesize.assert_not_called()
+    from friday.audio.engines.groq_orpheus import GroqOrpheusTTSEngine
+
+    adapter = GroqOrpheusTTSEngine()
+    assert adapter.synthesize("x" * (MAX_INPUT_CHARS + 1)) is None
+    assert not adapter.last_cancellation.counted
 
 
 def test_low_confidence_never_reaches_core():
