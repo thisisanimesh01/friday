@@ -172,13 +172,14 @@ private final class DirectVoiceIOController: @unchecked Sendable {
     private var streamSampleRate: Double = 48000.0
     private var inputClientFormat: AVAudioFormat?
     private var converter: AVAudioConverter?
-    private var configListenerInstalled = false
+    private var deviceListeners: [AudioObjectPropertySelector] = []
     private var currentDevice: AudioDeviceID = 0
 
     // Preallocated input scratch buffer for AudioUnitRender (real-time thread only)
     private let renderScratch: UnsafeMutablePointer<Float>
     // Preallocated lock-guarded ring buffer for echo-cancelled mic samples
     private let inputRing: UnsafeMutablePointer<Float>
+    private let drainScratch = UnsafeMutablePointer<Float>.allocate(capacity: inputRingCapacity)
     private var ringRead: Int = 0
     private var ringWrite: Int = 0
     private var ringCount: Int = 0
@@ -221,6 +222,7 @@ private final class DirectVoiceIOController: @unchecked Sendable {
         stop(report: false)
         renderScratch.deallocate()
         inputRing.deallocate()
+        drainScratch.deallocate()
         if let pb = playbackBuffer {
             pb.deallocate()
             playbackBuffer = nil
@@ -233,6 +235,7 @@ private final class DirectVoiceIOController: @unchecked Sendable {
 
     func start(probe: Bool = false) throws {
         probeOnly = probe
+        stage = "permission"
         try requestAudioPermissionIfNeeded()
 
         stage = "direct_init"
@@ -492,38 +495,33 @@ private final class DirectVoiceIOController: @unchecked Sendable {
     }
 
     private func installDeviceChangeListener() {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        let status = AudioObjectAddPropertyListener(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            deviceChangeListener,
-            selfPtr
-        )
-        if status == noErr {
-            configListenerInstalled = true
+        for selector in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            let status = AudioObjectAddPropertyListener(
+                AudioObjectID(kAudioObjectSystemObject), &address, deviceChangeListener,
+                Unmanaged.passUnretained(self).toOpaque()
+            )
+            if status == noErr { deviceListeners.append(selector) }
         }
     }
 
     private func removeDeviceChangeListener() {
-        guard configListenerInstalled else { return }
-        configListenerInstalled = false
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        AudioObjectRemovePropertyListener(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            deviceChangeListener,
-            selfPtr
-        )
+        for selector in deviceListeners {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListener(
+                AudioObjectID(kAudioObjectSystemObject), &address, deviceChangeListener,
+                Unmanaged.passUnretained(self).toOpaque()
+            )
+        }
+        deviceListeners.removeAll()
     }
 
     fileprivate func handleDeviceChange() {
@@ -571,7 +569,7 @@ private final class DirectVoiceIOController: @unchecked Sendable {
         }
 
         var shouldDispatch = false
-        os_unfair_lock_lock(&rtLock)
+        guard os_unfair_lock_trylock(&rtLock) else { return noErr }
         if !stopped {
             for i in 0..<count {
                 inputRing[ringWrite] = renderScratch[i]
@@ -584,7 +582,8 @@ private final class DirectVoiceIOController: @unchecked Sendable {
                     ringCount += 1
                 }
             }
-            ringLastAdcSec = adcSec
+            let sampleRate = inputClientFormat?.sampleRate ?? targetSampleRate
+            ringLastAdcSec = adcSec + Double(count) / sampleRate
             if !drainScheduled {
                 drainScheduled = true
                 shouldDispatch = true
@@ -603,16 +602,14 @@ private final class DirectVoiceIOController: @unchecked Sendable {
     private func drainInputRing() {
         var sampleCount = 0
         var adcSec = 0.0
-        var samples: [Float] = []
 
         os_unfair_lock_lock(&rtLock)
         let isStopped = stopped
         if !isStopped && ringCount > 0 {
             sampleCount = ringCount
             adcSec = ringLastAdcSec
-            samples = [Float](repeating: 0, count: sampleCount)
             for i in 0..<sampleCount {
-                samples[i] = inputRing[ringRead]
+                drainScratch[i] = inputRing[ringRead]
                 ringRead += 1
                 if ringRead == inputRingCapacity { ringRead = 0 }
             }
@@ -629,11 +626,7 @@ private final class DirectVoiceIOController: @unchecked Sendable {
               let ch = inBuf.floatChannelData?[0] else {
             return
         }
-        samples.withUnsafeBufferPointer { src in
-            if let base = src.baseAddress {
-                ch.update(from: base, count: sampleCount)
-            }
-        }
+        ch.update(from: drainScratch, count: sampleCount)
         inBuf.frameLength = AVAudioFrameCount(sampleCount)
 
         let ratio = targetSampleRate / inFmt.sampleRate
@@ -699,7 +692,10 @@ private final class DirectVoiceIOController: @unchecked Sendable {
         var notifyFinishedId: UInt64 = 0
         var renderHostTime: UInt64 = 0
 
-        os_unfair_lock_lock(&rtLock)
+        guard os_unfair_lock_trylock(&rtLock) else {
+            memset(outPtr, 0, requested * MemoryLayout<Float>.size)
+            return noErr
+        }
         if !stopped, let buf = playbackBuffer, activePlaybackId != 0, playbackOffset < playbackLength {
             let remaining = playbackLength - playbackOffset
             let toCopy = min(requested, remaining)

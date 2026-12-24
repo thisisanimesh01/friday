@@ -12,6 +12,7 @@ from time import monotonic
 import numpy as np
 
 from friday.audio.acoustic import AcousticProcessor, resample_audio
+from friday.audio.noise import FRAME_BYTES
 from friday.audio.turn_interruption import TurnDetector
 
 
@@ -47,6 +48,7 @@ class DuplexMicrophone:
         self._handoff_start = 0.0
         self.turn = self.playback = 0
         self.state = VoiceState.STOPPED
+        self.dropped_frames = 0
         self.stale = self.echoes = self.candidates = self.confirmed = self.rejected = 0
         self.age = 0.0
         self._frames = Queue(maxsize=12)  # 240 ms of 20 ms capture blocks
@@ -85,18 +87,29 @@ class DuplexMicrophone:
         if not isfinite(adc_time) or not isfinite(capture_age_s) or capture_age_s < 0.0:
             self.stale += 1
             return
-        if self._last_adc is not None and adc_time <= self._last_adc:
-            self.stale += 1
-            return
+        if self._last_adc is not None:
+            delta = adc_time - self._last_adc
+            if delta <= 0:
+                self.stale += 1
+                return
+            if delta > 0.030:
+                self.dropped_frames += max(1, round(delta / 0.020) - 1)
+                self._dropped.set()
         self._last_adc = adc_time
+        if len(pcm_bytes) != FRAME_BYTES:
+            self.dropped_frames += 1
+            self._dropped.set()
+            return
         timestamp = monotonic() - capture_age_s
         try:
             self._frames.put_nowait((timestamp, pcm_bytes))
         except Full:
+            self.dropped_frames += 1
             self._dropped.set()
 
     def _callback(self, indata, frames, time_info, status):
         if getattr(status, "input_overflow", False):
+            self.dropped_frames += 1
             self._dropped.set()
         if self._closed.is_set():
             return
@@ -114,6 +127,7 @@ class DuplexMicrophone:
         try:
             self._frames.put_nowait((now, indata.tobytes()))
         except Full:
+            self.dropped_frames += 1
             self._dropped.set()
 
     def start(self):
@@ -125,7 +139,7 @@ class DuplexMicrophone:
             self._capture = self._native_session
             self._worker = Thread(target=self._monitor, name="FridayDuplexMic")
             self._worker.start()
-            self._emit("Microphone stream opened (native AVAudioEngine voice processing)")
+            self._emit("Microphone stream opened (native voice processing enabled, acoustic performance unverified)")
             return
         capture = self._lifecycle.capture(self._mic, self._callback)
         self._stream = capture.__enter__()
@@ -150,7 +164,7 @@ class DuplexMicrophone:
             self._last_candidate_log = now
         self._emit(f"state={self.state.value} turn={self.turn} playback={self.playback} "
                    f"age_ms={self.age * 1000:.1f} depth={self._frames.qsize()} stale={self.stale} "
-                   f"echo={self.echoes} candidates={self.candidates} confirmed={self.confirmed} "
+                   f"dropped_frames={self.dropped_frames} echo={self.echoes} candidates={self.candidates} confirmed={self.confirmed} "
                    f"rejected={self.rejected}")
 
     def close(self):
@@ -164,7 +178,7 @@ class DuplexMicrophone:
             else:
                 self._capture.__exit__(None, None, None)
         finally:
-            if self._worker is not None:
+            if self._worker is not None and self._worker.ident is not None:
                 self._worker.join()
             self._capture = None
             self.discard_handoff()
@@ -250,7 +264,13 @@ class DuplexMicrophone:
                 self._hold_until = 0.0
                 self._playback_start = started
                 if self.native_aec_active:
-                    self._render = resample_audio(waveform, sample_rate, 16000)
+                    render_start = getattr(self._native_session, "render_started_at", started)
+                    if render_start is None or sample_rate <= 0 or not np.isfinite(waveform).all():
+                        self._render = None
+                        self._emit("Native render reference unavailable. Use Enter to interrupt.")
+                    else:
+                        self._playback_start = render_start
+                        self._render = resample_audio(waveform, sample_rate, 16000)
                 else:
                     self._acoustic.set_playback_reference(waveform, sample_rate, self._playback_start)
                 self._candidate.clear()
@@ -340,10 +360,9 @@ class DuplexMicrophone:
             return None
         self._last_frame = timestamp
         if self.native_aec_active:
-            # Hardware-synchronized macOS Voice Processing I/O has already
-            # cancelled self-echo and suppressed stationary noise. Measure
-            # speech-band energy directly so automatic barge-in does not
-            # depend on the software waveform correlator or Enter confirmation.
+            # CoreAudio has processed this input against its render stream.
+            # Check speech-band energy and veto a matching render residual
+            # without applying a second echo cancellation filter.
             res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
             echo = res.is_speech and self._render is not None and self._render_match(timestamp, chunk)
             self.echoes += int(echo)
@@ -359,6 +378,10 @@ class DuplexMicrophone:
             # independently authorize a cancellation.
             energy = res.speech_rms if res.is_speech and (not echo or self._confirm is not None) else 0.0
             out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
+        # Unverified render timing cannot authorize a spoken interruption.
+        requires_confirmation = not self.native_aec_active or self._render is None
+        if self.native_aec_active and self._render is None and self._confirm is None:
+            return None
         self._candidate.append((out_chunk, energy))
         min_frames = 8 if (self._speaker_verifier is not None and self._speaker_verifier.enabled and self._speaker_verifier.is_enrolled) else 6
         if len(self._candidate) < min_frames:
@@ -375,12 +398,12 @@ class DuplexMicrophone:
         if event == "speech_start":
             self.candidates += 1
             self.transition(VoiceState.INTERRUPTION_CANDIDATE)
-        elif event != "speech_continue" or self.native_aec_active or self._confirm is None:
+        elif event != "speech_continue" or not requires_confirmation or self._confirm is None:
             return None
 
         # Poll for independent intent throughout one speech episode. Resetting
         # TurnDetector on rejection counted each 20 ms frame as a fresh start.
-        if not self.native_aec_active and self._confirm is not None and not self._confirm():
+        if requires_confirmation and self._confirm is not None and not self._confirm():
             if event == "speech_start":
                 self.rejected += 1
                 self.transition(VoiceState.SPEAKING)

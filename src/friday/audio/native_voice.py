@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import plistlib
 import re
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -242,6 +244,8 @@ class NativeVoiceSession:
         self._last_error: Optional[str] = None
         self.metadata: dict[str, object] = {}
         self.voice_processing_active: bool = False
+        self.render_started_at: float | None = None
+        self._capture_clock_offset: float | None = None
 
     def set_mic_callback(self, callback: Optional[Callable[[bytes, float, float], None]]) -> None:
         self._on_mic_frame = callback
@@ -363,6 +367,8 @@ class NativeVoiceSession:
                     pcm = _read_exact(stdout, pcm_len)
                     if pcm is None:
                         break
+                    if math.isfinite(adc_time_s) and 0 <= capture_age_s <= 0.25:
+                        self._capture_clock_offset = time.monotonic() - capture_age_s - adc_time_s
                     cb = self._on_mic_frame
                     if cb is not None:
                         cb(pcm, adc_time_s, capture_age_s)
@@ -370,7 +376,12 @@ class NativeVoiceSession:
                     hdr = _read_exact(stdout, _STARTED_HDR.size)
                     if hdr is None:
                         break
-                    playback_id, _render_time = _STARTED_HDR.unpack(hdr)
+                    playback_id, render_time = _STARTED_HDR.unpack(hdr)
+                    self.render_started_at = None
+                    if self._capture_clock_offset is not None and math.isfinite(render_time):
+                        started_at = render_time + self._capture_clock_offset
+                        if -0.05 <= time.monotonic() - started_at <= 0.25:
+                            self.render_started_at = started_at
                     with self._state_lock:
                         pb = self._playbacks.get(playback_id)
                     if pb is not None:

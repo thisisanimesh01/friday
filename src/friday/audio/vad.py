@@ -31,12 +31,16 @@ class VoiceActivityDetector:
         engine: Optional[str] = None,
         min_speech_duration_ms: int = 250,
         speech_end_silence_ms: int = 800,
+        *,
+        quiet_room_adaptation: bool = False,
     ):
         self.sensitivity = float(sensitivity if sensitivity is not None else os.getenv("VAD_SENSITIVITY", "0.5"))
         self.engine = engine or os.getenv("VAD_ENGINE", "energy")
         self.min_speech_duration_ms = min_speech_duration_ms
         self.speech_end_silence_ms = speech_end_silence_ms
         self._noise_floor = 0.0
+        self._quiet_room_adaptation = quiet_room_adaptation
+        self._quiet_time_s = 0.0
         self._backend: Optional[object] = None
         self._init_backend()
 
@@ -57,7 +61,7 @@ class VoiceActivityDetector:
     def is_speech(self, pcm16_chunk: bytes, sample_rate: int = 16000) -> VADDecision:
         """Determine if a PCM16 chunk contains active human speech."""
         now = time.time()
-        if not pcm16_chunk:
+        if not pcm16_chunk or len(pcm16_chunk) % 2 or sample_rate <= 0:
             return VADDecision(is_speech=False, energy=0.0, confidence=0.0, timestamp=now)
 
         # 1. Try webrtcvad if active
@@ -83,10 +87,18 @@ class VoiceActivityDetector:
         # Dynamic speech energy threshold scaled by sensitivity
         # High sensitivity (1.0) -> threshold 0.005; Low sensitivity (0.0) -> threshold 0.04
         threshold = 0.04 - (self.sensitivity * 0.035)
+        if self._quiet_room_adaptation and self._quiet_time_s >= 0.25:
+            threshold = min(threshold, 0.010)
         threshold = max(threshold, self._noise_floor * 2.5)
         speech_detected = rms >= threshold
         if not speech_detected:
             self._noise_floor += 0.04 * (rms - self._noise_floor)
+            if self._quiet_room_adaptation:
+                frame_s = len(pcm16_chunk) / (2 * sample_rate)
+                if rms < 0.004:
+                    self._quiet_time_s = min(0.25, self._quiet_time_s + frame_s)
+                elif self._quiet_time_s < 0.25 or self._noise_floor > 0.007:
+                    self._quiet_time_s = 0.0
 
         return VADDecision(
             is_speech=speech_detected,
@@ -121,6 +133,7 @@ class SpeechEndpointDetector:
         self.min_speech_duration_ms = min_speech_duration_ms
         self.max_recording_s = max_recording_s
         self.min_silence_floor_s = min_silence_floor_s
+        self.capture_delay_ms = 0
 
         self.speech_started: bool = False
         self._elapsed_s = 0.0
@@ -167,6 +180,9 @@ class SpeechEndpointDetector:
             silence_limit_s = max(
                 self.min_silence_floor_s, min(silence_limit_s, silence_limit_s * 0.7 + self._speech_s * 0.15)
             )
+        # The capture DSP can delay both speech and the transition into silence.
+        # Compensate after applying the adaptive silence policy.
+        silence_limit_s = max(0, silence_limit_s - self.capture_delay_ms / 1000)
         if self._elapsed_s >= self.max_recording_s or self._silence_s >= silence_limit_s:
             completed = self._speech_s >= self.min_speech_duration_ms / 1000
             limit_reached = self._elapsed_s >= self.max_recording_s

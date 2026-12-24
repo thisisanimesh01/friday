@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import struct
 import threading
+from time import monotonic
 from types import SimpleNamespace
 
 import numpy as np
@@ -19,6 +20,7 @@ from friday.audio.duplex import DuplexMicrophone, VoiceState
 from friday.audio.native_voice import (
     TAG_CANCEL,
     TAG_ERROR,
+    TAG_MIC_FRAME,
     TAG_PLAY,
     TAG_PLAY_FINISHED,
     TAG_PLAY_STARTED,
@@ -210,6 +212,33 @@ def test_native_session_fails_closed_on_startup_error():
     assert not session.active
 
 
+@pytest.mark.parametrize("render_time, expected_age", [(10.04, 0.04), (9.0, None), (float("nan"), None)])
+def test_native_render_timestamp_uses_capture_clock(monkeypatch, render_time, expected_age):
+    from friday.audio import native_voice
+
+    monkeypatch.setattr(native_voice.time, "monotonic", lambda: 1000.0)
+    transport = _make_transport()
+    transport.stdout.push(_pack_ready())
+    session = NativeVoiceSession(transport=transport)
+
+    def respond(tag, playback_id, rate, pcm):
+        if tag == TAG_PLAY:
+            transport.stdout.push(struct.pack("<BddI", TAG_MIC_FRAME, 0.08, 10.0, 640) + bytes(640))
+            transport.stdout.push(_pack_play_started(playback_id, render_time))
+            transport.stdout.push(_pack_play_finished(playback_id))
+
+    transport.stdin._on_command = respond
+    try:
+        session.start()
+        assert session.play_samples(np.ones(320, dtype=np.float32), 24000)
+        if expected_age is None:
+            assert session.render_started_at is None
+        else:
+            assert session.render_started_at == pytest.approx(1000.0 - expected_age)
+    finally:
+        session.close()
+
+
 def test_native_session_play_and_cancel_roundtrip():
     stdout = _FakePipeWriter()
 
@@ -279,6 +308,7 @@ def test_native_aec_does_not_false_trigger_on_noise(scene):
     transport.stdout.push(_pack_ready(voice_processing=True))
     session = NativeVoiceSession(transport=transport)
     session.start()
+    session.render_started_at = monotonic()
     mic = DuplexMicrophone(None, None, lambda _: None, confirm=None, native_session=session)
     coordinator = _FakeCoordinator()
     reference = _synth_voice(204, (580, 1700, 2800), 0.8, sample_rate=24000, amp=0.36)
@@ -302,6 +332,7 @@ def test_native_aec_auto_interrupts_without_enter(pitch, level):
     transport.stdout.push(_pack_ready(voice_processing=True))
     session = NativeVoiceSession(transport=transport)
     session.start()
+    session.render_started_at = monotonic()
     events: list[str] = []
     mic = DuplexMicrophone(None, None, events.append, confirm=None, native_session=session)
     coordinator = _FakeCoordinator()
@@ -323,6 +354,25 @@ def test_native_aec_auto_interrupts_without_enter(pitch, level):
     assert mic.state == VoiceState.INTERRUPTED
     assert len(mic._pending) >= 6
     session.close()
+
+
+def test_native_missing_reference_does_not_authorize_barge_in():
+    transport = _make_transport()
+    transport.stdout.push(_pack_ready())
+    session = NativeVoiceSession(transport=transport)
+    session.start()
+    try:
+        mic = DuplexMicrophone(None, None, lambda _: None, native_session=session)
+        coordinator = _FakeCoordinator()
+        samples = _synth_voice(140, (470, 1270, 2480), 0.8, sample_rate=16000, amp=0.35)
+        with mic.speaking(coordinator):
+            mic.playback_started(samples, 16000)
+            for i, frame in enumerate(samples.reshape(-1, 320)):
+                timestamp = mic._playback_start + i * 0.02
+                assert mic._detect_interruption(timestamp, float32_to_pcm16_bytes(frame)) is None
+        assert mic.confirmed == 0
+    finally:
+        session.close()
 
 
 def test_tts_engine_routes_and_cancels_via_native_session(monkeypatch):
