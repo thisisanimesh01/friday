@@ -892,30 +892,15 @@ def format_baseline_report(session: BaselineSession) -> str:
 
 SAFE_EVALUATION_COMMANDS = {
     "run_baseline_tests": (
-        "PYTHONPATH=src .venv/bin/python -m pytest "
+        "bash .github/ci/offline-test.sh .venv/bin/python -m pytest "
         "tests/test_phase_5_1_baseline.py -v"
     ),
-    "run_baseline_with_audio": (
-        "PYTHONPATH=src .venv/bin/python -m pytest "
-        "tests/test_phase_5_1_baseline.py::TestBaselineSynthesis -v"
-    ),
-    "run_synthesis_only": (
-        "PYTHONPATH=src .venv/bin/python -c "
-        "\"from friday.audio.baseline import run_full_baseline_session, "
-        "SYNTHETIC_EVALUATION_CASES; from friday.audio.multilingual import "
-        "MultilingualTTS; tts = MultilingualTTS(); "
-        "def play(s): return True; "
-        "session = run_full_baseline_session(tts.synthesize, play); "
-        "print(session)\""
-    ),
-    "run_sarvam_baseline": (
-        "PYTHONPATH=src .venv/bin/python -c "
-        "\"from friday.audio.tts import TTSEngine; "
-        "engine = TTSEngine(voice='sarvam-simran'); "
-        "print('Sarvam engine available:', engine.is_available())\""
+    "run_hannah_mocked": (
+        "bash .github/ci/offline-test.sh .venv/bin/python -m pytest "
+        "tests/test_hannah_production.py -v"
     ),
     "check_diagnostics": (
-        "PYTHONPATH=src .venv/bin/python main.py --diagnostics m"
+        "bash .github/ci/offline-test.sh .venv/bin/python main.py --mode offline --voice-info"
     ),
     "lint_tests": ".venv/bin/ruff check tests/",
     "compile_check": "PYTHONPATH=src .venv/bin/python -m compileall -q .",
