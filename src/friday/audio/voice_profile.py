@@ -52,9 +52,9 @@ class VoiceProfile:
     display_name: str = "Hannah"
     engine: str = "hannah"
     primary_voice: str = "hannah"
-    hindi_voice: str = "hannah"
+    hindi_voice: str = ""
     speech_rate: int = 24000
-    fallback_voice: str = "hannah"
+    fallback_voice: str = ""
     volume: float = 1.0
     pitch_adjustment: float = 0.0
     style_strength: float = 1.0
@@ -80,7 +80,7 @@ class VoiceProfile:
 
     @property
     def is_usable(self) -> bool:
-        """Hannah is usable only when online authorization is in place."""
+        """Identify the supported profile. Runtime authorization is checked separately."""
         return self.engine == "hannah"
 
 
@@ -107,6 +107,10 @@ class VoiceRegistry:
         if profile is None:
             raise VoiceProfileError(f"Unknown voice profile: {profile_id!r}")
         return profile
+
+    def list_profiles(self) -> list[VoiceProfile]:
+        """List the registered production profiles."""
+        return list(self._profiles.values())
 
     def is_usable(self, profile_id: str = "hannah") -> bool:
         """Return True only for the production Hannah profile."""
