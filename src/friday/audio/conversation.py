@@ -19,7 +19,6 @@ import threading
 import time
 from typing import Callable, Optional
 
-from friday.audio.expression import select_expression_for_context
 from friday.audio.playback import PlaybackManager
 from friday.audio.recorder import AudioRecorder
 from friday.audio.session import ConversationState
@@ -206,12 +205,7 @@ class HandsFreeController:
                         response = self.response_handler(text)
 
                     self.state = ConversationState.RESPONDING
-                    exp = select_expression_for_context(response)
-                    rate_multiplier = getattr(exp, "rate_multiplier", 1.0)
-                    speech_rate = getattr(self.profile, "speech_rate", 24000) if self.profile else 24000
-                    effective_rate = int(speech_rate * rate_multiplier)
-
-                    self.tts_engine.speak(response, rate=effective_rate)
+                    self.tts_engine.speak(response)
 
                     self.state = ConversationState.FOLLOW_UP
                     self._last_interaction_time = time.time()
