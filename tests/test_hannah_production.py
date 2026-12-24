@@ -17,7 +17,6 @@ from friday.audio import hannah, hannah_final
 from friday.audio.engines import groq_orpheus
 from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
 from friday.audio.streaming_tts import StreamingTTSCoordinator
-
 from friday.audio.tts import PCMPlayer, TTSEngine
 from friday.cli import main
 from friday.outbound import authorize_outbound, is_authorized_verdict
