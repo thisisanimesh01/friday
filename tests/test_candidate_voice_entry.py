@@ -524,7 +524,7 @@ def _run_synthetic_launcher(main_path):
 
     # Keep the endpoint detector; use its pure-Python energy backend for the PCM fixture.
     actual_vad = vad.VoiceActivityDetector
-    vad.VoiceActivityDetector = lambda: actual_vad(engine="energy")
+    vad.VoiceActivityDetector = lambda **kwargs: actual_vad(engine="energy", **kwargs)
     tts.TTSEngine = SyntheticSpeech
     brain.ask_friday_stream = lambda *_args, **_kwargs: iter(
         ("Rainbows form when sunlight bends through raindrops. ", "The droplets separate the colors.")

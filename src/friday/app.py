@@ -913,7 +913,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         try:
             from friday.audio.devices import get_default_microphone
             from friday.audio.stt import make_stt_engine
-            from friday.audio.vad import SpeechEndpointDetector
+            from friday.audio.vad import SpeechEndpointDetector, VoiceActivityDetector
 
             mic = get_default_microphone()
             if mic is None:
@@ -944,6 +944,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             if voice_active and not dry_run and not conversation_test:
                 speech_engine()
             mic_detector = SpeechEndpointDetector(
+                vad=VoiceActivityDetector(quiet_room_adaptation=True),
                 speech_end_silence_ms=2000 if is_multilingual_enabled() else (1000 if cleanup is not None else 1200),
                 min_speech_duration_ms=220,
                 min_silence_floor_s=1.5 if is_multilingual_enabled() else (0.75 if cleanup is not None else 0.85),
@@ -1209,8 +1210,12 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         use_cloud_stt = cloud_voice_input and not local_audio
 
         print(f"{CYAN}admin (speak or type):{RESET} ", end="", flush=True)
+        from friday.audio.noise import FRAME_BYTES, FRAME_DURATION_MS, MicrophoneNoiseSuppressor
+
+        suppressor = MicrophoneNoiseSuppressor()
         audio_frames: queue.Queue[bytes] = queue.Queue(maxsize=900 if cleanup is not None else 50)
         overflowed = threading.Event()
+        pending_pcm = bytearray()
         speech_buffer = bytearray()
         wake_buffer = bytearray()
         preroll: deque[bytes] = deque(maxlen=20)
@@ -1263,6 +1268,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     return get_input(_attempt)
                 stage = "capture"
                 mic_detector.reset()
+                suppressor.reset()
+                pending_pcm.clear()
                 speech_buffer.clear()
                 preroll.clear()
                 while not audio_frames.empty():
@@ -1278,15 +1285,51 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         except (ValueError, OSError, AttributeError):
                             return False
 
-                    print("[Audio] Degraded mode: press Enter while speaking to interrupt.", flush=True)
+                    native = None
+                    if os.getenv("FRIDAY_AUDIO_BACKEND", "").strip().lower() == "native":
+                        from subprocess import SubprocessError
+
+                        from friday.audio.native_voice import (
+                            NativeVoiceSession,
+                            is_native_voice_supported,
+                            safe_failure,
+                        )
+
+                        supported, reason = is_native_voice_supported()
+                        if supported:
+                            candidate = NativeVoiceSession()
+                            try:
+                                candidate.start()
+                            except BaseException as exc:
+                                candidate.close()
+                                if not isinstance(exc, (OSError, RuntimeError, SubprocessError)):
+                                    raise
+                                reason = safe_failure(str(exc))
+                                if reason.startswith("stage=permission "):
+                                    raise PermissionError("Native microphone permission denied") from exc
+                            else:
+                                native = candidate
+                        if native is None:
+                            audio_event(f"Native voice processing unavailable ({reason})")
+                    if native is None:
+                        print("[Audio] Acoustic echo cancellation unavailable. Press Enter while speaking to interrupt.",
+                              flush=True)
                     microphone = DuplexMicrophone(
-                        lifecycle, mic, audio_event, speaker_verifier=speaker_verifier, confirm=confirm_interrupt
+                        lifecycle, mic, audio_event, speaker_verifier=speaker_verifier,
+                        confirm=confirm_interrupt, native_session=native,
                     )
-                    microphone.start()
+                    try:
+                        microphone.start()
+                    except BaseException:
+                        microphone.close()
+                        raise
                     cleanup.callback(microphone.close)
                     duplex = microphone
                 stream = duplex.listen(audio_frames, overflowed) if duplex is not None else lifecycle.capture(mic, audio_callback)
                 with stream as interrupted_capture:
+                    software_noise_filter = duplex is None or duplex.native_session is None
+                    # Keep the endpoint deadline in capture time despite lookahead.
+                    mic_detector.capture_delay_ms = FRAME_DURATION_MS if software_noise_filter else 0
                     if duplex is not None:
                         # Confirmed handoff already contains a sustained speech window.
                         mic_detector.min_speech_duration_ms = 120 if interrupted_capture else 220
@@ -1322,24 +1365,32 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                             preroll.clear()
                             wake_buffer.clear()
                             mic_detector.reset()
+                            suppressor.reset()
+                            pending_pcm.clear()
                             recovering = True
                             recovery_silence = 0
                             overflowed.clear()
-                        try:
-                            chunk = audio_frames.get(timeout=0.02)
-                        except queue.Empty:
-                            if duplex is not None:
-                                duplex.check_stream()
-                            continue
-                        if recovering:
-                            if mic_detector.vad.is_speech(chunk).is_speech:
-                                recovery_silence = 0
+                        chunk = None
+                        if len(pending_pcm) < FRAME_BYTES:
+                            try:
+                                raw_chunk = audio_frames.get(timeout=0.02)
+                            except queue.Empty:
+                                if duplex is not None:
+                                    duplex.check_stream()
+                                continue
+                            if not raw_chunk or len(raw_chunk) % 2 or len(raw_chunk) > 10 * FRAME_BYTES:
+                                overflowed.set()
+                                continue
+                            if len(raw_chunk) == FRAME_BYTES and not pending_pcm:
+                                chunk = raw_chunk
                             else:
-                                recovery_silence += len(chunk)
-                            if recovery_silence >= 16000:  # Half a second of clean PCM.
-                                recovering = False
-                            continue
-                        if (not local_confirmation and wake_engine is not None
+                                pending_pcm.extend(raw_chunk)
+                        if chunk is None:
+                            if len(pending_pcm) < FRAME_BYTES:
+                                continue
+                            chunk = bytes(pending_pcm[:FRAME_BYTES])
+                            del pending_pcm[:FRAME_BYTES]
+                        if (not recovering and not local_confirmation and wake_engine is not None
                                 and time.monotonic() >= wake_deadline and not speech_buffer):
                             wake_buffer.extend(chunk)
                             if len(wake_buffer) >= 2560:
@@ -1348,6 +1399,16 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                                 if event is not None:
                                     wake_deadline = time.monotonic() + session_timeout
                                     print("\n[Wake word detected. Listening.]", flush=True)
+                            continue
+                        if software_noise_filter:
+                            chunk = suppressor.process(chunk)
+                        if recovering:
+                            if mic_detector.vad.is_speech(chunk).is_speech:
+                                recovery_silence = 0
+                            else:
+                                recovery_silence += len(chunk)
+                            if recovery_silence >= 16000:  # Half a second of clean PCM.
+                                recovering = False
                             continue
                         in_progress, completed = mic_detector.process_chunk(chunk)
                         if in_progress or completed:
@@ -1549,6 +1610,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             raise
         except Exception as exc:
             detail = describe_audio_error(exc)
+            if isinstance(exc, PermissionError) and stage == "capture":
+                print("\n[Microphone permission denied. Type to continue.]", flush=True)
+                return keyboard_confirmation() if local_confirmation else input("admin: ").strip()
             if local_confirmation:
                 return keyboard_confirmation()
             action = classify_audio_failure(stage, _attempt, lifecycle.max_recovery_attempts)
