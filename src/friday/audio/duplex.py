@@ -54,11 +54,13 @@ class DuplexMicrophone:
         self._frames = Queue(maxsize=12)  # 240 ms of 20 ms capture blocks
         self._dropped = Event()
         self._lock = Lock()
+        self._ownership = Lock()
         self._closed = Event()
         self._capture = None
         self._worker = None
         self._sink = None
         self._coordinator = None
+        self._thinking_event = None
         self._playing = False
         self._playback_start = 0.0
         self._hold_until = 0.0
@@ -131,22 +133,25 @@ class DuplexMicrophone:
             self._dropped.set()
 
     def start(self):
-        if self._capture is not None:
-            return
-        if self._native_session is not None:
-            self._native_session.set_mic_callback(self._on_native_frame)
-            self._stream = self._native_session
-            self._capture = self._native_session
+        with self._ownership:
+            if self._closed.is_set():
+                raise RuntimeError("Microphone session is closed")
+            if self._capture is not None:
+                return
+            if self._native_session is not None:
+                self._native_session.set_mic_callback(self._on_native_frame)
+                self._stream = self._native_session
+                self._capture = self._native_session
+                self._worker = Thread(target=self._monitor, name="FridayDuplexMic")
+                self._worker.start()
+                self._emit("Microphone stream opened (native voice processing enabled, acoustic performance unverified)")
+                return
+            capture = self._lifecycle.capture(self._mic, self._callback)
+            self._stream = capture.__enter__()
+            self._capture = capture
             self._worker = Thread(target=self._monitor, name="FridayDuplexMic")
             self._worker.start()
-            self._emit("Microphone stream opened (native voice processing enabled, acoustic performance unverified)")
-            return
-        capture = self._lifecycle.capture(self._mic, self._callback)
-        self._stream = capture.__enter__()
-        self._capture = capture
-        self._worker = Thread(target=self._monitor, name="FridayDuplexMic")
-        self._worker.start()
-        self._emit("Microphone stream opened")
+            self._emit("Microphone stream opened")
 
     def check_stream(self):
         if getattr(self._stream, "active", True) is False or not self._worker.is_alive():
@@ -168,24 +173,25 @@ class DuplexMicrophone:
                    f"rejected={self.rejected}")
 
     def close(self):
-        if self._capture is None:
-            return
-        self._closed.set()
-        try:
-            if self._native_session is not None and self._capture is self._native_session:
-                self._native_session.set_mic_callback(None)
-                self._native_session.close()
-            else:
-                self._capture.__exit__(None, None, None)
-        finally:
-            if self._worker is not None and self._worker.ident is not None:
-                self._worker.join()
-            self._capture = None
-            self.discard_handoff()
-            self._candidate.clear()
-            while not self._frames.empty():
-                self._frames.get_nowait()
-            self.transition(VoiceState.STOPPED)
+        with self._ownership:
+            if self._capture is None:
+                return
+            self._closed.set()
+            try:
+                if self._native_session is not None and self._capture is self._native_session:
+                    self._native_session.set_mic_callback(None)
+                    self._native_session.close()
+                else:
+                    self._capture.__exit__(None, None, None)
+            finally:
+                if self._worker is not None and self._worker.ident is not None:
+                    self._worker.join()
+                self._capture = None
+                self.discard_handoff()
+                self._candidate.clear()
+                while not self._frames.empty():
+                    self._frames.get_nowait()
+                self.transition(VoiceState.STOPPED)
 
     def discard_handoff(self):
         with self._lock:
@@ -197,6 +203,8 @@ class DuplexMicrophone:
     def listen(self, frames, overflow):
         """Hand off the complete interruption prefix before delivering live frames."""
         with self._lock:
+            if self._sink is not None:
+                raise RuntimeError("Microphone capture already has a listener")
             self.turn += 1
             self.transition(VoiceState.LISTENING)
             if self._handoff and (monotonic() - self._last_frame > 0.25 or monotonic() - self._handoff_start > 1.0):
@@ -229,6 +237,23 @@ class DuplexMicrophone:
         finally:
             with self._lock:
                 self._sink = None
+
+    @contextmanager
+    def thinking(self):
+        """Keep one bounded interruption handoff while the model produces text."""
+        interrupted = Event()
+        with self._lock:
+            if self._sink is not None or self._coordinator is not None or self._thinking_event is not None:
+                raise RuntimeError("Microphone already belongs to an active turn stage")
+            self._thinking_event = interrupted
+            self._candidate.clear()
+            self._detector = TurnDetector(echo_margin=0.0)
+        try:
+            yield interrupted
+        finally:
+            with self._lock:
+                self._thinking_event = None
+                self._candidate.clear()
 
     @contextmanager
     def speaking(self, coordinator):
@@ -316,23 +341,31 @@ class DuplexMicrophone:
                     self._pending.append(out_chunk)
                 elif self._playing and timestamp >= self._playback_start:
                     cancellation = self._detect_interruption(timestamp, chunk)
-                elif self._sink and timestamp >= max(self._hold_until, self._listen_epoch):
-                    frames, overflow = self._sink
-                    if dropped:
-                        overflow.set()
-                    res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
-                    out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
-                    try:
-                        frames.put_nowait(out_chunk)
-                    except Full:
-                        overflow.set()
+                elif timestamp >= self._hold_until:
+                    if self._thinking_event is not None:
+                        self._detect_interruption(timestamp, chunk, thinking=True)
+                        if self._handoff:
+                            self._thinking_event.set()
+                            self._cancel_complete.set()
+                    elif self._coordinator is not None and not self._playing:
+                        cancellation = self._detect_interruption(timestamp, chunk, thinking=True)
+                    elif self._sink and timestamp >= self._listen_epoch:
+                        frames, overflow = self._sink
+                        if dropped:
+                            overflow.set()
+                        res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
+                        out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
+                        try:
+                            frames.put_nowait(out_chunk)
+                        except Full:
+                            overflow.set()
             if cancellation is not None:
                 try:
                     self._emit("Interruption detected")
                     started = monotonic()
                     cancellation.cancel()
                     self._emit(f"Cancellation latency {(monotonic() - started) * 1000:.1f} ms")
-                    self._emit("Playback cancelled")
+                    self._emit("Playback stop requested")
                 except Exception:
                     self._emit("Playback cancellation failed")
                 finally:
@@ -353,18 +386,18 @@ class DuplexMicrophone:
         power = (sums[n:] - sums[:-n]) * float(samples @ samples)
         return bool(np.any((power > 0) & (dots * dots > 0.90 ** 2 * power)))
 
-    def _detect_interruption(self, timestamp, chunk):
-        if (not self._playing or timestamp < self._playback_start or self._handoff
+    def _detect_interruption(self, timestamp, chunk, *, thinking=False):
+        if (self._handoff or (not thinking and (not self._playing or timestamp < self._playback_start))
                 or (self._native_session is not None and not self.native_aec_active)):
             self.stale += 1
             return None
         self._last_frame = timestamp
-        if self.native_aec_active:
+        if thinking or self.native_aec_active:
             # CoreAudio has processed this input against its render stream.
             # Check speech-band energy and veto a matching render residual
             # without applying a second echo cancellation filter.
             res = self._acoustic.process_frame(timestamp, chunk, playback_active=False)
-            echo = res.is_speech and self._render is not None and self._render_match(timestamp, chunk)
+            echo = not thinking and res.is_speech and self._render is not None and self._render_match(timestamp, chunk)
             self.echoes += int(echo)
             energy = res.speech_rms if res.is_speech and not echo else 0.0
             out_chunk = bytes(len(chunk)) if echo else chunk
@@ -379,8 +412,8 @@ class DuplexMicrophone:
             energy = res.speech_rms if res.is_speech and (not echo or self._confirm is not None) else 0.0
             out_chunk = res.cleaned_pcm16 if (res.is_echo and res.cleaned_pcm16) else chunk
         # Unverified render timing cannot authorize a spoken interruption.
-        requires_confirmation = not self.native_aec_active or self._render is None
-        if self.native_aec_active and self._render is None and self._confirm is None:
+        requires_confirmation = not thinking and (not self.native_aec_active or self._render is None)
+        if requires_confirmation and self.native_aec_active and self._confirm is None:
             return None
         self._candidate.append((out_chunk, energy))
         min_frames = 8 if (self._speaker_verifier is not None and self._speaker_verifier.enabled and self._speaker_verifier.is_enrolled) else 6
@@ -389,11 +422,11 @@ class DuplexMicrophone:
         recent = list(self._candidate)[-min_frames:]
         energies = sorted(e for _, e in recent)
         gate_energy = energies[1] if len(energies) >= 6 else energies[0]
-        if self.native_aec_active and energy <= 0.0:
+        if (thinking or self.native_aec_active) and energy <= 0.0:
             gate_energy = 0.0
         event = self._detector.process_frame(
             gate_energy, timestamp * 1000,
-            self_playback_active=True,
+            self_playback_active=not thinking,
         )
         if event == "speech_start":
             self.candidates += 1

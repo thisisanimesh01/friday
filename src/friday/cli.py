@@ -1152,6 +1152,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return diagnose_native()
 
+    if args.test_wake_word:
+        from friday.audio.wake_word import WakeWordEngine
+
+        engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
+        if engine.supports_live_detection():
+            print(f"Wake-Word Engine: Available (Backend: {engine.engine_type})")
+        else:
+            print(f"Wake-Word Engine: Unavailable (Backend: {engine.engine_type})")
+            print(engine.diagnostic_message())
+        print(f"Phrase: '{engine.phrase}' | Sensitivity: {engine.sensitivity}")
+        return 0
+
     if args.hannah_check not in {"dry-run", "inspect-final"} and not args.dry_run:
         from dotenv import load_dotenv
 
@@ -2497,22 +2509,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.voice_input:
         from friday.app import run_friday
 
+        if args.continuous and not 1 <= args.session_timeout <= 600:
+            print("Session timeout must be between 1 and 600 seconds.")
+            return 1
         _ensure_interactive_mode()
         run_friday(voice_mode=True, language=args.language, dry_run=args.dry_run,
                    owner_voice=owner_voice_flag, continuous=bool(args.continuous),
+                   **({"session_timeout": args.session_timeout} if args.continuous else {}),
                    **({"speak": True} if args.speak or args.stream_speech else {}))
-        return 0
-
-    if args.test_wake_word:
-        from friday.audio.wake_word import WakeWordEngine
-
-        engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
-        if engine.supports_live_detection():
-            print(f"Wake-Word Engine: Available (Backend: {engine.engine_type})")
-        else:
-            print(f"Wake-Word Engine: Unavailable (Backend: {engine.engine_type})")
-            print(engine.diagnostic_message())
-        print(f"Phrase: '{engine.phrase}' | Sensitivity: {engine.sensitivity}")
         return 0
 
     if args.continuous and not (args.wake_word or args.hands_free):
@@ -2536,7 +2540,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         engine = WakeWordEngine(sensitivity=args.wake_sensitivity)
         if not engine.supports_live_detection():
             print(engine.diagnostic_message())
-            return 1
+            _ensure_interactive_mode()
+            run_friday(language=args.language, dry_run=args.dry_run)
+            return 0
         if not 1 <= args.session_timeout <= 600:
             print("Session timeout must be between 1 and 600 seconds.")
             return 1

@@ -1,7 +1,7 @@
 """Wake-word detection module for FRIDAY.
 
 Provides pluggable local keyword detection for 'Hey Friday', supporting
-openWakeWord, lightweight ONNX keyword spotting, and zero-cloud local fallbacks.
+openWakeWord with explicitly provisioned local ONNX assets.
 Standby audio is processed in bounded in-memory frames and never written to disk.
 """
 
@@ -11,6 +11,8 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from math import isfinite
+from pathlib import Path
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
@@ -60,100 +62,80 @@ class WakeWordEngine:
 
     def _init_backend(self) -> None:
         """Attempt to initialize the chosen or available local backend."""
-        # 1. openWakeWord backend if available
-        if self.engine_type in ("auto", "openwakeword"):
-            if importlib.util.find_spec("openwakeword") is not None:
-                try:
-                    from openwakeword.model import Model  # type: ignore[import-untyped]
-                    if self.model_path and os.path.exists(self.model_path):
-                        self._backend = Model(wakeword_models=[self.model_path])
-                    else:
-                        self._backend = Model()
-                    self.engine_type = "openwakeword"
-                    return
-                except (ImportError, RuntimeError, ValueError, OSError):
-                    pass
-
-        # 2. sherpa-onnx backend if available
-        if self.engine_type in ("auto", "sherpa-onnx"):
-            if importlib.util.find_spec("sherpa_onnx") is not None:
-                try:
-                    if self.model_path and os.path.exists(self.model_path):
-                        # Placeholder initialization for configured sherpa-onnx model
-                        self._backend = "sherpa_onnx"
-                        self.engine_type = "sherpa-onnx"
-                        return
-                except ImportError:
-                    pass
-
-        # 3. Lightweight fallback engine
+        requested_engine = self.engine_type
         self.engine_type = "builtin"
+        if requested_engine not in ("auto", "openwakeword") or not self.model_path:
+            return
+        try:
+            from friday.security.privacy_guard import PrivacyViolationError, validate_workspace_path
+
+            try:
+                model = validate_workspace_path(self.model_path)
+            except (PrivacyViolationError, ValueError):
+                return
+            if model.suffix != ".onnx" or not model.is_file():
+                return
+            spec = importlib.util.find_spec("openwakeword")
+            if spec is None or not spec.origin:
+                return
+            resources = Path(spec.origin).parent / "resources" / "models"
+            mel = resources / "melspectrogram.onnx"
+            embedding = resources / "embedding_model.onnx"
+            if not mel.is_file() or not embedding.is_file():
+                return
+            from openwakeword.model import Model  # type: ignore[import-untyped]
+
+            self._backend = Model(
+                wakeword_models=[str(model)],
+                inference_framework="onnx",
+                melspec_model_path=str(mel),
+                embedding_model_path=str(embedding),
+            )
+            self.engine_type = "openwakeword"
+        except Exception as exc:
+            logger.debug("Local wake-word initialization failed (%s)", type(exc).__name__)
 
     def supports_live_detection(self) -> bool:
         """Report a real backend separately from the synthetic detector."""
         return self.engine_type == "openwakeword" and self._backend is not None
 
     def diagnostic_message(self) -> str:
-        """Return an actionable diagnostic explaining wake-word readiness or missing deps."""
         if self.supports_live_detection():
             return f"Wake-Word Engine: Available (Backend: {self.engine_type})"
-        has_pkg = importlib.util.find_spec("openwakeword") is not None
-        if not has_pkg:
-            return (
-                "Wake-word listening requires the local openWakeWord backend and model.\n"
-                "Install it in the active environment with: .venv/bin/pip install openwakeword\n"
-                "Optional custom model: set WAKE_WORD_MODEL_PATH=/path/to/hey_friday.onnx"
-            )
         return (
-            "Wake-word package 'openwakeword' is installed, but no wake-word model could be loaded.\n"
-            "Ensure openWakeWord default models are downloaded or set WAKE_WORD_MODEL_PATH=/path/to/hey_friday.onnx"
+            "Wake-word detection requires an installed openWakeWord backend with local ONNX assets and an "
+            "existing Friday keyword model under the FRIDAY workspace. "
+            "Set WAKE_WORD_MODEL_PATH or start FRIDAY in keyboard mode."
         )
 
     def is_available(self) -> bool:
-        """Return True if local detection is configured and ready."""
-        if self.engine_type in ("openwakeword", "sherpa-onnx") and self._backend is not None:
-            return True
-        if self.model_path and os.path.exists(self.model_path):
-            return True
-        return self.engine_type == "builtin"
+        """The builtin engine is available for deterministic simulation only."""
+        return self.supports_live_detection() or self.engine_type == "builtin"
 
     def process_frame(self, pcm16_chunk: bytes, sample_rate: int = 16000) -> Optional[WakeWordEvent]:
-        """Process a chunk of 16kHz mono PCM16 audio and detect wake word.
-
-        Returns WakeWordEvent if wake word is detected and cooldown has passed.
-        """
-        if not pcm16_chunk or not self.is_available():
+        """Score exactly 80 ms of 16 kHz mono PCM16 using local assets."""
+        if sample_rate != 16000 or len(pcm16_chunk) != 2560 or not self.supports_live_detection():
             return None
+        try:
+            import numpy as np
 
-        now = time.time()
-        if (now - self._last_detection_time) < self.cooldown:
-            return None
-
-        # Delegate to openWakeWord if active
-        if self.engine_type == "openwakeword" and self._backend is not None:
-            try:
-                import numpy as np  # type: ignore[import-untyped]
-                audio_np = np.frombuffer(pcm16_chunk, dtype=np.int16)
-                self._backend.predict(audio_np)  # type: ignore[union-attr]
-                for model_name, score in self._backend.prediction_buffer.items():  # type: ignore[union-attr]
-                    if score[-1] >= self.sensitivity:
-                        self._last_detection_time = now
-                        return WakeWordEvent(
-                            phrase=self.phrase,
-                            confidence=float(score[-1]),
-                            timestamp=now,
-                            engine=self.engine_type,
-                        )
-            except Exception as e:
-                logger.warning(f"openWakeWord inference error: {e}")
+            predictions = self._backend.predict(np.frombuffer(pcm16_chunk, dtype="<i2"))
+            now = time.monotonic()
+            if self._last_detection_time and now - self._last_detection_time < self.cooldown:
                 return None
-
+            for score in predictions.values():
+                score = float(score)
+                if isfinite(score) and self.sensitivity <= score <= 1:
+                    self._last_detection_time = now
+                    return WakeWordEvent(self.phrase, score, now, self.engine_type)
+        except Exception as exc:
+            logger.debug("Local wake-word scoring failed (%s)", type(exc).__name__)
         return None
 
     def simulate_detection(self, confidence: float = 0.95) -> Optional[WakeWordEvent]:
         """Utility for testing and deterministic evaluation."""
-        now = time.time()
-        if (now - self._last_detection_time) < self.cooldown:
+        now = time.monotonic()
+        if self._last_detection_time and now - self._last_detection_time < self.cooldown:
             return None
         self._last_detection_time = now
         return WakeWordEvent(
@@ -166,6 +148,8 @@ class WakeWordEngine:
     def reset(self) -> None:
         """Reset internal detection state and cooldown timer."""
         self._last_detection_time = 0.0
+        if callable(reset := getattr(self._backend, "reset", None)):
+            reset()
 
 
 class WakeWordListener:
