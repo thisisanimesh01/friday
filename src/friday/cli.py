@@ -1053,7 +1053,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "--conversation-test", action="store_true",
-        help="Start live Groq/Simran conversation with desktop actions and persistent memory disabled.",
+        help="Open microphone conversation diagnostics with desktop actions and persistent memory disabled.",
     )
     return parser
 

@@ -16,6 +16,8 @@ from friday import app, privacy
 from friday.audio import hannah, hannah_final
 from friday.audio.engines import groq_orpheus
 from friday.audio.hannah_wav import decode_wav, normalize_groq_streaming_wav
+from friday.audio.streaming_tts import StreamingTTSCoordinator
+
 from friday.audio.tts import PCMPlayer, TTSEngine
 from friday.cli import main
 from friday.outbound import authorize_outbound, is_authorized_verdict
@@ -776,4 +778,29 @@ def test_hannah_dispatch_strips_control_markup_and_preserves_pcm(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
         assert TTSEngine().speak("There was a long pause <short pause> before the alarm.")
+    assert played == [True]
+
+
+def test_hannah_barge_in_discards_inflight_audio_and_allows_new_turn(monkeypatch):
+    monkeypatch.setenv("FRIDAY_MODE", "online")
+    assert hannah.configure_hannah(consent=True, free_tier=True)
+    interrupted = TTSEngine()
+    coordinator = StreamingTTSCoordinator(tts_engine=interrupted)
+    requests = []
+    played = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            coordinator.cancel()
+        return httpx.Response(200, content=_response_wav(), headers={"content-type": "audio/wav"})
+
+    monkeypatch.setattr(PCMPlayer, "play_samples", lambda *args, **kwargs: played.append(True) or True)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(groq_orpheus, "_GROQ_HTTP_CLIENT", client)
+        assert not interrupted.speak("Cancel this synthetic speech.")
+        assert coordinator.cancelled
+        assert not played
+        assert TTSEngine().speak("This is the next synthetic turn.")
+    assert len(requests) == 2
     assert played == [True]
