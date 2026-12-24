@@ -1,0 +1,62 @@
+{
+  "benchmark": "connectivity_state_manager",
+  "run_at": "2026-12-24T15:20:44.510064+00:00",
+  "python": "3.15.2 (main, Oct 25 2026, 16:57:51) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "num_transitions": 120,
+  "note": "All probes mocked; latency is synthetic event processing only. Physical network detection adds the bounded probe timeout per assess.",
+  "startup_overhead_ms": 0.0186,
+  "state_transition_latency_ms": {
+    "count": 120,
+    "p50": 0.001,
+    "p95": 0.0025,
+    "p99": 0.0053,
+    "max": 0.0062,
+    "mean": 0.0012
+  },
+  "state_transitions_observed": 39,
+  "duplicate_transitions_suppressed": 81,
+  "hysteresis": {
+    "hysteresis_failures": 3,
+    "states_during_failures": [
+      "online",
+      "online",
+      "offline",
+      "offline",
+      "offline"
+    ],
+    "first_two_remained_online": true,
+    "transitioned_on_third": true
+  },
+  "cpu_utilization": {
+    "burst_duration_ms": 1.24,
+    "assessments": 1000,
+    "peak_cpu_percent": 20.8,
+    "mean_cpu_percent": 20.8
+  },
+  "peak_memory": {
+    "current_bytes": 17041,
+    "peak_bytes": 17104,
+    "peak_mb": 0.0163
+  },
+  "monitor_shutdown": {
+    "shutdown_latency_ms": 0.0871,
+    "threads_before": 1,
+    "threads_during_monitor": 2,
+    "threads_after": 1,
+    "monitor_thread_stopped": true,
+    "fds_before": 3,
+    "fds_during": 3,
+    "fds_after": 3,
+    "fd_leak": 0
+  },
+  "unauthorized_transport_attempts": {
+    "socket_probes_in_restricted_modes": 0,
+    "no_socket_opened_in_offline_or_private": true,
+    "note": "assess_connectivity short-circuits offline/private modes before any probe."
+  },
+  "stale_playback": {
+    "playback_was_active": true,
+    "stopped_on_offline_transition": true,
+    "playback_active_after_offline": false
+  }
+}

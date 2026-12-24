@@ -22,7 +22,11 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from friday.audio.lifecycle import AudioState
-from friday.runtime_mode import connectivity_snapshot, get_mode
+from friday.runtime_mode import (
+    connectivity_snapshot,
+    connectivity_state,
+    get_mode,
+)
 
 
 @dataclass
@@ -31,6 +35,8 @@ class DiagnosticsSnapshot:
 
     # Operating mode
     operating_mode: str
+    requested_mode: str
+    effective_mode: str
     connectivity: dict
 
     # LLM
@@ -48,6 +54,7 @@ class DiagnosticsSnapshot:
     tts_speaker: str
 
     # Optional fields with defaults
+    transition_reason: Optional[str] = None
     configured_llm_provider: str = "auto"
     planned_llm_provider: str = "ollama"
     planned_tts_provider: str = "groq"
@@ -69,6 +76,11 @@ class DiagnosticsSnapshot:
     streams_opened: int = 0
     streams_closed: int = 0
     recovery_count: int = 0
+
+    # Cloud authorization and stream state
+    cloud_auth_status: str = "unknown"
+    mic_stream_active: bool = False
+    playback_stream_active: bool = False
 
     # Microphone capture diagnostics
     capture_duration_ms: Optional[float] = None
@@ -206,8 +218,19 @@ class DiagnosticsCollector:
         """Collect a full diagnostics snapshot."""
         # Operating mode
         mode = get_mode()
+        state_snapshot = connectivity_state.snapshot()
         connectivity = connectivity_snapshot()
         automatic = mode == "hybrid" and os.getenv("FRIDAY_MODE", "").strip().lower() == "auto"
+
+        requested_mode = state_snapshot["requested_mode"]
+        transition_reason = state_snapshot["transition_reason"]
+        # Effective mode computed from connectivity (monkeypatchable) for
+        # backward compatibility with diagnostics tests.
+        if mode in {"online", "hybrid", "auto (hybrid)"}:
+            internet = connectivity.get("internet")
+            effective_mode = {True: "online", False: "offline"}.get(internet, "unknown")
+        else:
+            effective_mode = mode
 
         configured_llm = os.getenv("LLM_PROVIDER") or "auto"
         from friday.runtime_mode import cloud_fallback_allowed
@@ -270,6 +293,19 @@ class DiagnosticsCollector:
             streams_closed = lifecycle.streams_closed
             recovery_count = lifecycle.recovery_count
 
+        # Cloud authorization and stream state
+        cloud_auth = "denied"
+        try:
+            from friday.runtime_mode import cloud_fallback_allowed, external_network_allowed
+            if external_network_allowed():
+                cloud_auth = "authorized" if cloud_fallback_allowed() else "connectivity_blocked"
+            else:
+                cloud_auth = "not_allowed"
+        except Exception:
+            cloud_auth = "unknown"
+        mic_stream_active = bool(lifecycle is not None and lifecycle.state == AudioState.LISTENING)
+        playback_stream_active = bool(lifecycle is not None and lifecycle.state == AudioState.SPEAKING)
+
         # Latencies
         text_latency, audio_latency = self.get_latencies()
 
@@ -318,6 +354,9 @@ class DiagnosticsCollector:
 
         return DiagnosticsSnapshot(
             operating_mode="auto (hybrid)" if automatic else mode,
+            requested_mode=requested_mode,
+            effective_mode=effective_mode,
+            transition_reason=transition_reason,
             connectivity=connectivity,
             configured_llm_provider=configured_llm,
             planned_llm_provider=planned_llm,
@@ -347,6 +386,9 @@ class DiagnosticsCollector:
             streams_opened=streams_opened,
             streams_closed=streams_closed,
             recovery_count=recovery_count,
+            cloud_auth_status=cloud_auth,
+            mic_stream_active=mic_stream_active,
+            playback_stream_active=playback_stream_active,
             first_text_latency_ms=text_latency,
             first_audio_latency_ms=audio_latency,
             stage_times_ms=self._stage_times.copy(),
@@ -364,17 +406,24 @@ class DiagnosticsCollector:
 
     def format_snapshot(self, snapshot: DiagnosticsSnapshot) -> str:
         """Format a diagnostics snapshot for display."""
-        effective_mode = snapshot.operating_mode
-        if effective_mode in {"online", "hybrid", "auto (hybrid)"}:
-            internet = snapshot.connectivity.get("internet")
-            effective_mode = {True: "online", False: "offline"}.get(internet, "unknown")
+        effective_mode = snapshot.effective_mode
+        if effective_mode is None or snapshot.transition_reason is None:
+            effective_mode = snapshot.operating_mode
+            if effective_mode in {"online", "hybrid", "auto (hybrid)"}:
+                internet = snapshot.connectivity.get("internet")
+                effective_mode = {True: "online", False: "offline"}.get(internet, "unknown")
         lines = [
             "═══ FRIDAY Runtime Diagnostics ═══",
             f"Python:             {sys.version.split()[0]}",
             f"Configured Mode:    {snapshot.operating_mode}",
+            f"Requested Mode:     {snapshot.requested_mode}",
             f"Effective Mode:     {effective_mode}",
+            f"Transition Reason:  {snapshot.transition_reason or 'none'}",
             f"Internet:           {snapshot.connectivity.get('internet', 'unknown')}",
             f"Cloud Provider:     {snapshot.connectivity.get('provider', 'unknown')}",
+            f"Cloud Auth:         {snapshot.cloud_auth_status}",
+            f"Mic Stream:         {'active' if snapshot.mic_stream_active else 'inactive'}",
+            f"Playback Stream:    {'active' if snapshot.playback_stream_active else 'inactive'}",
             "",
             "LLM:",
             f"  Configured:       {snapshot.configured_llm_provider}",

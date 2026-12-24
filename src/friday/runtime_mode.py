@@ -751,3 +751,308 @@ def connectivity_snapshot() -> dict:
         "internet": check_internet_available(),
         "provider": cloud_provider_available(),
     }
+
+
+class ConnectivityState(str, Enum):
+    """Connectivity runtime state for automatic online/offline switching.
+
+    UNKNOWN        — no assessment has been performed yet.
+    ONLINE         — internet and providers reachable; effective mode online.
+    OFFLINE        — no internet or offline/private mode; effective mode offline.
+    DEGRADED       — internet up but providers unreachable; local inference only.
+    RECOVERING     — transitioning back to ONLINE after OFFLINE/DEGRADED.
+    """
+
+    UNKNOWN = "unknown"
+    ONLINE = "online"
+    OFFLINE = "offline"
+    DEGRADED = "degraded"
+    RECOVERING = "recovering"
+
+
+class ConnectivityStateManager:
+    """Tracks requested vs effective operating mode with hysteresis and backoff.
+
+    The requested mode is what the user or caller set (FRIDAY_MODE / set_mode).
+    The effective mode is what the session actually operates in, derived from
+    connectivity assessment. State transitions require consecutive observations
+    (hysteresis) and observe a minimum backoff interval to avoid flapping.
+    """
+
+    def __init__(
+        self,
+        *,
+        hysteresis_failures: int = 2,
+        hysteresis_successes: int = 2,
+        min_backoff_s: float = 10.0,
+        probe_timeout: float = _PROBE_TIMEOUT,
+    ) -> None:
+        self._lock = threading.RLock()
+        self._hysteresis_failures = max(1, int(hysteresis_failures))
+        self._hysteresis_successes = max(1, int(hysteresis_successes))
+        self._min_backoff_s = max(0.0, float(min_backoff_s))
+        self._probe_timeout = max(0.5, float(probe_timeout))
+
+        self._requested_mode: str = "auto"
+        self._effective_mode: str = "offline"
+        self._state: ConnectivityState = ConnectivityState.UNKNOWN
+        self._last_transition_time: float | None = None
+        self._consecutive_failures = 0
+        self._consecutive_successes = 0
+        self._transition_reason: str | None = None
+        self._startup_assessed = False
+        self._monitor_thread: threading.Thread | None = None
+        self._monitor_stop: threading.Event | None = None
+        self._state_listeners: list = []
+        self._mode_listeners: list = []
+        self._state_lock = threading.Lock()
+        self._mode_lock = threading.Lock()
+
+    @property
+    def requested_mode(self) -> str:
+        with self._lock:
+            return self._requested_mode
+
+    @property
+    def effective_mode(self) -> str:
+        with self._lock:
+            return self._effective_mode
+
+    @property
+    def state(self) -> ConnectivityState:
+        with self._state_lock:
+            return self._state
+
+    @property
+    def transition_reason(self) -> str | None:
+        with self._lock:
+            return self._transition_reason
+
+    def set_requested_mode(self, mode: str) -> str:
+        normalized = mode.strip().lower()
+        if normalized == "auto":
+            normalized = "hybrid"
+        if normalized not in VALID_MODES:
+            raise ValueError(f"Unsupported mode '{mode}'. Must be one of: {', '.join(VALID_MODES)}")
+        with self._lock:
+            previous = self._requested_mode
+            self._requested_mode = normalized
+        if previous != normalized:
+            self._notify_mode_listeners(previous, normalized, "requested mode change")
+        return normalized
+
+    def set_state_from_startup(self, status: ConnectivityStatus, requested_mode: str) -> None:
+        """Initialize state from the already-assessed startup connectivity status.
+
+        Performs no new probing; used after startup_connectivity_assessment has
+        already run so tests and callers can control the initial state.
+        """
+        with self._lock:
+            self._startup_assessed = True
+            if status == ConnectivityStatus.STRICT_OFFLINE:
+                self._state = ConnectivityState.OFFLINE
+                self._effective_mode = "offline"
+                self._transition_reason = "startup:strict_offline"
+            elif status == ConnectivityStatus.UNAVAILABLE:
+                self._state = ConnectivityState.OFFLINE
+                self._effective_mode = "offline"
+                self._transition_reason = "startup:internet_unavailable"
+            elif status == ConnectivityStatus.PROVIDERS_UNAVAILABLE:
+                self._state = ConnectivityState.DEGRADED
+                self._effective_mode = "offline"
+                self._transition_reason = "startup:providers_unavailable"
+            elif status == ConnectivityStatus.AVAILABLE:
+                self._state = ConnectivityState.ONLINE
+                self._effective_mode = self._effective_for_requested(requested_mode, status)
+                self._transition_reason = "startup:available"
+            else:  # UNCERTAIN
+                self._state = ConnectivityState.UNKNOWN
+                self._effective_mode = "offline"
+                self._transition_reason = "startup:uncertain"
+
+    def _can_transition(self) -> bool:
+        if self._last_transition_time is None:
+            return True
+        return (time.monotonic() - self._last_transition_time) >= self._min_backoff_s
+
+    def _transition_to(self, new_state: ConnectivityState, reason: str) -> None:
+        old_state = self._state
+        if old_state == new_state:
+            return
+        self._state = new_state
+        self._transition_reason = reason
+        self._last_transition_time = time.monotonic()
+        self._notify_state_listeners(old_state, new_state, reason)
+
+    def _effective_for_requested(self, requested: str, status: ConnectivityStatus) -> str:
+        if requested == "private":
+            return "private"
+        if requested == "offline":
+            return "offline"
+        if status == ConnectivityStatus.STRICT_OFFLINE:
+            return "offline"
+        if status == ConnectivityStatus.UNAVAILABLE:
+            return "offline"
+        if status == ConnectivityStatus.PROVIDERS_UNAVAILABLE:
+            return "offline"
+        if requested == "online":
+            return "online"
+        if requested == "hybrid":
+            if status == ConnectivityStatus.AVAILABLE:
+                return "online"
+            return "offline"
+        return "offline"
+
+    def assess(self) -> ConnectivityState:
+        """Run a bounded connectivity assessment and update state/effective mode."""
+        status = assess_connectivity(timeout=self._probe_timeout)
+        requested = self.requested_mode
+        effective = self._effective_for_requested(requested, status)
+
+        with self._lock:
+            if effective == "offline" or status in (ConnectivityStatus.UNAVAILABLE, ConnectivityStatus.PROVIDERS_UNAVAILABLE):
+                self._consecutive_failures += 1
+                self._consecutive_successes = 0
+            else:
+                self._consecutive_successes += 1
+                self._consecutive_failures = 0
+
+        if status == ConnectivityStatus.STRICT_OFFLINE:
+            new_state = ConnectivityState.OFFLINE
+            reason = "strict_offline"
+        elif status == ConnectivityStatus.UNAVAILABLE:
+            new_state = ConnectivityState.OFFLINE
+            reason = "internet_unavailable"
+        elif status == ConnectivityStatus.PROVIDERS_UNAVAILABLE:
+            new_state = ConnectivityState.DEGRADED
+            reason = "providers_unavailable"
+        elif status == ConnectivityStatus.AVAILABLE:
+            new_state = ConnectivityState.ONLINE
+            reason = "available"
+        else:
+            new_state = ConnectivityState.UNKNOWN
+            reason = "uncertain"
+
+        current_state = self.state
+        ready = False
+        if new_state == ConnectivityState.ONLINE:
+            ready = self._consecutive_successes >= self._hysteresis_successes
+        elif new_state in (ConnectivityState.OFFLINE, ConnectivityState.DEGRADED):
+            ready = self._consecutive_failures >= self._hysteresis_failures
+
+        if ready and self._can_transition():
+            if current_state == ConnectivityState.UNKNOWN:
+                self._transition_to(new_state, f"startup:{reason}")
+            elif new_state == ConnectivityState.ONLINE and current_state in (ConnectivityState.OFFLINE, ConnectivityState.DEGRADED):
+                self._transition_to(ConnectivityState.RECOVERING, f"recovering:{reason}")
+                self._transition_to(ConnectivityState.ONLINE, f"restored:{reason}")
+            else:
+                self._transition_to(new_state, reason)
+
+        with self._lock:
+            old_effective = self._effective_mode
+            self._effective_mode = effective
+        if old_effective != effective:
+            self._notify_mode_listeners(old_effective, effective, f"connectivity:{reason}")
+
+        self._startup_assessed = True
+        return self._state
+
+    def startup_assessment(self, timeout: float | None = None) -> ConnectivityState:
+        """Run the initial connectivity assessment before any hardware or cloud step."""
+        if timeout is not None:
+            return self.assess()
+        return self.assess()
+
+    def register_state_listener(self, callback) -> None:
+        """Register a callback invoked with ``(old_state, new_state, reason)``."""
+        with self._state_lock:
+            if callback not in self._state_listeners:
+                self._state_listeners.append(callback)
+
+    def unregister_state_listener(self, callback) -> None:
+        """Remove a previously registered state transition listener."""
+        with self._state_lock:
+            if callback in self._state_listeners:
+                self._state_listeners.remove(callback)
+
+    def _notify_state_listeners(self, old_state: ConnectivityState, new_state: ConnectivityState, reason: str) -> None:
+        with self._state_lock:
+            listeners = list(self._state_listeners)
+        for cb in listeners:
+            try:
+                cb(old_state, new_state, reason)
+            except Exception:
+                pass
+
+    def register_mode_listener(self, callback) -> None:
+        """Register a callback invoked with ``(from_mode, to_mode, reason)``."""
+        with self._mode_lock:
+            if callback not in self._mode_listeners:
+                self._mode_listeners.append(callback)
+
+    def unregister_mode_listener(self, callback) -> None:
+        """Remove a previously registered mode transition listener."""
+        with self._mode_lock:
+            if callback in self._mode_listeners:
+                self._mode_listeners.remove(callback)
+
+    def _notify_mode_listeners(self, from_mode: str, to_mode: str, reason: str) -> None:
+        with self._mode_lock:
+            listeners = list(self._mode_listeners)
+        for cb in listeners:
+            try:
+                cb(from_mode, to_mode, reason)
+            except Exception:
+                pass
+
+    def start_monitor(self, interval_seconds: float = 2.0) -> None:
+        """Start at most one background connectivity monitor for this session."""
+        if os.getenv("FRIDAY_TEST_MODE") == "1":
+            return
+        with self._lock:
+            if self._monitor_thread is not None and self._monitor_thread.is_alive():
+                return
+            stop = threading.Event()
+
+        def run() -> None:
+            while not stop.is_set():
+                try:
+                    self.assess()
+                except Exception:
+                    pass
+                stop.wait(max(0.25, float(interval_seconds)))
+
+        self._monitor_stop = stop
+        self._monitor_thread = threading.Thread(target=run, name="friday-connectivity-state", daemon=True)
+        self._monitor_thread.start()
+
+    def stop_monitor(self) -> None:
+        """Stop the background monitor and clear cached state."""
+        with self._lock:
+            thread, stop = self._monitor_thread, self._monitor_stop
+            if stop is not None:
+                stop.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=_PROBE_TIMEOUT + 0.5)
+        with self._lock:
+            if self._monitor_thread is thread and (thread is None or not thread.is_alive()):
+                self._monitor_thread = None
+                self._monitor_stop = None
+
+    def snapshot(self) -> dict:
+        """Return a diagnostics-safe view of current state and effective mode."""
+        with self._lock:
+            return {
+                "requested_mode": self._requested_mode,
+                "effective_mode": self._effective_mode,
+                "state": self._state.value,
+                "transition_reason": self._transition_reason,
+                "startup_assessed": self._startup_assessed,
+                "consecutive_failures": self._consecutive_failures,
+                "consecutive_successes": self._consecutive_successes,
+            }
+
+
+# Module-level singleton for use by app.py and diagnostics.
+connectivity_state = ConnectivityStateManager()

@@ -46,7 +46,10 @@ from friday.personality import get_personality_config, sanitize_terminal_text
 from friday.plugin_loader import handle_plugin, load_plugins  # noqa: F401
 from friday.plugins.framework import SafeCalculator  # noqa: F401
 from friday.runtime_mode import (
+    VALID_MODES,
+    ConnectivityState,
     ConnectivityStatus,
+    connectivity_state,
     set_mode,
     startup_connectivity_assessment,
 )
@@ -712,6 +715,7 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
                          owner_voice=owner_voice)
     finally:
         stop_connectivity_monitor()
+        connectivity_state.stop_monitor()
         if memory_worker is not None:
             memory_queue.put(None)
             memory_worker.join()
@@ -769,6 +773,20 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         _online_eligible = True
     else:  # UNCERTAIN: fail closed conservatively
         _skip_hardware_and_model = True
+        _online_eligible = False
+
+    # ── Phase 3 M3: connectivity state manager integration ──────────────────
+    # Set the requested mode from the environment. Initialize the state manager
+    # from the already-assessed startup connectivity status (no new probing).
+    _requested_mode = os.getenv("FRIDAY_MODE", "").strip().lower()
+    if _requested_mode == "auto":
+        _requested_mode = "hybrid"
+    _auto_hybrid = (not conversation_test) and (_requested_mode == "hybrid")
+    if _requested_mode not in VALID_MODES:
+        _requested_mode = "hybrid" if _auto_hybrid else "offline"
+    connectivity_state.set_requested_mode(_requested_mode)
+    connectivity_state.set_state_from_startup(_connectivity_status, _requested_mode)
+    if connectivity_state.effective_mode == "offline":
         _online_eligible = False
 
     # Respect an explicit CLI/caller language override (e.g. --language auto);
@@ -1055,6 +1073,50 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     runtime_mode.register_connectivity_listener(_on_connectivity_change)
     if cleanup is not None:
         cleanup.callback(runtime_mode.unregister_connectivity_listener, _on_connectivity_change)
+
+    # ── Phase 3 M3: connectivity state orchestration ────────────────────────
+    def _on_state_change(_old_state, new_state, reason):
+        nonlocal voice_active, mic_active, speak, duplex, _active_coordinator
+        if new_state == ConnectivityState.OFFLINE:
+            mic_active = False
+            voice_active = False
+            speak = False
+            if _active_coordinator is not None:
+                try:
+                    _active_coordinator.cancel()
+                except Exception:
+                    pass
+            if tts_engine is not None:
+                try:
+                    tts_engine.stop()
+                except Exception:
+                    pass
+            if duplex is not None:
+                try:
+                    duplex.close()
+                except Exception:
+                    pass
+                duplex = None
+            _reset_lifecycle_idle()
+            print(f"\n[Connectivity state: offline ({reason}). Switching to local text-only mode.]", flush=True)
+        elif new_state == ConnectivityState.ONLINE:
+            # Restore online capabilities but do not auto-start the microphone;
+            # the session stays text-only until the user explicitly requests voice.
+            print(f"\n[Connectivity state: online ({reason}). Online inference available; text mode active.]", flush=True)
+        elif new_state == ConnectivityState.DEGRADED:
+            speak = False
+            print(f"\n[Connectivity state: degraded ({reason}). Local inference only; cloud unavailable.]", flush=True)
+        elif new_state == ConnectivityState.RECOVERING:
+            print(f"\n[Connectivity state: recovering ({reason}). Probing for restoration.]", flush=True)
+
+    connectivity_state.register_state_listener(_on_state_change)
+    if cleanup is not None:
+        cleanup.callback(connectivity_state.unregister_state_listener, _on_state_change)
+
+    # Start the connectivity state monitor only after the requested mode and
+    # startup state have been initialized and the state listener registered,
+    # so the monitor never races the initial state assessment.
+    connectivity_state.start_monitor()
 
     if (voice_active or speak) and not continuous and not _skip_hardware_and_model and not dry_run and not conversation_test and os.getenv("FRIDAY_TEST_MODE") != "1":
         threading.Thread(target=lambda: speech_engine().warm_up(), name="friday-tts-warmup", daemon=True).start()
