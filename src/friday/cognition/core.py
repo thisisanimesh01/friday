@@ -1228,7 +1228,7 @@ class CognitiveCore:
             return respond(plugin_response)
 
         _lower_in = user_input.lower().strip()
-        _sys_terms = ("battery", "cpu", "ram", "disk", "location", "weather", "time", "date", "day", "ip")
+        _sys_terms = ("battery", "cpu", "ram", "disk", "location", "weather", "time", "date", "day", "ip", "os", "operating", "system", "processor", "storage", "architecture")
         if (
             any(_lower_in.startswith(p) for p in ("what is my ", "what's my ", "do you remember ", "what did i say about "))
             and not any(t in _lower_in for t in _sys_terms)

@@ -69,7 +69,7 @@ _SESSION_CONTROL = {
 
 # ── system-resource vocabulary ──────────────────────────────────────────────
 _SYS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(?:os|macos|operating system) version\b|\b(?:what|which) (?:os|macos|operating system)\b", re.IGNORECASE), "os_version"),
+    (re.compile(r"\b(?:os|macos|operating system)(?:\s+version)?\b", re.IGNORECASE), "os_version"),
     (re.compile(r"^(?:(?:what(?: is|'s)|show(?: me)?|check|get) (?:my |the )?)?(?:cpu |system |machine |host )?architecture[?! .]*$", re.IGNORECASE), "architecture"),
     (re.compile(r"\b(?:cpu|processor) (?:model|name|type)\b", re.IGNORECASE), "processor"),
     (re.compile(r"\bavailable\s+(?:ram|memory)\b", re.IGNORECASE), "available_ram"),
