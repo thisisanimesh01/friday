@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-12-25T15:31:05.053950+00:00",
+  "mode": "synthetic-in-process",
+  "network_access": false,
+  "live_inference": false,
+  "metrics": {
+    "scenario_count": 160,
+    "routing_correct": 160,
+    "routing_correctness_pct": 100.0,
+    "unauthorized_dispatch_attempts": 0,
+    "fallbacks": 3,
+    "cancellations": 13,
+    "expected_failures": 95,
+    "decision_latency_ms": {
+      "p50": 0.005958,
+      "p95": 0.008339,
+      "max": 0.021833,
+      "mean": 0.006182
+    },
+    "routing_latency_ms": {
+      "p50": 0.012041,
+      "p95": 0.020058,
+      "max": 0.04175,
+      "mean": 0.010723
+    }
+  },
+  "violations": [],
+  "incorrect_scenarios": []
+}

@@ -2,21 +2,13 @@ import json
 import os
 import re
 
-import requests
 from dotenv import load_dotenv
 
 from friday.logger import get_logger
-from friday.outbound import authorize_outbound, is_authorized_verdict
-from friday.privacy import (
-    cloud_processing_permitted,
-    is_eligible_verdict,
-    provider_dispatch_permitted,
-)
-from friday.runtime_mode import (
-    cloud_fallback_allowed,
-    is_offline_mode,
-    post_to_local_ollama,
-)
+from friday.privacy import cloud_processing_permitted, is_eligible_verdict
+from friday.runtime_mode import is_offline_mode, post_to_local_ollama
+
+__all__ = ["post_to_local_ollama"]
 
 # Lazy import Groq to avoid heavy dependencies in offline/CLI contexts
 try:
@@ -84,6 +76,73 @@ def _clean_json_text(text: str) -> dict:
     if text.endswith("```"):
         text = text[:-3]
     return json.loads(text.strip())
+
+
+def _route_with_llm(user_input: str) -> dict | None:
+    """Classify intent through the consolidated adaptive provider client.
+
+    The client applies runtime mode, provider availability, capability, and
+    independent privacy/operation/zero-cost dispatch gates before every attempt.
+    Local Ollama is preferred in auto/offline modes; explicit provider
+    selections prefer that provider but may fall back only to independently
+    authorized providers. Any failure falls through to the deterministic
+    command matcher, never to an unguarded cloud call.
+    """
+    from friday.core.llm_providers import LLMRequest, MultiProviderLLMClient
+
+    local_only = is_offline_mode() or (
+        LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE
+    )
+    allowed = ["ollama"] if local_only else None
+    preferred = None if LLM_PROVIDER == "auto" else LLM_PROVIDER
+
+    # Router-level privacy gate, re-enforced by the client per provider. When
+    # privacy is not positively eligible, only local Ollama is permitted.
+    if not local_only and not is_eligible_verdict(
+        cloud_processing_permitted(prompt=user_input, system_prompt=SYSTEM_PROMPT)
+    ):
+        allowed = ["ollama"]
+
+    try:
+        client = MultiProviderLLMClient()
+        res = client.generate(
+            LLMRequest(
+                prompt=user_input,
+                system_instruction=SYSTEM_PROMPT,
+                json_mode=True,
+                timeout_seconds=min(max(OLLAMA_TIMEOUT, 1.0), 30.0),
+            ),
+            preferred_provider=preferred,
+            allowed_providers=allowed,
+            local_first=local_only or LLM_PROVIDER == "auto",
+        )
+        if not res.ok:
+            logger.info(
+                "[LLM Router] no eligible provider for '%s': %s (provider=%s)",
+                user_input,
+                res.error,
+                res.provider,
+            )
+            return None
+        result = _clean_json_text(res.text)
+        if not isinstance(result, dict) or "intent" not in result:
+            logger.warning(
+                "[LLM Router] malformed intent for '%s': %r",
+                user_input,
+                res.text[:200],
+            )
+            return None
+        logger.info(
+            "[LLM Router] '%s' -> intent=%s, args=%s (provider=%s)",
+            user_input,
+            result.get("intent"),
+            result.get("args"),
+            res.provider,
+        )
+        return result
+    except Exception as e:
+        logger.warning("[LLM Router] adaptive routing failed for '%s': %s", user_input, e)
+        return None
 
 def route_command(user_input, *, deterministic_only=False):
     # First: explicit pattern checks (highest priority) to avoid LLM misclassification
@@ -162,106 +221,9 @@ def route_command(user_input, *, deterministic_only=False):
     if deterministic_only:
         return _match_explicit_legacy_command(user_input.strip())
 
-    def _try_ollama():
-        url = f"{OLLAMA_BASE_URL}/api/chat"
-        payload = {
-            "model": OLLAMA_MODEL,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_input}
-            ],
-            "format": "json",
-            "stream": False
-        }
-        res = post_to_local_ollama(url, json=payload, timeout=OLLAMA_TIMEOUT)
-        res.raise_for_status()
-        data = res.json()
-        text = data["message"]["content"]
-        result = _clean_json_text(text)
-        logger.info(f"[Ollama Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
-        return result
-
-    # If explicitly configured for Ollama or auto, try Ollama first
-    if LLM_PROVIDER in ("ollama", "auto"):
-        try:
-            return _try_ollama()
-        except Exception as e:
-            logger.warning(f"[Ollama Router] failed for '{user_input}': {e}.")
-            if is_offline_mode() or OLLAMA_STRICT_OFFLINE or not cloud_fallback_allowed():
-                logger.info("[Ollama Router] Cloud fallback disabled; skipping cloud providers.")
-            else:
-                logger.info("Falling back to cloud providers.")
-
-    # Primary: Groq Qwen (skipped in offline mode or when cloud fallback is disabled)
-    if (
-        client
-        and not is_offline_mode()
-        and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE)
-        and cloud_fallback_allowed()
-        and is_eligible_verdict(
-            cloud_processing_permitted(prompt=user_input, system_prompt=SYSTEM_PROMPT)
-        )
-        and provider_dispatch_permitted("groq", "inference")
-    ):
-        _groq_url = "https://api.groq.com/openai/v1/chat/completions"
-        _groq_decision = authorize_outbound(
-            _groq_url, operation="inference", payload=user_input, provider="groq",
-            consent_verified=True, capability="inference",
-        )
-        if not is_authorized_verdict(_groq_decision.verdict):
-            logger.warning(f"[Groq Router] outbound policy denied: {_groq_decision.reason}")
-        else:
-            try:
-                from friday.core.provider_selector import groq_model
-
-                response = client.chat.completions.create(
-                    model=groq_model(),
-                    messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": user_input}
-                    ],
-                    response_format={"type": "json_object"}
-                )
-                text = response.choices[0].message.content
-                result = _clean_json_text(text)
-                logger.info(f"[Groq Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
-                return result
-            except Exception as e:
-                logger.warning(f"[Groq Router] failed for '{user_input}': {e}. Falling back to Gemini.")
-
-    # Fallback: Gemini Flash (skipped in offline mode or when cloud fallback is disabled)
-    if (
-        GEMINI_API_KEY
-        and not is_offline_mode()
-        and not (LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE)
-        and cloud_fallback_allowed()
-        and is_eligible_verdict(
-            cloud_processing_permitted(prompt=user_input, system_prompt=SYSTEM_PROMPT)
-        )
-        and provider_dispatch_permitted("gemini", "inference")
-    ):
-        _gemini_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={GEMINI_API_KEY}"
-        _gemini_payload = {
-            "contents": [{"parts": [{"text": SYSTEM_PROMPT + "\n\nUser input: " + user_input}]}],
-            "generationConfig": {"response_mime_type": "application/json"}
-        }
-        _gemini_decision = authorize_outbound(
-            _gemini_url, operation="inference", payload=SYSTEM_PROMPT + user_input,
-            provider="gemini", consent_verified=True, capability="inference",
-        )
-        if not is_authorized_verdict(_gemini_decision.verdict):
-            logger.warning(f"[Gemini Router] outbound policy denied: {_gemini_decision.reason}")
-        else:
-            try:
-                res = requests.post(
-                    _gemini_url, json=_gemini_payload, timeout=8, allow_redirects=False
-                ).json()
-                text = res["candidates"][0]["content"]["parts"][0]["text"]
-                result = _clean_json_text(text)
-                logger.info(f"[Gemini Router] '{user_input}' → intent={result.get('intent')}, args={result.get('args')}")
-                return result
-            except Exception as e:
-                logger.error(f"[Gemini Router] failed for '{user_input}': {e}")
+    llm_result = _route_with_llm(user_input)
+    if llm_result is not None:
+        return llm_result
 
     # Deterministic fallback: give explicit media targets higher priority
     lower = user_input.lower()
@@ -363,7 +325,17 @@ def generate_with_provider(
 
     client = MultiProviderLLMClient()
     provider = preferred_provider or (None if LLM_PROVIDER == "auto" else LLM_PROVIDER)
-    res = client.generate(LLMRequest(prompt=prompt, system_instruction=system_instruction), preferred_provider=provider)
+    local_only = is_offline_mode() or (
+        LLM_PROVIDER == "ollama" and OLLAMA_STRICT_OFFLINE
+    )
+    allowed = ["ollama"] if local_only else None
+    local_first = local_only or (provider is None and LLM_PROVIDER == "auto")
+    res = client.generate(
+        LLMRequest(prompt=prompt, system_instruction=system_instruction),
+        preferred_provider=provider,
+        allowed_providers=allowed,
+        local_first=local_first,
+    )
     return res.ok, res.text, res.provider
 
 

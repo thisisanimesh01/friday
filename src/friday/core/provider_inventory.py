@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 
 @dataclass(frozen=True)
@@ -16,13 +17,40 @@ class ProviderSpec:
     capabilities: tuple[str, ...]
     status: str  # active | inactive | retired | unused
     fallback_role: str
+    requires_zero_cost_verification: bool = True
+    local: bool = False
+
+
+# LLM dispatch priority. Ollama is local and is the only provider permitted in
+# offline/private mode. Cloud providers require explicit per-provider privacy,
+# operation and zero-cost eligibility at dispatch time.
+LLM_PROVIDER_ORDER: tuple[str, ...] = ("groq", "gemini", "deepseek", "ollama")
+
+_GEMINI_ENV_ALIASES = ("GEMINI_API", "GEMINI_API_KEY")
+_DEEPSEEK_PAID_VALUES = {"1", "true", "yes"}
+
+
+def _gemini_credential(source: dict[str, str]) -> str | None:
+    for key in _GEMINI_ENV_ALIASES:
+        value = source.get(key)
+        if value:
+            return value
+    return None
 
 
 PROVIDER_CATALOG: tuple[ProviderSpec, ...] = (
     ProviderSpec("Groq", "GROQ_API", ("llm", "stt"), "active", "primary_low_latency_llm_and_stt"),
-    ProviderSpec("Gemini", "GEMINI_API", ("llm", "reasoning", "vision"), "inactive", "alternative_llm_and_reasoning"),
-    ProviderSpec("DeepSeek", "DEEPSEEK_API", ("llm", "reasoning"), "inactive", "alternative_reasoning_llm"),
-    ProviderSpec("Ollama", None, ("llm",), "active", "offline_local_llm"),
+    ProviderSpec("Gemini", "GEMINI_API", ("llm", "reasoning", "vision"), "active", "alternative_llm_and_reasoning"),
+    ProviderSpec("DeepSeek", "DEEPSEEK_API", ("llm", "reasoning"), "active", "alternative_reasoning_llm"),
+    ProviderSpec(
+        "Ollama",
+        None,
+        ("llm",),
+        "active",
+        "offline_local_llm",
+        local=True,
+        requires_zero_cost_verification=False,
+    ),
     ProviderSpec("Kokoro", None, ("tts",), "active", "temporary_english_female_tts"),
     ProviderSpec("Sarvam", "SARVAM_API_KEY", ("tts",), "retired", "disabled_in_phase_9_2"),
     ProviderSpec("Tavily", "TAVILY_API_KEY", ("web_search", "news"), "active", "primary_web_search_and_news_fallback"),
@@ -78,17 +106,54 @@ def get_redacted_inventory(env: dict[str, str] | None = None) -> list[dict[str, 
                 "capabilities": spec.capabilities,
                 "status": spec.status,
                 "fallback_role": spec.fallback_role,
+                "requires_zero_cost_verification": spec.requires_zero_cost_verification,
+                "local": spec.local,
             }
         )
     return rows
 
 
 def select_llm_providers(env: dict[str, str] | None = None) -> list[str]:
-    """Return eligible LLM providers in priority order without assuming Groq-only."""
+    """Return credential-eligible LLM providers in dispatch priority order.
+
+    This is a credential inventory helper. It does not imply privacy approval,
+    operation approval, or verified zero-cost eligibility; use
+    :class:`friday.core.provider_selector.ProviderSelector` (with authorization
+    enforcement) for actual dispatch decisions. DeepSeek remains ineligible
+    unless its explicit paid-authorization marker is present.
+    """
     source = os.environ if env is None else env
     eligible: list[str] = []
-    for name, var in (("groq", "GROQ_API"), ("gemini", "GEMINI_API"), ("deepseek", "DEEPSEEK_API")):
-        if classify_env_value(source.get(var)) == "present":
+    for name in LLM_PROVIDER_ORDER:
+        if name == "ollama":
             eligible.append(name)
-    eligible.append("ollama")
+            continue
+        if name == "gemini":
+            credential = _gemini_credential(source)
+        else:
+            var = {"groq": "GROQ_API", "deepseek": "DEEPSEEK_API"}[name]
+            credential = source.get(var)
+        if classify_env_value(credential) != "present":
+            continue
+        if name == "deepseek" and source.get("DEEPSEEK_PAID_AUTHORIZED", "").strip().lower() not in _DEEPSEEK_PAID_VALUES:
+            continue
+        eligible.append(name)
     return eligible
+
+
+def select_llm_providers_for_dispatch(
+    env: dict[str, str] | None = None,
+    authorized: Callable[[str], bool] | None = None,
+) -> list[str]:
+    """Return providers eligible for dispatch using credentials and, when
+    supplied, an independent authorization predicate.
+
+    The predicate is applied per provider and must return True only when the
+    provider has privacy approval, operation approval, and verified zero-cost
+    eligibility. Unknown or paid eligibility never defaults to allowed.
+    """
+    source = os.environ if env is None else env
+    eligible = select_llm_providers(source)
+    if authorized is None:
+        return eligible
+    return [name for name in eligible if authorized(name)]

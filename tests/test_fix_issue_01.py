@@ -1395,6 +1395,63 @@ def test_authorization_revocation_blocks_retry(monkeypatch):
     deny_provider("groq")
     resp = client.generate(LLMRequest(prompt="Hello"))
     assert resp.ok is False
+    # Both providers recorded a failure on the previous burst, so the health
+    # cooldown blocks retries within the cooldown window; a revoked provider is
+    # not retried even when the window expires.
+    assert call_order == [], f"revoked provider was retried: {call_order}"
+    reset_provider_authorization()
+
+
+def test_authorized_secondary_provider_is_attempted_when_primary_is_revoked(
+    monkeypatch,
+) -> None:
+    """F132: after revoking groq, an authorized healthy secondary provider is
+    attempted once and the revoked provider is never called."""
+    import friday.core.llm_providers as llm_providers
+
+    monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
+    monkeypatch.setattr(
+        llm_providers.MultiProviderLLMClient,
+        "_fallback_order",
+        lambda self: ["groq", "gemini"],
+    )
+    reset_provider_authorization()
+    authorize_provider("groq")
+    authorize_provider("gemini")
+    authorize_cloud_operation("groq", "inference")
+    authorize_cloud_operation("gemini", "inference")
+    verify_zero_cost_eligibility("groq")
+    verify_zero_cost_eligibility("gemini")
+
+    call_order: list[str] = []
+
+    class _FirstAdapter:
+        name = "groq"
+
+        def generate(self, req):
+            call_order.append("groq")
+            return llm_providers.LLMResponse("groq", "model", "", ok=False, error="rate_limited")
+
+    class _SecondAdapter:
+        name = "gemini"
+
+        def generate(self, req):
+            call_order.append("gemini")
+            return llm_providers.LLMResponse("gemini", "model", "secondary ok", ok=True)
+
+    client = llm_providers.MultiProviderLLMClient(
+        adapters={"groq": _FirstAdapter(), "gemini": _SecondAdapter()}
+    )
+    resp = client.generate(LLMRequest(prompt="Hello"))
+    assert resp.ok is True
+    assert resp.provider == "gemini"
+    assert call_order == ["groq", "gemini"], f"fallback changed: {call_order}"
+
+    call_order.clear()
+    deny_provider("groq")
+    resp = client.generate(LLMRequest(prompt="Hello"))
+    assert resp.ok is True
+    assert resp.provider == "gemini"
     assert call_order == ["gemini"], f"revoked provider was retried: {call_order}"
     reset_provider_authorization()
 
@@ -1507,54 +1564,51 @@ def test_concurrent_authorization_changes_are_consistent():
 
 def test_route_command_cloud_bypassed_when_privacy_denied(monkeypatch):
     """F132/01-C: route_command must not call cloud providers when privacy
-    is DENIED, closing the direct Groq/Gemini bypass."""
+    is DENIED, closing the direct Groq/Gemini bypass. The consolidated client
+    is also checked for authorization before any fallback.
+    """
+    import friday.core.llm_providers as llm_providers
     import friday.llm_router as llm_router
+    from friday.privacy import PrivacyVerdict, reset_provider_authorization
 
-    outbound = []
+    calls = []
 
-    class _FakeResponse:
-        choices = [type("C", (), {"message": type("M", (), {"content": "{\"intent\":\"chat\"}"})()})()]
+    class _FakeAdapter:
+        def __init__(self, name):
+            self.name = name
 
-    class _FakeGroqClient:
-        def __init__(self):
-            self.called = False
-        def chat(self):
-            return self
-        def completions(self):
-            return self
-        def create(self, *a, **k):
-            self.called = True
-            outbound.append("groq")
-            return _FakeResponse()
+        def generate(self, req):
+            calls.append(self.name)
+            raise AssertionError(f"{self.name} must not be called when unauthorized/denied")
 
-    fake_groq = _FakeGroqClient()
-    monkeypatch.setattr(llm_router, "client", fake_groq)
-    monkeypatch.setattr(llm_router, "GEMINI_API_KEY", "")
+    groq = _FakeAdapter("groq")
+    gemini = _FakeAdapter("gemini")
+    monkeypatch.setattr(
+        llm_providers, "_default_adapters", lambda: {"groq": groq, "gemini": gemini}
+    )
     monkeypatch.setattr(llm_router, "is_offline_mode", lambda: False)
-    monkeypatch.setattr(llm_router, "cloud_fallback_allowed", lambda: True)
     monkeypatch.setattr(llm_router, "LLM_PROVIDER", "auto")
     monkeypatch.setattr(llm_router, "OLLAMA_STRICT_OFFLINE", False)
-    monkeypatch.setattr(llm_router, "post_to_local_ollama", lambda *a, **k: (_ for _ in ()).throw(
-        ConnectionError("ollama down")
-    ))
 
-    # Privacy DENIED -> cloud must not be called.
+    # Privacy DENIED -> only local Ollama is allowed; no cloud adapter exists,
+    # so no provider may be dispatched.
     monkeypatch.setattr(
-        "friday.llm_router.cloud_processing_permitted",
-        lambda prompt, system_prompt: PrivacyVerdict.DENIED,
+        llm_providers,
+        "cloud_processing_permitted",
+        lambda **kwargs: PrivacyVerdict.DENIED,
     )
-    llm_router.route_command("tell me a story")
-    assert fake_groq.called is False, "Groq was called despite privacy denial"
-    assert "groq" not in outbound
+    assert llm_router.route_command("tell me a story")["intent"] == "chat"
+    assert calls == [], f"cloud provider invoked despite privacy denial: {calls}"
 
-    # Privacy ELIGIBLE + no provider authorization -> cloud must not be called.
+    # Privacy ELIGIBLE but no provider authorization -> still no dispatch.
     monkeypatch.setattr(
-        "friday.llm_router.cloud_processing_permitted",
-        lambda prompt, system_prompt: PrivacyVerdict.ELIGIBLE,
+        llm_providers,
+        "cloud_processing_permitted",
+        lambda **kwargs: PrivacyVerdict.ELIGIBLE,
     )
     reset_provider_authorization()
-    llm_router.route_command("tell me a story")
-    assert fake_groq.called is False, "Groq was called without provider authorization"
+    assert llm_router.route_command("tell me a story")["intent"] == "chat"
+    assert calls == [], f"unauthorized provider invoked: {calls}"
     reset_provider_authorization()
 
 
