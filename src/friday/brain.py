@@ -303,6 +303,26 @@ def generate_response(user_input):
 
 PROVIDER_UNAVAILABLE = "I'm offline or the language model is unavailable right now."
 
+# Narrowly scoped deterministic conversational fallback used only when no
+# authorized model can be reached. Classification/routing remain unchanged;
+# this is applied at the response boundary, never as an early short-circuit.
+_OFFLINE_CONVERSATION_FALLBACKS = (
+    (re.compile(r"^\s*(?:hi|hello|hey|greetings|namaste)(?:\s+friday)?[.!?]*\s*$", re.IGNORECASE), "Hello! I'm Friday. How can I help you?"),
+    (re.compile(r"^\s*(?:good\s+(?:morning|afternoon|evening))(?:\s+friday)?[.!?]*\s*$", re.IGNORECASE), "Hello! I'm Friday. How can I help you?"),
+    (re.compile(r"^\s*(?:hello|hi|hey)\s+friday[.!?]*\s*$", re.IGNORECASE), "Hello! I'm Friday. How can I help you?"),
+)
+
+
+def offline_conversation_fallback(prompt: str) -> str | None:
+    text = (prompt or "").strip()
+    lowered = text.lower().rstrip("?!.,। ").strip()
+    for pattern, response in _OFFLINE_CONVERSATION_FALLBACKS:
+        if pattern.fullmatch(text):
+            return response
+    if re.search(r"\b(?:who are you|what(?:'s| is) your name|introduce yourself|what are you)\b", lowered):
+        return "I'm Friday, your personal AI assistant."
+    return None
+
 
 _ROLE_PREFIXES = ("friday:", "assistant:", "user:", "admin:")
 
@@ -894,7 +914,8 @@ def ask_friday_stream(
         emitted = yield from _run_stream_with_personality(provider)
         if emitted:
             return
-    yield PROVIDER_UNAVAILABLE
+    fallback = offline_conversation_fallback(prompt)
+    yield fallback if fallback is not None else PROVIDER_UNAVAILABLE
 
 
 def ask_friday(prompt, model: str | None = None, *, local_context: str = "", language=None):
@@ -980,7 +1001,8 @@ def ask_friday(prompt, model: str | None = None, *, local_context: str = "", lan
         result = step()
         if result:
             return result
-    return PROVIDER_UNAVAILABLE
+    fallback = offline_conversation_fallback(prompt)
+    return fallback if fallback is not None else PROVIDER_UNAVAILABLE
 
 
 def _ask_cloud(prompt: str, system_prompt: str) -> str:
