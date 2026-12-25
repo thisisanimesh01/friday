@@ -518,7 +518,7 @@ class MultiProviderLLMClient:
         selector: ProviderSelector | None = None,
         availability: Any | None = None,
     ) -> None:
-        self._adapters = adapters or _default_adapters()
+        self._adapters = adapters if adapters is not None else _default_adapters()
         self._availability = availability
         if selector is None:
 
