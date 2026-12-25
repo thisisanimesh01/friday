@@ -51,7 +51,7 @@ def test_ask_friday_stream_fallback_offline(monkeypatch):
         raise requests.ConnectionError("offline")
 
     monkeypatch.setattr(requests, "post", fail_post)
-    streamed = list(brain.ask_friday_stream("hi"))
+    streamed = list(brain.ask_friday_stream("explain quantum physics"))
     assert any("I'm offline" in s for s in streamed)
 
 
