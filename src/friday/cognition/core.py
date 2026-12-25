@@ -478,10 +478,6 @@ class CognitiveCore:
             if feedback is not None:
                 return respond(feedback)
 
-        if re.match(r"^\s*(?:hi|hello|hey|(?:good\s+)?(?:morning|afternoon|evening)|greetings|namaste)\b", user_input, re.IGNORECASE):
-            return respond("Hello! I'm Friday. How can I help you?")
-        if re.search(r"\b(?:who are you|what(?:'s| is) your name|introduce yourself)\b", user_input, re.IGNORECASE):
-            return respond("I'm Friday, your personal AI assistant.")
         if lower_input == "say hello":
             return respond("Hello! I am Friday.", speak=True)
 
