@@ -12,9 +12,17 @@ Gemini as the secondary provider. Voice recognition uses Groq
 `whisper-large-v3`. Production spoken replies use Hannah in English through Groq
 `canopylabs/orpheus-v1-english`. Other replies remain available as text.
 
-Automatic mode falls back to local Ollama for text-only operation when offline
-and resumes cloud operation when connectivity returns. Conversational context
-is bounded to the session.
+FRIDAY routes text inference adaptively across Groq, Gemini, DeepSeek, and
+local Ollama. Selection uses capability, cost, health, and availability, while
+cloud dispatch still requires independent privacy/operation/zero-cost
+authorization. Offline and private modes are local-only; privacy denial uses
+Ollama when available and otherwise fails closed. DeepSeek requires an explicit
+paid-authorization marker. Automatic mode prefers local Ollama and falls back
+only to independently authorized providers; conversational context is bounded
+to the session. See
+[`docs/phase_4_m1_adaptive_routing.md`](docs/phase_4_m1_adaptive_routing.md)
+for the M1 audit, synthetic 160-scenario benchmark results, and publication
+gates.
 
 ## CLI Usage
 
@@ -27,8 +35,9 @@ pip install -e ".[audio]"
 ```
 
 Use `.env.example` to configure the project-local `.env`. Keep the file
-private with `chmod 600 .env`. Configure `GROQ_API`, `GEMINI_API` and
-`SARVAM_API_KEY` for the cloud providers you use. Enable
+private with `chmod 600 .env`. Configure `GROQ_API`, `GEMINI_API`,
+`DEEPSEEK_API` (set `DEEPSEEK_PAID_AUTHORIZED=1` only when paid DeepSeek is
+authorized) and `SARVAM_API_KEY` for the providers you use. Enable
 `ALLOW_CLOUD_FALLBACK`, `CLOUD_STT_AUTHORIZED` and `CLOUD_TTS_AUTHORIZED`
 only when you authorize those services. Install Ollama and the configured local
 model before testing offline operation.

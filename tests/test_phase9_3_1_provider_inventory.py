@@ -45,5 +45,31 @@ def test_redacted_inventory_marks_sarvam_retired() -> None:
 
 
 def test_select_llm_providers_supports_non_groq_fallback() -> None:
-    assert select_llm_providers({"GEMINI_API": "k1", "DEEPSEEK_API": "k2"}) == ["gemini", "deepseek", "ollama"]
+    assert (
+        select_llm_providers(
+            {
+                "GEMINI_API": "k1",
+                "DEEPSEEK_API": "k2",
+                "DEEPSEEK_PAID_AUTHORIZED": "1",
+            }
+        )
+        == ["gemini", "deepseek", "ollama"]
+    )
+    # Paid DeepSeek is never assumed eligible without explicit paid authorization.
+    assert select_llm_providers({"GEMINI_API": "k1", "DEEPSEEK_API": "k2"}) == ["gemini", "ollama"]
     assert select_llm_providers({}) == ["ollama"]
+
+
+def test_select_llm_providers_accepts_gemini_key_alias() -> None:
+    assert select_llm_providers({"GEMINI_API_KEY": "legacy"}) == ["gemini", "ollama"]
+
+
+def test_redacted_inventory_marks_zero_cost_requirements() -> None:
+    rows = get_redacted_inventory({"GROQ_API": "dummy", "OLLAMA_BASE_URL": "http://localhost:11434"})
+    by_name = {row["provider"]: row for row in rows}
+    assert by_name["Groq"]["requires_zero_cost_verification"] is True
+    assert by_name["Gemini"]["requires_zero_cost_verification"] is True
+    assert by_name["DeepSeek"]["requires_zero_cost_verification"] is True
+    assert by_name["Ollama"]["local"] is True
+    assert by_name["Ollama"]["requires_zero_cost_verification"] is False
+    assert "dummy" not in str(rows)
