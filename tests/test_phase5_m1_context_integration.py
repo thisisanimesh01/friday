@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 
 import pytest
 
 from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
 from friday.macos import apps_windows
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="macOS window context integration requires a Darwin platform",
+)
 
 
 @pytest.fixture(autouse=True)
