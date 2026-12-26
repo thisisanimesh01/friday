@@ -7,6 +7,7 @@ Zero physical macOS actions, captures, or external network requests occur.
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 import time
 from typing import Any
@@ -226,6 +227,7 @@ def test_acceptance_deterministic_shutdown():
     time.sleep(0)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_live_acceptance_launch_app_verification(monkeypatch: pytest.MonkeyPatch):
     """P0: launch_application verifies running state after open -a without duplicating launch."""
     from friday.macos import apps_windows
@@ -297,6 +299,7 @@ def test_live_acceptance_multistep_open_then_switch(monkeypatch: pytest.MonkeyPa
     ]
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_live_acceptance_window_position_rejects_unresolved_target(monkeypatch: pytest.MonkeyPatch):
     """P0: 'Move calculated to the left.' refuses to fall back to foreground window."""
     from friday.macos import apps_windows

@@ -7,6 +7,7 @@ mocked adapters. Zero private Mac files or physical actions are accessed.
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 
 import pytest
@@ -120,6 +121,7 @@ def test_local_document_comparison_and_prompt_injection_flagging(temp_workspace)
     assert dry["status"] == "dry_run"
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_active_window_redacts_protected_apps_and_sensitive_titles(monkeypatch):
     monkeypatch.setattr(
         apps_windows.subprocess,

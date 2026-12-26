@@ -1,5 +1,6 @@
 """Milestone 6.6 tests exercising the reviewed workflow boundary."""
 
+import sys
 from threading import Event, Thread
 from unittest.mock import Mock, patch
 
@@ -241,6 +242,7 @@ def test_conversation_reviews_locally_and_confirms_once():
     assert "already been used" in replay.response
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_registered_launch_checks_the_exact_bundle_without_fuzzy_matching():
     from friday.isolation import get_simulated
 

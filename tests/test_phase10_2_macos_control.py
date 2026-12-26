@@ -6,6 +6,7 @@ Zero physical macOS actions, captures, or external requests occur.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from friday.macos.registry import ActionResult, RiskTier, default_registry
 from friday.macos.router import format_action_result, route_macos_intent
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_app_aliases_and_ambiguous_app_clarification(monkeypatch):
     assert apps_windows.resolve_app_name("vs code") == "Visual Studio Code"
     assert apps_windows.resolve_app_name("activity monitor") == "Activity Monitor"
@@ -46,6 +48,7 @@ def test_applescript_string_escaping_and_accessibility_check():
     assert acc.data["authorized"] is (acc.data["status"] == "available")
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_force_quit_requires_confirmation_and_graceful_quit_protects_unsaved(monkeypatch):
     res_force = apps_windows.quit_application("Calculator", force=True, confirmed=False)
     assert "error" in res_force
@@ -127,6 +130,7 @@ def test_multi_app_open_and_split_screen_arrangements(monkeypatch):
     assert "Safari" in format_action_result(r2) and "VS Code" in format_action_result(r2)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_multi_display_window_positioning_and_validation(monkeypatch):
     from friday.macos import apps_windows, media_capture
 
@@ -181,6 +185,7 @@ def test_multi_display_window_positioning_and_validation(monkeypatch):
     assert "error" in bad and "not found" in bad["error"].lower()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_active_window_and_running_checks(monkeypatch):
     from friday.macos import apps_windows
 

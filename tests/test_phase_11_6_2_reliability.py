@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 from unittest.mock import patch
+
+import pytest
 
 from friday import runtime_mode
 from friday.audio.streaming_pipeline import sanitize_speakable_text
@@ -154,6 +157,7 @@ def test_minimize_and_restore_window_use_ax_minimized_with_fallbacks(monkeypatch
     assert any("AXMinimized" in s for s in scripts), "restore must clear AXMinimized"
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_position_window_handles_non_resizable_size_gracefully(monkeypatch):
     scripts, state = _mock_windows(monkeypatch, minimized=False)
     res = position_window("right_half", app_name="Calculator")
