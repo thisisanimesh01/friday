@@ -144,10 +144,11 @@ def test_compound_detected_in_order():
 # ── unsupported capability is truthful (no false success) ───────────────────
 def test_unsupported_does_not_claim_success():
     # An unknown app is not in the known-app lexicon, so it is not auto-launched;
-    # it falls through to the model (no fabricated success).
+    # FRIDAY returns a structured, deterministic unknown-target outcome instead
+    # of falling through to the model or fabricating success.
     out = _core("Open NonexistentAppXYZ.")
-    assert out.kind == TurnKind.MODEL
-    assert out.model_request is not None
+    assert out.kind == TurnKind.RESPOND
+    assert out.response is not None
 
 
 # ── intent collision: math vs conversation ──────────────────────────────────

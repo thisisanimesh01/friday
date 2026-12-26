@@ -123,7 +123,7 @@ class CognitiveCore:
         return "Done."
 
     @staticmethod
-    def _launch_app(app: str, *, dry_run: bool = False) -> str:
+    def _launch_app(app: str, *, dry_run: bool = False, session=None) -> str:
         from friday import app as _app
         from friday.runtime_mode import is_offline_mode
 
@@ -145,8 +145,16 @@ class CognitiveCore:
                 f"मैं अभी ऑफ़लाइन हूँ, इसलिए {app_normalized} तक नहीं पहुँच सकती। "
                 "इंटरनेट से जुड़कर फिर कोशिश करें।",
             )
-        matched, result = _app.route_macos_intent(f"open {app_normalized}", dry_run=dry_run)
+        matched, result = _app.route_macos_intent(
+            f"open {app_normalized}",
+            dry_run=dry_run,
+            session_key=getattr(session, "session_key", None) if session is not None else None,
+            last_action=getattr(session, "last_action", None) if session is not None else None,
+        )
         if matched and result is not None:
+            succeeded = bool(getattr(result, "success", False)) and not getattr(result, "simulated", False)
+            if succeeded and session is not None:
+                session.last_action = {"name": "launch_app", "args": {"app_name": app_normalized}}
             return _app.format_action_result(result)
         # Unknown / uncertain target: honest clarification, never a fabricated
         # launch or a false success claim.
@@ -592,7 +600,12 @@ class CognitiveCore:
                         "workflow_followup", token=token, instruction="cancel", dry_run=dry_run,
                     )
                     return review_workflow(replacement)
-                matched_mac, mac_result = _app.route_macos_intent(user_input, dry_run=dry_run)
+                matched_mac, mac_result = _app.route_macos_intent(
+                    user_input,
+                    dry_run=dry_run,
+                    session_key=getattr(session, "session_key", None),
+                    last_action=getattr(session, "last_action", None),
+                )
                 if matched_mac and mac_result is not None and mac_result.action_name not in {
                     "workflow_preview", "workflow_followup", "workflow_execute", "run_workflow",
                 }:
@@ -1006,10 +1019,12 @@ class CognitiveCore:
                     "session_key": getattr(session, "session_key", ""),
                     "expires": now + 30,
                 }
-            elif mac_result.success:
+            elif mac_result.success and not getattr(mac_result, "simulated", False):
                 last_args = {}
-                if isinstance(mac_result.data, dict) and mac_result.data.get("application"):
-                    last_args["app_name"] = mac_result.data["application"]
+                if isinstance(mac_result.data, dict):
+                    app_name = mac_result.data.get("application") or mac_result.data.get("app_name")
+                    if app_name:
+                        last_args["app_name"] = app_name
                 session.last_action = {"name": mac_result.action_name, "args": last_args}
             if mac_result.action_name == "clarify":
                 suggested_cmd = (
@@ -1028,7 +1043,12 @@ class CognitiveCore:
         # reasoning or model selection so creation, reading, listing and updates
         # never fall through to Ollama or a language-model guess.
         if parse_workspace_command(user_input) is not None:
-            matched_ws, ws_result = _app.route_macos_intent(user_input, dry_run=dry_run)
+            matched_ws, ws_result = _app.route_macos_intent(
+                user_input,
+                dry_run=dry_run,
+                session_key=getattr(session, "session_key", None),
+                last_action=getattr(session, "last_action", None),
+            )
             if matched_ws and ws_result is not None:
                 return _handle_mac_result(ws_result)
 
@@ -1131,8 +1151,7 @@ class CognitiveCore:
                         "इसलिए मैं कुछ नहीं चलाऊँगी। अगर आप ऐप खोलना चाहते हैं, "
                         "तो स्पष्ट रूप से कहें।",
                     ))
-                session.last_action = {"name": "launch_app", "args": {"app_name": app}}
-                return respond(self._launch_app(app, dry_run=dry_run))
+                return respond(self._launch_app(app, dry_run=dry_run, session=session))
         if interpretation.category == IntentCategory.SYSTEM_INFORMATION \
                 and interpretation.requested_operation:
             if interpretation.requested_operation == "ram_ambiguous":
@@ -1264,7 +1283,12 @@ class CognitiveCore:
             ))
 
         # Canonical session, app and resource handlers retain priority.
-        matched_mac, mac_result = _app.route_macos_intent(corrected if corrected != user_input.strip() else user_input, dry_run=dry_run)
+        matched_mac, mac_result = _app.route_macos_intent(
+            corrected if corrected != user_input.strip() else user_input,
+            dry_run=dry_run,
+            session_key=getattr(session, "session_key", None),
+            last_action=getattr(session, "last_action", None),
+        )
         if matched_mac and mac_result is not None:
             return _handle_mac_result(mac_result)
 
