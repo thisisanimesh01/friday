@@ -26,7 +26,7 @@ from friday.core.provider_selector import (
     ProviderSelector,
 )
 from friday.logger import get_logger
-from friday.network.circuit import get_connectivity_manager
+from friday.network.circuit import CircuitBreaker
 from friday.outbound import authorize_outbound, is_authorized_verdict
 from friday.privacy import (
     cloud_processing_permitted,
@@ -522,6 +522,7 @@ class MultiProviderLLMClient:
     ) -> None:
         self._adapters = adapters if adapters is not None else _default_adapters()
         self._availability = availability
+        self._circuits: dict[str, CircuitBreaker] = {}
         if selector is None:
 
             def _default_available(name: str) -> bool:
@@ -651,7 +652,6 @@ class MultiProviderLLMClient:
         last_err = "no_provider_available"
         last_provider = "none"
         qm = get_quota_manager()
-        cm = get_connectivity_manager()
         for name in order:
             if _cancelled(req):
                 return _cancelled_response(req)
@@ -664,8 +664,8 @@ class MultiProviderLLMClient:
             selector_health = getattr(self._selector, "health", None)
             if selector_health is not None and not selector_health.is_available(name):
                 continue
-            # Circuit breaker gate
-            circuit = cm.get_circuit(name)
+            # Circuit breaker gate (per-client, fresh per instance)
+            circuit = self._circuit(name)
             allowed, _cb_msg = circuit.allow_request()
             if not allowed:
                 last_err = "circuit_open"
@@ -716,6 +716,12 @@ class MultiProviderLLMClient:
             if "401" in err or "403" in err or "unauthorized" in err or "forbidden" in err:
                 break
         return LLMResponse(last_provider, req.model or "", "", ok=False, error=last_err)
+
+    def _circuit(self, name: str) -> CircuitBreaker:
+        key = name.strip().lower()
+        if key not in self._circuits:
+            self._circuits[key] = CircuitBreaker(name)
+        return self._circuits[key]
 
     def _record_health(self, name: str, *, failed: bool, latency_ms: float = 0.0) -> None:
         health = getattr(self._selector, "health", None)
