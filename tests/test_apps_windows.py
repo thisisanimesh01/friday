@@ -6,6 +6,7 @@ activated, hidden, or quit, and no real window state is mutated.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,6 +32,11 @@ from friday.macos.apps_windows import (
     set_window_bounds,
     switch_application,
     zoom_window,
+)
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="macOS application/window control requires a Darwin platform",
 )
 
 

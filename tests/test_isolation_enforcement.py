@@ -30,6 +30,11 @@ from friday.isolation import (
     uninstall,
 )
 
+macos_only = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="macOS app/window control requires a Darwin platform",
+)
+
 # ── 1. Theme / appearance (simulated only) ───────────────────────────────────
 
 
@@ -139,6 +144,7 @@ def test_toggle_mute_flips_simulated_state():
 # ── 4. Terminal launches (recorded, never opened) ────────────────────────────
 
 
+@macos_only
 def test_terminal_launch_is_recorded_not_opened():
     # apps_windows.launch_application("Terminal") routes through `open -a`.
     from friday.macos.apps_windows import launch_application
@@ -148,6 +154,7 @@ def test_terminal_launch_is_recorded_not_opened():
     assert any("Terminal" in a for a in get_simulated().launched_apps)
 
 
+@macos_only
 def test_terminal_launch_does_not_spawn_real_terminal():
     from friday.macos.apps_windows import launch_application
 
@@ -326,6 +333,7 @@ def _mock_native(monkeypatch, running_apps=("Safari",)):
     return state
 
 
+@macos_only
 def test_app_launch_recorded(monkeypatch):
     from friday.macos.apps_windows import launch_application
 
@@ -337,6 +345,7 @@ def test_app_launch_recorded(monkeypatch):
     assert "Safari" in state["running"]
 
 
+@macos_only
 def test_app_quit_recorded(monkeypatch):
     from friday.macos.apps_windows import quit_application
 
@@ -348,6 +357,7 @@ def test_app_quit_recorded(monkeypatch):
     assert "Safari" not in state["running"]
 
 
+@macos_only
 def test_app_quit_requires_confirmation_when_forced(monkeypatch):
     from friday.macos.apps_windows import quit_application
 
@@ -358,6 +368,7 @@ def test_app_quit_requires_confirmation_when_forced(monkeypatch):
     assert state["quit"] == [], "force quit must not run without explicit confirmation"
 
 
+@macos_only
 def test_app_switch_recorded(monkeypatch):
     from friday.macos.apps_windows import switch_application
 
@@ -370,6 +381,7 @@ def test_app_switch_recorded(monkeypatch):
     assert "Safari" in state["running"]
 
 
+@macos_only
 def test_active_application_is_simulated(monkeypatch):
     from friday.macos.apps_windows import get_active_application
 
@@ -381,6 +393,7 @@ def test_active_application_is_simulated(monkeypatch):
 # ── 6. Window manipulation (recorded) ────────────────────────────────────────
 
 
+@macos_only
 def test_minimize_window_recorded(monkeypatch):
     from friday.macos.apps_windows import minimize_window
 
@@ -392,6 +405,7 @@ def test_minimize_window_recorded(monkeypatch):
     assert state["window"]["minimized"] is True
 
 
+@macos_only
 def test_restore_window_recorded(monkeypatch):
     from friday.macos.apps_windows import restore_window
 
@@ -404,6 +418,7 @@ def test_restore_window_recorded(monkeypatch):
     assert state["window"]["minimized"] is False
 
 
+@macos_only
 def test_fullscreen_window_recorded(monkeypatch):
     from friday.macos.apps_windows import toggle_fullscreen_window
 
@@ -414,6 +429,7 @@ def test_fullscreen_window_recorded(monkeypatch):
     assert "Safari" in state["fullscreen"]
 
 
+@macos_only
 def test_position_window_recorded(monkeypatch):
     from friday.macos.apps_windows import position_window
 
