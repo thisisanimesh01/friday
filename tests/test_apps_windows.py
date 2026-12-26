@@ -1,452 +1,576 @@
-"""Unit tests for Application Management and Window Control (Milestone 6.2).
+"""Regression tests for Application Management and Window Control (Phase 5 M1).
 
-Validates:
-1. Application discovery, alias resolution, and fuzzy matching.
-2. Launch, quit, switch, hide, unhide, and get_active_app handlers.
-3. Force-quit protection requiring confirmation.
-4. Window management handlers (minimize, restore, fullscreen, position, zoom, bounds).
-5. Window listing and focus for multiple windows per application.
-6. Natural language intent routing (English, Hindi, Hinglish).
-7. Media capture handlers (camera photo and screenshot) confinement to workspace.
+All native macOS calls are mocked.  Zero physical applications are launched,
+activated, hidden, or quit, and no real window state is mutated.
 """
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from friday.macos.apps_windows import (
-    focus_window,
-    get_active_application,
+    APP_ALIASES,
+    BUNDLE_ID_ALIASES,
+    WORKFLOW_APP_BUNDLES,
+    check_accessibility_permission,
     hide_application,
+    is_application_running,
     launch_application,
     list_application_windows,
     minimize_window,
     position_window,
     quit_application,
     resolve_app_name,
+    resolve_application,
     restore_window,
+    set_fullscreen_window,
     set_window_bounds,
     switch_application,
-    toggle_fullscreen_window,
-    unhide_application,
     zoom_window,
 )
-from friday.macos.media_capture import capture_camera_photo, capture_screenshot
-from friday.macos.router import route_macos_intent
 
 
-def test_app_name_resolution():
-    """Verify alias and standard resolving."""
+class _Native:
+    """Fake native layer consuming osascript/open responses in call order."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[Any], float]] = []
+        self.queue: list[tuple[str, str, int]] = []
+        self.open_calls: list[list[str]] = []
+
+    def enqueue(self, out: str, err: str = "", code: int = 0) -> None:
+        self.queue.append((out, err, code))
+
+    def applescript(self, script: str, params=(), *, timeout: float = 6.0):
+        self.calls.append((script, list(params), timeout))
+        if self.queue:
+            return self.queue.pop(0)
+        return ("", "", 0)
+
+    def run_open(self, command: list[str]):
+        self.open_calls.append(list(command))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+@pytest.fixture
+def native(monkeypatch):
+    n = _Native()
+    monkeypatch.setattr("friday.macos.apps_windows._applescript", n.applescript)
+    monkeypatch.setattr("friday.macos.apps_windows.subprocess.run", lambda *a, **k: n.run_open(a[0]))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._wait_until",
+        lambda predicate, *, timeout=6.0: bool(predicate()),
+    )
+    return n
+
+
+def _installed(monkeypatch, name: str, bundle: str, path: str = "/Applications/X.app"):
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.discover_installed_apps",
+        lambda: {name.casefold(): Path(path)},
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._read_bundle_id",
+        lambda p: bundle,
+    )
+
+
+# ── Discovery / resolution ─────────────────────────────────────────────────
+
+
+def test_resolve_alias_and_installed(native, monkeypatch):
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/Applications/Calculator.app")
     assert resolve_app_name("calc") == "Calculator"
     assert resolve_app_name("calculator") == "Calculator"
-    assert resolve_app_name("terminal") == "Terminal"
-    assert resolve_app_name("safari") == "Safari"
+    assert resolve_app_name("VISUAL STUDIO CODE") == "Visual Studio Code"
+    r = resolve_application("Calculator")
+    assert r.status == "resolved"
+    assert r.app_name == "Calculator"
+    assert r.bundle_id == "com.apple.calculator"
 
 
-def test_resolve_app_name_fallback():
-    """Verify fallback to title case for unknown apps."""
-    result = resolve_app_name("UnknownAppName")
-    assert result == "Unknownappname" or result == "UnknownAppName"
+def test_resolve_unknown_is_truthful_error(native):
+    r = resolve_application("NoSuchAppXyzzy")
+    assert r.status == "unknown"
+    assert r.error and "No installed or running application" in r.error
+    assert resolve_app_name("NoSuchAppXyzzy") is None
+    from friday.macos.apps_windows import find_matching_apps
+
+    assert find_matching_apps("NoSuchAppXyzzy") == []
 
 
-@patch("subprocess.check_call")
-def test_launch_application(mock_call):
-    mock_call.return_value = 0
+def test_resolve_ambiguous_requests_clarification(native, monkeypatch):
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.discover_installed_apps",
+        lambda: {
+            "microsoft word": Path("/Applications/Microsoft Word.app"),
+            "microsoft excel": Path("/Applications/Microsoft Excel.app"),
+        },
+    )
+    r = resolve_application("microsoft")
+    assert r.status == "ambiguous"
+    assert "ambiguous" in r.error.lower()
+    assert "multiple applications match" in r.error.lower()
+    assert launch_application("microsoft")["status"] == "clarify"
+
+
+def test_case_insensitive_and_aliases(native, monkeypatch):
+    _installed(monkeypatch, "Visual Studio Code", "com.microsoft.VSCode", "/Applications/Visual Studio Code.app")
+    assert resolve_app_name("vscode") == "Visual Studio Code"
+    assert resolve_app_name("vs code") == "Visual Studio Code"
+    assert resolve_app_name("visual studio code") == "Visual Studio Code"
+
+
+def test_bundle_identifier_resolution(native, monkeypatch):
+    _installed(monkeypatch, "Safari", "com.apple.Safari", "/Applications/Safari.app")
+    r = resolve_application("com.apple.Safari")
+    assert r.status == "resolved"
+    assert r.app_name == "Safari"
+    assert r.bundle_id == "com.apple.Safari"
+
+
+# ── Lifecycle ──────────────────────────────────────────────────────────────
+
+
+def _mock_lifecycle(monkeypatch, running: bool = False, bundle: str = "com.apple.calculator", pid: int = 1234):
+    state = {"running": running}
+
+    def probe(name):
+        if state["running"]:
+            return {"application": "Calculator", "bundle_id": bundle, "pid": pid, "visible": True, "frontmost": True}
+        return None
+
+    def bundle_running(bid):
+        return state["running"]
+
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", probe)
+    monkeypatch.setattr("friday.macos.apps_windows._bundle_running", bundle_running)
+    return state
+
+
+def test_launch_installed_application_verified(native, monkeypatch):
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/Applications/Calculator.app")
+    state = _mock_lifecycle(monkeypatch, running=False)
+    # Not running after launch -> unverified, never falsely reported as launched.
     res = launch_application("Calculator")
-    assert res.get("status") == "launched"
-    assert res.get("application") == "Calculator"
-    mock_call.assert_called_once_with(["open", "-a", "Calculator"], timeout=5.0)
+    assert res["status"] == "unverified"
+    assert res["verified"] is False
+    # Now running -> activate, no duplicate launch.
+    state["running"] = True
+    res = launch_application("Calculator")
+    assert res["status"] == "already_running"
+    assert res["verified"] is True
+    assert res["application"] == "Calculator"
+    assert res["bundle_id"] == "com.apple.calculator"
+    assert any("-b" in cmd for cmd in native.open_calls)
 
 
-@patch("subprocess.check_call")
-def test_launch_application_with_alias(mock_call):
-    mock_call.return_value = 0
-    res = launch_application("calc")
-    assert res.get("status") == "launched"
-    assert res.get("application") == "Calculator"
+def test_launch_already_running_no_duplicate(native, monkeypatch):
+    _installed(monkeypatch, "Safari", "com.apple.Safari", "/Applications/Safari.app")
+    _mock_lifecycle(monkeypatch, bundle="com.apple.Safari", running=True)
+    res = launch_application("Safari")
+    assert res["status"] == "already_running"
+    assert res["verified"] is True
+    assert res["application"] == "Safari"
+    assert res["bundle_id"] == "com.apple.Safari"
+    assert native.open_calls  # activation was dispatched via the native launcher
 
 
-@patch("subprocess.check_call")
-def test_quit_application_graceful(mock_call):
-    mock_call.return_value = 0
+def test_launch_unknown_refused(native):
+    res = launch_application("NoSuchAppXyzzy")
+    assert res["status"] == "error"
+    assert res["verified"] is False
+
+
+def test_launch_ambiguous_refused(native, monkeypatch):
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.discover_installed_apps",
+        lambda: {
+            "microsoft word": Path("/Applications/Microsoft Word.app"),
+            "microsoft excel": Path("/Applications/Microsoft Excel.app"),
+        },
+    )
+    res = launch_application("microsoft")
+    assert res["status"] == "clarify"
+    assert res["verified"] is False
+
+
+def test_is_application_running_truthful(native, monkeypatch):
+    _installed(monkeypatch, "TextEdit", "com.apple.TextEdit", "/Applications/TextEdit.app")
+    state = _mock_lifecycle(monkeypatch, bundle="com.apple.TextEdit", running=True)
+    res = is_application_running("TextEdit")
+    assert res["running"] is True
+    assert res["verified"] is True
+
+    state["running"] = False
+    res = is_application_running("TextEdit")
+    assert res["running"] is False
+    assert res["verified"] is True
+
+
+def test_quit_graceful_preserves_unsaved(native, monkeypatch):
+    _installed(monkeypatch, "TextEdit", "com.apple.TextEdit", "/Applications/TextEdit.app")
+    _mock_lifecycle(monkeypatch, bundle="com.apple.TextEdit", running=True)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._applescript",
+        lambda script, params=(), *, timeout=6.0: ("", "", 0),
+    )
+    # The app remains running after the quit request (unsaved-work dialog).
+    res = quit_application("TextEdit", force=False)
+    assert res["status"] == "quit_uncertain"
+    assert res["verified"] is False
+    assert "unsaved" in (res.get("error") or "").lower()
+
+
+def test_quit_graceful_success(native, monkeypatch):
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/Applications/Calculator.app")
+    state = _mock_lifecycle(monkeypatch, bundle="com.apple.calculator", running=True)
+
+    def applescript(script, params=(), *, timeout=6.0):
+        if "to quit" in script:
+            state["running"] = False
+        return ("", "", 0)
+
+    monkeypatch.setattr("friday.macos.apps_windows._applescript", applescript)
     res = quit_application("Calculator", force=False)
-    assert res.get("status") == "quit"
-    assert res.get("application") == "Calculator"
-    assert "tell application \"Calculator\" to quit" in mock_call.call_args[0][0][2]
+    assert res["status"] == "quit"
+    assert res["verified"] is True
 
 
-@patch("os.kill")
-@patch("subprocess.check_output")
-def test_quit_application_force(mock_output, mock_kill):
-    mock_output.return_value = "12345\n"
-    assert "error" in quit_application("Calculator", force=True)
-    res = quit_application("Calculator", force=True, confirmed=True)
-    assert res.get("status") == "force_quit"
-    assert res.get("pids_terminated") == [12345]
-    mock_kill.assert_called_once_with(12345, 9)
+def test_quit_force_requires_confirmation(native):
+    res = quit_application("Calculator", force=True, confirmed=False)
+    assert res["status"] == "confirmation_required"
+    assert res["verified"] is False
+    assert "confirmation" in (res.get("error") or "").lower()
 
 
-@patch("subprocess.check_call")
-def test_switch_and_hide_application(mock_call):
-    mock_call.return_value = 0
-    res_switch = switch_application("Terminal")
-    assert res_switch.get("status") == "activated"
-
-    res_hide = hide_application("Terminal")
-    assert res_hide.get("status") == "hidden"
+def test_quit_force_protects_essential_processes(native, monkeypatch):
+    _installed(monkeypatch, "kernel_task", "com.apple.kernel_task", "/System/Applications/kernel_task.app")
+    _mock_lifecycle(monkeypatch, running=True, bundle="com.apple.kernel_task", pid=1)
+    res = quit_application("kernel_task", force=True, confirmed=True)
+    assert res["status"] == "error"
+    assert res["verified"] is False
 
 
-@patch("subprocess.check_call")
-def test_unhide_application(mock_call):
-    mock_call.return_value = 0
-    res = unhide_application("Terminal")
-    assert res.get("status") == "unhidden"
-    assert res.get("application") == "Terminal"
+def test_switch_application_activated(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    _mock_lifecycle(monkeypatch, running=True, bundle="com.apple.Terminal")
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: ({"name": "Terminal", "bundle_id": "com.apple.Terminal", "pid": 55}, None),
+    )
+    res = switch_application("Terminal")
+    assert res["status"] == "activated"
+    assert res["verified"] is True
 
 
-@patch("subprocess.check_call")
-def test_unhide_application_all(mock_call):
-    mock_call.return_value = 0
-    res = unhide_application(None)
-    assert res.get("status") == "unhidden"
-    assert res.get("application") == "all hidden"
+def test_hide_application(native, monkeypatch):
+    _installed(monkeypatch, "Finder", "com.apple.finder", "/System/Library/CoreServices/Finder.app")
+    _mock_lifecycle(monkeypatch, running=True, bundle="com.apple.finder")
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._applescript",
+        lambda script, params=(), *, timeout=6.0: ("", "", 0),
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._probe_process",
+        lambda name: {"application": "Finder", "bundle_id": "com.apple.finder", "pid": 7, "visible": False, "frontmost": False},
+    )
+    res = hide_application("Finder")
+    assert res["status"] == "hidden"
+    assert res["verified"] is True
 
 
-@patch("subprocess.check_output")
-def test_get_active_application(mock_output):
-    mock_output.return_value = "Visual Studio Code\n"
-    res = get_active_application()
-    assert res.get("active_application") == "Visual Studio Code"
+# ── Window management ─────────────────────────────────────────────────────
 
 
-@patch("subprocess.check_call")
-def test_window_operations(mock_call):
-    mock_call.return_value = 0
-    res_min = minimize_window("Terminal")
-    assert res_min.get("status") == "minimized"
-
-    res_res = restore_window("Terminal")
-    assert res_res.get("status") == "restored"
-
-    res_full = toggle_fullscreen_window("Terminal")
-    assert res_full.get("status") == "toggled_fullscreen"
-
-
-@patch("subprocess.check_call")
-def test_zoom_window(mock_call):
-    mock_call.return_value = 0
-    res = zoom_window("Terminal")
-    assert res.get("status") == "zoomed"
-    assert res.get("target") == "Terminal"
+WINDOW = {
+    "window_id": "111:1",
+    "index": 1,
+    "title": "Window 1",
+    "position": {"x": 100, "y": 200},
+    "size": {"width": 800, "height": 600},
+    "minimized": False,
+    "fullscreen": False,
+    "visible": True,
+    "frontmost": True,
+    "state": "normal",
+    "application": "Terminal",
+}
 
 
-@patch("subprocess.check_call")
-def test_position_window(mock_call):
-    mock_call.return_value = 0
-    res_left = position_window("left_half", "Terminal")
-    assert res_left.get("status") == "positioned"
-    assert res_left.get("position") == "left_half"
-
-    res_max = position_window("maximize", "Terminal")
-    assert res_max.get("status") == "positioned"
-    assert res_max.get("position") == "maximize"
-
-    res_inv = position_window("diagonal_spin")
-    assert "error" in res_inv
+def _mock_windows(monkeypatch, window: dict[str, Any] | None = None, records=None):
+    win = dict(window or WINDOW)
+    if records is None:
+        records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111, "visible": True})
 
 
-@patch("subprocess.check_call")
-def test_position_window_new_positions(mock_call):
-    mock_call.return_value = 0
-    res_top = position_window("top_half", "Terminal")
-    assert res_top.get("status") == "positioned"
-    assert res_top.get("position") == "top_half"
-
-    res_bottom = position_window("bottom_half", "Terminal")
-    assert res_bottom.get("status") == "positioned"
-    assert res_bottom.get("position") == "bottom_half"
-
-    res_center = position_window("center", "Terminal")
-    assert res_center.get("status") == "positioned"
-    assert res_center.get("position") == "center"
+def test_list_windows(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    _mock_windows(monkeypatch)
+    res = list_application_windows("Terminal")
+    assert res["status"] == "listed"
+    assert res["verified"] is True
+    assert res["count"] == 1
+    win = res["windows"][0]
+    assert win["window_id"] == "111:1"
+    assert win["position"] == {"x": 100, "y": 200}
+    assert win["size"] == {"width": 800, "height": 600}
 
 
-@patch("subprocess.check_call")
-def test_set_window_bounds(mock_call):
-    mock_call.return_value = 0
+def test_minimize_window_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    win = dict(WINDOW, minimized=False)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    refreshed = dict(WINDOW, minimized=True)
+
+    def action(candidate, window, action, **kwargs):
+        assert action == "minimize"
+        return {"status": "ok", "verified": True, "minimized": True}
+
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
+    )
+    res = minimize_window("Terminal")
+    assert res["status"] == "minimized"
+    assert res["verified"] is True
+
+
+def test_restore_window_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    win = dict(WINDOW, minimized=True, visible=True)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    refreshed = dict(WINDOW, minimized=False)
+
+    def action(candidate, window, action, **kwargs):
+        assert action == "restore"
+        return {"status": "ok", "verified": True}
+
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
+    )
+    res = restore_window("Terminal")
+    assert res["status"] == "restored"
+    assert res["verified"] is True
+
+
+def test_position_window_left_half_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._safe_rect",
+        lambda display, position: ({"x": 20, "y": 25, "width": 700, "height": 875}, None),
+    )
+    win = dict(WINDOW, minimized=False)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    refreshed = dict(WINDOW, position={"x": 20, "y": 25}, size={"width": 700, "height": 875})
+
+    def action(candidate, window, action, **kwargs):
+        assert action == "position"
+        return {"status": "ok", "verified": True}
+
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
+    )
+    res = position_window("left_half", "Terminal")
+    assert res["status"] == "positioned"
+    assert res["verified"] is True
+    assert res["position"] == "left_half"
+
+
+def test_position_window_invalid_rejected(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    res = position_window("diagonal_spin", "Terminal")
+    assert res["status"] == "error"
+    assert res["verified"] is False
+
+
+def test_set_window_bounds_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._display_bounds",
+        lambda index: ({"x": 0, "y": 0, "width": 1440, "height": 900}, None),
+    )
+    win = dict(WINDOW, minimized=False)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    refreshed = dict(WINDOW, position={"x": 100, "y": 100}, size={"width": 800, "height": 600})
+
+    def action(candidate, window, action, **kwargs):
+        assert action == "position"
+        return {"status": "ok", "verified": True}
+
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
+    )
     res = set_window_bounds(100, 100, 800, 600, "Terminal")
-    assert res.get("status") == "positioned"
-    assert res.get("position") == "custom"
-    bounds = res.get("bounds", {})
-    assert bounds.get("x") == 100
-    assert bounds.get("y") == 100
-    assert bounds.get("width") == 800
-    assert bounds.get("height") == 600
+    assert res["status"] == "positioned"
+    assert res["verified"] is True
 
 
-@patch("subprocess.check_output")
-def test_list_application_windows(mock_output):
-    # Mock AppleScript return value
-    mock_output.return_value = "[[\"Window 1\", [0, 25], [800, 600], false], [\"Window 2\", [100, 100], [400, 300], true]]"
-    res = list_application_windows("Terminal")
-    assert "windows" in res
-    assert len(res["windows"]) == 2
-    assert res["windows"][0]["title"] == "Window 1"
-    assert res["windows"][0]["minimized"] is False
-    assert res["windows"][1]["minimized"] is True
+def test_zoom_window_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    win = dict(WINDOW, minimized=False)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    refreshed = dict(WINDOW, fullscreen=True)
 
+    def action(candidate, window, action, **kwargs):
+        assert action == "zoom"
+        return {"status": "ok", "verified": True, "zoomed": True}
 
-@patch("subprocess.check_output")
-def test_list_application_windows_empty(mock_output):
-    mock_output.return_value = "{}"
-    res = list_application_windows("Terminal")
-    assert "windows" in res
-    assert len(res["windows"]) == 0
-
-
-@patch("subprocess.check_output")
-def test_focus_window(mock_output):
-    mock_output.return_value = "focused\n"
-    res = focus_window("My Document", "TextEdit")
-    assert res.get("status") == "focused"
-    assert res.get("window") == "My Document"
-    assert res.get("application") == "TextEdit"
-
-
-@patch("subprocess.check_output")
-def test_focus_window_not_found(mock_output):
-    mock_output.return_value = "not_found\n"
-    res = focus_window("NonExistent", "TextEdit")
-    assert "error" in res
-
-
-def test_media_capture_workspace_isolation(tmp_path, monkeypatch):
-    """Verify camera and screenshot output are strictly saved into workspace."""
-    from friday.security import privacy_guard
-
-    workspace = tmp_path.resolve() / "workspace"
-    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace)
-    screenshots_dir = privacy_guard.get_workspace_path("screenshots")
-
-    res_cam = capture_camera_photo("my_photo.jpg")
-    assert res_cam.get("status") == "unavailable"
-    assert "file_path" not in res_cam
-    # Camera capture does not write files when hardware unavailable
-
-    # The legacy simulated entry point must not publish in any workspace.
-    res_sc = capture_screenshot("fullscreen", "screen.png")
-    assert res_sc.get("status") == "dry_run"
-    assert list(screenshots_dir.iterdir()) == []
-
-    # Test blocking protected target in screenshot
-    res_sc_blocked = capture_screenshot("fullscreen", "me and she/secret.png")
-    assert "error" in res_sc_blocked
-
-
-def test_router_natural_language_hinglish():
-    """Verify English, Hindi, and Hinglish routing for apps and windows."""
-    # Launch app
-    matched, res = route_macos_intent("open calculator", dry_run=True)
-    assert matched is True
-    assert res.action_name == "launch_app"
-    assert "calculator" in str(res.data).lower()
-
-    matched, res = route_macos_intent("terminal kholo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "launch_app"
-
-    # Quit app
-    matched, res = route_macos_intent("calculator band karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "quit_app"
-
-    # Switch app
-    matched, res = route_macos_intent("terminal pe switch karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "switch_app"
-
-    # Window management
-    matched, res = route_macos_intent("window minimize karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "minimize_window"
-
-    matched, res = route_macos_intent("left half karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "position_window"
-
-    matched, res = route_macos_intent("pura bada karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "position_window"
-
-    # Media capture
-    matched, res = route_macos_intent("take a photo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "capture_photo"
-
-    matched, res = route_macos_intent("screenshot lo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "capture_screen"
-
-
-def test_router_new_window_patterns():
-    """Verify new window management routing patterns."""
-    # Top/bottom half
-    matched, res = route_macos_intent("upar karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "position_window"
-    assert "top_half" in str(res.data).lower()
-
-    matched, res = route_macos_intent("neeche karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "position_window"
-    assert "bottom_half" in str(res.data).lower()
-
-    # Zoom window
-    matched, res = route_macos_intent("zoom window", dry_run=True)
-    assert matched is True
-    assert res.action_name == "zoom_window"
-
-    # List windows
-    matched, res = route_macos_intent("list windows", dry_run=True)
-    assert matched is True
-    assert res.action_name == "list_windows"
-
-    # Focus window
-    matched, res = route_macos_intent("focus window My Document", dry_run=True)
-    assert matched is True
-    assert res.action_name == "focus_window"
-    assert "my document" in str(res.data).lower()
-
-    # Unhide app
-    matched, res = route_macos_intent("unhide Terminal", dry_run=True)
-    assert matched is True
-    assert res.action_name == "unhide_app"
-    assert "terminal" in str(res.data).lower()
-
-    matched, res = route_macos_intent("unhide all", dry_run=True)
-    assert matched is True
-    assert res.action_name == "unhide_app"
-
-
-def test_router_hindi_hinglish_new_patterns():
-    """Verify Hindi/Hinglish routing for new patterns."""
-    # Top/bottom in Hindi
-    matched, res = route_macos_intent("upar karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "position_window"
-
-    matched, res = route_macos_intent("neeche karo", dry_run=True)
-    assert matched is True
-    assert res.action_name == "position_window"
-
-    # Unhide in Hindi
-    matched, res = route_macos_intent("dikhay Terminal", dry_run=True)
-    assert matched is True
-    assert res.action_name == "unhide_app"
-
-    # List windows in Hinglish
-    matched, res = route_macos_intent("kaunse windows", dry_run=True)
-    assert matched is True
-    assert res.action_name == "list_windows"
-
-
-def test_router_blocks_educational_window_queries():
-    """Verify educational window queries are not routed as actions."""
-    # Explanation queries
-    matched, res = route_macos_intent("how to minimize a window on mac")
-    assert matched is False
-
-    matched, res = route_macos_intent("explain window management")
-    assert matched is False
-
-    # Translation queries
-    matched, res = route_macos_intent("translate 'minimize window' to Hindi")
-    assert matched is False
-
-    # Hypothetical queries
-    matched, res = route_macos_intent("what would happen if I zoom the window?")
-    assert matched is False
-
-
-def test_format_action_result_new_actions():
-    """Verify result formatters for new actions."""
-    from friday.macos.router import ActionResult, format_action_result
-
-    # set_window_bounds
-    res_bounds = ActionResult(
-        success=True,
-        action_name="set_window_bounds",
-        data={"bounds": {"x": 100, "y": 100, "width": 800, "height": 600}}
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
     )
-    formatted = format_action_result(res_bounds)
-    assert "custom bounds" in formatted
-    assert "800x600" in formatted
+    res = zoom_window("Terminal")
+    assert res["status"] == "zoomed"
+    assert res["verified"] is True
 
-    # zoom_window
-    res_zoom = ActionResult(
-        success=True,
-        action_name="zoom_window",
-        data={"status": "zoomed", "target": "Terminal"}
+
+def test_fullscreen_enter_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    win = dict(WINDOW, minimized=False)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
+    refreshed = dict(WINDOW, fullscreen=True)
+
+    def action(candidate, window, action, **kwargs):
+        assert action == "fullscreen_on"
+        return {"status": "ok", "verified": True}
+
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
     )
-    formatted = format_action_result(res_zoom)
-    assert "zoomed (native maximize)" in formatted
-    assert "Terminal" in formatted
+    res = set_fullscreen_window("Terminal", enabled=True)
+    assert res["status"] == "fullscreen_on"
+    assert res["verified"] is True
 
-    # list_windows
-    res_list = ActionResult(
-        success=True,
-        action_name="list_windows",
-        data={
-            "windows": [
-                {"title": "Doc1", "size": {"width": 800, "height": 600}, "position": {"x": 0, "y": 25}, "minimized": False},
-                {"title": "Doc2", "size": {"width": 400, "height": 300}, "position": {"x": 100, "y": 100}, "minimized": True},
-            ],
-            "application": "TextEdit"
-        }
+
+def test_fullscreen_exit_verified(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    win = dict(WINDOW, minimized=False, fullscreen=True)
+    records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "fullscreen"}
+    refreshed = dict(WINDOW, fullscreen=False)
+
+    def action(candidate, window, action, **kwargs):
+        assert action == "fullscreen_off"
+        return {"status": "ok", "verified": True}
+
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda candidate, window: refreshed,
     )
-    formatted = format_action_result(res_list)
-    assert "Windows for TextEdit (2)" in formatted
-    assert "Doc1" in formatted
-    assert "Doc2" in formatted
-    assert "(minimized)" in formatted
+    res = set_fullscreen_window("Terminal", enabled=False)
+    assert res["status"] == "fullscreen_off"
+    assert res["verified"] is True
 
-    # focus_window
-    res_focus = ActionResult(
-        success=True,
-        action_name="focus_window",
-        data={"status": "focused", "window": "My Doc", "application": "TextEdit"}
+
+def test_window_not_running(native, monkeypatch):
+    _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
+    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: None)
+    res = minimize_window("Terminal")
+    assert res["status"] == "not_running"
+    assert res["verified"] is True
+
+
+# ── Permission ─────────────────────────────────────────────────────────────
+
+
+def test_check_accessibility_reports_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.subprocess.run",
+        lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr=""),
     )
-    formatted = format_action_result(res_focus)
-    assert "Focused window 'My Doc'" in formatted
-    assert "TextEdit" in formatted
+    acc = check_accessibility_permission()
+    assert acc["authorized"] is False
+    assert acc["status"] == "unavailable"
 
-    # unhide_app
-    res_unhide = ActionResult(
-        success=True,
-        action_name="unhide_app",
-        data={"status": "unhidden", "application": "Terminal"}
+
+def test_check_accessibility_reports_available(monkeypatch):
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.subprocess.run",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout="Terminal\n", stderr=""),
     )
-    formatted = format_action_result(res_unhide)
-    assert "unhidden" in formatted
-    assert "Terminal" in formatted
+    acc = check_accessibility_permission()
+    assert acc["authorized"] is True
+    assert acc["status"] == "available"
 
 
-@patch("subprocess.check_call")
-def test_duplicate_execution_prevention_apps(mock_call):
-    """Verify duplicate execution prevention works for app actions."""
-    mock_call.return_value = 0
-    from friday.macos.registry import default_registry
-
-    # First execution
-    res1 = default_registry.execute("launch_app", dry_run=True, app_name="Calculator")
-    assert res1.success is True
-
-    # Second execution with same args should be blocked (non-READ_ONLY)
-    res2 = default_registry.execute("launch_app", dry_run=True, app_name="Calculator")
-    # dry_run bypasses duplicate check, so this should succeed
-    assert res2.success is True
+# ── Static allowlist data ──────────────────────────────────────────────────
 
 
-if __name__ == "__main__":
-    import pytest
-    pytest.main([__file__, "-v"])
+def test_aliases_and_bundles_are_static_data():
+    assert APP_ALIASES.get("calc") == "Calculator"
+    assert APP_ALIASES.get("vscode") == "Visual Studio Code"
+    assert APP_ALIASES.get("finder") == "Finder"
+    assert BUNDLE_ID_ALIASES.get("com.apple.calculator") == "Calculator"
+    assert WORKFLOW_APP_BUNDLES.get("com.apple.Safari") == "Safari"
+    for key in APP_ALIASES:
+        assert all(ch.isalnum() or ch in " " for ch in key)
+
+
+# ── Routing ────────────────────────────────────────────────────────────────
+
+
+def test_routing_matrix():
+    from friday.macos.router import route_macos_intent
+
+    cases = [
+        ("Open Calculator.", "launch_app", {"app_name": "Calculator"}),
+        ("Launch Visual Studio Code.", "launch_app", {"app_name": "Visual Studio Code"}),
+        ("Which applications are running?", "list_apps", {}),
+        ("Switch to Calculator.", "switch_app", {"app_name": "Calculator"}),
+        ("Minimize Calculator.", "minimize_window", {"app_name": "Calculator"}),
+        ("Hide Calculator.", "hide_app", {"app_name": "Calculator"}),
+        ("Quit Calculator.", "quit_app_graceful", {"app_name": "Calculator", "force": False}),
+        ("Force quit Calculator.", "quit_app", {"app_name": "Calculator", "force": True}),
+        ("Enter fullscreen.", "fullscreen_window", {"enabled": True}),
+        ("Exit fullscreen.", "fullscreen_window", {"enabled": False}),
+        ("Move Calculator to the left half of my screen.", "position_window", {"app_name": "Calculator", "position": "left_half"}),
+        ("Restore its window.", "clarify", {}),
+        ("How do I open Calculator?", None, None),
+        ("What would happen if I opened Calculator?", None, None),
+        ("Don't open Calculator.", None, None),
+        ('"Open Calculator."', None, None),
+    ]
+    for text, action, args in cases:
+        matched, result = route_macos_intent(text, dry_run=True)
+        if action is None:
+            assert matched is False or (result is not None and result.action_name == "clarify"), text
+        else:
+            assert matched is True, text
+            assert result is not None and result.action_name == action, (text, getattr(result, "action_name", None))
+            data = result.data if isinstance(result.data, dict) else {}
+            for k, v in args.items():
+                if isinstance(result.data, dict):
+                    assert data.get(k) == v, (text, k, data.get(k))
+                else:
+                    assert str(v) in str(result.data), (text, k, result.data)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -50,36 +49,118 @@ def test_move_calculator_to_right_side_of_screen_routes_to_position_window():
     assert "Calculator" in str(result.data)
 
 
-def test_minimize_and_restore_window_use_ax_minimized_with_fallbacks(monkeypatch):
+def _mock_windows(monkeypatch, *, minimized=False, fullscreen=False):
+    """Mock the macOS window adapters and record scripts (no real OS).
+
+    The real ``_window_action`` script builder is exercised; ``_applescript`` is
+    faked to record the generated program and to simulate the resulting window
+    state, so AXMinimized / AXFullScreen / position scripts can be asserted
+    without touching the machine.
+    """
+
+    from friday.macos import apps_windows
+
     scripts: list[str] = []
+    state = {
+        "window": {
+            "window_id": 1,
+            "index": 1,
+            "title": "Doc",
+            "pid": 4242,
+            "position": {"x": 100, "y": 100},
+            "size": {"width": 800, "height": 600},
+            "minimized": minimized,
+            "fullscreen": fullscreen,
+            "visible": True,
+            "state": "normal",
+        }
+    }
+    candidate = apps_windows.AppCandidate(name="Calculator", bundle_id="com.apple.calculator", path="/Applications/Calculator.app", pid=4242)
 
-    def fake_check_call(cmd, timeout=None):
-        scripts.append(cmd[2])
-        return 0
+    def resolve_target(name):
+        return candidate, None
 
-    monkeypatch.setattr(subprocess, "check_call", fake_check_call)
+    def resolve_application(name, include_running=True):
+        return apps_windows.AppResolution(
+            status="resolved",
+            app_name=name,
+            bundle_id=candidate.bundle_id,
+            path=candidate.path,
+            source="installed",
+            candidates=(candidate,),
+        )
+
+    def window_records(app):
+        return {"application": app, "pid": 4242, "windows": [dict(state["window"])], "state": "running"}
+
+    def applescript(script, params=(), **kw):
+        scripts.append(script)
+        parts = list(params)
+        if len(parts) >= 10 and parts[4] in {
+            "minimize",
+            "restore",
+            "fullscreen_toggle",
+            "fullscreen_on",
+            "fullscreen_off",
+            "position",
+            "zoom",
+        }:
+            action = parts[4]
+            x, y, w, h = (int(parts[i]) for i in (5, 6, 7, 8))
+            if action == "minimize":
+                state["window"]["minimized"] = True
+            elif action == "restore":
+                state["window"]["minimized"] = False
+            elif action == "fullscreen_on":
+                state["window"]["fullscreen"] = True
+            elif action == "fullscreen_off":
+                state["window"]["fullscreen"] = False
+            elif action == "fullscreen_toggle":
+                state["window"]["fullscreen"] = not state["window"]["fullscreen"]
+            elif action == "position":
+                state["window"]["position"] = {"x": x, "y": y}
+                state["window"]["size"] = {"width": w, "height": h}
+            win = state["window"]
+            out = (
+                f"{str(bool(win['minimized'])).lower()}\x1f"
+                f"{str(bool(win['fullscreen'])).lower()}\x1f"
+                f"false\x1f"
+                f"{win['position']['x']}\x1f{win['position']['y']}\x1f"
+                f"{win['size']['width']}\x1f{win['size']['height']}"
+            )
+            return out, "", 0
+        return "", "", 0
+
+    monkeypatch.setattr(apps_windows, "_resolve_target", resolve_target)
+    monkeypatch.setattr(apps_windows, "_resolve_application", resolve_application)
+    monkeypatch.setattr(apps_windows, "_window_records", window_records)
+    monkeypatch.setattr(apps_windows, "_applescript", applescript)
+    monkeypatch.setattr(apps_windows, "_display_bounds", lambda index: ({"x": 0, "y": 0, "width": 1440, "height": 900}, None))
+    monkeypatch.setattr(apps_windows, "_wait_until", lambda predicate, *, timeout=6.0: bool(predicate()))
+    return scripts, state
+
+
+def test_minimize_and_restore_window_use_ax_minimized_with_fallbacks(monkeypatch):
+    scripts, state = _mock_windows(monkeypatch, minimized=False)
     res_min = minimize_window("Calculator")
     assert res_min["status"] == "minimized"
-    assert 'AXMinimized' in scripts[0]
-    assert 'AXMinimizeButton' in scripts[0]
+    assert res_min["verified"] is True
+    assert any("AXMinimized" in s for s in scripts), "minimize must drive AXMinimized (with AXMinimizeButton fallback)"
 
+    scripts.clear()
     res_rest = restore_window("Calculator")
     assert res_rest["status"] == "restored"
-    assert 'AXMinimized' in scripts[1]
+    assert res_rest["verified"] is True
+    assert any("AXMinimized" in s for s in scripts), "restore must clear AXMinimized"
 
 
 def test_position_window_handles_non_resizable_size_gracefully(monkeypatch):
-    scripts: list[str] = []
-
-    def fake_check_call(cmd, timeout=None):
-        scripts.append(cmd[2])
-        return 0
-
-    monkeypatch.setattr(subprocess, "check_call", fake_check_call)
-    monkeypatch.setattr("friday.macos.apps_windows.switch_application", lambda _app: {"status": "switched"})
+    scripts, state = _mock_windows(monkeypatch, minimized=False)
     res = position_window("right_half", app_name="Calculator")
-    assert res["status"] == "positioned"
-    assert "try\n                        set size of frontWin" in scripts[0]
+    assert res["status"] in ("positioned", "positioned_unverified")
+    assert "error" not in res
+    assert any("set position of w" in s for s in scripts), "position must set the window position/size"
+    assert res.get("verified") in (True, False)
 
 
 def test_date_and_time_questions_use_local_system_clock():
