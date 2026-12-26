@@ -322,16 +322,28 @@ def test_ten_query_offline_dr_production_cli():
     import tempfile
 
     queries = [
-        "Hello, who are you?",
-        "What is Python?",
-        "Tell me a joke.",
-        "I'm stressed about my project.",
-        "Explain async/await.",
-        "Keep it short please.",
-        "Actually, I meant the other one.",
-        "Thanks, that helped.",
-        "What's the weather like?",
-        "Goodbye.",
+        "Hello Friday",
+        "Who are you?",
+        "What operating system am I using?",
+        "What is my operating system?",
+        "What is my macOS version?",
+        "Which processor am I using?",
+        "How much RAM does my Mac have?",
+        "What is my battery percentage?",
+        "What is 25 multiplied by 16?",
+        "Bye",
+    ]
+    expected_responses = [
+        "hey there",
+        "i'm friday",
+        "macos 27.2.1",
+        "macos 27.2.1",
+        "macos 27.2.1",
+        "processor: apple m1",
+        "total installed ram: 8.0 gb",
+        "battery status: 100%",
+        "25 * 16 = 400",
+        "see you later",
     ]
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "memory.db")
@@ -359,7 +371,8 @@ def test_ten_query_offline_dr_production_cli():
     assert result.returncode == 0, result.stderr[-2000:]
     combined = (result.stdout + result.stderr).lower()
     assert "traceback" not in combined
-    assert "friday:" in combined
+    for expected in expected_responses:
+        assert expected in combined, f"expected response missing: {expected!r}"
 
 
 def test_cloud_processing_permitted_minimizes_private_context():
