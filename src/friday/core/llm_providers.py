@@ -20,11 +20,13 @@ from typing import Any
 import requests
 
 from friday.core.provider_inventory import classify_env_value, select_llm_providers
+from friday.core.provider_quota import get_quota_manager
 from friday.core.provider_selector import (
     GROQ_DEFAULT,
     ProviderSelector,
 )
 from friday.logger import get_logger
+from friday.network.circuit import CircuitBreaker
 from friday.outbound import authorize_outbound, is_authorized_verdict
 from friday.privacy import (
     cloud_processing_permitted,
@@ -520,6 +522,7 @@ class MultiProviderLLMClient:
     ) -> None:
         self._adapters = adapters if adapters is not None else _default_adapters()
         self._availability = availability
+        self._circuits: dict[str, CircuitBreaker] = {}
         if selector is None:
 
             def _default_available(name: str) -> bool:
@@ -648,6 +651,7 @@ class MultiProviderLLMClient:
 
         last_err = "no_provider_available"
         last_provider = "none"
+        qm = get_quota_manager()
         for name in order:
             if _cancelled(req):
                 return _cancelled_response(req)
@@ -659,6 +663,13 @@ class MultiProviderLLMClient:
                 continue
             selector_health = getattr(self._selector, "health", None)
             if selector_health is not None and not selector_health.is_available(name):
+                continue
+            # Circuit breaker gate (per-client, fresh per instance)
+            circuit = self._circuit(name)
+            allowed, _cb_msg = circuit.allow_request()
+            if not allowed:
+                last_err = "circuit_open"
+                last_provider = name
                 continue
             if name != "ollama":
                 # Revalidate privacy and dispatch immediately before every cloud
@@ -672,21 +683,45 @@ class MultiProviderLLMClient:
                     continue
                 if not provider_dispatch_permitted(name, "inference"):
                     continue
+                # Quota reservation (fail-closed on unknown/exhausted)
+                if not qm.reserve(name, requests=1):
+                    last_err = "quota_exhausted"
+                    last_provider = name
+                    continue
             started = time.perf_counter()
             try:
                 res = adapter.generate(effective)
             except Exception:
                 self._record_health(name, failed=True)
+                circuit.record_failure("adapter_error")
+                if name != "ollama":
+                    qm.release(name, requests=1)
                 last_err = "adapter_error"
                 last_provider = name
                 continue
             if res.ok:
                 self._record_health(name, failed=False, latency_ms=(time.perf_counter() - started) * 1000.0)
+                circuit.record_success()
+                if name != "ollama":
+                    qm.commit(name, requests=1)
                 return res
             self._record_health(name, failed=True)
+            circuit.record_failure(res.error or "provider_error")
+            if name != "ollama":
+                qm.release(name, requests=1)
             last_err = res.error or last_err
             last_provider = name
+            # Permanent errors: do not retry via fallback for auth failures
+            err = (res.error or "").lower()
+            if "401" in err or "403" in err or "unauthorized" in err or "forbidden" in err:
+                break
         return LLMResponse(last_provider, req.model or "", "", ok=False, error=last_err)
+
+    def _circuit(self, name: str) -> CircuitBreaker:
+        key = name.strip().lower()
+        if key not in self._circuits:
+            self._circuits[key] = CircuitBreaker(name)
+        return self._circuits[key]
 
     def _record_health(self, name: str, *, failed: bool, latency_ms: float = 0.0) -> None:
         health = getattr(self._selector, "health", None)
