@@ -122,9 +122,9 @@ ROUTING_PATTERNS = [
     ),
     # Launch application (e.g., "open calculator", "launch terminal", "calculator kholo", "start brave")
     (
-        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?$"),
+        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+(?:please|kindly))?(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?\s*[?!.]*$"),
         "launch_app",
-        lambda m, text: {"app_name": m.group(1).strip()},
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
     ),
     (
         re.compile(r"(?i)\b(?!developer|study|night|focus|mode|system|health|python|project|workspace|organization|morning|routine)([a-zA-Z0-9_]+)\s+(?:kholo|chalu\s+karo|open\s+karo)\b"),
@@ -710,6 +710,61 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)\b(?:list\s+tabs|show\s+tabs|tabs\s+dikhao)\b"),
         "browser_tabs",
         lambda m, text: {"action": "list"},
+    ),
+    # ── Phase 5 M1: app/window phrasing coverage (app-targeted + polite forms) ──
+    # Maximize/zoom a specific app.
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:maximize|maximise)\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?\s*(?:please|kindly)?\s*[?!.]*$"),
+        "position_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "position": "maximize"},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?zoom\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?\s*(?:please|kindly)?\s*[?!.]*$"),
+        "zoom_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
+    ),
+# Fullscreen for a specific app (enter / exit / toggle / set to fullscreen).
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:enter|go\s+to|turn\s+on)\s+full\s*-?\s*screen\s+for\s+([a-zA-Z0-9_\s]+?)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": True},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:exit|leave|turn\s+off)\s+full\s*-?\s*screen\s+for\s+([a-zA-Z0-9_\s]+?)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": False},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?toggle\s+full\s*-?\s*screen\s+for\s+([a-zA-Z0-9_\s]+?)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": None},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_\s]+?)\s+to\s+full\s*-?\s*screen\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": True},
+    ),
+    # Bring a specific app forward (incl. "forward").
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?bring\s+([a-zA-Z0-9_\s]+?)\s+(?:to\s+)?(?:the\s+)?(?:front|forward)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "switch_app",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
+    ),
+    # List all running applications / show the current window / focus frontmost.
+    (
+        re.compile(r"(?i)\b(?:list|show)\s+(?:all\s+)?(?:running\s+)?applications\b"),
+        "list_apps",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?show\s+(?:the\s+)?(?:current|active)\s+window\s*[?!.]*$"),
+        "get_active_window",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?focus\s+(?:the\s+)?(?:frontmost|current|active)\s+window\s*[?!.]*$"),
+        "focus_window",
+        lambda m, text: {},
     ),
 ]
 
@@ -1858,9 +1913,9 @@ def route_macos_intent(
         match = pat.search(match_text)
         if match:
             kwargs = arg_extractor(match, match_text)
-            if action_name in _APP_ACTION_NAMES and "app_name" in kwargs:
-                if not _is_known_app(kwargs["app_name"]):
-                    continue
+            if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
+                # Unknown app: never dispatch (launch/quit/switch/hide/window ops).
+                continue
             result = default_registry.execute(
                 name=action_name,
                 dry_run=dry_run,

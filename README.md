@@ -24,6 +24,16 @@ to the session. See
 for the M1 audit, synthetic 160-scenario benchmark results, and publication
 gates.
 
+Phase 5 M1 — Advanced macOS Application and Window Control — is implemented on
+branch `macos/advanced-application-window-control`: safe app/window lifecycle and
+window actions (launch/activate/quit/force-quit/hide, minimize/restore/fullscreen/
+zoom/position/focus) with centralized risk tiers, confirmation boundaries,
+graceful-quit save-dialog protection, fail-closed ambiguous/unknown resolution,
+and no-unknown-auto-launch routing. All automated tests mock the native layer
+(zero physical mutations); a synthetic 120-scenario benchmark reports 0
+unauthorized dispatches and 0 duplicate spawns. See
+[`docs/phase_5_m1_application_window_control.md`](docs/phase_5_m1_application_window_control.md).
+
 ## CLI Usage
 
 On macOS, install FRIDAY inside a Python virtual environment:

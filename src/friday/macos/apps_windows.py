@@ -65,6 +65,7 @@ APP_ALIASES: dict[str, str] = {
     "discord": "Discord",
     "activity monitor": "Activity Monitor",
     "activitymonitor": "Activity Monitor",
+    "app store": "App Store",
     "docker": "Docker",
     "raycast": "Raycast",
     "spotlight": "Spotlight",
