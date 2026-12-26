@@ -1909,12 +1909,15 @@ def route_macos_intent(
             return True, _result
 
 
+    unknown_app_seen = False
+    unknown_app_name = None
     for pat, action_name, arg_extractor in ROUTING_PATTERNS:
         match = pat.search(match_text)
         if match:
             kwargs = arg_extractor(match, match_text)
             if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
-                # Unknown app: never dispatch (launch/quit/switch/hide/window ops).
+                unknown_app_seen = True
+                unknown_app_name = kwargs["app_name"]
                 continue
             result = default_registry.execute(
                 name=action_name,
@@ -1936,6 +1939,8 @@ def route_macos_intent(
                 if match:
                     kwargs = arg_extractor(match, stripped)
                     if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
+                        unknown_app_seen = True
+                        unknown_app_name = kwargs["app_name"]
                         continue
                     result = default_registry.execute(
                         name=action_name,
@@ -1950,6 +1955,8 @@ def route_macos_intent(
                 if match:
                     kwargs = arg_extractor(match, stripped)
                     if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
+                        unknown_app_seen = True
+                        unknown_app_name = kwargs["app_name"]
                         continue
                     result = default_registry.execute(
                         name=action_name,
@@ -1959,6 +1966,14 @@ def route_macos_intent(
                     )
                     return True, result
 
+
+    if unknown_app_seen:
+        app_name = unknown_app_name or "that application"
+        return True, ActionResult(
+            success=False,
+            action_name="clarify",
+            error=f"I couldn't find an app named '{app_name}'. Which app did you mean?",
+        )
 
     if re.search(r"\b(list|show)\s+(authorized\s+)?workspaces?\b", cleaned):
         _result = default_registry.execute(name="list_workspaces", dry_run=dry_run, confirmed=confirmed)

@@ -507,7 +507,7 @@ def record_audit_log(
             if action_name.startswith("workspace_") or action_name in LOCAL_AUTOMATION_ACTIONS | LOCAL_WORKFLOW_ACTIONS | LOCAL_CAPTURE_ACTIONS:
                 sanitized_params[k] = "[REDACTED]"
                 continue
-            if any(s in k.lower() for s in ("key", "pass", "token", "auth", "secret")):
+            if any(s in k.lower() for s in ("key", "pass", "token", "auth", "secret", "title")):
                 sanitized_params[k] = "[REDACTED]"
             else:
                 sanitized_params[k] = str(v)[:100]

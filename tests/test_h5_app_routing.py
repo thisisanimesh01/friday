@@ -34,7 +34,7 @@ def test_offline_local_app_still_launches(monkeypatch):
     monkeypatch.setenv("FRIDAY_MODE", "offline")
     called = {}
 
-    def _fake_route(text, *, dry_run=False):
+    def _fake_route(text, *, dry_run=False, **_kwargs):
         called["text"] = text
         return True, "RESULT"
 
