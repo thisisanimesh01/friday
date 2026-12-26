@@ -74,6 +74,7 @@ class ActionDefinition:
     arg_constraints: dict[str, Callable[[Any], tuple[bool, str | None]]] = field(default_factory=dict)
     timeout_s: float = 5.0
     requires_confirmation: bool = False
+    confirmation_prompt: str | None = None
     requires_network: bool = False
     forward_confirmation: bool = False
     platform_requirements: frozenset[str] = field(default_factory=frozenset)
@@ -296,12 +297,26 @@ class ActionRegistry:
             act.requires_confirmation or hybrid_network_approval or
             act.risk in (RiskTier.HIGH, RiskTier.CRITICAL)
         )
+        if name == "quit_app" and kwargs.get("force") is not True:
+            # Graceful quit is a normal MEDIUM-risk action; force quit stays
+            # HIGH and requires confirmation via the branch below.
+            needs_confirm = False
         if needs_confirm and not confirmed and not dry_run:
-            prompt = (
-                f"Confirmation required to send this {name.replace('_', ' ')} request to an external service."
-                if hybrid_network_approval else
-                f"Confirmation required to execute {act.risk.value} action '{name}' on macOS."
-            )
+            if act.confirmation_prompt:
+                try:
+                    prompt = act.confirmation_prompt.format(
+                        app_name=kwargs.get("app_name", ""),
+                        name=name,
+                        risk=act.risk.value,
+                    )
+                except Exception:
+                    prompt = act.confirmation_prompt
+            else:
+                prompt = (
+                    f"Confirmation required to send this {name.replace('_', ' ')} request to an external service."
+                    if hybrid_network_approval else
+                    f"Confirmation required to execute {act.risk.value} action '{name}' on macOS."
+                )
             return ActionResult(
                 success=False,
                 requires_confirmation=True,
@@ -844,13 +859,14 @@ def create_default_registry() -> ActionRegistry:
         is_application_running,
         launch_application,
         list_application_windows,
+        list_running_applications_detailed,
         minimize_window,
         position_window,
         quit_application,
         restore_window,
+        set_fullscreen_window,
         set_window_bounds,
         switch_application,
-        toggle_fullscreen_window,
         unhide_application,
         zoom_window,
     )
@@ -872,16 +888,36 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
-    # 8. Quit application (graceful or forced)
+    # 8. Force-quit application (separate high-risk, confirmation-gated).
     reg.register(
         ActionDefinition(
             name="quit_app",
-            description="Quit a running macOS application (force-quit requires confirmation).",
+            description="Force-quit a running macOS application after explicit confirmation.",
             risk=RiskTier.HIGH,
             handler=quit_application,
             forward_confirmation=True,
             required_args=frozenset({"app_name"}),
             arg_schema={"app_name": str, "force": bool},
+            arg_constraints={
+                "force": lambda v: (v is True, "force must be true for quit_app"),
+            },
+            confirmation_prompt="Force-quit {app_name}? Unsaved work may be lost. Confirm to terminate only this application.",
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"app_terminate"}),
+            result_schema={"application": str, "status": str},
+        )
+    )
+
+    # 8b. Graceful quit preserves save dialogs and never discards unsaved work.
+    reg.register(
+        ActionDefinition(
+            name="quit_app_graceful",
+            description="Gracefully quit a running macOS application, preserving save dialogs.",
+            risk=RiskTier.MEDIUM,
+            handler=quit_application,
+            required_args=frozenset({"app_name"}),
+            arg_schema={"app_name": str, "force": bool, "window_id": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"app_terminate"}),
@@ -912,7 +948,7 @@ def create_default_registry() -> ActionRegistry:
             description="Hide an application or the active frontmost application.",
             risk=RiskTier.LOW,
             handler=hide_application,
-            required_args=frozenset({"app_name"}),
+            required_args=frozenset(),
             arg_schema={"app_name": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
@@ -1018,15 +1054,15 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
-    # 14. Fullscreen window
+    # 14. Fullscreen window (enter, exit or toggle)
     reg.register(
         ActionDefinition(
             name="fullscreen_window",
-            description="Toggle full-screen mode on the frontmost window.",
+            description="Enter, exit or toggle full-screen mode for a window.",
             risk=RiskTier.LOW,
-            handler=toggle_fullscreen_window,
-            required_args=frozenset({"app_name"}),
-            arg_schema={"app_name": str},
+            handler=set_fullscreen_window,
+            required_args=frozenset(),
+            arg_schema={"app_name": str, "window_id": str, "enabled": bool},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"window_management"}),
@@ -1077,8 +1113,8 @@ def create_default_registry() -> ActionRegistry:
             description="Zoom (green traffic light) the frontmost window - macOS native maximize behavior.",
             risk=RiskTier.LOW,
             handler=zoom_window,
-            required_args=frozenset({"app_name"}),
-            arg_schema={"app_name": str},
+            required_args=frozenset(),
+            arg_schema={"app_name": str, "window_id": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"window_management"}),
@@ -1093,12 +1129,28 @@ def create_default_registry() -> ActionRegistry:
             description="List all windows for an application or the frontmost application.",
             risk=RiskTier.READ_ONLY,
             handler=list_application_windows,
-            required_args=frozenset({"app_name"}),
-            arg_schema={"app_name": str},
+            required_args=frozenset(),
+            arg_schema={"app_name": str, "window_id": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset(),
             result_schema={"windows": list, "application": str},
+        )
+    )
+
+    # 15d-bis. Detailed running application inventory
+    reg.register(
+        ActionDefinition(
+            name="list_apps_detailed",
+            description="List running applications with bundle id, pid, visibility and foreground state.",
+            risk=RiskTier.READ_ONLY,
+            handler=list_running_applications_detailed,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"applications": list, "count": int},
         )
     )
 
@@ -1110,7 +1162,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=focus_window,
             required_args=frozenset({"window_title"}),
-            arg_schema={"window_title": str, "app_name": str},
+            arg_schema={"window_title": str, "app_name": str, "window_id": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"window_management"}),
@@ -1125,7 +1177,7 @@ def create_default_registry() -> ActionRegistry:
             description="Unhide/show a hidden application or all hidden applications.",
             risk=RiskTier.LOW,
             handler=unhide_application,
-            required_args=frozenset({"app_name"}),
+            required_args=frozenset(),
             arg_schema={"app_name": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,

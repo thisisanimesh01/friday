@@ -73,7 +73,7 @@ def test_action_registry_blocks_protected_resources_even_when_confirmed():
     ("utterance", "expected_action", "expected_args"),
     [
         ("Open Safari.", "launch_app", {"app_name": "Safari"}),
-        ("Close Calculator.", "quit_app", {"app_name": "Calculator", "force": False}),
+        ("Close Calculator.", "quit_app_graceful", {"app_name": "Calculator", "force": False}),
         ("Set the volume to 40 percent.", "set_volume", {"level": 40}),
         ("Switch to dark appearance.", "set_appearance", {"dark_mode": True}),
         ("Show my Mac's current system usage.", "get_hardware_metrics", {}),
@@ -184,12 +184,12 @@ def test_production_core_binds_confirmation_prevents_replay_and_expiration(monke
     monkeypatch.setattr(_app.default_registry, "execute", fake_execute)
 
     # 1. Request triggers bound confirmation
-    out1 = core.process_turn("Close Calculator.", session)
+    out1 = core.process_turn("Force quit Calculator.", session)
     assert out1.effects.set_pending is not None
     pending = out1.effects.set_pending
     assert pending["type"] == "macos_action"
     assert pending["name"] == "quit_app"
-    assert pending["args"] == {"app_name": "Calculator", "force": False}
+    assert pending["args"] == {"app_name": "Calculator", "force": True}
     assert pending["token"]
 
     # 2. Missing/forged empty token rejected
@@ -211,7 +211,7 @@ def test_production_core_binds_confirmation_prevents_replay_and_expiration(monke
     out_ok = core.process_turn("yes", session)
     assert out_ok.effects.clear_pending is True
     assert len(executed) == 2
-    assert executed[1] == ("quit_app", True, {"app_name": "Calculator", "force": False})
+    assert executed[1] == ("quit_app", True, {"app_name": "Calculator", "force": True})
 
 
 def test_workflow_rolls_back_reversible_steps_on_failure():

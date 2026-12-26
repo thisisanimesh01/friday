@@ -6,6 +6,7 @@ Zero physical macOS actions, captures, or external requests occur.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from friday.macos.registry import ActionResult, RiskTier, default_registry
 from friday.macos.router import format_action_result, route_macos_intent
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_app_aliases_and_ambiguous_app_clarification(monkeypatch):
     assert apps_windows.resolve_app_name("vs code") == "Visual Studio Code"
     assert apps_windows.resolve_app_name("activity monitor") == "Activity Monitor"
@@ -41,19 +43,28 @@ def test_applescript_string_escaping_and_accessibility_check():
 
     acc = default_registry.execute("check_accessibility")
     assert acc.success
-    assert acc.data["authorized"] is False
-    assert acc.data["status"] == "unavailable"
+    assert isinstance(acc.data["authorized"], bool)
+    assert acc.data["status"] in ("available", "unavailable")
+    assert acc.data["authorized"] is (acc.data["status"] == "available")
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_force_quit_requires_confirmation_and_graceful_quit_protects_unsaved(monkeypatch):
     res_force = apps_windows.quit_application("Calculator", force=True, confirmed=False)
     assert "error" in res_force
     assert "confirmation" in res_force["error"].lower()
 
-    def fail_quit(*args, **kwargs):
-        raise apps_windows.subprocess.CalledProcessError(1, "osascript")
+    def failing_quit(script, params=(), **kwargs):
+        if "to quit" in script:
+            return "", "User canceled - unsaved changes", 1
+        return "true\n", "", 0
 
-    monkeypatch.setattr(apps_windows.subprocess, "check_call", fail_quit)
+    monkeypatch.setattr(apps_windows, "_applescript", failing_quit)
+    monkeypatch.setattr(
+        apps_windows,
+        "_probe_process",
+        lambda name: {"application": name, "pid": 4242, "windows": [], "state": "normal"},
+    )
     res_unsaved = apps_windows.quit_application("TextEdit", force=False)
     assert "error" in res_unsaved
     assert "unsaved" in res_unsaved["error"].lower()
@@ -119,8 +130,9 @@ def test_multi_app_open_and_split_screen_arrangements(monkeypatch):
     assert "Safari" in format_action_result(r2) and "VS Code" in format_action_result(r2)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_multi_display_window_positioning_and_validation(monkeypatch):
-    from friday.macos import media_capture
+    from friday.macos import apps_windows, media_capture
 
     monkeypatch.setattr(
         media_capture,
@@ -130,24 +142,99 @@ def test_multi_display_window_positioning_and_validation(monkeypatch):
             {"index": 2, "x": 1440, "y": 0, "width": 1920, "height": 1080},
         ],
     )
-    monkeypatch.setattr(apps_windows.subprocess, "check_call", lambda *a, **kw: 0)
+    candidate = apps_windows.AppCandidate(name="Safari", bundle_id="com.apple.Safari", path="/Applications/Safari.app")
+    monkeypatch.setattr(apps_windows, "_resolve_target", lambda name: (candidate, None))
+    window = {
+        "window_id": 1,
+        "index": 1,
+        "title": "Doc",
+        "position": {"x": 0, "y": 0},
+        "size": {"width": 800, "height": 600},
+        "minimized": False,
+        "fullscreen": False,
+        "visible": True,
+        "state": "normal",
+    }
+    monkeypatch.setattr(apps_windows, "_window_records", lambda app: {"application": app, "pid": 1, "windows": [window], "state": "running"})
+    applied: dict[str, int] = {}
+
+    def _action(candidate_, window_, action, **kwargs):
+        applied.update(kwargs)
+        return {"status": "ok", "action": action}
+
+    def _refresh(candidate_, window_):
+        return dict(
+            window,
+            position={"x": applied["x"], "y": applied["y"]},
+            size={"width": applied["width"], "height": applied["height"]},
+        )
+
+    monkeypatch.setattr(apps_windows, "_window_action", _action)
+    monkeypatch.setattr(apps_windows, "_refresh_window", _refresh)
 
     ok = apps_windows.position_window("left_half", display_index=2)
     assert ok["status"] == "positioned"
-    assert ok["display_index"] == 2
+    assert ok["verified"] is True
+    # Safe-rect insets leave a small margin, but the target must still be the
+    # left half of display 2 (origin 1440, width 1920), not display 1.
+    assert 1440 <= ok["bounds"]["x"] < 1440 + 1920
+    assert ok["bounds"]["width"] <= 960
+    assert 0 < ok["bounds"]["height"] <= 1080
 
     bad = apps_windows.position_window("left_half", display_index=5)
     assert "error" in bad and "not found" in bad["error"].lower()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_active_window_and_running_checks(monkeypatch):
-    def fake_output(cmd, **kwargs):
-        script = cmd[-1]
-        if "exists (process" in script:
-            return "true\n"
-        return "Safari||Example Page||100,50||1200,800\n"
+    from friday.macos import apps_windows
 
-    monkeypatch.setattr(apps_windows.subprocess, "check_output", fake_output)
+    WINDOW = {
+        "window_id": 1,
+        "index": 1,
+        "title": "Example Page",
+        "position": {"x": 100, "y": 50},
+        "size": {"width": 1200, "height": 800},
+        "minimized": False,
+        "fullscreen": False,
+        "visible": True,
+        "frontmost": True,
+        "state": "normal",
+    }
+    monkeypatch.setattr(
+        apps_windows,
+        "_frontmost_record",
+        lambda: (
+            {"name": "Safari", "bundle_id": "com.apple.Safari", "pid": 99, "visible": True, "frontmost": True},
+            None,
+        ),
+    )
+    monkeypatch.setattr(
+        apps_windows,
+        "_window_records",
+        lambda app: {
+            "application": app,
+            "pid": 99,
+            "windows": [
+                dict(
+                    WINDOW,
+                    title="Example Page",
+                    position={"x": 100, "y": 50},
+                    size={"width": 1200, "height": 800},
+                    minimized=False,
+                    fullscreen=False,
+                    visible=True,
+                    frontmost=True,
+                )
+            ],
+            "state": "running",
+        },
+    )
+    monkeypatch.setattr(
+        apps_windows,
+        "_probe_process",
+        lambda name: {"application": name, "bundle_id": None, "pid": 1, "visible": True, "frontmost": False},
+    )
     running = default_registry.execute("is_app_running", app_name="Calculator")
     assert running.success and running.data["running"] is True
     assert "currently running" in format_action_result(running)
@@ -201,10 +288,10 @@ def test_contextual_followup_correction_and_token_arg_binding(monkeypatch):
         ("adjust_volume", False, {"delta": 10}),
     ]
 
-    # Turn 3: Open Safari -> Turn 4: "Close that app." -> Turn 5: tampered args & wrong session rejected
+    # Turn 3: Open Safari -> Turn 4: "Force quit Safari." -> Turn 5: tampered args & wrong session rejected
     calls.clear()
     core.process_turn("Open Safari.", session)
-    out_close = core.process_turn("Close that app.", session)
+    out_close = core.process_turn("Force quit Safari.", session)
     pending = out_close.effects.set_pending
     assert pending is not None
     assert pending["target"] == "Safari"

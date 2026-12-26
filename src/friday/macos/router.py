@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import Any
 
 from friday.macos.registry import ActionResult, default_registry
 from friday.runtime_mode import (
@@ -70,7 +71,7 @@ ROUTING_PATTERNS = [
     ),
     # Running applications
     (
-        re.compile(r"(?i)\b(?:list\s+apps|running\s+apps|open\s+applications|what\s+apps\s+are\s+running)\b"),
+        re.compile(r"(?i)\b(?:list\s+apps|running\s+apps|open\s+applications|what\s+apps\s+are\s+running|which\s+applications?\s+are\s+running|list\s+running\s+applications)\b"),
         "list_apps",
         lambda m, text: {},
     ),
@@ -121,120 +122,26 @@ ROUTING_PATTERNS = [
     ),
     # Launch application (e.g., "open calculator", "launch terminal", "calculator kholo", "start brave")
     (
-        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?$"),
+        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+(?:please|kindly))?(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?\s*[?!.]*$"),
         "launch_app",
-        lambda m, text: {"app_name": m.group(1).strip()},
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
     ),
     (
         re.compile(r"(?i)\b(?!developer|study|night|focus|mode|system|health|python|project|workspace|organization|morning|routine)([a-zA-Z0-9_]+)\s+(?:kholo|chalu\s+karo|open\s+karo)\b"),
         "launch_app",
         lambda m, text: {"app_name": m.group(1).strip()},
     ),
-    # Quit application (e.g., "quit calculator", "close safari", "terminal band karo", "force quit chrome")
+    # Fullscreen window (enter, exit or toggle)
     (
-        re.compile(r"(?i)\b(?:force\s+quit|kill)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
-        "quit_app",
-        lambda m, text: {"app_name": m.group(1).strip(), "force": True},
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:enter|go\s+to|switch\s+to)\s+full[\s-]?screen)\b(?:[?!.]*)$"),
+        "fullscreen_window",
+        lambda m, text: {"enabled": True},
     ),
     (
-        re.compile(r"(?i)\b(?:quit|close|exit|band\s+karo)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application|\s+band\s+karo)?$"),
-        "quit_app",
-        lambda m, text: {"app_name": m.group(1).strip(), "force": False},
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:exit|leave)\s+full[\s-]?screen)\b(?:[?!.]*)$"),
+        "fullscreen_window",
+        lambda m, text: {"enabled": False},
     ),
-    (
-        re.compile(r"(?i)\b([a-zA-Z0-9_]+)\s+(?:band\s+karo|close\s+karo)\b"),
-        "quit_app",
-        lambda m, text: {"app_name": m.group(1).strip(), "force": False},
-    ),
-    # Check if application is running ("Is Calculator running?")
-    (
-        re.compile(r"(?i)^(?:is\s+([a-zA-Z0-9_\s]+?)\s+(?:currently\s+)?running)$"),
-        "is_app_running",
-        lambda m, text: {"app_name": m.group(1).strip()},
-    ),
-    # Current active application ("What application am I currently using?")
-    (
-        re.compile(r"(?i)^(?:what\s+(?:application|app)\s+am\s+i\s+(?:currently\s+)?using|which\s+(?:application|app)\s+is\s+(?:active|open|in\s+front)|current\s+(?:active\s+)?(?:application|app))$"),
-        "get_active_app",
-        lambda m, text: {},
-    ),
-    # Active window metadata
-    (
-        re.compile(r"(?i)^(?:what\s+window\s+is\s+(?:active|focused)|current\s+window\s+(?:info|metadata)|active\s+window)$"),
-        "get_active_window",
-        lambda m, text: {},
-    ),
-    # Bring application to front ("Bring VS Code to the front")
-    (
-        re.compile(r"(?i)^(?:bring\s+([a-zA-Z0-9_\s]+?)\s+to\s+(?:the\s+)?front)$"),
-        "switch_app",
-        lambda m, text: {"app_name": m.group(1).strip()},
-    ),
-    # Minimize current/this application or window
-    # Restore previous/last/current window
-    # Switch application (e.g., "switch to terminal", "focus notes", "terminal pe switch karo")
-    (
-        re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode|window\s+)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
-        "switch_app",
-        lambda m, text: {"app_name": m.group(1).strip()},
-    ),
-    (
-        re.compile(r"(?i)\b([a-zA-Z0-9_]+)\s+pe\s+switch\s+karo\b"),
-        "switch_app",
-        lambda m, text: {"app_name": m.group(1).strip()},
-    ),
-    # Hide application (e.g., "hide calculator", "hide window", "chupao")
-    (
-        re.compile(r"(?i)\b(?:hide)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
-        "hide_app",
-        lambda m, text: {"app_name": m.group(1).strip()},
-    ),
-    (
-        re.compile(r"(?i)\b(?:hide\s+this|hide\s+window|chupao)\b"),
-        "hide_app",
-        lambda m, text: {},
-    ),
-    # ── Milestone 6.2 Window Patterns ─────────────────────────────────────────
-    # Minimize current/this application or window (must precede generic minimize_window)
-    (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?minimize\s+(?:this|the\s+current|the\s+active)\s+(?:application|app|window)[?!.]*$"),
-        "minimize_window",
-        lambda m, text: {},
-    ),
-    # Minimize window (e.g., "minimize window", "window minimize karo", "minimize calculator")
-    (
-        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?)?|(?:minimize\s+karo)\b)(?:[?!.]*)$"),
-        "minimize_window",
-        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
-    ),
-    (
-        re.compile(r"(?i)\b(?:window\s+(?:chhoti|minimize)\s+karo)\b"),
-        "minimize_window",
-        lambda m, text: {},
-    ),
-    (
-        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:chhoti\s+karo)\b)(?:[?!.]*)$"),
-        "minimize_window",
-        lambda m, text: {},
-    ),
-    # Restore previous/last/current window (must precede generic restore_window)
-    (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?restore\s+(?:the\s+)?(?:previous|last|current)\s+window[?!.]*$"),
-        "restore_window",
-        lambda m, text: {},
-    ),
-    # Restore window (e.g., "restore window", "unminimize", "window wapas lao")
-    (
-        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:restore\s+window|restore|unminimize)\b(?:\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?)?|(?:restore\s+karo)\b)(?:[?!.]*)$"),
-        "restore_window",
-        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
-    ),
-    (
-        re.compile(r"(?i)\b(?:window\s+wapas\s+lao)\b"),
-        "restore_window",
-        lambda m, text: {},
-    ),
-    # Fullscreen window (e.g., "full screen", "fullscreen karo", "toggle fullscreen")
     (
         re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:fullscreen|full\s+screen|toggle\s+fullscreen)\b|(?:badi\s+screen)\b)(?:[?!.]*)$"),
         "fullscreen_window",
@@ -247,7 +154,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {"position": "maximize"},
     ),
     (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+of\s+(?:the\s+)?screen)?(?:\s+on\s+display\s+(\d+))?[?!.]*$"),
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+of\s+(?:the\s+)?(?:my\s+)?screen)?(?:\s+on\s+display\s+(\d+))?[?!.]*$"),
         "position_window",
         lambda m, text: {
             "position": "center" if m.group(2).lower() == "center" else f"{m.group(2).lower()}_half",
@@ -329,6 +236,133 @@ ROUTING_PATTERNS = [
     (
         re.compile(r"(?i)\b(?:unhide\s+all|show\s+all\s+hidden|dikhay\s+sab)\b"),
         "unhide_app",
+        lambda m, text: {},
+    ),
+    # Follow-up deictic forms are resolved only with valid session context in
+    # route_macos_intent; they are listed here so accidental generic routing
+    # cannot claim them first.
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:open|launch|start)\s+(?:that|the)\s+app(?:lication)?[?!.]*$"),
+        "launch_app",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:close|quit|exit)\s+(?:that|the)\s+app(?:lication)?[?!.]*$"),
+        "quit_app_graceful",
+        lambda m, text: {"force": False},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?hide\s+(?:that|the)\s+app(?:lication)?[?!.]*$"),
+        "hide_app",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:restore|maximize|minimize)\s+(?:that|the)\s+window[?!.]*$"),
+        "restore_window",
+        lambda m, text: {},
+    ),
+    # Quit application (e.g., "quit calculator", "close safari", "terminal band karo", "force quit chrome")
+    (
+        re.compile(r"(?i)\b(?:force\s+quit|kill)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
+        "quit_app",
+        lambda m, text: {"app_name": m.group(1).strip(), "force": True},
+    ),
+    (
+        re.compile(r"(?i)\b(?:quit|close|exit|band\s+karo)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application|\s+band\s+karo)?$"),
+        "quit_app_graceful",
+        lambda m, text: {"app_name": m.group(1).strip(), "force": False},
+    ),
+    (
+        re.compile(r"(?i)\b([a-zA-Z0-9_]+)\s+(?:band\s+karo|close\s+karo)\b"),
+        "quit_app_graceful",
+        lambda m, text: {"app_name": m.group(1).strip(), "force": False},
+    ),
+    # Check if application is running ("Is Calculator running?")
+    (
+        re.compile(r"(?i)^(?:is\s+([a-zA-Z0-9_\s]+?)\s+(?:currently\s+)?running)$"),
+        "is_app_running",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    # Current active application ("What application am I currently using?")
+    (
+        re.compile(r"(?i)^(?:what\s+(?:application|app)\s+am\s+i\s+(?:currently\s+)?using|which\s+(?:the\s+)?(?:application|app)\s+is\s+(?:active|open|in\s+front)|current\s+(?:active\s+)?(?:application|app))$"),
+        "get_active_app",
+        lambda m, text: {},
+    ),
+    # Active window metadata
+    (
+        re.compile(r"(?i)^(?:what\s+window\s+is\s+(?:active|focused)|current\s+window\s+(?:info|metadata)|active\s+window)$"),
+        "get_active_window",
+        lambda m, text: {},
+    ),
+    # Bring application to front ("Bring VS Code to the front")
+    (
+        re.compile(r"(?i)^(?:bring\s+([a-zA-Z0-9_\s]+?)\s+to\s+(?:the\s+)?front)$"),
+        "switch_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    # Minimize current/this application or window
+    # Restore previous/last/current window
+    # Switch application (e.g., "switch to terminal", "focus notes", "terminal pe switch karo")
+    (
+        re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode|window\s+)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
+        "switch_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b([a-zA-Z0-9_]+)\s+pe\s+switch\s+karo\b"),
+        "switch_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    # Hide application (e.g., "hide calculator", "hide window", "chupao")
+    (
+        re.compile(r"(?i)\b(?:hide)\s+([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
+        "hide_app",
+        lambda m, text: {"app_name": m.group(1).strip()},
+    ),
+    (
+        re.compile(r"(?i)\b(?:hide\s+this|hide\s+window|chupao)\b"),
+        "hide_app",
+        lambda m, text: {},
+    ),
+    # ── Milestone 6.2 Window Patterns ─────────────────────────────────────────
+    # Minimize current/this application or window (must precede generic minimize_window)
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?minimize\s+(?:this|the\s+current|the\s+active)\s+(?:application|app|window)[?!.]*$"),
+        "minimize_window",
+        lambda m, text: {},
+    ),
+    # Minimize window (e.g., "minimize window", "window minimize karo", "minimize calculator")
+    (
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:minimize\s+window|minimize)\b(?:\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?)?|(?:minimize\s+karo)\b)(?:[?!.]*)$"),
+        "minimize_window",
+        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:window\s+(?:chhoti|minimize)\s+karo)\b"),
+        "minimize_window",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:chhoti\s+karo)\b)(?:[?!.]*)$"),
+        "minimize_window",
+        lambda m, text: {},
+    ),
+    # Restore previous/last/current window (must precede generic restore_window)
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?restore\s+(?:the\s+)?(?:previous|last|current)\s+window[?!.]*$"),
+        "restore_window",
+        lambda m, text: {},
+    ),
+    # Restore window (e.g., "restore window", "unminimize", "window wapas lao")
+    (
+        re.compile(r"(?i)^(?:(?:please\s+|kindly\s+)?(?:restore\s+window|restore|unminimize)\b(?:\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?)?|(?:restore\s+karo)\b)(?:[?!.]*)$"),
+        "restore_window",
+        lambda m, text: {"app_name": m.group(1).strip()} if m.group(1) and m.group(1).lower() != "karo" else {},
+    ),
+    (
+        re.compile(r"(?i)\b(?:window\s+wapas\s+lao)\b"),
+        "restore_window",
         lambda m, text: {},
     ),
     # ── Milestone 6.2 Media Capture Patterns ──────────────────────────────────
@@ -676,6 +710,61 @@ ROUTING_PATTERNS = [
         re.compile(r"(?i)\b(?:list\s+tabs|show\s+tabs|tabs\s+dikhao)\b"),
         "browser_tabs",
         lambda m, text: {"action": "list"},
+    ),
+    # ── Phase 5 M1: app/window phrasing coverage (app-targeted + polite forms) ──
+    # Maximize/zoom a specific app.
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:maximize|maximise)\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?\s*(?:please|kindly)?\s*[?!.]*$"),
+        "position_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "position": "maximize"},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?zoom\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?\s*(?:please|kindly)?\s*[?!.]*$"),
+        "zoom_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
+    ),
+# Fullscreen for a specific app (enter / exit / toggle / set to fullscreen).
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:enter|go\s+to|turn\s+on)\s+full\s*-?\s*screen\s+for\s+([a-zA-Z0-9_\s]+?)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": True},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:exit|leave|turn\s+off)\s+full\s*-?\s*screen\s+for\s+([a-zA-Z0-9_\s]+?)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": False},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?toggle\s+full\s*-?\s*screen\s+for\s+([a-zA-Z0-9_\s]+?)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": None},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_\s]+?)\s+to\s+full\s*-?\s*screen\s*(?:please|kindly)?\s*[?!.]*$"),
+        "fullscreen_window",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "enabled": True},
+    ),
+    # Bring a specific app forward (incl. "forward").
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?bring\s+([a-zA-Z0-9_\s]+?)\s+(?:to\s+)?(?:the\s+)?(?:front|forward)\s*(?:please|kindly)?\s*[?!.]*$"),
+        "switch_app",
+        lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
+    ),
+    # List all running applications / show the current window / focus frontmost.
+    (
+        re.compile(r"(?i)\b(?:list|show)\s+(?:all\s+)?(?:running\s+)?applications\b"),
+        "list_apps",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?show\s+(?:the\s+)?(?:current|active)\s+window\s*[?!.]*$"),
+        "get_active_window",
+        lambda m, text: {},
+    ),
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?focus\s+(?:the\s+)?(?:frontmost|current|active)\s+window\s*[?!.]*$"),
+        "focus_window",
+        lambda m, text: {},
     ),
 ]
 
@@ -1394,10 +1483,73 @@ def dispatch_context_query(
     return result
 
 
+def _context_app_name(last_action: Any) -> str | None:
+    """Return the application from a successful prior action, if still valid."""
+
+    if not isinstance(last_action, dict):
+        return None
+    name = last_action.get("name")
+    args = last_action.get("args") if isinstance(last_action.get("args"), dict) else {}
+    if name not in {
+        "launch_app",
+        "switch_app",
+        "quit_app_graceful",
+        "quit_app",
+        "minimize_window",
+        "restore_window",
+        "position_window",
+        "hide_app",
+        "unhide_app",
+        "focus_window",
+        "fullscreen_window",
+        "zoom_window",
+    }:
+        return None
+    app_name = args.get("app_name")
+    if isinstance(app_name, str) and app_name.strip():
+        return app_name.strip()
+    return None
+
+
+def _clarify_context(action_name: str) -> ActionResult:
+    return ActionResult(
+        success=False,
+        action_name="clarify",
+        error=(
+            "I don’t have a valid application context for that reference. "
+            "Please name the application or window."
+        ),
+        data={"suggested_action": action_name},
+    )
+
+
+_APP_ACTION_NAMES = {"launch_app", "quit_app", "quit_app_graceful", "switch_app", "is_app_running"}
+
+
+def _is_known_app(name: str) -> bool:
+    """True when ``name`` is an alias or an installed/running application.
+
+    Unknown/nonexistent names must not be auto-launched or claimed as a macOS
+    action; they fall through to the model so the response is not fabricated.
+    """
+
+    from friday.macos.apps_windows import APP_ALIASES, resolve_app_name
+
+    key = str(name).strip().casefold()
+    if key in APP_ALIASES:
+        return True
+    try:
+        return resolve_app_name(name) is not None
+    except Exception:
+        return False
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
     confirmed: bool = False,
+    session_key: str | None = None,
+    last_action: Any = None,
 ) -> tuple[bool, ActionResult | None]:
     """Detect if user_input maps to an allowlisted macOS action.
 
@@ -1505,6 +1657,50 @@ def route_macos_intent(
         return True, workflow_result
     if blocks_dispatch(cleaned):
         return False, None
+
+    # Informational/how-to questions must never become desktop actions.
+    if re.match(
+        r"(?i)^(?:how\s+(?:do|can|should|does)|what(?:'s| is)\s+the\s+(?:best\s+)?way\s+to|what\s+are\s+the\s+steps\s+to|explain|describe|translate|what\s+does)\b",
+        cleaned.strip(),
+    ) and re.search(
+        r"(?i)\b(?:calculator|vscode|visual\s+studio\s+code|finder|safari|terminal|window|app(?:lication)?|screen|display)\b",
+        cleaned,
+    ):
+        return False, None
+
+    match_text = cleaned.strip().rstrip(".?!।").strip()
+    context_app = _context_app_name(last_action)
+    deictic_patterns = [
+        (r"(?:open|launch|start)\s+(?:that|the)\s+app(?:lication)?", "launch_app", {}),
+        (r"(?:close|quit|exit)\s+(?:that|the)\s+app(?:lication)?", "quit_app_graceful", {"force": False}),
+        (r"hide\s+(?:that|the)\s+app(?:lication)?", "hide_app", {}),
+        (r"restore\s+(?:its|the\s+last|previous|this)\s+window", "restore_window", {}),
+        (r"maximize\s+(?:that|the)\s+window", "position_window", {"position": "maximize"}),
+        (r"minimize\s+(?:that|the)\s+window", "minimize_window", {}),
+        (r"switch\s+to\s+(?:that|the)\s+app(?:lication)?", "switch_app", {}),
+        (
+            r"move\s+(?:it|the\s+window)\s+to\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?",
+            "position_window",
+            {},
+        ),
+    ]
+    for pattern, action_name, extra in deictic_patterns:
+        if re.fullmatch(pattern, match_text, re.IGNORECASE):
+            if not context_app:
+                return True, _clarify_context(action_name)
+            kwargs: dict[str, Any] = {"app_name": context_app}
+            kwargs.update(extra)
+            if action_name == "position_window" and "position" not in kwargs:
+                match = re.search(r"(left|right|top|bottom|center)(?:\s+half|\s+side)?", match_text, re.IGNORECASE)
+                if match:
+                    direction = match.group(1).lower()
+                    kwargs["position"] = "center" if direction == "center" else f"{direction}_half"
+            return True, default_registry.execute(
+                name=action_name,
+                dry_run=dry_run,
+                confirmed=confirmed,
+                **kwargs,
+            )
 
     bare_ambiguous = re.sub(r"(?i)^friday[, ]+\s*", "", cleaned).strip().rstrip(".?!।").strip().casefold()
     if bare_ambiguous in {
@@ -1714,9 +1910,12 @@ def route_macos_intent(
 
 
     for pat, action_name, arg_extractor in ROUTING_PATTERNS:
-        match = pat.search(cleaned)
+        match = pat.search(match_text)
         if match:
-            kwargs = arg_extractor(match, cleaned)
+            kwargs = arg_extractor(match, match_text)
+            if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
+                # Unknown app: never dispatch (launch/quit/switch/hide/window ops).
+                continue
             result = default_registry.execute(
                 name=action_name,
                 dry_run=dry_run,
@@ -1732,23 +1931,26 @@ def route_macos_intent(
         from friday.macos.apps_windows import APP_ALIASES
 
         for pat, action_name, arg_extractor in ROUTING_PATTERNS:
-            if action_name in {"launch_app", "quit_app", "switch_app", "is_app_running"}:
+            if action_name in {"launch_app", "quit_app", "switch_app", "is_app_running", "quit_app_graceful"}:
                 match = pat.search(stripped)
                 if match:
                     kwargs = arg_extractor(match, stripped)
-                    if str(kwargs.get("app_name", "")).strip().lower() in APP_ALIASES:
-                        result = default_registry.execute(
-                            name=action_name,
-                            dry_run=dry_run,
-                            confirmed=confirmed,
-                            **kwargs,
-                        )
-                        return True, result
+                    if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
+                        continue
+                    result = default_registry.execute(
+                        name=action_name,
+                        dry_run=dry_run,
+                        confirmed=confirmed,
+                        **kwargs,
+                    )
+                    return True, result
 
             elif action_name in {"position_window", "minimize_window", "restore_window", "get_active_app", "get_active_window"}:
                 match = pat.search(stripped)
                 if match:
                     kwargs = arg_extractor(match, stripped)
+                    if "app_name" in kwargs and not _is_known_app(kwargs["app_name"]):
+                        continue
                     result = default_registry.execute(
                         name=action_name,
                         dry_run=dry_run,

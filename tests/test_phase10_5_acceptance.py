@@ -6,6 +6,8 @@ Zero physical macOS actions, captures, or external network requests occur.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import threading
 import time
 from typing import Any
@@ -225,19 +227,56 @@ def test_acceptance_deterministic_shutdown():
     time.sleep(0)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_live_acceptance_launch_app_verification(monkeypatch: pytest.MonkeyPatch):
     """P0: launch_application verifies running state after open -a without duplicating launch."""
     from friday.macos import apps_windows
 
     calls: list[list[str]] = []
-    monkeypatch.setattr(apps_windows, "find_matching_apps", lambda _q: ["Calculator"])
-    monkeypatch.setattr(apps_windows, "resolve_app_name", lambda _q: "Calculator")
-    monkeypatch.setattr(apps_windows, "get_bundle_identifier", lambda _n: "com.apple.calculator")
-    monkeypatch.setattr(apps_windows.subprocess, "check_call", lambda cmd, **_kw: calls.append(list(cmd)) or 0)
-    monkeypatch.setattr(apps_windows, "is_application_running", lambda _n: {"application": "Calculator", "running": True, "verified": True})
+    state = {"running": False}
+
+    candidate = apps_windows.AppCandidate(
+        name="Calculator",
+        bundle_id="com.apple.calculator",
+        path="/Applications/Calculator.app",
+        pid=0,
+    )
+    resolution = apps_windows.AppResolution(
+        status="resolved",
+        app_name="Calculator",
+        bundle_id="com.apple.calculator",
+        path=candidate.path,
+        source="installed",
+        candidates=(candidate,),
+    )
+
+    def resolve(name, include_running=True):
+        return resolution
+
+    def bundle_running(bid, name=""):
+        return state["running"]
+
+    def probe(name):
+        if state["running"]:
+            return {"application": "Calculator", "bundle_id": "com.apple.calculator", "pid": 555, "visible": True, "frontmost": True}
+        return None
+
+    def run(cmd, **kwargs):
+        argv = list(cmd)
+        calls.append(argv)
+        if argv and argv[0] == "open":
+            state["running"] = True
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(apps_windows, "_resolve_application", resolve)
+    monkeypatch.setattr(apps_windows, "_bundle_running", bundle_running)
+    monkeypatch.setattr(apps_windows, "_probe_process", probe)
+    monkeypatch.setattr(apps_windows.subprocess, "run", run)
+    monkeypatch.setattr(apps_windows, "_wait_until", lambda predicate, *, timeout=6.0: bool(predicate()))
 
     res = apps_windows.launch_application("Calculator")
     assert len(calls) == 1
+    assert calls[0][0] == "open"
     assert res["status"] == "launched"
     assert res["verified"] is True
 
@@ -260,6 +299,7 @@ def test_live_acceptance_multistep_open_then_switch(monkeypatch: pytest.MonkeyPa
     ]
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_live_acceptance_window_position_rejects_unresolved_target(monkeypatch: pytest.MonkeyPatch):
     """P0: 'Move calculated to the left.' refuses to fall back to foreground window."""
     from friday.macos import apps_windows

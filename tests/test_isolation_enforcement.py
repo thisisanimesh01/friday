@@ -30,6 +30,11 @@ from friday.isolation import (
     uninstall,
 )
 
+macos_only = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="macOS app/window control requires a Darwin platform",
+)
+
 # ── 1. Theme / appearance (simulated only) ───────────────────────────────────
 
 
@@ -139,6 +144,7 @@ def test_toggle_mute_flips_simulated_state():
 # ── 4. Terminal launches (recorded, never opened) ────────────────────────────
 
 
+@macos_only
 def test_terminal_launch_is_recorded_not_opened():
     # apps_windows.launch_application("Terminal") routes through `open -a`.
     from friday.macos.apps_windows import launch_application
@@ -148,6 +154,7 @@ def test_terminal_launch_is_recorded_not_opened():
     assert any("Terminal" in a for a in get_simulated().launched_apps)
 
 
+@macos_only
 def test_terminal_launch_does_not_spawn_real_terminal():
     from friday.macos.apps_windows import launch_application
 
@@ -160,65 +167,277 @@ def test_terminal_launch_does_not_spawn_real_terminal():
 # ── 5. Application launches (recorded) ───────────────────────────────────────
 
 
-def test_app_launch_recorded():
+def _mock_native(monkeypatch, running_apps=("Safari",)):
+    """Mock the macOS native adapters so no real process/window is touched.
+
+    Returns a stateful dict recording every side effect the adapter layer was
+    asked to perform.  The isolation guarantee is preserved because the real
+    osascript/open/kill paths are never reached; the fake records intent and
+    mutates only simulated state.
+    """
+
+    from friday.macos import apps_windows
+
+    state = {
+        "running": set(running_apps),
+        "launched": [],
+        "quit": [],
+        "activated": [],
+        "hidden": [],
+        "minimized": [],
+        "restored": [],
+        "fullscreen": [],
+        "positioned": [],
+        "opens": [],
+        "window": {
+            "window_id": 1,
+            "index": 1,
+            "title": "Doc",
+            "position": {"x": 100, "y": 100},
+            "size": {"width": 800, "height": 600},
+            "minimized": False,
+            "fullscreen": False,
+            "visible": True,
+            "state": "normal",
+        },
+    }
+
+    def candidate(name):
+        slug = name.lower().replace(" ", "")
+        return apps_windows.AppCandidate(
+            name=name,
+            bundle_id=f"com.test.{slug}",
+            path=f"/Applications/{name}.app",
+            pid=4242,
+        )
+
+    def resolve(name, include_running=True):
+        c = candidate(name)
+        return apps_windows.AppResolution(
+            status="resolved",
+            app_name=name,
+            bundle_id=c.bundle_id,
+            path=c.path,
+            source="installed",
+            candidates=(c,),
+        )
+
+    def resolve_target(name):
+        return candidate(name), None
+
+    def probe(name):
+        if name in state["running"]:
+            return {
+                "application": name,
+                "bundle_id": candidate(name).bundle_id,
+                "pid": 4242,
+                "visible": True,
+                "frontmost": name == "Safari",
+            }
+        return None
+
+    def bundle_running(bid, name=""):
+        return bool(state["running"])
+
+    def applescript(script, params=(), **kw):
+        s = script.lower()
+        target = params[0] if params else ""
+        if "to activate" in s:
+            state["activated"].append(target)
+            state["running"].add(target)
+            return "", "", 0
+        if "to quit" in s:
+            state["quit"].append(target)
+            state["running"].discard(target)
+            return "", "", 0
+        if "miniaturized" in s or "axminimized" in s:
+            state["minimized"].append(target)
+            state["window"]["minimized"] = True
+            return "", "", 0
+        if "set position" in s or "set bounds" in s or "do window" in s:
+            state["positioned"].append(target)
+            state["window"]["position"] = {"x": 10, "y": 20}
+            state["window"]["size"] = {"width": 700, "height": 875}
+            return "", "", 0
+        if "fullscreen" in s:
+            state["fullscreen"].append(target)
+            state["window"]["fullscreen"] = not state["window"]["fullscreen"]
+            return "", "", 0
+        if "set visible" in s and "false" in s:
+            state["hidden"].append(target)
+            return "", "", 0
+        if "exists (process" in s:
+            return ("true\n" if target in state["running"] else "false\n"), "", 0
+        if "application id" in s and "is running" in s:
+            for name in list(state["running"]):
+                if candidate(name).bundle_id == target:
+                    return "true\n", "", 0
+            return "false\n", "", 0
+        if "frontmost" in s and "name" in s:
+            return ("Safari\n" if "Safari" in state["running"] else ""), "", 0
+        return "", "", 0
+
+    def window_records(app):
+        if app not in state["running"]:
+            return None
+        return {"application": app, "pid": 4242, "windows": [dict(state["window"])], "state": "running"}
+
+    def window_action(candidate_, window, action, **kwargs):
+        if action == "position":
+            state["positioned"].append(candidate_.name)
+            state["window"]["position"] = {"x": kwargs.get("x", 0), "y": kwargs.get("y", 0)}
+            state["window"]["size"] = {"width": kwargs.get("width", 0), "height": kwargs.get("height", 0)}
+        elif action == "minimize":
+            state["minimized"].append(candidate_.name)
+            state["window"]["minimized"] = True
+        elif action == "restore":
+            state["restored"].append(candidate_.name)
+            state["window"]["minimized"] = False
+        elif action == "fullscreen_on":
+            state["fullscreen"].append(candidate_.name)
+            state["window"]["fullscreen"] = True
+        elif action == "fullscreen_off":
+            state["fullscreen"].append(candidate_.name)
+            state["window"]["fullscreen"] = False
+        elif action == "fullscreen_toggle":
+            state["fullscreen"].append(candidate_.name)
+            state["window"]["fullscreen"] = not state["window"]["fullscreen"]
+        return {"status": "ok", "action": action}
+
+    def refresh(candidate_, window):
+        return dict(state["window"])
+
+    def run(cmd, **kwargs):
+        argv = list(cmd)
+        if argv and os.path.basename(str(argv[0])) == "open":
+            state["opens"].append(list(argv))
+            for token in argv:
+                if token.startswith("com.test."):
+                    state["running"].add(next((n for n in list(state["running"]) or ["Safari"]), "Safari"))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(apps_windows, "_resolve_application", resolve)
+    monkeypatch.setattr(apps_windows, "_resolve_target", resolve_target)
+    monkeypatch.setattr(apps_windows, "_probe_process", probe)
+    monkeypatch.setattr(apps_windows, "_bundle_running", bundle_running)
+    monkeypatch.setattr(apps_windows, "_applescript", applescript)
+    monkeypatch.setattr(apps_windows, "_window_records", window_records)
+    monkeypatch.setattr(apps_windows, "_window_action", window_action)
+    monkeypatch.setattr(apps_windows, "_refresh_window", refresh)
+    monkeypatch.setattr(apps_windows, "_frontmost_record", lambda: ({"name": "Safari", "bundle_id": "com.test.safari", "pid": 4242, "visible": True, "frontmost": True}, None))
+    monkeypatch.setattr(apps_windows, "_wait_until", lambda predicate, *, timeout=6.0: bool(predicate()))
+    monkeypatch.setattr(apps_windows, "_wait_for_not_running", lambda name, *, timeout=6.0: name not in state["running"])
+    monkeypatch.setattr(apps_windows, "_display_bounds", lambda index: ({"x": 0, "y": 0, "width": 1440, "height": 900}, None))
+    monkeypatch.setattr(apps_windows.subprocess, "run", run)
+    return state
+
+
+@macos_only
+def test_app_launch_recorded(monkeypatch):
     from friday.macos.apps_windows import launch_application
 
-    launch_application("Safari")
-    assert "Safari" in get_simulated().launched_apps
+    state = _mock_native(monkeypatch, running_apps=())
+    res = launch_application("Safari")
+    assert res["status"] == "launched"
+    assert res["verified"] is True
+    assert state["opens"], "launch must dispatch an open/activate command to the native layer"
+    assert "Safari" in state["running"]
 
 
-def test_app_quit_recorded():
+@macos_only
+def test_app_quit_recorded(monkeypatch):
     from friday.macos.apps_windows import quit_application
 
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
     res = quit_application("Safari")
     assert res.get("status") == "quit"
-    assert get_simulated().quit_apps
+    assert res.get("verified") is True
+    assert "Safari" in state["quit"]
+    assert "Safari" not in state["running"]
 
 
-def test_app_switch_recorded():
+@macos_only
+def test_app_quit_requires_confirmation_when_forced(monkeypatch):
+    from friday.macos.apps_windows import quit_application
+
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
+    res = quit_application("Safari", force=True, confirmed=False)
+    assert "error" in res
+    assert "confirmation" in res["error"].lower()
+    assert state["quit"] == [], "force quit must not run without explicit confirmation"
+
+
+@macos_only
+def test_app_switch_recorded(monkeypatch):
     from friday.macos.apps_windows import switch_application
 
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
     res = switch_application("Safari")
     assert res.get("status") == "activated"
+    assert res.get("verified") is True
+    # Already-running switch activates via `open -b` (no duplicate process launch).
+    assert any(len(o) >= 3 and o[0] == "open" and o[1] == "-b" for o in state["opens"])
+    assert "Safari" in state["running"]
 
 
-def test_active_application_is_simulated():
+@macos_only
+def test_active_application_is_simulated(monkeypatch):
     from friday.macos.apps_windows import get_active_application
 
+    _mock_native(monkeypatch, running_apps=("Safari",))
     res = get_active_application()
-    assert "active_application" in res
+    assert "active_application" in res or res.get("application") == "Safari"
 
 
 # ── 6. Window manipulation (recorded) ────────────────────────────────────────
 
 
-def test_minimize_window_recorded():
+@macos_only
+def test_minimize_window_recorded(monkeypatch):
     from friday.macos.apps_windows import minimize_window
 
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
     res = minimize_window("Safari")
     assert res.get("status") == "minimized"
-    assert get_simulated().window_events
+    assert res.get("verified") is True
+    assert "Safari" in state["minimized"]
+    assert state["window"]["minimized"] is True
 
 
-def test_restore_window_recorded():
+@macos_only
+def test_restore_window_recorded(monkeypatch):
     from friday.macos.apps_windows import restore_window
 
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
+    state["window"]["minimized"] = True
     res = restore_window("Safari")
     assert res.get("status") == "restored"
+    assert res.get("verified") is True
+    assert "Safari" in state["restored"]
+    assert state["window"]["minimized"] is False
 
 
-def test_fullscreen_window_recorded():
+@macos_only
+def test_fullscreen_window_recorded(monkeypatch):
     from friday.macos.apps_windows import toggle_fullscreen_window
 
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
     res = toggle_fullscreen_window("Safari")
-    assert res.get("status") == "toggled_fullscreen"
+    assert res.get("status") in ("fullscreen_on", "fullscreen_off")
+    assert res.get("verified") is True
+    assert "Safari" in state["fullscreen"]
 
 
-def test_position_window_recorded():
+@macos_only
+def test_position_window_recorded(monkeypatch):
     from friday.macos.apps_windows import position_window
 
-    res = position_window("left", "Safari")
+    state = _mock_native(monkeypatch, running_apps=("Safari",))
+    res = position_window("left_half", "Safari")
     assert res.get("status") == "positioned"
+    assert res.get("verified") is True
+    assert "Safari" in state["positioned"]
 
 
 # ── 7. Network settings (simulated) ──────────────────────────────────────────

@@ -69,3 +69,33 @@
 - `925ab75b756f0279bc2717b8231f7523fb3a41af` (Phase 1.3 baseline + integration)
 - CI: ruff-lint, python-syntax (compileall), pytest on push to main
 - 3 dotenv/yt_dlp failures = sandbox environment issue (identical in original code)
+
+## Phase 5 M1 — Advanced macOS Application and Window Control
+
+- ✅ `apps_windows.py`: installed/running discovery, bundle-id/alias/process resolution
+  (fail-closed ambiguous/unknown), launch/activate/quit/force-quit/hide/unhide, window
+  listing and actions (minimize/restore/fullscreen on/off/toggle/zoom/position/bounds/focus),
+  CoreGraphics + `media_capture.discover_displays` geometry, safe-rect layout (halves/center/
+  maximize/custom), sensitive-title redaction.
+- ✅ Safety: graceful quit (MEDIUM, no confirm) preserves save dialogs and never discards work;
+  force quit (HIGH, confirmation) targets exact resolved PIDs, excludes FRIDAY/essential
+  processes, verifies, never force-quits unconfirmed; no `shell=True`/generated AppleScript
+  (fixed templates + `FRIDAY_PARAMS`); no TCC bypass; protected paths/docs/secrets untouched.
+- ✅ Router: deictic context via `last_action`/`session_key`, fullscreen enter/exit split before
+  quit, move "of my screen", trailing-punctuation handling, and app-action gating so
+  unknown/ambiguous apps are never auto-dispatched (fall through to model).
+- ✅ Registry: `quit_app_graceful` (MEDIUM/no-confirm), `quit_app` (HIGH/force/confirm),
+  `list_apps_detailed` (READ_ONLY), `focus_window.window_id`, `confirmation_prompt`.
+- ✅ Tests: `test_apps_windows.py` (30), isolation app/window cases updated to mocked adapters,
+  phase10.1/10.2/10.5/11.6.2 updated; full suite **4901 passed, 1 skipped, 0 failed**
+  (baseline 4894/3 skips). Ruff clean; compileall pass; Bandit 0 high/0 medium
+  (Low = list-arg subprocess, no shell=True).
+- ✅ Synthetic benchmark `tests/m1_app_window_benchmark.py` + CI guard:
+  120 scenarios, 108 expected dispatches, 0 violations, **0 unauthorized dispatches**,
+  **0 duplicate spawns**, p50/p95/p99 ~0.8/~26/~29 ms, peak ~1.7 MB (synthetic, not physical).
+- ✅ `docs/phase_5_m1_application_window_control.md`; README updated.
+- 🔗 Issue/PR: created during publication; branch `macos/advanced-application-window-control`.
+- ⏳ Physical (user-supervised) acceptance: launch/switch/quit/force-quit/window/fullscreen/
+  multi-display/safety on the Mac; CI 10 hosted checks on head; merge only when all pass.
+- ⛔ No direct pushes to main; merge only via green PR; zero live inference/paid API/credential
+  use; zero physical app/window mutations in automated tests.
