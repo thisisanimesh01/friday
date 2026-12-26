@@ -83,6 +83,19 @@ def _isolation_reset():
         reset_provider_authorization()
     except Exception:  # noqa: BLE001
         pass
+    # Reset the global quota manager and configure generous budgets for known
+    # cloud providers so that pre-existing routing/privacy tests are not masked
+    # by unknown-quota fail-closed. Tests that exercise unknown-quota behavior
+    # reset the manager and deliberately omit limits for the target provider.
+    try:
+        from friday.core.provider_quota import get_quota_manager, reset_quota_manager
+
+        reset_quota_manager()
+        _qm = get_quota_manager()
+        for _provider in ("groq", "gemini", "deepseek", "mock"):
+            _qm.configure(_provider, request_limit=10000, token_limit=1000000)
+    except Exception:  # noqa: BLE001
+        pass
     yield
     reset_simulated_state()
     reset_action_registry()

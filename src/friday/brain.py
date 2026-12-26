@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 
 from friday.adaptive_policy import get_policy_hints
 from friday.commands import execute_command
+from friday.core.provider_quota import get_quota_manager
 from friday.core.provider_selector import ProviderSelector, groq_model
 from friday.intent_parser import detect_intent, extract_filename
 from friday.logger import get_logger
@@ -1074,6 +1075,14 @@ def _ask_cloud_stream(
         # eligibility, and neither denied nor temporarily unavailable.
         if not provider_dispatch_permitted(name, "inference"):
             continue
+        # Zero-cost quota enforcement at the dispatch boundary (fail-closed on
+        # unknown/exhausted/corrupt quota). Reservation is consumed when the
+        # provider is invoked and only committed on a successful first chunk.
+        qm = get_quota_manager()
+        if not qm.reserve(name, requests=1):
+            selector.health.record_failure(name)
+            continue
+        dispatch_token = f"{name}:{time.monotonic_ns()}"
         from friday.diagnostics import get_collector
 
         collector = get_collector()
@@ -1082,13 +1091,17 @@ def _ask_cloud_stream(
         stream = _provider_chunks(name, messages)
         try:
             first = next(stream, None)
-            collector.mark_stage(f"{name} first token" if first is not None else f"{name} unavailable")
             if first is None:
+                # Provider yielded no content: uncertain whether the request
+                # reached the remote end. Conservatively keep the reservation
+                # consumed; do NOT release.
+                collector.mark_stage(f"{name} unavailable")
                 selector.health.record_failure(name)
                 if get_last_llm_fallback_reason() is None:
                     _set_last_llm(None, None, f"{name}:unavailable")
             else:
                 selector.health.record_success(name, (time.monotonic() - started) * 1000)
+                qm.commit(name, requests=1, dispatch_token=dispatch_token)
                 yield first
                 yield from stream
                 return

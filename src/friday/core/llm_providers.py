@@ -683,19 +683,24 @@ class MultiProviderLLMClient:
                     continue
                 if not provider_dispatch_permitted(name, "inference"):
                     continue
-                # Quota reservation (fail-closed on unknown/exhausted)
+                # Quota reservation at the dispatch boundary (fail-closed on
+                # unknown/exhausted/corrupt quota). Unknown quota returns False.
                 if not qm.reserve(name, requests=1):
                     last_err = "quota_exhausted"
                     last_provider = name
                     continue
+                dispatch_token = f"{name}:{time.monotonic_ns()}"
+            else:
+                dispatch_token = None
             started = time.perf_counter()
             try:
                 res = adapter.generate(effective)
             except Exception:
                 self._record_health(name, failed=True)
                 circuit.record_failure("adapter_error")
-                if name != "ollama":
-                    qm.release(name, requests=1)
+                # Uncertain outcome: the request may already have reached the
+                # provider. Conservatively keep the reservation consumed; do NOT
+                # release. Pre-dispatch cancellation never reaches here.
                 last_err = "adapter_error"
                 last_provider = name
                 continue
@@ -703,12 +708,10 @@ class MultiProviderLLMClient:
                 self._record_health(name, failed=False, latency_ms=(time.perf_counter() - started) * 1000.0)
                 circuit.record_success()
                 if name != "ollama":
-                    qm.commit(name, requests=1)
+                    qm.commit(name, requests=1, dispatch_token=dispatch_token)
                 return res
             self._record_health(name, failed=True)
             circuit.record_failure(res.error or "provider_error")
-            if name != "ollama":
-                qm.release(name, requests=1)
             last_err = res.error or last_err
             last_provider = name
             # Permanent errors: do not retry via fallback for auth failures

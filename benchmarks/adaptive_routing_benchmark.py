@@ -191,6 +191,11 @@ def _run_scenario(scenario: Scenario) -> dict[str, object]:
             authorize_provider(name)
             authorize_cloud_operation(name, "inference")
             verify_zero_cost_eligibility(name)
+        # Configure generous quota so routing correctness is not masked by
+        # unknown-quota fail-closed. The benchmark tests routing, not quota.
+        from friday.core.provider_quota import get_quota_manager as _qm
+        for name in PROVIDERS:
+            _qm().configure(name, request_limit=1000, token_limit=100000)
 
         health = ProviderHealthTracker(cooldown_seconds=30.0)
         for name in scenario.health_failures:
