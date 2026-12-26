@@ -31,6 +31,7 @@ import requests
 
 from friday import runtime_mode
 from friday.core.llm_providers import LLMRequest, LLMResponse, MultiProviderLLMClient
+from friday.core.provider_quota import get_quota_manager
 from friday.memory import local, memory_manager
 from friday.memory.local import (
     clear_all_memory,
@@ -962,6 +963,10 @@ def test_privacy_revalidated_on_retry_fallback(monkeypatch):
     monkeypatch.setattr("friday.core.provider_selector.ProviderSelector.rank",
                         lambda self, prompt, env=None: [])
     monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["first", "second"])
+    # Configure generous quota so the tested behavior (privacy revalidation) is
+    # not masked by unknown-quota fail-closed.
+    get_quota_manager().configure("first", request_limit=1000, token_limit=100000)
+    get_quota_manager().configure("second", request_limit=1000, token_limit=100000)
 
     from friday.privacy import (
         authorize_cloud_operation,
@@ -1236,6 +1241,9 @@ def test_legitimate_request_through_approved_mocked_adapter(monkeypatch):
     monkeypatch.setattr("friday.core.provider_selector.ProviderSelector.rank",
                         lambda self, prompt, env=None: ["gemini"])
     monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["gemini"])
+    # Configure generous quota so the tested behavior (approved adapter dispatch)
+    # is not masked by unknown-quota fail-closed.
+    get_quota_manager().configure("gemini", request_limit=1000, token_limit=100000)
 
     outbound = []
     class _GeminiAdapter:
@@ -1355,6 +1363,10 @@ def test_authorization_revocation_blocks_retry(monkeypatch):
         lambda self, prompt, env=None: ["groq", "gemini"],
     )
     monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["groq", "gemini"])
+    # Configure generous quota so the tested behavior (authorization revocation)
+    # is not masked by unknown-quota fail-closed.
+    get_quota_manager().configure("groq", request_limit=1000, token_limit=100000)
+    get_quota_manager().configure("gemini", request_limit=1000, token_limit=100000)
 
     call_order = []
 
@@ -1422,6 +1434,10 @@ def test_authorized_secondary_provider_is_attempted_when_primary_is_revoked(
     authorize_cloud_operation("gemini", "inference")
     verify_zero_cost_eligibility("groq")
     verify_zero_cost_eligibility("gemini")
+    # Configure generous quota so the tested behavior (secondary provider fallback)
+    # is not masked by unknown-quota fail-closed.
+    get_quota_manager().configure("groq", request_limit=1000, token_limit=100000)
+    get_quota_manager().configure("gemini", request_limit=1000, token_limit=100000)
 
     call_order: list[str] = []
 
@@ -1458,7 +1474,7 @@ def test_authorized_secondary_provider_is_attempted_when_primary_is_revoked(
 
 def test_fallback_after_authorization_denial(monkeypatch):
     """F132/01-C: when the primary provider is denied, fallback to a
-    secondary provider must also pass the full authorization gate."""
+    properly authorized secondary provider is attempted."""
     import friday.core.llm_providers as llm_providers
 
     monkeypatch.setattr(llm_providers, "is_offline_mode", lambda: False)
@@ -1467,6 +1483,10 @@ def test_fallback_after_authorization_denial(monkeypatch):
         lambda self, prompt, env=None: ["groq", "gemini"],
     )
     monkeypatch.setattr(llm_providers, "select_llm_providers", lambda: ["groq", "gemini"])
+    # Configure generous quota so the tested behavior (fallback after denial)
+    # is not masked by unknown-quota fail-closed.
+    get_quota_manager().configure("groq", request_limit=1000, token_limit=100000)
+    get_quota_manager().configure("gemini", request_limit=1000, token_limit=100000)
 
     outbound = []
 

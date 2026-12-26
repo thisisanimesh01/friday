@@ -18,9 +18,15 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from friday.core.llm_providers import LLMRequest, MultiProviderLLMClient
-from friday.core.provider_quota import get_quota_manager, reset_quota_manager
+from friday.core.provider_quota import (
+    ProviderQuotaManager,
+    QuotaState,
+    get_quota_manager,
+    reset_quota_manager,
+)
 from friday.privacy import (
     authorize_cloud_operation,
     authorize_provider,
@@ -58,6 +64,11 @@ def _reset(monkeypatch):
     monkeypatch.setenv("GROQ_API", "dummy")
     reset_provider_authorization()
     reset_quota_manager()
+    qm = get_quota_manager()
+    # Configure generous limits so known providers can dispatch; unknown quota
+    # still fails closed for providers without a configured budget.
+    for p in ("gemini", "deepseek", "groq"):
+        qm.configure(p, request_limit=1000, token_limit=100000)
     from friday.network.circuit import _GLOBAL_CONNECTIVITY
     _GLOBAL_CONNECTIVITY._circuits.clear()
     for p in ("gemini", "deepseek", "groq"):
@@ -282,5 +293,125 @@ def test_benchmark_p50_p95_p99():
     p95 = latencies[int(0.95 * len(latencies))]
     p99 = latencies[int(0.99 * len(latencies))]
     assert p50 >= 0 and p95 >= p50 and p99 >= p95
-    # correctness rate
     assert all(lat >= 0 for lat in latencies)
+
+
+# ── Quota defect regression tests ─────────────────────────────────────────
+
+
+def test_unknown_quota_causes_zero_dispatch():
+    """A provider with no configured budget (unknown quota) must not dispatch."""
+    qm = get_quota_manager()
+    assert qm.state("unknown_provider") == QuotaState.UNKNOWN
+    assert qm.reserve("unknown_provider", requests=1) is False
+    a = _mk_adapter("unknown_provider")
+    c = _client({"unknown_provider": a})
+    r = c.generate(LLMRequest(prompt="Hi"), preferred_provider="unknown_provider")
+    assert not r.ok
+    assert a.calls == 0
+
+
+def test_restart_preserves_consumed_reservations(tmp_path):
+    """Consumed reservations survive a simulated process restart."""
+    ledger = tmp_path / "quota.db"
+    qm1 = ProviderQuotaManager(ledger_path=ledger)
+    qm1.configure("gemini", request_limit=5, token_limit=0)
+    qm1.reserve("gemini", requests=1)
+    qm1.commit("gemini", requests=1)
+    qm1.close()
+
+    qm2 = ProviderQuotaManager(ledger_path=ledger)
+    snap = qm2.snapshot("gemini")
+    assert snap["dispatched_requests"] == 1  # preserved across restart
+    qm2.close()
+
+
+def test_transport_failure_after_dispatch_consumes_budget(monkeypatch):
+    """If the provider raises after the request is sent, the budget is still
+    consumed (uncertain outcome => conservative counting)."""
+    qm = get_quota_manager()
+    qm.configure("gemini", request_limit=1, token_limit=0)
+
+    class _BoomAfterSend:
+        name = "gemini"
+        calls = 0
+
+        def generate(self, req):
+            self.calls += 1
+            raise requests.RequestException("connection reset")
+
+    a = _BoomAfterSend()
+    c = _client({"gemini": a})
+    r = c.generate(LLMRequest(prompt="Hi"), preferred_provider="gemini")
+    assert not r.ok
+    assert a.calls == 1
+    # Budget consumed: a second request must be blocked.
+    r2 = c.generate(LLMRequest(prompt="Hi again"), preferred_provider="gemini")
+    assert not r2.ok
+    assert a.calls == 1  # no second dispatch attempted
+
+
+def test_pre_dispatch_cancellation_does_not_consume_budget():
+    """A request cancelled before the provider is invoked must not consume
+    quota; a subsequent request can still dispatch."""
+    qm = get_quota_manager()
+    qm.configure("gemini", request_limit=1, token_limit=0)
+
+    ev = threading.Event()
+    ev.set()
+    req = LLMRequest(prompt="Hi", cancellation=ev)
+    a = _mk_adapter("gemini")
+    c = _client({"gemini": a})
+    r = c.generate(req, preferred_provider="gemini")
+    assert not r.ok
+    assert r.error == "cancelled"
+    assert a.calls == 0
+    # Budget untouched: a fresh request can dispatch.
+    r2 = c.generate(LLMRequest(prompt="Hi again"), preferred_provider="gemini")
+    assert r2.ok
+
+
+def test_corrupt_quota_state_fails_closed(tmp_path):
+    """A corrupt ledger row denies dispatch."""
+    ledger = tmp_path / "quota.db"
+    qm = ProviderQuotaManager(ledger_path=ledger)
+    qm.configure("gemini", request_limit=5, token_limit=0)
+    import sqlite3
+
+    conn = sqlite3.connect(str(ledger))
+    conn.execute("UPDATE quotas SET reserved_requests = 'not_a_number' WHERE provider='gemini'")
+    conn.commit()
+    conn.close()
+    assert qm.reserve("gemini", requests=1) is False
+    qm.close()
+
+
+def test_offline_private_local_operation_preserved(monkeypatch):
+    """Offline/private mode uses Ollama only; no cloud quota consulted."""
+    monkeypatch.setattr("friday.core.llm_providers.is_offline_mode", lambda: True)
+    o = _mk_adapter("ollama")
+    c = _client({"ollama": o})
+    r = c.generate(LLMRequest(prompt="Hi"))
+    assert r is not None
+
+
+def test_invalid_reservation_quantities_rejected():
+    """Negative or non-integer reservation quantities are rejected."""
+    qm = get_quota_manager()
+    qm.configure("gemini", request_limit=5, token_limit=0)
+    assert qm.reserve("gemini", requests=-1) is False
+    assert qm.reserve("gemini", requests=0, tokens=-1) is False
+    assert qm.reserve("gemini", requests=1.5) is False
+    assert qm.reserve("gemini", requests=1) is True
+
+
+def test_idempotent_commit_no_double_count():
+    """Committing twice with the same dispatch token counts only once."""
+    qm = get_quota_manager()
+    qm.configure("gemini", request_limit=1, token_limit=0)
+    token = "dispatch:abc123"
+    assert qm.reserve("gemini", requests=1) is True
+    assert qm.commit("gemini", requests=1, dispatch_token=token) is True
+    assert qm.commit("gemini", requests=1, dispatch_token=token) is False
+    snap = qm.snapshot("gemini")
+    assert snap["dispatched_requests"] == 1
