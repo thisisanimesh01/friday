@@ -161,15 +161,20 @@ class AppCandidate:
     path: str | None = None
     process_name: str | None = None
     pid: int | None = None
+    visible: bool | None = None
+    frontmost: bool | None = None
     source: str = "installed"
 
     @property
     def identity_key(self) -> tuple[str, str, str]:
-        return (
-            self.bundle_id.casefold() if self.bundle_id else (self.name.casefold() + "\x00" + (self.path or "")),
-            self.process_name.casefold() if self.process_name else "",
-            str(self.pid or ""),
-        )
+        """Canonical identity excludes volatile process name and PID fields."""
+        if self.bundle_id:
+            identity = f"bundle:{self.bundle_id.casefold()}"
+        elif self.path:
+            identity = f"path:{os.path.normcase(os.path.realpath(self.path)).casefold()}"
+        else:
+            identity = f"name:{self.name.casefold()}"
+        return (identity, "", "")
 
 
 @dataclass(frozen=True)
@@ -213,10 +218,15 @@ def _resolve_application(
         running_records, running_error = _discover_running_records()
 
     candidates: list[AppCandidate] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[tuple[str, str, str], str, str, str]] = set()
 
     def add(candidate: AppCandidate) -> None:
-        key = candidate.identity_key
+        key = (
+            candidate.identity_key,
+            candidate.source,
+            str(candidate.pid or ""),
+            candidate.path or "",
+        )
         if key in seen:
             return
         seen.add(key)
@@ -240,6 +250,8 @@ def _resolve_application(
                 bundle_id=record.get("bundle_id"),
                 process_name=record.get("process_name") or record.get("name"),
                 pid=int(record["pid"]) if record.get("pid") is not None else None,
+                visible=record.get("visible"),
+                frontmost=record.get("frontmost"),
                 source="running",
             )
         )
@@ -356,38 +368,89 @@ def _finalize_candidates(
     query: str,
 ) -> AppResolution:
     unique = list(candidates)
-    # Prefer running/installed identity, but keep ambiguity when two distinct
-    # applications genuinely share a display name and bundle id is unknown.
+    if not unique:
+        return AppResolution("unknown", error=f"No application matches '{query}'.")
     if len(unique) == 1:
-        candidate = unique[0]
-        return AppResolution(
-            "resolved",
-            app_name=candidate.name,
-            bundle_id=candidate.bundle_id,
-            path=candidate.path,
-            source=candidate.source,
-            candidates=(candidate,),
-            discovery_complete=True,
-        )
+        return _resolved_candidate(unique[0])
 
-    # If all candidates are the same application seen through multiple sources,
-    # collapse them by bundle/name/path and resolve to the strongest identity.
-    collapsed: dict[tuple[str, str, str], AppCandidate] = {}
+    reconciled: list[AppCandidate] = []
+
+    # Bundle identity is evidence for reconciliation only when it identifies a
+    # unique installed bundle (or a single running identity with no conflicting
+    # installation).  Two installed paths with one bundle remain ambiguous.
+    bundle_groups: dict[str, list[AppCandidate]] = {}
+    name_or_path: list[AppCandidate] = []
     for candidate in unique:
-        collapsed[candidate.identity_key] = candidate
-    if len(collapsed) == 1:
-        candidate = next(iter(collapsed.values()))
-        return AppResolution(
-            "resolved",
-            app_name=candidate.name,
-            bundle_id=candidate.bundle_id,
-            path=candidate.path,
-            source=candidate.source,
-            candidates=(candidate,),
-            discovery_complete=True,
-        )
+        if candidate.bundle_id:
+            bundle_groups.setdefault(candidate.bundle_id.casefold(), []).append(candidate)
+        else:
+            name_or_path.append(candidate)
 
-    return _ambiguous(unique, query)
+    for _, group in bundle_groups.items():
+        installed_paths = {
+            os.path.normcase(os.path.realpath(candidate.path))
+            for candidate in group
+            if candidate.source == "installed" and candidate.path
+        }
+        if len(installed_paths) > 1:
+            return _ambiguous(group, query)
+
+        installed = [candidate for candidate in group if candidate.source == "installed"]
+        running = [candidate for candidate in group if candidate.source == "running"]
+        anchor = installed[0] if len(installed) == 1 else (running[0] if running else group[0])
+        live = running[0] if running else None
+        merged = AppCandidate(
+            name=anchor.name,
+            bundle_id=anchor.bundle_id,
+            path=anchor.path,
+            process_name=(live.process_name if live else anchor.process_name),
+            pid=(live.pid if live else anchor.pid),
+            visible=(live.visible if live else anchor.visible),
+            frontmost=(live.frontmost if live else anchor.frontmost),
+            source="installed_running" if installed and live else anchor.source,
+        )
+        reconciled.append(merged)
+
+    # Path identity reconciles installed records without using process/PID data.
+    path_groups: dict[str, list[AppCandidate]] = {}
+    for candidate in name_or_path:
+        if candidate.path:
+            key = os.path.normcase(os.path.realpath(candidate.path)).casefold()
+            path_groups.setdefault(key, []).append(candidate)
+        else:
+            reconciled.append(candidate)
+    for _, group in path_groups.items():
+        if len({candidate.name.casefold() for candidate in group}) > 1:
+            reconciled.extend(group)
+            continue
+        anchor = next((c for c in group if c.source == "installed"), group[0])
+        reconciled.append(anchor)
+
+    # Collapse exact duplicate unproven names, but never merge different
+    # unproven bundles/installations merely because their display name matches.
+    final: list[AppCandidate] = []
+    seen: set[tuple[str, str, str]] = set()
+    for candidate in reconciled:
+        if candidate.identity_key in seen:
+            continue
+        seen.add(candidate.identity_key)
+        final.append(candidate)
+
+    if len(final) == 1:
+        return _resolved_candidate(final[0])
+    return _ambiguous(final, query)
+
+
+def _resolved_candidate(candidate: AppCandidate) -> AppResolution:
+    return AppResolution(
+        "resolved",
+        app_name=candidate.name,
+        bundle_id=candidate.bundle_id,
+        path=candidate.path,
+        source=candidate.source,
+        candidates=(candidate,),
+        discovery_complete=True,
+    )
 
 
 def _ambiguous(candidates: Sequence[AppCandidate], query: str) -> AppResolution:
@@ -470,7 +533,7 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
         set recordSep to character id 30
         tell application "System Events"
           set out to ""
-          repeat with p in (every process whose visible is true)
+          repeat with p in (every process)
             set bundleId to ""
             try
               set bundleId to bundle identifier of p
@@ -482,18 +545,26 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
         '''
     )
     out, err, code = _applescript(script, [], timeout=_APPLE_SCRIPT_TIMEOUT_S)
-    if code != 0 or not out:
+    if code != 0:
+        lower = (err or "").casefold()
+        if "-1743" in lower or "not authorized" in lower or "permission" in lower:
+            return [], f"Permission denied while inspecting running applications: {err or 'Automation permission required.'}"
         return [], err or "System Events did not return running application data."
+    if not out.strip():
+        return [], None
     records: list[dict[str, Any]] = []
+    malformed = False
     for record in out.split(_RECORD_SEP):
         if not record:
             continue
         parts = record.split(_PARAM_SEP)
         if len(parts) < 5:
+            malformed = True
             continue
         try:
             pid = int(parts[2])
         except ValueError:
+            malformed = True
             continue
         records.append(
             {
@@ -505,6 +576,8 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
                 "process_name": parts[0],
             }
         )
+    if malformed and not records:
+        return [], "System Events returned malformed running application data."
     return records, None
 
 
@@ -546,7 +619,11 @@ def _frontmost_record() -> tuple[dict[str, Any] | None, str | None]:
 
 
 def _probe_process(app_name: str) -> dict[str, Any] | None:
-    """Return live process state, or None when the app is not running."""
+    """Return live process state.
+
+    ``None`` is a verified absent process.  A returned mapping with
+    ``verified=False`` or ``state="unavailable"`` is never a negative result.
+    """
 
     script = _script(
         '''
@@ -566,22 +643,45 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
     )
     out, err, code = _applescript(script, [app_name], timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
-        return None
+        lower = (err or "").casefold()
+        permission_denied = "-1743" in lower or "not authorized" in lower or "permission" in lower
+        return {
+            "application": app_name,
+            "state": "permission_denied" if permission_denied else "unavailable",
+            "running": None,
+            "verified": False,
+            "error": err or "Native process inspection failed.",
+        }
     if out.strip().casefold() == "false":
         return None
     parts = out.split(_PARAM_SEP)
     if len(parts) < 5:
-        return None
+        return {
+            "application": app_name,
+            "state": "unavailable",
+            "running": None,
+            "verified": False,
+            "error": "Native process inspection returned malformed data.",
+        }
     try:
         pid = int(parts[1])
     except ValueError:
-        return None
+        return {
+            "application": app_name,
+            "state": "unavailable",
+            "running": None,
+            "verified": False,
+            "error": "Native process inspection returned an invalid PID.",
+        }
     return {
         "application": parts[0],
         "bundle_id": parts[2] or None,
         "pid": pid,
         "visible": parts[3].casefold() == "true",
         "frontmost": parts[4].casefold() == "true",
+        "state": "running",
+        "running": True,
+        "verified": True,
     }
 
 
@@ -791,6 +891,16 @@ def is_application_running(app_name: str) -> dict[str, Any]:
             "verified": True,
             "pid": None,
         }
+    if _probe_is_unavailable(probe) and not _probe_confirms_running(probe):
+        state = probe.get("state", "unavailable")
+        return {
+            "application": candidate.name,
+            "bundle_id": candidate.bundle_id or probe.get("bundle_id"),
+            "running": None,
+            "verified": False,
+            "status": state,
+            "error": probe.get("error") or "Native process inspection is unavailable.",
+        }
     return {
         "application": candidate.name,
         "bundle_id": candidate.bundle_id or probe.get("bundle_id"),
@@ -829,12 +939,38 @@ def _run_open(command: list[str]) -> tuple[bool, str]:
     return True, ""
 
 
+def _probe_confirms_running(probe: dict[str, Any] | None) -> bool:
+    if probe is None:
+        return False
+    if probe.get("verified") is False or probe.get("running") is None:
+        if "running" not in probe:
+            return probe.get("pid") is not None
+        return False
+    if probe.get("state") in {"unavailable", "permission_denied"}:
+        return False
+    if "running" in probe:
+        return probe.get("running") is True
+    return probe.get("pid") is not None
+
+
+def _probe_is_unavailable(probe: dict[str, Any] | None) -> bool:
+    if probe is None:
+        return False
+    return (
+        probe.get("verified") is False
+        or ("running" in probe and probe.get("running") is None)
+        or probe.get("state") in {"unavailable", "permission_denied"}
+    )
+
+
 def _wait_for_running(app_name: str, *, timeout: float = _VERIFY_TIMEOUT_S) -> dict[str, Any] | None:
     def predicate() -> bool:
-        return _probe_process(app_name) is not None
+        probe = _probe_process(app_name)
+        return _probe_confirms_running(probe)
 
     if _wait_until(predicate, timeout=timeout):
-        return _probe_process(app_name)
+        probe = _probe_process(app_name)
+        return probe if _probe_confirms_running(probe) else None
     return None
 
 
@@ -883,7 +1019,7 @@ def launch_application(
     def _app_is_running_now() -> bool:
         if resolved_bundle and _bundle_running(resolved_bundle):
             return True
-        return _probe_process(resolved_name) is not None
+        return _probe_confirms_running(_probe_process(resolved_name))
 
     if _app_is_running_now():
         # Already running: activate without launching a duplicate.
@@ -1100,6 +1236,13 @@ def quit_application(
             "application": candidate.name,
             "error": f"{candidate.name} is not running.",
         }
+    if _probe_is_unavailable(probe) and not _probe_confirms_running(probe):
+        return {
+            "status": probe.get("state", "unavailable"),
+            "verified": False,
+            "application": candidate.name,
+            "error": probe.get("error") or "Native process inspection is unavailable.",
+        }
 
     script = _script(
         '''
@@ -1203,8 +1346,16 @@ def hide_application(app_name: str | None = None) -> dict[str, Any]:
             }
         candidate = resolution.candidates[0]
         target_name = candidate.name
-        if not _probe_process(target_name):
+        probe_before = _probe_process(target_name)
+        if probe_before is None:
             return {"status": "not_running", "verified": True, "application": target_name, "error": f"{target_name} is not running."}
+        if _probe_is_unavailable(probe_before) and not _probe_confirms_running(probe_before):
+            return {
+                "status": probe_before.get("state", "unavailable"),
+                "verified": False,
+                "application": target_name,
+                "error": probe_before.get("error") or "Native process inspection is unavailable.",
+            }
     else:
         record, err = _frontmost_record()
         if record is None:
@@ -1261,8 +1412,16 @@ def unhide_application(app_name: str | None = None) -> dict[str, Any]:
             }
         candidate = resolution.candidates[0]
         target_name = candidate.name
-        if not _probe_process(target_name):
+        probe_before = _probe_process(target_name)
+        if probe_before is None:
             return {"status": "not_running", "verified": True, "application": target_name, "error": f"{target_name} is not running."}
+        if _probe_is_unavailable(probe_before) and not _probe_confirms_running(probe_before):
+            return {
+                "status": probe_before.get("state", "unavailable"),
+                "verified": False,
+                "application": target_name,
+                "error": probe_before.get("error") or "Native process inspection is unavailable.",
+            }
         script = _script(
             '''
             set appName to item 1 of parts
@@ -1547,7 +1706,8 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
         if resolution.status == "unknown":
             return {"status": "error", "verified": False, "error": resolution.error or f"Unknown application: {app_name}"}
         target_name = resolution.candidates[0].name
-        if not _probe_process(target_name):
+        probe_before = _probe_process(target_name)
+        if probe_before is None:
             return {
                 "status": "not_running",
                 "verified": True,
@@ -1555,6 +1715,14 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
                 "windows": [],
                 "state": "closed",
                 "error": f"{target_name} is not running; it has no open windows.",
+            }
+        if _probe_is_unavailable(probe_before) and not _probe_confirms_running(probe_before):
+            return {
+                "status": probe_before.get("state", "unavailable"),
+                "verified": False,
+                "application": target_name,
+                "windows": [],
+                "error": probe_before.get("error") or "Native process inspection is unavailable.",
             }
     else:
         record, err = _frontmost_record()
