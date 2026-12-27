@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -43,6 +44,11 @@ class WorkflowStep:
     args: dict[str, Any] = field(default_factory=dict)
     description: str = ""
     depends_on: list[str] = field(default_factory=list)
+    target: str = ""
+    risk: str = ""
+    expected_outcome: str = ""
+    confirmation_required: bool = True
+    failure_behavior: str = "Stop dependent steps and preserve receipts."
     retry_count: int = 0  # max 2 bounded retries
     timeout_s: float = 10.0
     reversible: bool = False
@@ -82,6 +88,11 @@ class WorkflowDefinition:
                     args=s.get("args", {}),
                     description=s.get("description", ""),
                     depends_on=s.get("depends_on", []),
+                    target=s.get("target", ""),
+                    risk=s.get("risk", ""),
+                    expected_outcome=s.get("expected_outcome", ""),
+                    confirmation_required=bool(s.get("confirmation_required", True)),
+                    failure_behavior=s.get("failure_behavior", "Stop dependent steps and preserve receipts."),
                     retry_count=min(2, max(0, int(s.get("retry_count", 0)))),
                     timeout_s=float(s.get("timeout_s", 10.0)),
                     reversible=bool(s.get("reversible", False)),
@@ -382,7 +393,7 @@ def get_builtin_workflows() -> dict[str, WorkflowDefinition]:
                 WorkflowStep(
                     id="generate_report",
                     action="generate_health_report",
-                    args={},
+                    args={"output_filename": "system_health_report.md"},
                     description="Generate system health report file",
                     depends_on=["check_hw"],
                 ),
@@ -517,21 +528,122 @@ def get_builtin_workflows() -> dict[str, WorkflowDefinition]:
     }
 
 
-# Persisted definitions previously bypassed the registry trust boundary.
+# Persisted definitions are declarative and remain subordinate to the live
+# action registry. Saving never grants execution authorization.
+def _custom_workflows_dir(*, create: bool = False) -> Path | None:
+    from friday.security.privacy_guard import WORKSPACE_ROOT
+
+    root = Path(WORKSPACE_ROOT).expanduser().resolve(strict=False)
+    candidate = root / "workflows"
+    if references_protected_location(candidate):
+        return None
+    if create:
+        try:
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            candidate.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            return None
+    if not candidate.is_dir():
+        return None
+    try:
+        mode = stat.S_IMODE(candidate.stat().st_mode)
+        if candidate.is_symlink() or mode & 0o022:
+            return None
+    except OSError:
+        return None
+    return candidate
+
+
 def list_custom_workflows() -> list[WorkflowDefinition]:
-    return []
+    directory = _custom_workflows_dir()
+    if directory is None:
+        return []
+    workflows: list[WorkflowDefinition] = []
+    try:
+        entries = sorted(directory.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return []
+    for path in entries:
+        if path.suffix != ".json" or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", path.stem):
+            continue
+        try:
+            if path.is_symlink() or path.stat().st_nlink != 1:
+                continue
+            with path.open("r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            workflow = WorkflowDefinition.from_dict(data)
+            if workflow.id != path.stem:
+                continue
+            steps = [asdict(step) for step in workflow.steps]
+            if not WorkflowEngine()._validate(steps, dry_run=True):
+                continue
+            workflows.append(workflow)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+    return workflows
 
 
 def get_workflow_by_id(wf_id: str) -> WorkflowDefinition | None:
-    return get_builtin_workflows().get(wf_id)
+    if type(wf_id) is not str or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", wf_id):
+        return None
+    builtin = get_builtin_workflows().get(wf_id)
+    if builtin is not None:
+        return builtin
+    for workflow in list_custom_workflows():
+        if workflow.id == wf_id:
+            return workflow
+    return None
 
 
 def save_custom_workflow(wf_def: WorkflowDefinition) -> dict[str, Any]:
-    return {"error": "Saving reusable workflows is unavailable. Review a fresh in-session plan."}
+    if not isinstance(wf_def, WorkflowDefinition) or wf_def.is_builtin:
+        return {"error": "Only validated user-owned declarative workflows can be saved."}
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", wf_def.id):
+        return {"error": "The workflow ID is invalid."}
+    if references_protected_location(wf_def.name) or references_protected_location(wf_def.description):
+        return {"error": "Protected locations are permanently denied."}
+    steps = [asdict(step) for step in wf_def.steps]
+    try:
+        WorkflowEngine()._validate(steps, dry_run=True)
+    except (OSError, ValueError, TypeError):
+        return {"error": "The workflow definition failed validation."}
+    directory = _custom_workflows_dir(create=True)
+    if directory is None:
+        return {"error": "The authorized workflow directory is unavailable."}
+    path = directory / f"{wf_def.id}.json"
+    if path.exists():
+        try:
+            if path.is_symlink() or path.stat().st_nlink != 1:
+                return {"error": "A link cannot replace a saved workflow."}
+        except OSError:
+            return {"error": "The saved workflow path failed the safety check."}
+    payload = json.dumps(wf_def.to_dict(), ensure_ascii=False, allow_nan=False, sort_keys=True)
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+    except (OSError, TypeError, ValueError):
+        return {"error": "The workflow could not be saved safely."}
+    return {"status": "SAVED", "workflow_id": wf_def.id, "authorized": False}
 
 
 def delete_custom_workflow(wf_id: str) -> dict[str, Any]:
-    return {"error": "Deleting saved workflows is unavailable."}
+    if type(wf_id) is not str or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", wf_id):
+        return {"error": "The workflow ID is invalid."}
+    directory = _custom_workflows_dir()
+    if directory is None:
+        return {"error": "The authorized workflow directory is unavailable."}
+    path = directory / f"{wf_id}.json"
+    try:
+        if path.is_symlink() or path.stat().st_nlink != 1:
+            return {"error": "The saved workflow failed the safety check."}
+        path.unlink()
+    except FileNotFoundError:
+        return {"error": "The saved workflow was not found."}
+    except OSError:
+        return {"error": "The saved workflow could not be deleted safely."}
+    return {"status": "DELETED", "workflow_id": wf_id}
 
 
 MAX_STEPS = 5
@@ -614,7 +726,23 @@ class WorkflowEngine:
             self._plans = {k: plan for k, plan in self._plans.items() if plan[3] > now}
             if len(self._plans) >= 20:
                 return {"error": "Too many plans are awaiting review."}
-            self._plans[token] = (objective, canonical, metadata, now + MAX_REVIEW_SECONDS, dry_run, session_key)
+            approval_hash = hashlib.sha256(
+                json.dumps(
+                    {"objective": objective, "steps": json.loads(canonical), "dry_run": dry_run, "session": session_key},
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            self._plans[token] = (
+                objective,
+                canonical,
+                metadata,
+                now + MAX_REVIEW_SECONDS,
+                dry_run,
+                session_key,
+                approval_hash,
+            )
         return self._preview(token, objective, canonical, metadata, dry_run)
 
     def _validate(self, steps: list, *, dry_run: bool) -> list[tuple]:
@@ -626,7 +754,11 @@ class WorkflowEngine:
         metadata = []
         for step in steps:
             required_keys = {"id", "action", "args", "depends_on"}
-            optional_keys = {"reversible", "rollback_action", "rollback_args"}
+            optional_keys = {
+                "reversible", "rollback_action", "rollback_args", "description", "target",
+                "risk", "expected_outcome", "confirmation_required", "failure_behavior",
+                "retry_count", "timeout_s",
+            }
             if type(step) is not dict or not required_keys.issubset(step) or not set(step).issubset(required_keys | optional_keys):
                 raise ValueError("Each step needs an ID, an action, arguments and dependencies.")
             if step.get("rollback_action") is not None and step["rollback_action"] not in ACTIONS:
@@ -658,6 +790,15 @@ class WorkflowEngine:
                 ):
                     raise ValueError("Only a dependent get_volume result may provide a volume level.")
                 schema_args["level"] = 0
+            if action == "generate_health_report":
+                filename = args.get("output_filename")
+                if (
+                    set(args) != {"output_filename"}
+                    or type(filename) is not str
+                    or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", filename)
+                    or filename.endswith("/")
+                ):
+                    raise ValueError("Specify a safe health report filename.")
             bound = None
             if action == "launch_app":
                 if args.get("bundle_id") not in WORKFLOW_APP_BUNDLES or set(args) != {"bundle_id"}:
@@ -703,7 +844,20 @@ class WorkflowEngine:
     def _preview(token, objective, canonical, metadata, dry_run):
         steps = json.loads(canonical)
         for step, (risk, permissions, _) in zip(steps, metadata):
-            step.update(risk=risk, permissions=permissions, expected=EXPECTED[step["action"]], budget_seconds=STEP_SECONDS[step["action"]])
+            target = "System appearance" if step["action"] == "set_appearance" else \
+                "System volume" if step["action"] in {"set_volume", "get_volume"} else \
+                step["args"].get("app_name") or step["args"].get("bundle_id") or \
+                step["args"].get("path") or "macOS system"
+            step.update(
+                risk=risk,
+                permissions=permissions,
+                target=target,
+                expected=EXPECTED[step["action"]],
+                confirmation_required=True,
+                timeout_s=STEP_SECONDS[step["action"]],
+                failure_behavior="Stop dependent steps and preserve verified receipts.",
+                budget_seconds=STEP_SECONDS[step["action"]],
+            )
         return {
             "status": "PENDING", "workflow_id": token, "objective": objective,
             "steps": steps, "requires_confirmation": True, "simulated": dry_run,
@@ -770,6 +924,17 @@ class WorkflowEngine:
                     if step["action"] == "launch_app":
                         step["args"]["bundle_id"] = bundle
                         return self.propose(objective, steps, dry_run=dry_run, session_key=session_key)
+        remove_match = re.fullmatch(r"remove (?:the )?(first|second|third|fourth|fifth|\d+)(?: step)?", text)
+        if remove_match:
+            names = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
+            raw = remove_match.group(1)
+            index = names.get(raw, int(raw) if raw.isdigit() else 0) - 1
+            if 0 <= index < len(steps) and len(steps) > 1:
+                removed = steps[index]["id"]
+                steps.pop(index)
+                for step in steps:
+                    step["depends_on"] = [dep for dep in step["depends_on"] if dep != removed]
+                return self.propose(objective, steps, dry_run=dry_run, session_key=session_key)
         if text in {"remove the folder creation step", "skip this optional step", "skip optional step"}:
             candidates = [step for step in steps if step["action"] == "workspace_mkdir"]
             if not candidates and text in {"skip this optional step", "skip optional step"}:
@@ -810,6 +975,17 @@ class WorkflowEngine:
         bound_session = plan[5] if len(plan) > 5 else ""
         if bound_session and bound_session != session_key:
             return {"error": "Workflow review belongs to a different session."}
+        approval_hash = plan[6] if len(plan) > 6 else ""
+        canonical_hash = hashlib.sha256(
+            json.dumps(
+                {"objective": plan[0], "steps": json.loads(plan[1]), "dry_run": dry_run, "session": bound_session},
+                sort_keys=True,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        if approval_hash and approval_hash != canonical_hash:
+            return {"error": "Workflow approval no longer matches the reviewed plan."}
         steps = json.loads(plan[1])
         with _ACTIVE_WORKFLOW_LOCK:
             if _ACTIVE_WORKFLOW_NAME is not None:
@@ -862,6 +1038,10 @@ class WorkflowEngine:
             except (OSError, ValueError, TypeError):
                 results[step_id] = {"status": "failed", "error": "Workflow permissions or target identity changed."}
                 break
+            definition = self.registry.get(action)
+            if definition is None or definition.requires_confirmation:
+                results[step_id] = {"status": "failed", "error": "A workflow step gained a stricter confirmation requirement."}
+                break
             args = dict(step["args"])
             bound = reviewed[index][2]
             if action == "launch_app":
@@ -886,35 +1066,17 @@ class WorkflowEngine:
                         self._active_progress["completed_steps"].append(step_id)
             if state not in {"verified", "simulated"}:
                 break
-        rolled_back = False
-        if not is_stop_requested() and any(r["status"] in {"failed", "unverified"} for r in results.values()):
-            completed_indices = [
-                i for i, s in enumerate(steps)
-                if results[s["id"]]["status"] in {"verified", "simulated"}
-                and s.get("reversible") and s.get("rollback_action")
-            ]
-            if completed_indices:
-                rb_ok = True
-                for i in reversed(completed_indices):
-                    s = steps[i]
-                    rb_res = self.registry.execute(
-                        s["rollback_action"], dry_run=dry_run, confirmed=True, **dict(s.get("rollback_args") or {}),
-                    )
-                    if not rb_res.success:
-                        rb_ok = False
-                rolled_back = rb_ok
         for entry in results.values():
             if entry["status"] == "pending":
                 entry["status"] = "skipped"
         status = (
             "COMPLETED" if all(result["status"] in {"verified", "simulated"} for result in results.values())
             else "STOPPED" if is_stop_requested()
-            else "ROLLED_BACK" if rolled_back
             else "UNVERIFIED" if any(result["status"] == "unverified" for result in results.values())
             else "FAILED"
         )
         return {"status": status, "workflow_id": token, "step_results": results, "simulated": dry_run,
-                "rolled_back": rolled_back,
+                "rolled_back": False,
                 **({"error": "Workflow stopped before all steps were verified."} if status != "COMPLETED" else {})}
 
     @staticmethod

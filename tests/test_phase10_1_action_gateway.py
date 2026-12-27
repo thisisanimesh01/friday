@@ -214,7 +214,7 @@ def test_production_core_binds_confirmation_prevents_replay_and_expiration(monke
     assert executed[1] == ("quit_app", True, {"app_name": "Calculator", "force": True})
 
 
-def test_workflow_rolls_back_reversible_steps_on_failure():
+def test_workflow_preserves_completed_steps_without_automatic_rollback():
     events: list[tuple[str, dict[str, Any]]] = []
     reg = ActionRegistry()
 
@@ -261,9 +261,11 @@ def test_workflow_rolls_back_reversible_steps_on_failure():
             "depends_on": ["step_vol_one"],
         },
     ]
-    plan = engine.propose("Test rollback", steps, dry_run=False)
+    plan = engine.propose("Test failure recovery", steps, dry_run=False)
     assert "workflow_id" in plan
     res = engine.execute_reviewed(plan["workflow_id"], confirmed=True, dry_run=False)
-    assert res["status"] == "ROLLED_BACK"
-    assert res["rolled_back"] is True
-    assert events == [("set_volume", {"level": 25}), ("set_volume", {"level": 10})]
+    assert res["status"] == "FAILED"
+    assert res["rolled_back"] is False
+    assert res["step_results"]["step_vol_one"]["status"] == "verified"
+    assert res["step_results"]["step_launch"]["status"] == "failed"
+    assert events == [("set_volume", {"level": 25})]

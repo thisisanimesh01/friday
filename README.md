@@ -39,6 +39,12 @@ unavailable telemetry, and confirmation for connectivity and power controls.
 The synthetic benchmark passed 120 scenarios with zero security violations.
 See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_system_settings_workspace.md).
 
+Phase 5 M3 adds bounded intelligent desktop workflow planning, exact preview
+approval, session binding, dependency-aware execution, cooperative cancellation,
+and declarative custom-workflow storage. It uses the existing WorkflowEngine and
+ActionRegistry; preview and synthetic benchmark execution remain mutation-free.
+See [Phase 5 M3 Desktop Automation](docs/phase_5_m3_desktop_automation.md).
+
 ## CLI Usage
 
 On macOS, install FRIDAY inside a Python virtual environment:

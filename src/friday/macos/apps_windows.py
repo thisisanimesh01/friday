@@ -84,6 +84,7 @@ WORKFLOW_APP_BUNDLES: dict[str, str] = {
     "com.apple.Safari": "Safari",
     "com.microsoft.VSCode": "Visual Studio Code",
     "com.apple.calculator": "Calculator",
+    "com.apple.Terminal": "Terminal",
 }
 
 

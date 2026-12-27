@@ -1027,6 +1027,17 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
         return True, default_registry.execute("workflow_status", dry_run=dry_run)
 
     # Named practical workflows (Phase 10.4)
+    if re.fullmatch(r"start (?:my )?coding (?:session|environment|workspace)", lower_obj):
+        steps = [
+            {"id": "s1", "action": "set_appearance", "args": {"dark_mode": True}, "depends_on": []},
+            {"id": "s2", "action": "launch_app", "args": {"bundle_id": "com.microsoft.VSCode"}, "depends_on": ["s1"]},
+            {"id": "s3", "action": "launch_app", "args": {"bundle_id": "com.apple.Terminal"}, "depends_on": ["s2"]},
+            {"id": "s4", "action": "position_window", "args": {"position": "left_half", "app_name": "Visual Studio Code"}, "depends_on": ["s3"]},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
     if re.fullmatch(r"prepare (?:my )?(?:coding|developer) (?:environment|workspace)", lower_obj):
         steps = [
             {"id": "s1", "action": "set_appearance", "args": {"dark_mode": True}, "depends_on": []},
@@ -1048,12 +1059,57 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
             "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
             **({"replace_token": replace_token} if replace_token is not None else {}),
         )
+    if re.fullmatch(r"(?:organize|secure)(?: my)? (?:workspace|desktop)|organize (?:my )?workspace", lower_obj):
+        steps = [
+            {"id": "s1", "action": "workspace_organize_preview", "args": {}, "depends_on": []},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
+    if re.fullmatch(r"(?:generate|create|show)(?: a)? (?:system )?health (?:report|summary)", lower_obj):
+        steps = [
+            {"id": "s1", "action": "generate_health_report", "args": {"output_filename": "system_health_report.md"}, "depends_on": []},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
+    m_app_move = re.fullmatch(
+        r"(?:open|launch)\s+(calculator|safari|vs code|visual studio code|terminal)\s+and\s+"
+        r"(?:move|put)\s+(?:it|(?:the )?(?:app|application|window))\s+"
+        r"(?:to|on)\s+(?:the\s+)?(left|right|top|bottom|center)",
+        lower_obj,
+    )
+    if m_app_move:
+        app_map = {
+            "calculator": ("com.apple.calculator", "Calculator"),
+            "safari": ("com.apple.Safari", "Safari"),
+            "vs code": ("com.microsoft.VSCode", "Visual Studio Code"),
+            "visual studio code": ("com.microsoft.VSCode", "Visual Studio Code"),
+            "terminal": ("com.apple.Terminal", "Terminal"),
+        }
+        bundle, app_name = app_map[m_app_move[1]]
+        position = "center" if m_app_move[2] == "center" else f"{m_app_move[2]}_half"
+        steps = [
+            {"id": "s1", "action": "launch_app", "args": {"bundle_id": bundle}, "depends_on": []},
+            {"id": "s2", "action": "position_window", "args": {"app_name": app_name, "position": position}, "depends_on": ["s1"]},
+        ]
+        return True, default_registry.execute(
+            "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
+            **({"replace_token": replace_token} if replace_token is not None else {}),
+        )
     m_open_arrange = re.fullmatch(
         r"(?:open|launch)\s+(vs code|visual studio code|safari)\s+and\s+(vs code|visual studio code|safari)\s*,?\s*(?:then\s+)?arrange\s+them\s+side\s+by\s+side",
         lower_obj,
     )
     if m_open_arrange:
-        bundle_map = {"safari": ("com.apple.Safari", "Safari"), "vs code": ("com.microsoft.VSCode", "Visual Studio Code"), "visual studio code": ("com.microsoft.VSCode", "Visual Studio Code")}
+        bundle_map = {
+            "safari": ("com.apple.Safari", "Safari"),
+            "vs code": ("com.microsoft.VSCode", "Visual Studio Code"),
+            "visual studio code": ("com.microsoft.VSCode", "Visual Studio Code"),
+            "terminal": ("com.apple.Terminal", "Terminal"),
+        }
         b1, n1 = bundle_map[m_open_arrange[1]]
         b2, n2 = bundle_map[m_open_arrange[2]]
         steps = [
@@ -1096,6 +1152,7 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
                 "vs code": "com.microsoft.VSCode",
                 "visual studio code": "com.microsoft.VSCode",
                 "calculator": "com.apple.calculator",
+                "terminal": "com.apple.Terminal",
             }.get(label)
             if bundle:
                 action, args = "launch_app", {"bundle_id": bundle}

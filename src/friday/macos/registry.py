@@ -1818,11 +1818,13 @@ def create_default_registry() -> ActionRegistry:
 
     # 32. Milestone 6.5 Desktop Workflows
     from friday.macos.workflows import (
+        WorkflowDefinition,
         default_workflow_engine,
         delete_custom_workflow,
         get_builtin_workflows,
         list_custom_workflows,
         request_workflow_stop,
+        save_custom_workflow,
     )
 
     def _run_workflow_handler(workflow_name: str, dry_run: bool = False) -> dict:
@@ -1861,7 +1863,16 @@ def create_default_registry() -> ActionRegistry:
         return request_workflow_stop()
 
     def _create_workflow_handler(definition_json: str) -> dict[str, Any]:
-        return {"error": "Saving reusable workflows is unavailable."}
+        try:
+            data = json.loads(definition_json)
+            if not isinstance(data, dict):
+                return {"error": "The workflow definition must be a JSON object."}
+            wf = WorkflowDefinition.from_dict(data)
+            wf.author = "user"
+            wf.is_builtin = False
+            return save_custom_workflow(wf)
+        except (json.JSONDecodeError, TypeError, ValueError, OSError):
+            return {"error": "The workflow JSON failed validation."}
 
     def _delete_workflow_handler(workflow_id: str) -> dict[str, Any]:
         return delete_custom_workflow(workflow_id)
