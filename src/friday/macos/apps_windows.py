@@ -765,7 +765,7 @@ def _applescript(
         return "", "macOS AppleScript command timed out.", 124
     except OSError as exc:
         return "", f"Unable to run osascript: {exc}", 126
-    return completed.stdout.strip(), completed.stderr.strip(), completed.returncode
+    return completed.stdout.strip(" \t\r\n"), completed.stderr.strip(" \t\r\n"), completed.returncode
 
 
 def _script(body: str) -> str:
@@ -2582,7 +2582,33 @@ def set_fullscreen_window(
         }
     if result.get("status") != "ok":
         return result
-    refreshed = _refresh_window(candidate, window)
+    expected = (not before_fullscreen) if enabled is None else bool(enabled)
+    deadline = time.monotonic() + _VERIFY_TIMEOUT_S
+    refreshed: dict[str, Any] | None = None
+    state_result: dict[str, Any] | None = None
+    while True:
+        refreshed = _refresh_window(candidate, window)
+        if refreshed is None:
+            state_result = None
+        else:
+            state_result = _window_records_state_result(candidate.name, refreshed)
+            if state_result is None:
+                now_fullscreen = refreshed.get("fullscreen")
+                if type(now_fullscreen) is bool and now_fullscreen == expected:
+                    return {
+                        "status": "fullscreen_on" if now_fullscreen else "fullscreen_off",
+                        "verified": True,
+                        "application": candidate.name,
+                        "window_id": window.get("window_id"),
+                        "window": _window_view(refreshed, candidate.name),
+                        "result": result,
+                    }
+            elif refreshed.get("state") in {"permission_denied", "stale", "ambiguous", "not_running"}:
+                return state_result
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(_POLL_INTERVAL_S)
+
     if refreshed is None:
         return {
             "status": "unverified",
@@ -2591,8 +2617,15 @@ def set_fullscreen_window(
             "window_id": window.get("window_id"),
             "error": "Could not re-read the fullscreen state.",
         }
-    state_result = _window_records_state_result(candidate.name, refreshed)
     if state_result is not None:
+        if refreshed.get("state") == "no_windows":
+            return {
+                "status": "unverified",
+                "verified": False,
+                "application": candidate.name,
+                "window_id": window.get("window_id"),
+                "error": "The target window remained unavailable during the fullscreen transition.",
+            }
         return state_result
     now_fullscreen = refreshed.get("fullscreen")
     if type(now_fullscreen) is not bool:
@@ -2604,7 +2637,6 @@ def set_fullscreen_window(
             "window": _window_view(refreshed, candidate.name),
             "error": "The resulting fullscreen state could not be read.",
         }
-    expected = (not before_fullscreen) if enabled is None else bool(enabled)
     return {
         "status": "fullscreen_on" if now_fullscreen else "fullscreen_off",
         "verified": now_fullscreen == expected,

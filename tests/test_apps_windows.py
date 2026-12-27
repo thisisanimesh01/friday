@@ -1316,3 +1316,123 @@ def test_focus_window_fails_closed_when_frontmost_state_unverified(native, monke
     res_false = focus_window("Calculator", "Calculator", window_id="111:1")
     assert res_false["status"] == "unverified"
     assert res_false["verified"] is False
+
+
+def test_applescript_preserves_control_delimiters_for_empty_window_action_fields(monkeypatch):
+    from friday.macos.apps_windows import _applescript, _window_action
+
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.subprocess.run",
+        lambda *_a, **_k: SimpleNamespace(stdout="\x1f\x1f\x1f\x1f\x1f\x1f\n", stderr="", returncode=0),
+    )
+    out, err, code = _applescript("return \"\"", [])
+    assert code == 0
+    assert err == ""
+    assert out == "\x1f\x1f\x1f\x1f\x1f\x1f"
+
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    action_res = _window_action(cand, {"pid": 222, "index": 1, "title": "Untitled"}, "fullscreen_on")
+    assert action_res["status"] == "ok"
+    assert action_res["fullscreen"] is None
+
+
+def test_window_action_rejects_malformed_result_output(native):
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    native.enqueue("malformed_without_delimiters")
+    res = __import__("friday.macos.apps_windows", fromlist=["_window_action"])._window_action(
+        cand,
+        {"pid": 222, "index": 1, "title": "Untitled"},
+        "fullscreen_on",
+    )
+    assert res["status"] == "unverified"
+    assert res["verified"] is False
+    assert "could not be parsed" in res["error"]
+
+
+@pytest.mark.parametrize(
+    ("enabled", "before", "after", "expected_status"),
+    [
+        (True, False, True, "fullscreen_on"),
+        (False, True, False, "fullscreen_off"),
+    ],
+)
+def test_fullscreen_handles_transient_no_windows_and_delayed_transition_without_retrying_mutation(
+    monkeypatch, enabled, before, after, expected_status
+):
+    from friday.macos.apps_windows import set_fullscreen_window
+
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    win = dict(WINDOW, application="TextEdit", pid=222, window_id="222:1", fullscreen=before)
+    action_calls = []
+
+    def fake_action(candidate, window, action, **_kwargs):
+        action_calls.append(action)
+        return {"status": "ok", "verified": True, "fullscreen": None}
+
+    reads = iter(
+        [
+            {"application": "TextEdit", "pid": None, "windows": [], "state": "no_windows", "error": None},
+            dict(win, fullscreen=before),
+            dict(win, fullscreen=after),
+        ]
+    )
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (cand, None))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {"application": "TextEdit", "pid": 222, "windows": [win], "state": "running"},
+    )
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", fake_action)
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: next(reads))
+    monkeypatch.setattr("friday.macos.apps_windows.time.sleep", lambda _s: None)
+
+    res = set_fullscreen_window("TextEdit", enabled=enabled, window_id="222:1")
+
+    assert res["status"] == expected_status
+    assert res["verified"] is True
+    assert len(action_calls) == 1
+
+
+def test_fullscreen_fails_closed_on_identity_change_and_timeout(monkeypatch):
+    from friday.macos.apps_windows import set_fullscreen_window
+
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    win = dict(WINDOW, application="TextEdit", pid=222, window_id="222:1", fullscreen=False)
+
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (cand, None))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {"application": "TextEdit", "pid": 222, "windows": [win], "state": "running"},
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_action",
+        lambda *_args, **_kwargs: {"status": "ok", "verified": True},
+    )
+    monkeypatch.setattr("friday.macos.apps_windows.time.sleep", lambda _s: None)
+
+    # Identity change ("stale") fails closed immediately.
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda *_args: {"application": "TextEdit", "pid": None, "windows": [], "state": "stale", "error": "Process changed."},
+    )
+    stale_res = set_fullscreen_window("TextEdit", enabled=True, window_id="222:1")
+    assert stale_res["status"] == "stale"
+    assert stale_res["verified"] is False
+
+    # Persistent no_windows until timeout fails closed as unverified (never quit/success).
+    ticks = iter([0.0, 0.5, 10.0])
+    monkeypatch.setattr("friday.macos.apps_windows.time.monotonic", lambda: next(ticks))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda *_args: {"application": "TextEdit", "pid": None, "windows": [], "state": "no_windows", "error": None},
+    )
+    timeout_res = set_fullscreen_window("TextEdit", enabled=True, window_id="222:1")
+    assert timeout_res["status"] == "unverified"
+    assert timeout_res["verified"] is False
+
+    # Postcondition mismatch at timeout fails closed.
+    ticks2 = iter([0.0, 10.0])
+    monkeypatch.setattr("friday.macos.apps_windows.time.monotonic", lambda: next(ticks2))
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: dict(win, fullscreen=False))
+    mismatch_res = set_fullscreen_window("TextEdit", enabled=True, window_id="222:1")
+    assert mismatch_res["status"] == "fullscreen_off"
+    assert mismatch_res["verified"] is False
