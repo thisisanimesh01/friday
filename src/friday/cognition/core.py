@@ -153,7 +153,9 @@ class CognitiveCore:
         )
         if matched and result is not None:
             succeeded = bool(getattr(result, "success", False)) and not getattr(result, "simulated", False)
-            if succeeded and session is not None:
+            result_data = getattr(result, "data", None)
+            verified = isinstance(result_data, dict) and result_data.get("verified") is True
+            if succeeded and verified and session is not None:
                 session.last_action = {"name": "launch_app", "args": {"app_name": app_normalized}}
             return _app.format_action_result(result)
         # Unknown / uncertain target: honest clarification, never a fabricated
@@ -659,7 +661,9 @@ class CognitiveCore:
                     result = _app.default_registry.execute(
                         name=pending["name"], confirmed=True, dry_run=dry_run, **pending["args"],
                     )
-                    if result.success:
+                    result_data = getattr(result, "data", None)
+                    verified = isinstance(result_data, dict) and result_data.get("verified") is True
+                    if result.success and verified:
                         session.last_action = {"name": pending["name"], "args": dict(pending["args"])}
                     return respond(_app.format_action_result(result))
                 return respond("Action cancelled or confirmation expired.")
@@ -1024,9 +1028,17 @@ class CognitiveCore:
                 last_args = {}
                 if isinstance(mac_result.data, dict):
                     app_name = mac_result.data.get("application") or mac_result.data.get("app_name")
-                    if app_name:
+                    verified = mac_result.data.get("verified") is True
+                    app_operation = mac_result.action_name in {
+                        "launch_app", "switch_app", "quit_app", "quit_app_graceful",
+                        "hide_app", "unhide_app", "is_app_running", "minimize_window",
+                        "restore_window", "position_window", "fullscreen_window",
+                        "zoom_window", "focus_window",
+                    }
+                    if app_name and (verified or not app_operation):
                         last_args["app_name"] = app_name
-                session.last_action = {"name": mac_result.action_name, "args": last_args}
+                    if not app_operation or (app_name and verified):
+                        session.last_action = {"name": mac_result.action_name, "args": last_args}
             if mac_result.action_name == "clarify":
                 suggested_cmd = (
                     mac_result.data.get("suggested_command")

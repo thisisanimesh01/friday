@@ -139,6 +139,86 @@ def test_bundle_identifier_resolution(native, monkeypatch):
     assert r.bundle_id == "com.apple.Safari"
 
 
+def test_installed_and_running_calculator_reconcile_by_bundle(native, monkeypatch):
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/Applications/Calculator.app")
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._discover_running_records",
+        lambda: ([{
+            "name": "Calculator",
+            "process_name": "Calculator",
+            "bundle_id": "com.apple.calculator",
+            "pid": 4242,
+            "visible": False,
+            "frontmost": False,
+        }], None),
+    )
+    r = resolve_application("Calculator")
+    assert r.status == "resolved"
+    assert r.app_name == "Calculator"
+    assert r.bundle_id == "com.apple.calculator"
+    assert r.path == "/Applications/Calculator.app"
+    assert r.candidates[0].pid == 4242
+    assert r.candidates[0].visible is False
+    assert r.candidates[0].source == "installed_running"
+
+
+def test_distinct_same_name_installations_remain_ambiguous(native, monkeypatch):
+    from friday.macos.apps_windows import AppCandidate, _finalize_candidates
+
+    r = _finalize_candidates(
+        (
+            AppCandidate(name="Productivity", bundle_id="com.example.productivity", path="/Applications/Productivity.app", source="installed"),
+            AppCandidate(name="Productivity", bundle_id="com.example.productivity", path="/Applications/Admin/Productivity.app", source="installed"),
+            AppCandidate(name="Productivity", bundle_id="com.example.productivity", pid=100, source="running"),
+        ),
+        "Productivity",
+    )
+    assert r.status == "ambiguous"
+
+
+def test_probe_native_failure_is_unavailable_not_not_running(native):
+    from friday.macos import apps_windows
+
+    native.enqueue("", "Application is not authorized to control System Events (-1743).", 1)
+    probe = apps_windows._probe_process("Calculator")
+    assert probe is not None
+    assert probe["verified"] is False
+    assert probe["running"] is None
+    assert probe["state"] == "permission_denied"
+
+
+def test_probe_malformed_response_is_unavailable(native):
+    from friday.macos import apps_windows
+
+    native.enqueue("malformed-response", "", 0)
+    probe = apps_windows._probe_process("Calculator")
+    assert probe is not None
+    assert probe["verified"] is False
+    assert probe["running"] is None
+    assert probe["state"] == "unavailable"
+
+
+def test_is_running_permission_error_is_not_false_negative(native, monkeypatch):
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/Applications/Calculator.app")
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._discover_running_records",
+        lambda: ([], "Permission denied while inspecting running applications."),
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._probe_process",
+        lambda name: {
+            "application": name,
+            "state": "permission_denied",
+            "running": None,
+            "verified": False,
+            "error": "Permission denied.",
+        },
+    )
+    res = is_application_running("Calculator")
+    assert res["verified"] is False
+    assert res["running"] is None
+
+
 # ── Lifecycle ──────────────────────────────────────────────────────────────
 
 

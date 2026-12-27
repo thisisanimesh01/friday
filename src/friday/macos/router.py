@@ -2279,7 +2279,11 @@ def format_action_result(action_result: ActionResult) -> str:
         return "The workspace operation completed."
 
     if act == "is_app_running" and isinstance(data, dict):
-        state = "currently running" if data.get("running") else "not running"
+        if data.get("verified") is not True:
+            if data.get("status") in {"permission_denied"}:
+                return f"Running state for {data.get('application', 'the application')} is unavailable because native inspection permission was denied."
+            return f"Running state for {data.get('application', 'the application')} is unavailable; no verified not-running result was obtained."
+        state = "currently running" if data.get("running") is True else "not running"
         return f"{data.get('application', 'The application')} is {state}."
 
     if act == "get_active_app" and isinstance(data, dict):
@@ -2331,6 +2335,8 @@ def format_action_result(action_result: ActionResult) -> str:
     if act == "launch_app" and isinstance(data, dict):
         if data.get("error"):
             return f"Failed to launch: {data['error']}"
+        if data.get("verified") is not True:
+            return f"Launch requested for '{data.get('application', 'the application')}', but the running state could not be verified."
         return f"Application '{data.get('application')}' launched successfully."
 
     if act == "browser_navigate" and isinstance(data, dict):
@@ -2349,11 +2355,15 @@ def format_action_result(action_result: ActionResult) -> str:
     if act == "switch_app" and isinstance(data, dict):
         if "error" in data:
             return f"Failed to switch: {data['error']}"
+        if data.get("verified") is not True:
+            return f"Switch requested, but foreground state for '{data.get('application', 'the application')}' could not be verified."
         return f"Switched to '{data.get('application')}'."
 
     if act == "hide_app" and isinstance(data, dict):
         if "error" in data:
             return f"Failed to hide: {data['error']}"
+        if data.get("verified") is not True:
+            return f"Hide requested, but hidden state for '{data.get('application', 'the application')}' could not be verified."
         return f"Application '{data.get('application')}' hidden."
 
     if act == "get_active_app" and isinstance(data, dict):
@@ -2364,6 +2374,8 @@ def format_action_result(action_result: ActionResult) -> str:
     if act in ("minimize_window", "restore_window", "fullscreen_window") and isinstance(data, dict):
         if "error" in data:
             return f"Window action error: {data['error']}"
+        if data.get("verified") is not True:
+            return f"Window action '{data.get('status', 'requested')}' could not be verified."
         return f"Window operation '{data.get('status')}' applied to {data.get('target', 'active app')}."
 
     if act == "position_window" and isinstance(data, dict):

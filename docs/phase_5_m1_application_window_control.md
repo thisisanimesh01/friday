@@ -150,6 +150,23 @@ Automated tests never touch real apps/windows. To physically validate on the Mac
    FRIDAY never bypasses TCC. If denied, reads report unavailable rather than
    fabricating state.
 
+### Live app-resolution retest after identity reconciliation
+
+After granting any requested Automation/Accessibility permission:
+
+1. Say "Open Calculator." Then "Is Calculator running?". The running result must
+   resolve one canonical `Calculator` / `com.apple.calculator` identity and report
+   a verified running state.
+2. Say "Switch to Calculator.", "Minimize Calculator.", "Restore its window.",
+   and "Hide Calculator." Each operation must report the exact canonical app
+   and verified state, or an honest unavailable/uncertain result.
+3. Say "Open FridayNonexistentTest." It must clarify and must not launch or create
+   session context.
+4. In separate turns with no follow-up context, "Restore its window." must
+   request clarification rather than using the previous session's app.
+5. Permission denied or malformed native inspection must produce unavailable/
+   permission-denied, never "not running".
+
 ## Known limitations / honest notes
 
 - Display geometry: `CGDisplayBounds` via ctypes returned zero geometry in this
