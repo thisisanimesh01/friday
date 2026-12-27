@@ -86,6 +86,7 @@ WORKFLOW_APP_BUNDLES: dict[str, str] = {
     "com.microsoft.VSCode": "Visual Studio Code",
     "com.apple.calculator": "Calculator",
     "com.apple.Terminal": "Terminal",
+    "com.apple.TextEdit": "TextEdit",
 }
 
 
@@ -2875,7 +2876,25 @@ def position_window(
         }
     if result.get("status") != "ok":
         return result
-    refreshed = _refresh_window(candidate, window)
+    refreshed = None
+    def refresh_matches() -> bool:
+        nonlocal refreshed
+        refreshed = _refresh_window(candidate, window)
+        if refreshed is None:
+            return False
+        state_result = _window_records_state_result(candidate.name, refreshed)
+        if state_result is not None:
+            return False
+        return refreshed.get("position") is not None or refreshed.get("size") is not None
+    _wait_until(refresh_matches, timeout=_VERIFY_TIMEOUT_S)
+    if refreshed is None:
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the positioned window bounds.",
+        }
     if refreshed is None:
         return {
             "status": "unverified",
@@ -3000,7 +3019,25 @@ def set_window_bounds(
         }
     if result.get("status") != "ok":
         return result
-    refreshed = _refresh_window(candidate, window)
+    refreshed = None
+    def refresh_matches() -> bool:
+        nonlocal refreshed
+        refreshed = _refresh_window(candidate, window)
+        if refreshed is None:
+            return False
+        state_result = _window_records_state_result(candidate.name, refreshed)
+        if state_result is not None:
+            return False
+        return refreshed.get("position") is not None or refreshed.get("size") is not None
+    _wait_until(refresh_matches, timeout=_VERIFY_TIMEOUT_S)
+    if refreshed is None:
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the positioned window bounds.",
+        }
     if refreshed is None:
         return {
             "status": "unverified",

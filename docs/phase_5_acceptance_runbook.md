@@ -13,6 +13,42 @@
 > access protected directories, or perform destructive operations. Automated tests use
 > synthetic fixtures and mocked native adapters only.
 
+## Final correction operator retest commands
+
+The correction merge is not physical Phase 5 approval. After the final merged head
+is available, operator-supervised retesting must cover:
+
+```text
+Open TextEdit and move it to the left.
+Open TextEdit and move it to the right.
+Open Calculator and move it to the left.
+Open Calculator and move it to the right.
+Open Safari and move it to the left.
+Open Terminal and move it to the right.
+Open Visual Studio Code and move it to the left.
+Show system health.
+Set the volume to 40 percent.
+Restore my previous volume.
+Turn on dark mode.
+Restore my previous appearance.
+Turn on light mode.
+Restore my previous appearance.
+Turn on automatic appearance.
+Restore my previous appearance.
+```
+
+Expected disposition:
+
+- TextEdit/Calculator movement reports exact layout only after native readback confirms
+  the requested geometry; otherwise it reports movement, unverified, constrained, or
+  unsupported rather than false success.
+- `Show system health` is read-only and reports unavailable fields explicitly.
+- Volume restoration restores the verified volume and mute snapshot and does not retry
+  uncertain mutations.
+- Appearance restoration accepts Light, Dark, and Automatic only after readback.
+- Repeating `yes` after a workflow is completed or expired reports a consumed or expired
+  approval, never duplicate side effects.
+
 Set `ACCEPTANCE_CHECKOUT` to the acceptance checkout and `PRIMARY_WORKTREE` to the
 primary worktree. Use only the former for acceptance. The primary worktree contains an
 unmerged local branch and a stale editable launcher; do not use it for Phase 5 checks.

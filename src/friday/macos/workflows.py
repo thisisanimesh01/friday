@@ -686,6 +686,8 @@ class WorkflowEngine:
         self._review_lock = threading.Lock()
         self._active_progress: dict[str, Any] | None = None
         self._last_execution: dict[str, Any] | None = None
+        self._consumed_approvals: set[str] = set()
+        self._expired_approvals: set[str] = set()
 
     @property
     def registry(self):
@@ -801,10 +803,23 @@ class WorkflowEngine:
                     raise ValueError("Specify a safe health report filename.")
             bound = None
             if action == "launch_app":
-                if args.get("bundle_id") not in WORKFLOW_APP_BUNDLES or set(args) != {"bundle_id"}:
+                if set(args) != {"bundle_id"} or type(args.get("bundle_id")) is not str:
                     raise ValueError("Specify an exact supported application.")
-                schema_args["app_name"] = WORKFLOW_APP_BUNDLES[args["bundle_id"]]
-                bound = (args["bundle_id"], schema_args["app_name"])
+                from friday.macos.apps_windows import WORKFLOW_APP_BUNDLES, resolve_application
+                bundle = args["bundle_id"]
+                canonical = WORKFLOW_APP_BUNDLES.get(bundle)
+                if canonical:
+                    schema_args["app_name"] = canonical
+                else:
+                    resolution = resolve_application(bundle)
+                    if resolution.status != "resolved" or not resolution.resolved or not resolution.candidates:
+                        raise ValueError("Specify an exact installed, unambiguous application.")
+                    candidate = resolution.candidates[0]
+                    if not candidate.bundle_id or candidate.bundle_id.casefold() != bundle.casefold():
+                        raise ValueError("The application bundle identity could not be verified.")
+                    canonical = candidate.name
+                    schema_args["app_name"] = canonical
+                bound = (bundle, canonical)
                 resource = ("app", args["bundle_id"])
             elif action == "workspace_mkdir":
                 if not {"path"}.issubset(args) or not set(args).issubset({"path", "exist_ok"}) or type(args["path"]) is not str:
@@ -824,8 +839,20 @@ class WorkflowEngine:
                 resource = ("focus", target_app)
             elif action == "position_window":
                 target_app = args.get("app_name") or "frontmost"
-                if args.get("app_name") is not None and args["app_name"] not in set(WORKFLOW_APP_BUNDLES.values()):
-                    raise ValueError("Specify a supported workflow window target.")
+                if args.get("app_name") is not None:
+                    from friday.macos.apps_windows import WORKFLOW_APP_BUNDLES, resolve_application
+                    requested = args["app_name"]
+                    canonical = next(
+                        (name for bundle, name in WORKFLOW_APP_BUNDLES.items() if name.casefold() == requested.casefold()),
+                        None,
+                    )
+                    if canonical is None:
+                        resolution = resolve_application(requested)
+                        if resolution.status != "resolved" or not resolution.resolved or not resolution.candidates:
+                            raise ValueError("Specify an exact installed, unambiguous workflow window target.")
+                        canonical = resolution.candidates[0].name
+                    args["app_name"] = canonical
+                    target_app = canonical
                 resource = ("window", target_app)
             else:
                 resource = None
@@ -891,8 +918,16 @@ class WorkflowEngine:
         text = instruction.strip().casefold().rstrip(".?!")
         with self._review_lock:
             plan = self._plans.get(token)
-            if not plan or plan[3] <= time.monotonic():
-                return {"error": "The workflow review has expired."}
+            if not plan:
+                if token in self._consumed_approvals:
+                    return {"error": "This workflow approval has already been used and was already consumed. No workflow actions were repeated."}
+                if token in self._expired_approvals:
+                    return {"error": "This workflow approval has expired. Review a fresh plan."}
+                return {"error": "The workflow review is unknown or was already consumed."}
+            if plan[3] <= time.monotonic():
+                self._expired_approvals.add(token)
+                self._plans.pop(token, None)
+                return {"error": "This workflow approval has expired. Review a fresh plan."}
             objective, canonical, metadata, _, dry_run = plan[:5]
             session_key = plan[5] if len(plan) > 5 else ""
             if text in {"show me the plan again", "show the plan", "show plan", "preview this workflow"}:
@@ -970,7 +1005,17 @@ class WorkflowEngine:
             return {"error": "Explicit confirmation of the reviewed workflow is required."}
         with self._review_lock:
             plan = self._plans.pop(token, None)
-        if not plan or plan[3] <= time.monotonic() or plan[4] != dry_run:
+        if plan is None:
+            if token in self._consumed_approvals:
+                return {"error": "This workflow approval has already been used and was already consumed. No workflow actions were repeated."}
+            if token in self._expired_approvals:
+                return {"error": "This workflow approval has expired. Review a fresh plan."}
+            return {"error": "Workflow review is unknown or was already consumed."}
+        if plan[3] <= time.monotonic():
+            with self._review_lock:
+                self._expired_approvals.add(token)
+            return {"error": "This workflow approval has expired. Review a fresh plan."}
+        if plan[4] != dry_run:
             return {"error": "Workflow review expired, changed mode, or was already used."}
         bound_session = plan[5] if len(plan) > 5 else ""
         if bound_session and bound_session != session_key:
@@ -986,6 +1031,8 @@ class WorkflowEngine:
         ).hexdigest()
         if approval_hash and approval_hash != canonical_hash:
             return {"error": "Workflow approval no longer matches the reviewed plan."}
+        with self._review_lock:
+            self._consumed_approvals.add(token)
         steps = json.loads(plan[1])
         with _ACTIVE_WORKFLOW_LOCK:
             if _ACTIVE_WORKFLOW_NAME is not None:

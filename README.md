@@ -45,6 +45,13 @@ and declarative custom-workflow storage. It uses the existing WorkflowEngine and
 ActionRegistry; preview and synthetic benchmark execution remain mutation-free.
 See [Phase 5 M3 Desktop Automation](docs/phase_5_m3_desktop_automation.md).
 
+Phase 5 final live-correction work is isolated on
+`fix/phase5-final-live-acceptance`. It improves generalized application
+resolution, bounded window and settings readback, deterministic system-health
+telemetry, combined audio restoration, appearance restoration, and
+single-use workflow replay feedback. Physical acceptance remains pending
+operator retest; automated tests are mutation-free.
+
 ## CLI Usage
 
 On macOS, install FRIDAY inside a Python virtual environment:
