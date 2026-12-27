@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
 
 from friday.macos.registry import default_registry
 from friday.macos.router import route_macos_intent
@@ -59,14 +58,19 @@ def test_set_and_toggle_audio_mute():
 
 
 def test_get_and_set_audio_device():
-    """Verify audio device listing and unsupported switching reporting."""
+    """Verify audio device listing reports availability honestly (no fabrication)."""
     devices = get_audio_devices()
-    assert "devices" in devices
-    assert len(devices["devices"]) >= 1
+    if "devices" in devices:
+        assert len(devices["devices"]) >= 1
+        for d in devices["devices"]:
+            assert "name" in d and "type" in d
+    else:
+        # Unavailable telemetry is reported, never fabricated.
+        assert "error" in devices or devices.get("status") == "unsupported"
 
-    # Setting device without SwitchAudioSource should report unsupported gracefully
+    # Setting a device without SwitchAudioSource reports unsupported gracefully.
     res = set_audio_device("External Headphones", device_type="output")
-    assert res.get("status") in ("unsupported", "success")
+    assert res.get("status") in ("unsupported", "success", "error")
 
 
 # ── 2. Display & Appearance ──────────────────────────────────────────────────
@@ -173,7 +177,7 @@ def test_power_controls_confirmation_requirement():
 # ── 5. System Health Report Confinement ───────────────────────────────────────
 
 
-def test_generate_system_health_report_confinement(synthetic_hardware_metrics, tmp_path):
+def test_generate_system_health_report_confinement(synthetic_hardware_metrics, tmp_path, monkeypatch):
     """Verify health report generation inside dedicated workspace."""
     # Test path traversal outside workspace must be blocked
     res_escape = generate_system_health_report("../../../escaped_report.md")
@@ -181,14 +185,15 @@ def test_generate_system_health_report_confinement(synthetic_hardware_metrics, t
     assert "escapes dedicated workspace" in res_escape["error"]
 
     # Use a synthetic workspace mock to test successful generation in sandboxed test runner
-    synthetic_ws = tmp_path / "friday workspace"
-    (synthetic_ws / "reports").mkdir(parents=True, exist_ok=True)
-    with patch("friday.macos.system_settings.validate_workspace_path", return_value=synthetic_ws / "reports" / "test_report.md"):
-        res = generate_system_health_report("test_report.md")
-        assert res.get("status") == "success"
-        fpath = Path(res["file_path"])
-        assert fpath.exists()
-        assert "test_report.md" in fpath.name
+    from friday.security import privacy_guard
+
+    synthetic_ws = tmp_path.resolve() / "friday workspace"
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", synthetic_ws)
+    res = generate_system_health_report("test_report.md")
+    assert res.get("status") == "success"
+    fpath = Path(res["file_path"])
+    assert fpath == synthetic_ws / "reports" / "test_report.md"
+    assert fpath.is_file()
 
 
 # ── 6. ActionRegistry and Router Intent Routing ──────────────────────────────

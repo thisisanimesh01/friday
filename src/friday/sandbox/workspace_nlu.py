@@ -18,6 +18,11 @@ _END = r"[.?!।]?\s*$"
 _ADJECTIVES = r"(?:(?:test|sample|new|draft|temp|temporary|simple|small|my|the)\s+)*"
 
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("mkdir", re.compile(
+        rf"^{_LEAD}(?:create|make|add|new)\s+(?:a\s+|an\s+)?{_ADJECTIVES}?(?:folder|directory)\s+(?:called|named|as)\s+"
+        rf"(?P<path>[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*){_END}",
+        re.IGNORECASE,
+    )),
     ("read", re.compile(
         rf"^{_LEAD}(?:read|show|open|display)\s+(?:the\s+)?(?:contents?\s+of\s+)?"
         rf"(?:the\s+)?(?:workspace\s+)?(?:file\s+)?(?P<path>{_FILENAME}){_END}",

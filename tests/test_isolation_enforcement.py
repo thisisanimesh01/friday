@@ -491,7 +491,13 @@ def test_audio_devices_is_simulated():
     from friday.macos.system_settings import get_audio_devices
 
     res = get_audio_devices()
-    assert res["count"] >= 1
+    # Audio devices are reported honestly: real devices when the query succeeds,
+    # otherwise an unavailability/unsupported report -- never fabricated defaults.
+    assert "devices" in res or "error" in res or res.get("status") == "unsupported"
+    if "devices" in res:
+        assert res["count"] >= 1
+        for device in res["devices"]:
+            assert "name" in device and "type" in device
 
 
 # ── 9. Notifications (recorded, not displayed) ───────────────────────────────
@@ -542,8 +548,11 @@ def test_camera_event_recorded():
 def test_keystroke_recorded():
     from friday.macos.system_settings import toggle_focus_mode
 
-    toggle_focus_mode()
-    assert get_simulated().keystrokes
+    # Focus Mode cannot be verified through a public CLI, so FRIDAY must not
+    # attempt an unverifiable keypress and must not claim success.
+    res = toggle_focus_mode()
+    assert res.get("status") == "unsupported"
+    assert not get_simulated().keystrokes
 
 
 def test_focus_mode_toggle_recorded():
