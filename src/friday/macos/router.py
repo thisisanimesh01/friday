@@ -2186,6 +2186,14 @@ def format_action_result(action_result: ActionResult) -> str:
         details = action_result.data if isinstance(action_result.data, dict) else {}
         if receipt.operation == OperationState.ATTEMPTED:
             return "I requested the app launch but can’t confirm it opened."
+        if action_result.action_name == "launch_app" and receipt.operation != OperationState.VERIFIED:
+            application = details.get("application") or "the application"
+            status = details.get("status")
+            if status == "permission_denied":
+                return f"I couldn’t verify whether {application} opened because native automation permission was denied."
+            if status == "enumeration_failed":
+                return f"I couldn’t verify whether {application} opened because native process inspection failed."
+            return f"I requested {application} to open, but couldn’t confirm that it was running."
         if receipt.operation == OperationState.PLANNED:
             if not (action_result.action_name in ("capture_screen", "capture_screenshot")
                     and (details.get("simulated") or details.get("status") == "dry_run")):

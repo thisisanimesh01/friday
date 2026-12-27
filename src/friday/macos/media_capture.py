@@ -351,41 +351,76 @@ def create_synthetic_test_png(
 def get_frontmost_window_bounds() -> dict[str, Any] | None:
     """Queries frontmost application and window bounding geometry via System Events."""
     script = '''
+    set delimiter to character id 31
+    set appName to ""
+    set frontApp to missing value
+    set windowList to {}
+    set currentWindow to missing value
+    set positionPair to {}
+    set sizePair to {}
+    set titleText to ""
+    set xText to ""
+    set yText to ""
+    set widthText to ""
+    set heightText to ""
     tell application "System Events"
+        set my frontApp to first application process whose frontmost is true
+        set my appName to (name of (my frontApp)) as text
+        set my windowList to windows of (my frontApp)
+        if (count of (my windowList)) is 0 then return "NO_WINDOW"
+        set my currentWindow to item 1 of (my windowList)
         try
-            set frontApp to first application process whose frontmost is true
-            set appName to name of frontApp
-            if (count of windows of frontApp) > 0 then
-                set w to first window of frontApp
-                set {x, y} to position of w
-                set {wWidth, wHeight} to size of w
-                return (appName & "|" & (name of w) & "|" & x & "|" & y & "|" & wWidth & "|" & wHeight)
-            else
-                return (appName & "||0|0|0|0")
+            set my titleText to (get name of (my currentWindow)) as text
+        on error
+            set my titleText to ""
+        end try
+        try
+            set my positionPair to position of (my currentWindow)
+            if (count of (my positionPair)) is 2 then
+                set my xText to (item 1 of (my positionPair)) as text
+                set my yText to (item 2 of (my positionPair)) as text
             end if
         on error
-            return "Unknown||0|0|0|0"
+            set my xText to ""
+            set my yText to ""
         end try
+        try
+            set my sizePair to size of (my currentWindow)
+            if (count of (my sizePair)) is 2 then
+                set my widthText to (item 1 of (my sizePair)) as text
+                set my heightText to (item 2 of (my sizePair)) as text
+            end if
+        on error
+            set my widthText to ""
+            set my heightText to ""
+        end try
+        return (my appName) & (my delimiter) & (my titleText) & (my delimiter) & (my xText) & (my delimiter) & (my yText) & (my delimiter) & (my widthText) & (my delimiter) & (my heightText)
     end tell
     '''
     try:
         proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if proc.returncode == 0 and "|" in proc.stdout:
-            parts = proc.stdout.strip().split("|")
-            app_name = parts[0]
-            win_title = parts[1] if len(parts) > 1 else ""
-            x = int(float(parts[2])) if len(parts) > 2 and parts[2] else 0
-            y = int(float(parts[3])) if len(parts) > 3 and parts[3] else 0
-            w = int(float(parts[4])) if len(parts) > 4 and parts[4] else 0
-            h = int(float(parts[5])) if len(parts) > 5 and parts[5] else 0
-            return {
-                "app_name": app_name,
-                "window_title": win_title,
-                "x": x,
-                "y": y,
-                "width": w,
-                "height": h,
-            }
+        if proc.returncode != 0:
+            return None
+        output = proc.stdout.strip()
+        if output == "NO_WINDOW":
+            return None
+        parts = output.split("\x1f")
+        if len(parts) != 6 or not parts[0] or not all(parts[index] for index in range(2, 6)):
+            return None
+        values = [float(parts[index]) for index in range(2, 6)]
+        if any(not math.isfinite(value) or not value.is_integer() for value in values):
+            return None
+        x, y, width, height = (int(value) for value in values)
+        if width <= 0 or height <= 0:
+            return None
+        return {
+            "app_name": parts[0],
+            "window_title": parts[1],
+            "x": x,
+            "y": y,
+            "width": width,
+            "height": height,
+        }
     except Exception as e:
         logger.debug(f"Frontmost window query error: {e}")
     return None
@@ -400,30 +435,65 @@ def is_protected_content_visible_on_screen() -> bool:
     """
     try:
         script = '''
+        set winTitles to {}
+        set processList to {}
+        set processCount to 0
+        set processOrdinal to 0
+        set windowList to {}
+        set windowCount to 0
+        set windowOrdinal to 0
+        set currentProcess to missing value
+        set currentWindow to missing value
+        set titleText to ""
+        set scanIncomplete to false
         tell application "System Events"
-            set winTitles to {}
-            repeat with p in (every process whose visible is true)
+            set my processList to (every application process whose visible is true)
+            set my processCount to count of (my processList)
+            repeat (my processCount) times
+                set my processOrdinal to (my processOrdinal) + 1
+                set my currentProcess to item (my processOrdinal) of (my processList)
                 try
-                    repeat with w in (every window of p)
-                        set end of winTitles to (name of w)
-                    end repeat
+                    set my windowList to windows of (my currentProcess)
+                    set my windowCount to count of (my windowList)
+                on error
+                    set my scanIncomplete to true
+                    set my windowCount to 0
                 end try
+                set my windowOrdinal to 0
+                repeat (my windowCount) times
+                    set my windowOrdinal to (my windowOrdinal) + 1
+                    set my currentWindow to item (my windowOrdinal) of (my windowList)
+                    set my titleText to ""
+                    try
+                        set my titleText to (get name of (my currentWindow)) as text
+                    on error
+                        set my scanIncomplete to true
+                    end try
+                    if (my titleText) is not "" then set end of (my winTitles) to (my titleText)
+                end repeat
             end repeat
-            return winTitles
+            if (my scanIncomplete) then return "SCAN_INCOMPLETE" & (character id 31) & (my winTitles as text)
+            return my winTitles as text
         end tell
         '''
         proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if proc.returncode == 0:
-            out = proc.stdout.strip().lower()
-            if "me and she" in out or "me_and_she" in out:
-                logger.warning("Protected folder title detected on display; blocking capture.")
+        if proc.returncode != 0:
+            logger.warning("Window title visibility scan failed; blocking capture.")
+            return True
+        out = proc.stdout.strip().lower()
+        if "scan_incomplete" in out:
+            logger.warning("Window title visibility scan was incomplete; blocking capture.")
+            return True
+        if "me and she" in out or "me_and_she" in out:
+            logger.warning("Protected folder title detected on display; blocking capture.")
+            return True
+        for term in ("photos library", "login.keychain", "messages"):
+            if term in out:
+                logger.warning(f"Sensitive location '{term}' detected in window title; blocking capture.")
                 return True
-            for term in ("photos library", "login.keychain", "messages"):
-                if term in out:
-                    logger.warning(f"Sensitive location '{term}' detected in window title; blocking capture.")
-                    return True
     except Exception as e:
         logger.debug(f"Window title visibility scan failed: {e}")
+        return True
     return False
 
 

@@ -155,7 +155,7 @@ def test_multi_display_window_positioning_and_validation(monkeypatch):
         "visible": True,
         "state": "normal",
     }
-    monkeypatch.setattr(apps_windows, "_window_records", lambda app: {"application": app, "pid": 1, "windows": [window], "state": "running"})
+    monkeypatch.setattr(apps_windows, "_window_records", lambda app, **_kwargs: {"application": app, "pid": 1, "windows": [window], "state": "running"})
     applied: dict[str, int] = {}
 
     def _action(candidate_, window_, action, **kwargs):
@@ -212,7 +212,7 @@ def test_active_window_and_running_checks(monkeypatch):
     monkeypatch.setattr(
         apps_windows,
         "_window_records",
-        lambda app: {
+        lambda app, **_kwargs: {
             "application": app,
             "pid": 99,
             "windows": [

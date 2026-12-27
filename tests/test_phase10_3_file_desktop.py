@@ -123,19 +123,36 @@ def test_local_document_comparison_and_prompt_injection_flagging(temp_workspace)
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS app/window control requires a Darwin platform")
 def test_active_window_redacts_protected_apps_and_sensitive_titles(monkeypatch):
+    active = {
+        "name": "Messages",
+        "bundle_id": "com.apple.messages",
+        "pid": 42,
+        "visible": True,
+        "frontmost": True,
+    }
+    window = {
+        "window_id": "42:1",
+        "pid": 42,
+        "index": 1,
+        "title": "Private Chat with Contact",
+        "position": {"x": 0, "y": 0},
+        "size": {"width": 800, "height": 600},
+        "minimized": False,
+        "fullscreen": False,
+        "visible": True,
+        "frontmost": True,
+    }
+    monkeypatch.setattr(apps_windows, "_frontmost_record", lambda: (dict(active), None))
     monkeypatch.setattr(
-        apps_windows.subprocess,
-        "check_output",
-        lambda *a, **kw: "Messages||Private Chat with Contact||0,0||800,600\n",
+        apps_windows,
+        "_window_records",
+        lambda app, **_kwargs: {"application": app, "pid": 42, "windows": [dict(window)], "state": "running"},
     )
     res = apps_windows.get_active_window()
     assert res["window_title"] == "[Redacted]"
 
-    monkeypatch.setattr(
-        apps_windows.subprocess,
-        "check_output",
-        lambda *a, **kw: "Finder||me and she||0,0||800,600\n",
-    )
+    active.update(name="Finder", bundle_id="com.apple.finder")
+    window["title"] = "me and she"
     res2 = apps_windows.get_active_window()
     assert "me and she" not in res2["window_title"].lower()
 

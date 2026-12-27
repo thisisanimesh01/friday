@@ -142,7 +142,7 @@ def _mock_native(monkeypatch, running_apps=("Safari",)):
             return ("Safari\n" if "Safari" in state["running"] else ""), "", 0
         return "", "", 0
 
-    def window_records(app):
+    def window_records(app, **_kwargs):
         if app not in state["running"]:
             return None
         return {"application": app, "pid": 4242, "windows": [dict(state["window"])], "state": "running"}
