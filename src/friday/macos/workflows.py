@@ -895,7 +895,7 @@ class WorkflowEngine:
                 return {"error": "The workflow review has expired."}
             objective, canonical, metadata, _, dry_run = plan[:5]
             session_key = plan[5] if len(plan) > 5 else ""
-            if text in {"show me the plan again", "show the plan", "show plan"}:
+            if text in {"show me the plan again", "show the plan", "show plan", "preview this workflow"}:
                 preview = self._preview(token, objective, canonical, metadata, dry_run)
                 preview["expires_in_seconds"] = max(0, int(plan[3] - time.monotonic()))
                 return preview

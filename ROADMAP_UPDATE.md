@@ -106,3 +106,57 @@ The milestone covers settings readback and restoration, explicit telemetry
 availability, confirmation-bound system controls and confined workspace
 operations. The offline benchmark verified all 120 scenarios with zero
 security violations. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_system_settings_workspace.md).
+
+## Phase 5 M3 — Intelligent Desktop Automation
+
+- ✅ `workflows.py`: `WorkflowEngine` propose/execute_reviewed/follow-up; preview,
+  re-preview, edit/invalidate, cancel, replay, expiry, session binding, and
+  partial-failure reporting.
+- ✅ Router: named workflows, app move, multi-app arrangement, multi-clause workflows,
+  deictic follow-ups, and workflow status.
+- ✅ Tests: `test_workflows.py`, `test_phase5_m3_benchmark.py`, `test_phase10_4_workflows.py`,
+  and the Phase 5 M1/M2 suites.
+- ✅ M3 120-scenario synthetic benchmark: planning p50 0.033 ms / p95 0.045 / p99 0.057;
+  execution p50 0.273 / p95 0.465 / p99 0.612; process peak RSS 32,587,776–33,243,136
+  bytes (31.078–31.703 MiB across 5 runs, `ru_maxrss`, includes interpreter/imports);
+  0 unauthorized dispatches, 0 false successes, 0 confirmation bypasses.
+  Synthetic/dry-run only, not physical performance.
+- Measurement API/units: M1 uses tracemalloc traced allocation KiB (1,202,951–1,434,764
+  bytes / 1174.8–1401.1 KiB across 5 runs; not RSS); M3 uses `ru_maxrss` process peak
+  RSS (32,587,776–33,243,136 bytes / 31.078–31.703 MiB across 5 runs; not tracemalloc);
+  M2 uses platform-adjusted `ru_maxrss` MiB. Ranges, not bitwise constants; the tests
+  assert gates/non-negativity only.
+- ⏳ Physical acceptance remains operator-supervised and pending. The mandatory
+  `Preview this workflow` phrase defect was reproduced; a narrow correction adds the
+  alias plus a production-cognitive-path regression test on
+  `fix/phase5-preview-workflow-alias`. Full branch suite and 10 hosted checks are to
+  be verified on the exact final PR SHA before merge.
+- ⛔ No merge without explicit operator approval or branch-protection bypass. No
+  Phase 6 until explicit Phase 5 closure approval.
+
+## Phase 5 Mandatory Acceptance Dry Run
+
+- Baseline: `3a04d216691c8fe6d9e7e8cdc16c1c7dac698124` (`origin/main`, PR #436 merged,
+  issue #435 closed, 10/10 post-merge hosted checks SUCCESS).
+- Baseline full network-isolated suite: 5005 passed, 2 skipped, 0 failed (182.46 s).
+- Focused baseline: 219 Phase 5 tests passed; 45 passed/1 skipped CLI/voice/M1;
+  210 privacy/isolation passed; 178 voice/memory passed.
+- Synthetic benchmarks: M1 120 scenarios/108 dispatched/0 violations/unauthorized/
+  duplicate; M2 120/120/0 violations/0 escapes/0 duplicates/0 false successes;
+  M3 120/120/0 unauthorized/0 false/0 confirmation bypasses.
+- Audits: Ruff 0, Ruff production delta 0 new, compileall 0, Bandit 0 gate-level
+  (207 LOW/4 MEDIUM documented), pip-audit no known vulnerabilities for runtime/CI/audio,
+  publication scan 0 restricted paths/sensitive lines.
+- Defect: `Preview this workflow` cancelled the pending plan; the supported
+  `show me the plan again` alias worked. Correction: add the documented alias and a
+  production-cognitive-path regression test; focused workflow suite 49/49.
+- Documentation correction: M3 `32,718,848 KB` was wrong; macOS raw `ru_maxrss` is
+  bytes (~31.1–31.7 MiB across 5 runs). M1 `peak_memory_kb` is tracemalloc KiB, not
+  process RSS. Step 5 uses a unique disposable fixture and synthetic-only protected-path
+  checks; the launcher preflight verifies `$ACCEPTANCE_CHECKOUT/src` and avoids the stale
+  editable install. No production code changed in this correction.
+- All physical macOS mutations remain PENDING operator-supervised execution and were
+  not executed automatically. No physical test is marked passed.
+- Publication: dedicated issue/PR on `fix/phase5-preview-workflow-alias`; verify 10/10
+  hosted checks on the exact final SHA, then stop for explicit operator review. Do not
+  merge, close Phase 5, or start Phase 6 without approval.
