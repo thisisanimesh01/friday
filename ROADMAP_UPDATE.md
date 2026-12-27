@@ -117,9 +117,15 @@ security violations. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_sy
 - ✅ Tests: `test_workflows.py`, `test_phase5_m3_benchmark.py`, `test_phase10_4_workflows.py`,
   and the Phase 5 M1/M2 suites.
 - ✅ M3 120-scenario synthetic benchmark: planning p50 0.033 ms / p95 0.045 / p99 0.057;
-  execution p50 0.273 / p95 0.465 / p99 0.612; peak 32,718,848 KB (includes
-  interpreter/imports); 0 unauthorized dispatches, 0 false successes, 0 confirmation
-  bypasses. Synthetic/dry-run only, not physical performance.
+  execution p50 0.273 / p95 0.465 / p99 0.612; process peak RSS 32,587,776–33,243,136
+  bytes (31.078–31.703 MiB across 5 runs, `ru_maxrss`, includes interpreter/imports);
+  0 unauthorized dispatches, 0 false successes, 0 confirmation bypasses.
+  Synthetic/dry-run only, not physical performance.
+- Measurement API/units: M1 uses tracemalloc traced allocation KiB (1,202,951–1,434,764
+  bytes / 1174.8–1401.1 KiB across 5 runs; not RSS); M3 uses `ru_maxrss` process peak
+  RSS (32,587,776–33,243,136 bytes / 31.078–31.703 MiB across 5 runs; not tracemalloc);
+  M2 uses platform-adjusted `ru_maxrss` MiB. Ranges, not bitwise constants; the tests
+  assert gates/non-negativity only.
 - ⏳ Physical acceptance remains operator-supervised and pending. The mandatory
   `Preview this workflow` phrase defect was reproduced; a narrow correction adds the
   alias plus a production-cognitive-path regression test on
@@ -144,6 +150,11 @@ security violations. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_sy
 - Defect: `Preview this workflow` cancelled the pending plan; the supported
   `show me the plan again` alias worked. Correction: add the documented alias and a
   production-cognitive-path regression test; focused workflow suite 49/49.
+- Documentation correction: M3 `32,718,848 KB` was wrong; macOS raw `ru_maxrss` is
+  bytes (~31.1–31.7 MiB across 5 runs). M1 `peak_memory_kb` is tracemalloc KiB, not
+  process RSS. Step 5 uses a unique disposable fixture and synthetic-only protected-path
+  checks; the launcher preflight verifies `$ACCEPTANCE_CHECKOUT/src` and avoids the stale
+  editable install. No production code changed in this correction.
 - All physical macOS mutations remain PENDING operator-supervised execution and were
   not executed automatically. No physical test is marked passed.
 - Publication: dedicated issue/PR on `fix/phase5-preview-workflow-alias`; verify 10/10

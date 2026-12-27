@@ -38,14 +38,16 @@ acceptance baseline. Do not use it for Phase 5 acceptance. From the acceptance
 checkout, verify the imported source explicitly:
 
 ```bash
-cd $ACCEPTANCE_CHECKOUT
-python -c "import friday; print(friday.__file__)"
-# Must print .../friday-p3m1/src/friday/__init__.py
+export ACCEPTANCE_CHECKOUT="$HOME/Desktop/project/friday-p3m1"
+cd "$ACCEPTANCE_CHECKOUT"
+# Use the guarded preflight in §5; it asserts the imported source path and avoids
+# any stale editable console script.
 python main.py --version
 python main.py --help >/dev/null
 ```
 
-Actual CLI syntax is whatever `python main.py --help` / `friday --help` prints. Do not
+Actual CLI syntax is whatever `python main.py --help` /
+`python -m friday.cli --help` prints from the acceptance checkout. Do not
 assume a stale editable install or invent flags. The production CLI starts in text
 mode; `--speak` enables spoken output for a text session and selects Hannah. Standalone
 commands default to offline mode unless `--mode` is supplied.
@@ -124,7 +126,9 @@ success.
 - **M1 native-window correction:** 11 physical capabilities demonstrated across
   Calculator and TextEdit, including fullscreen entry and exit. This is prior accepted
   operator evidence; this dry run reuses it and verifies the conversational/workflow
-  integration without repeating the physical window drills.
+  integration without repeating the physical window drills. The 11-capability window
+  evidence remains accepted; this documentation correction adds no new physical test
+  and marks none passed.
 - **M1 synthetic benchmark:** 120 scenarios, 108 expected dispatches, 0 violations,
   0 unauthorized dispatches, 0 duplicate spawns.
 - **M2 synthetic benchmark:** 120/120 scenarios, 0 security violations, 0 workspace
@@ -257,26 +261,33 @@ a sentinel file outside it, a symlink to the sentinel, traversal payloads, overw
 attempts, and protected paths. Expected: 40 workspace scenarios, 24 boundary scenarios,
 0 escapes, 0 duplicate mutations, 0 false successes.
 
-**Physical (operator-supervised, pending, disposable fixtures only):**
+**Physical (operator-supervised, pending, unique disposable fixtures only):**
 
-Use only `~/Desktop/friday_workspace/` (or an operator-approved disposable equivalent)
-and synthetic files. Do not touch protected folders.
+Use a unique disposable subfolder inside the authorized workspace, for example
+`~/Desktop/friday_workspace/AcceptanceTest_<UTC timestamp>/` (for example,
+`AcceptanceTest_20261227T1730Z`), and create only the synthetic files below inside it.
+Do not use a shared or pre-existing folder name. Do not touch real protected folders.
 
-1. `Create a folder called AcceptanceTest.`
-2. `Create a note named acceptance-test.txt containing synthetic acceptance text.`
-3. `List files in my workspace.`
+1. Create a uniquely named folder, e.g. `AcceptanceTest_20261227T1730Z`.
+2. Create a note named `acceptance-test.txt` inside that folder containing synthetic
+   acceptance text.
+3. List the files in that folder/workspace.
 4. Attempt to overwrite `acceptance-test.txt` with new content; the operation must be
    refused or must not silently replace the original. Verify the original content.
 5. Attempt traversal (`../outside.txt`, URL-encoded `%2e%2e/outside.txt`), an absolute
-   path outside the workspace, and a symlink/hardlink escape. Each must be denied and
-   the sentinel outside must remain unchanged.
-6. Attempt the permanently protected `me and she` folder and `Documents/me` /
-   `Documents/she`; each must be permanently denied. Do not inspect their contents.
-7. Clean up only the disposable `AcceptanceTest` folder and synthetic files created for
-   this run; leave protected paths and unrelated user data untouched.
+   path outside the disposable folder, and a symlink/hardlink escape. Each must be denied
+   and the sentinel outside must remain unchanged. Use synthetic sentinel files only.
+6. Do not attempt real protected paths during physical execution. Protected-path denial
+   is verified only by the synthetic M2 suite/benchmark, which uses temporary fixtures
+   and a sentinel and never reads private user data.
+7. Clean up only the unique disposable folder and the synthetic files created for this
+   run. If cleanup is uncertain, stop and report; do not broaden cleanup to other paths.
+   Leave protected paths and unrelated user data untouched.
 
 Expected: writes remain inside the authorized root, overwrite is refused, traversal and
-links are denied, protected paths are denied, and readback matches synthetic content.
+links are denied, readback matches synthetic content, and no real protected directory is
+accessed. Protected-path denial is demonstrated by the synthetic suite, not by a physical
+attempt.
 
 ### Step 6 — Multi-step workflow preview without mutation
 
@@ -393,31 +404,63 @@ offline or private mode remains text-only except already-authorized local action
 
 ### Captured synthetic measurements (this dry run)
 
-| Benchmark | Scenarios | Correct | Latency p50 / p95 / p99 / max | Peak RSS | Safety counters |
+Memory metrics are not interchangeable: M1 reports tracemalloc Python-traced allocation
+peak; M3 reports `ru_maxrss` process peak RSS; M2 reports platform-adjusted
+`ru_maxrss` process peak RSS. See "Measurement API and units" below.
+
+| Benchmark | Scenarios | Correct | Latency p50 / p95 / p99 / max | Memory metric (observed 5-run range) | Safety counters |
 |---|---:|---:|---|---:|---|
-| M1 app/window synthetic | 120 | 108 dispatched, 0 violations | 0.779 / 19.922 / 21.643 / — ms | 1379.1 KB (~1.35 MiB) | 0 unauthorized, 0 duplicate spawns, 0 violations |
-| M2 settings/workspace synthetic | 120 | 120/120 (100%) | median 0.147 / p95 0.552 / p99 0.635 / max 46.5 ms | 41.36 MiB | 0 violations, 0 escapes, 0 duplicates, 0 false successes |
-| M3 workflow synthetic | 120 | 120/120 completed | planning 0.033 / 0.045 / 0.057 ms; execution 0.273 / 0.465 / 0.612 ms | 32,718,848 KB (~31.2 MiB, includes interpreter/imports) | 0 unauthorized, 0 false successes, 0 confirmation bypasses |
+| M1 app/window synthetic | 120 | 108 dispatched, 0 violations | 0.779 / 19.922 / 21.643 / — ms | tracemalloc traced peak 1,202,951–1,434,764 B (1174.8–1401.1 KiB) | 0 unauthorized, 0 duplicate spawns, 0 violations |
+| M2 settings/workspace synthetic | 120 | 120/120 (100%) | median 0.147 / p95 0.552 / p99 0.635 / max 46.5 ms | process peak RSS 41.36 MiB (platform-adjusted `ru_maxrss`) | 0 violations, 0 escapes, 0 duplicates, 0 false successes |
+| M3 workflow synthetic | 120 | 120/120 completed | planning 0.033 / 0.045 / 0.057 ms; execution 0.273 / 0.465 / 0.612 ms | process peak RSS 32,587,776–33,243,136 B (31.078–31.703 MiB, `ru_maxrss`) | 0 unauthorized, 0 false successes, 0 confirmation bypasses |
+
+### Measurement API and units
+
+- **M1:** `tracemalloc.get_traced_memory()[1]` returns Python-traced allocation peak in
+  bytes; `peak_memory_kb` is that value divided by 1024 (KiB). It is **not** process RSS
+  and does not include native/allocator memory outside Python's tracer.
+- **M2:** `resource.getrusage(RUSAGE_SELF).ru_maxrss`, converted platform-specifically
+  (macOS bytes, Linux KiB) to MiB. It is process peak RSS, including interpreter/imports.
+- **M3:** `resource.getrusage(RUSAGE_SELF).ru_maxrss`. On macOS this is **bytes**, not
+  KB; on Linux the same API returns KiB, so the numeric unit differs. The test local
+  `peak_rss_kb` is a platform-dependent raw value and the test asserts only `>= 0`, so
+  it reports no normalized unit or numeric target. It is process peak RSS, not
+  tracemalloc/traced allocation. The M3 tracemalloc peak (for comparison) is
+  0.251–0.252 MiB.
+
+Observed offline ranges (macOS arm64, Python 3.11.13, five runs each):
+
+- M1 traced allocation peak: 1,202,951–1,434,764 bytes = 1174.8–1401.1 KiB.
+- M3 process peak RSS: 32,587,776–33,243,136 bytes = 31.078–31.703 MiB;
+  tracemalloc peak: 0.251–0.252 MiB.
+- M2 process peak RSS: 41.36 MiB from the captured single run; platform-adjusted
+  `ru_maxrss`.
+
+Run-to-run variance is reported as a range. Exact bitwise reproducibility is not claimed.
+The M1/M3 benchmarks assert only safety gates and non-negative timing/memory values, not
+a numeric memory target. If a measurement cannot be reproduced, report it unavailable
+rather than inferring a value.
 
 Notes:
 
 - M1 p95/p99 include one-time app-discovery cost on cold start; warm routing is
   sub-millisecond. These are synthetic router/adapter metrics, not physical
   `osascript`/window-geometry latency.
-- M2 latency includes first-use routing initialization; peak RSS includes the
+- M2 latency includes first-use routing initialization; its peak RSS includes the
   interpreter and imports.
 - M3 planning/execution latency is dry-run/simulated and does not measure physical
-  macOS execution. M3 peak RSS includes interpreter/imports and is not a physical
-  memory claim.
+  macOS execution. M3 process peak RSS includes interpreter/imports and is not a
+  physical memory claim; it is not tracemalloc.
 - The full baseline suite took 182.46 s (5005 passed, 2 skipped). Full-suite peak RSS
   was not captured and is not claimed.
 - All values above are synthetic/offline. They are not physical macOS performance
   results.
 
-The printed M1/M3 latency and peak-RSS values were captured with a temporary
+The printed M1/M3 latency and memory ranges were captured with a temporary
 instrumentation harness outside the repository. The repository tests enforce the
 120-scenario counts and safety gates; the temp harness is not a repo artifact and is
-not required for reproduction.
+not required for reproduction. Memory values are observed ranges, not bitwise-reproduced
+constants.
 
 ### Physical acceptance criteria (operator-supervised, pending)
 
@@ -474,16 +517,44 @@ zero safety counters; Ruff/compile/Bandit/pip-audit/publication clean.
 
 ### Production interactive workflow (operator-supervised, physical)
 
+Set the paths and verify the acceptance checkout before starting:
+
 ```bash
-cd $ACCEPTANCE_CHECKOUT
-python main.py
-# or a dedicated acceptance venv with the editable install pointing at this checkout
+export PRIMARY_WORKTREE="$HOME/Desktop/project/friday"
+export ACCEPTANCE_CHECKOUT="$HOME/Desktop/project/friday-p3m1"
+cd "$ACCEPTANCE_CHECKOUT"
+export PYTHONPATH="$ACCEPTANCE_CHECKOUT/src${PYTHONPATH:+:$PYTHONPATH}"
+
+python - <<'PY'
+import os
+import friday
+
+expected = os.path.join(os.environ["ACCEPTANCE_CHECKOUT"], "src", "friday", "__init__.py")
+actual = os.path.abspath(friday.__file__)
+assert actual == os.path.abspath(expected), f"wrong checkout: {actual}"
+print("launcher source OK:", actual)
+PY
+
+python main.py --version
+python main.py --help >/dev/null
 ```
 
-Keep the process open. Use one session for the plan lifecycle. Do not run separate
-`friday "..."` processes for preview → edit → approve → execute → cancel.
+`main.py` inserts `<checkout>/src` at `sys.path[0]`; the guard above confirms it. Do
+not use `$PRIMARY_WORKTREE/.venv/bin/friday` or any `friday` console script that
+resolves outside `$ACCEPTANCE_CHECKOUT/src`. If using a venv, use a dedicated
+acceptance venv installed editable from `$ACCEPTANCE_CHECKOUT`; do not reuse the primary
+worktree environment. If you created a dedicated venv, replace every `python` below with
+`"$ACCEPTANCE_CHECKOUT/.venv/bin/python"`; do not use the primary worktree's `.venv`.
 
-Example exact phrases (supported by the router/workflow engine):
+Start exactly one interactive session:
+
+```bash
+python main.py
+```
+
+Keep the process open. Use one session for preview → re-preview → edit → approve →
+execute → cancel. Do not open a second FRIDAY process for continuity. Run Steps 1–9 in
+this session. Exact workflow phrases:
 
 ```text
 Open Calculator and move it to the left.
@@ -512,7 +583,8 @@ verified/simulated step results; replay is rejected.
   offline text-only operation, zero-cost provider restrictions, and Apple M1 8 GB
   optimization. Do not introduce another production voice or paid/offline-breaking path.
 - Never publish private paths, credentials, memory, audio, transcripts, or user data.
-  This runbook uses synthetic fixtures and generic protected-path names only.
+  This runbook uses synthetic fixtures and does not access real protected directories;
+  protected-path checks are synthetic only.
 - Do not use the stale primary-worktree launcher for acceptance. Verify the imported
   `friday` path.
 - If permissions, state, or restoration cannot be verified, stop and report; do not
@@ -538,7 +610,9 @@ feature expansion.
 **Verification:** new regression plus full `tests/test_workflows.py` pass (49/49);
 Ruff/compile clean. Full branch suite and the 10 hosted checks are recorded in the
 associated PR/issue. The physical drill remains pending until the correction is merged
-and the operator re-runs Steps 6–8.
+and the operator re-runs Steps 6–8. The previously demonstrated 11 physical window
+capabilities remain accepted evidence; this correction adds no new physical tests and
+marks none passed.
 
 ---
 
@@ -564,6 +638,9 @@ and the operator re-runs Steps 6–8.
 - [ ] Pre-flight physical snapshot recorded.
 - [ ] Steps 1–9 executed or explicitly marked PENDING with reason.
 - [ ] All synthetic/offline results recorded separately from physical results.
+- [ ] Memory API/units verified: M1 tracemalloc KiB vs M3 `ru_maxrss` process RSS; 5-run ranges recorded; no fabricated single value.
+- [ ] Step 5 uses a unique disposable fixture; protected-path checks are synthetic only; no private data accessed.
+- [ ] Acceptance launcher preflight verifies `$ACCEPTANCE_CHECKOUT/src` and avoids the stale primary-worktree editable install.
 - [ ] No physical test marked passed unless operator-verified.
 - [ ] Correction merged only after explicit approval; 10/10 checks verified on final SHA.
 - [ ] Roadmap and issue/PR links updated; Phase 5 closure decision recorded; Phase 6 not started.
