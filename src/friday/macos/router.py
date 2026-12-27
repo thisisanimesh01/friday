@@ -489,6 +489,11 @@ ROUTING_PATTERNS = [
         "generate_health_report",
         lambda m, text: {},
     ),
+    (
+        re.compile(r"(?i)^(?:friday[, ]+)?(?:show|check|tell me|give me)\s+(?:the\s+)?(?:current\s+)?system\s+health(?:\s+status)?[?!.]*$"),
+        "get_system_health",
+        lambda m, text: {},
+    ),
     # ── Milestone 6.5 Desktop Workflows Patterns (English, Hindi, Hinglish) ───
     # Stop active workflow
     (
@@ -1076,20 +1081,42 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
             **({"replace_token": replace_token} if replace_token is not None else {}),
         )
     m_app_move = re.fullmatch(
-        r"(?:open|launch)\s+(calculator|safari|vs code|visual studio code|terminal)\s+and\s+"
+        r"(?:open|launch)\s+(.+?)\s+and\s+"
         r"(?:move|put)\s+(?:it|(?:the )?(?:app|application|window))\s+"
         r"(?:to|on)\s+(?:the\s+)?(left|right|top|bottom|center)",
         lower_obj,
     )
     if m_app_move:
-        app_map = {
+        known_app_map = {
             "calculator": ("com.apple.calculator", "Calculator"),
             "safari": ("com.apple.Safari", "Safari"),
+            "textedit": ("com.apple.TextEdit", "TextEdit"),
+            "text edit": ("com.apple.TextEdit", "TextEdit"),
+            "terminal": ("com.apple.Terminal", "Terminal"),
             "vs code": ("com.microsoft.VSCode", "Visual Studio Code"),
             "visual studio code": ("com.microsoft.VSCode", "Visual Studio Code"),
-            "terminal": ("com.apple.Terminal", "Terminal"),
         }
-        bundle, app_name = app_map[m_app_move[1]]
+        known = known_app_map.get(m_app_move[1].strip())
+        if known:
+            bundle, app_name = known
+        else:
+            from friday.macos.apps_windows import resolve_application
+            resolution = resolve_application(m_app_move[1].strip())
+            if resolution.status != "resolved" or not resolution.resolved or not resolution.candidates:
+                return True, ActionResult(
+                    success=False,
+                    action_name="application_clarification",
+                    error=resolution.error or "Specify an installed, unambiguous application.",
+                )
+            candidate = resolution.candidates[0]
+            bundle = candidate.bundle_id
+            app_name = candidate.name
+            if not bundle:
+                return True, ActionResult(
+                    success=False,
+                    action_name="application_clarification",
+                    error="The application identity could not be verified safely.",
+                )
         position = "center" if m_app_move[2] == "center" else f"{m_app_move[2]}_half"
         steps = [
             {"id": "s1", "action": "launch_app", "args": {"bundle_id": bundle}, "depends_on": []},
@@ -1153,6 +1180,8 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
                 "visual studio code": "com.microsoft.VSCode",
                 "calculator": "com.apple.calculator",
                 "terminal": "com.apple.Terminal",
+                "textedit": "com.apple.TextEdit",
+                "text edit": "com.apple.TextEdit",
             }.get(label)
             if bundle:
                 action, args = "launch_app", {"bundle_id": bundle}
@@ -1164,6 +1193,8 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
                 "vs code": "Visual Studio Code",
                 "visual studio code": "Visual Studio Code",
                 "calculator": "Calculator",
+                "textedit": "TextEdit",
+                "text edit": "TextEdit",
             }.get(sw_label)
             if sw_target:
                 action, args = "switch_app", {"app_name": sw_target}

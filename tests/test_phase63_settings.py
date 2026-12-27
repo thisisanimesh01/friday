@@ -109,7 +109,7 @@ def test_appearance_idempotence_and_restore():
     assert settings.set_appearance(not before)["changed"]
     assert not settings.set_appearance(not before)["changed"]
     assert settings.restore_appearance()["dark_mode"] is before
-    assert settings.automatic_appearance()["status"] == "unsupported"
+    assert settings.automatic_appearance()["status"] in {"success", "unverified"}
 
 
 def test_brightness_requires_a_supported_target_and_verifies_readback(monkeypatch):

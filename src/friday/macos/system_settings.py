@@ -100,8 +100,14 @@ def _write_setting(command, read, before, expected):
         return {"status": "unverified", "error": "Settings request timed out. Read the current state before retrying."}
     except OSError:
         return {"error": "macOS rejected the settings request or permission is unavailable."}
-    observed = read()
-    if any(observed.get(key) != value for key, value in expected.items()):
+    observed = None
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        observed = read()
+        if not any(key not in observed or observed.get(key) != value for key, value in expected.items()):
+            break
+        time.sleep(0.1)
+    if observed is None or any(observed.get(key) != value for key, value in expected.items()):
         return {"status": "unverified", "error": "Could not verify the requested state. No rollback was attempted."}
     return {**observed, "status": "success", "changed": True}
 
@@ -138,7 +144,11 @@ def set_audio_volume(level: int) -> dict[str, Any]:
     if not _valid_level(level):
         return {"error": "Volume must be a whole number between 0 and 100."}
     with _settings_lock:
-        return _set_audio_volume(level, get_audio_volume())
+        before = get_audio_volume()
+        result = _set_audio_volume(level, before)
+        if result.get("status") == "success":
+            _previous_settings["audio"] = (before, result)
+        return result
 
 
 def set_audio_mute(mute: bool = True) -> dict[str, Any]:
@@ -150,15 +160,69 @@ def set_audio_mute(mute: bool = True) -> dict[str, Any]:
             ["osascript", "-e", f"set volume output muted {str(mute).lower()}"],
             get_audio_volume, before, {"muted": mute, "volume": before.get("volume")},
         )
-        return _remember("mute", before, result)
-
+        result = _remember("mute", before, result)
+        if result.get("status") == "success":
+            _previous_settings["audio"] = (before, result)
+        return result
 
 def restore_volume() -> dict[str, Any]:
-    return _restore("volume", get_audio_volume, lambda before: set_audio_volume(before["volume"]), ("volume",))
+    return _restore_audio(("volume",))
 
 
 def restore_mute() -> dict[str, Any]:
-    return _restore("mute", get_audio_volume, lambda before: set_audio_mute(before["muted"]), ("muted",))
+    return _restore_audio(("muted",))
+
+def _restore_audio(fields: tuple[str, ...]) -> dict[str, Any]:
+    with _settings_lock:
+        snapshot = None
+        if "volume" in fields:
+            snapshot = _previous_settings.get("volume") or _previous_settings.get("audio")
+        elif "muted" in fields:
+            snapshot = _previous_settings.get("mute") or _previous_settings.get("audio")
+        if snapshot is None:
+            return {"error": "No previous verified state is available in this session."}
+        before, _applied = snapshot
+        if "error" in before:
+            return {"error": "No previous readable state is available for restoration."}
+        current = get_audio_volume()
+        if "error" not in current:
+            for field in fields:
+                if field == "volume" and current.get("volume") != _applied.get("volume"):
+                    return {"error": "Current state changed since FRIDAY last set it. Restore it explicitly by value."}
+                if field == "muted" and current.get("muted") != _applied.get("muted"):
+                    return {"error": "Current state changed since FRIDAY last set it. Restore it explicitly by value."}
+        required = {}
+        if "volume" in fields or "muted" in fields:
+            required["volume"] = before.get("volume")
+            required["muted"] = before.get("muted")
+        if required.get("volume") is None or not isinstance(required.get("muted"), bool):
+            return {"error": "The previous verified audio state is incomplete."}
+        volume_result = _write_setting(
+            ["osascript", "-e", f"set volume output volume {required['volume']}"],
+            get_audio_volume,
+            get_audio_volume(),
+            {"volume": required["volume"]},
+        )
+        mute_result = _write_setting(
+            ["osascript", "-e", f"set volume output muted {str(required['muted']).lower()}"],
+            get_audio_volume,
+            get_audio_volume(),
+            {"muted": required["muted"]},
+        )
+        if volume_result.get("status") == "success" and mute_result.get("status") == "success":
+            _previous_settings.pop("audio", None)
+            if "volume" in fields:
+                _previous_settings.pop("volume", None)
+            if "muted" in fields:
+                _previous_settings.pop("mute", None)
+            return {
+                "status": "success",
+                "changed": True,
+                "restored": True,
+                "volume": required["volume"],
+                "muted": required["muted"],
+            }
+        return {"status": "unverified", "error": "Could not verify restoration of both volume and mute state."}
 
 
 def toggle_audio_mute() -> dict[str, Any]:
@@ -264,7 +328,19 @@ def get_appearance() -> dict[str, Any]:
     try:
         value = _settings_command(["osascript", "-e", script]).lower()
         if value in {"true", "false"}:
-            return {"appearance": "Dark" if value == "true" else "Light", "dark_mode": value == "true"}
+            automatic = False
+            try:
+                automatic_value = _settings_command(
+                    ["defaults", "read", "-g", "AppleInterfaceStyleSwitchesAutomatically"]
+                ).lower()
+                automatic = automatic_value == "1" or automatic_value == "true"
+            except (OSError, subprocess.TimeoutExpired):
+                automatic = False
+            return {
+                "appearance": "Automatic" if automatic else ("Dark" if value == "true" else "Light"),
+                "dark_mode": value == "true",
+                "automatic": automatic,
+            }
     except (OSError, subprocess.TimeoutExpired):
         pass
     return {"error": "Appearance is unavailable. System Events automation permission may be required."}
@@ -279,14 +355,37 @@ def set_appearance(dark_mode: bool) -> dict[str, Any]:
     )
     with _settings_lock:
         before = get_appearance()
+        disable_auto = [
+            "osascript",
+            "-e",
+            'do shell script "defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool false"',
+        ]
+        try:
+            _settings_command(disable_auto)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
         result = _write_setting(["osascript", "-e", script], get_appearance, before, {"dark_mode": dark_mode})
         return _remember("appearance", before, result)
 
 
 def restore_appearance() -> dict[str, Any]:
-    return _restore(
-        "appearance", get_appearance, lambda before: set_appearance(before["dark_mode"]), ("dark_mode",),
-    )
+    with _settings_lock:
+        if "appearance" not in _previous_settings:
+            return {"error": "No previous verified state is available in this session."}
+        before, _applied = _previous_settings["appearance"]
+        if "error" in before:
+            return {"error": "No previous readable appearance state is available for restoration."}
+        if before.get("automatic") is True:
+            result = automatic_appearance()
+        elif before.get("dark_mode") is True:
+            result = set_appearance(True)
+        elif before.get("dark_mode") is False:
+            result = set_appearance(False)
+        else:
+            return {"error": "The previous appearance state is unsupported."}
+        if result.get("status") == "success":
+            _previous_settings.pop("appearance", None)
+        return result
 
 
 def toggle_appearance() -> dict[str, Any]:
@@ -358,7 +457,22 @@ def adjust_brightness(delta: int) -> dict[str, Any]:
 
 
 def automatic_appearance() -> dict[str, Any]:
-    return {"status": "unsupported", "message": "Use macOS System Settings to choose automatic appearance."}
+    script = 'do shell script "defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool true"'
+    with _settings_lock:
+        before = get_appearance()
+        try:
+            _settings_command(["osascript", "-e", script])
+        except (OSError, subprocess.TimeoutExpired):
+            return {"status": "unverified", "error": "Could not verify the automatic appearance state."}
+        deadline = time.monotonic() + 3.0
+        observed = None
+        while time.monotonic() < deadline:
+            observed = get_appearance()
+            if observed.get("automatic") is True:
+                result = {**observed, "status": "success", "changed": before != observed}
+                return _remember("appearance", before, result)
+            time.sleep(0.1)
+        return {"status": "unverified", "error": "Could not verify automatic appearance readback."}
 
 
 def get_focus_mode() -> dict[str, Any]:
@@ -754,6 +868,22 @@ def system_shutdown(confirmed: bool = False, simulated: bool = True) -> dict[str
 
 
 # ── 5. System Health Report Generator ────────────────────────────────────────
+
+
+def get_system_health() -> dict[str, Any]:
+    """Return read-only system health telemetry with unavailable fields explicit."""
+    return {
+        "status": "success",
+        "battery": get_battery_status(),
+        "battery_health": get_battery_health(),
+        "thermal": get_thermal_status(),
+        "hardware": get_hardware_metrics(),
+        "memory_pressure": get_memory_pressure(),
+        "wifi": get_wifi_status(),
+        "bluetooth": get_bluetooth_status(),
+        "audio": get_audio_volume(),
+        "appearance": get_appearance(),
+    }
 
 
 def generate_system_health_report(output_filename: str | None = None) -> dict[str, Any]:

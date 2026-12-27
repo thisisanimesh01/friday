@@ -560,6 +560,18 @@ class CognitiveCore:
                         dry_run=dry_run,
                         session_key=getattr(session, "session_key", ""),
                     )
+                    if isinstance(result.data, dict) and (
+                        "already consumed" in str(result.data.get("error", "")).lower()
+                        or "already used" in str(result.data.get("error", "")).lower()
+                        or "unknown or was already consumed" in str(result.data.get("error", "")).lower()
+                    ):
+                        effects.clear_pending = True
+                        effects.local_only = True
+                        return respond("That workflow approval has already been used and was already consumed. No workflow actions were repeated.")
+                    if isinstance(result.data, dict) and "expired" in str(result.data.get("error", "")).lower():
+                        effects.clear_pending = True
+                        effects.local_only = True
+                        return respond("That workflow approval has expired. Please review a fresh plan.")
                     return review_workflow(result, language=language)
                 if voice and re.match(approval, normalized):
                     if time.monotonic() >= pending.get("expires", 0):

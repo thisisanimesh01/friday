@@ -1440,6 +1440,7 @@ def create_default_registry() -> ActionRegistry:
         get_display_brightness,
         get_focus_mode,
         get_hardware_metrics,
+        get_system_health,
         get_thermal_status,
         get_wifi_status,
         lock_screen,
@@ -1657,6 +1658,20 @@ def create_default_registry() -> ActionRegistry:
             simulation_supported=True,
             required_permissions=frozenset(),
             result_schema={"thermal_state": str, "throttling": bool, "details": str},
+        )
+    )
+    reg.register(
+        ActionDefinition(
+            name="get_system_health",
+            description="Report read-only battery, thermal, CPU, memory, storage and connectivity telemetry.",
+            risk=RiskTier.READ_ONLY,
+            handler=get_system_health,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"status": str},
         )
     )
     reg.register(
