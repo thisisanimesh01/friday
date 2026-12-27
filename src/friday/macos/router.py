@@ -1014,6 +1014,18 @@ _AUTOMATION_PATTERNS = (
         "run_shortcut",
         lambda m, text: {"shortcut_name": next(label for label in m.groups() if label is not None)},
     ),
+    # Set explicit window bounds (e.g., "set Visual Studio Code window bounds to 800x600 at 100,100")
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds\s+to\s+(\d+)\s*x\s*(\d+)\s*(?:at|from)\s+(\d+)\s*,\s*(\d+)\s*(?:[?!.]*)$"),
+        "set_window_bounds",
+        lambda m, text: {"app_name": m.group(1).strip(), "width": int(m.group(2)), "height": int(m.group(3)), "x": int(m.group(4)), "y": int(m.group(5))},
+    ),
+    # Resize a window (e.g., "resize Visual Studio Code to 800x600")
+    (
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?resize\s+([a-zA-Z0-9_.\s-]+?)\s+to\s+(\d+)\s*x\s*(\d+)\s*(?:[?!.]*)$"),
+        "set_window_bounds",
+        lambda m, text: {"app_name": m.group(1).strip(), "width": int(m.group(2)), "height": int(m.group(3)), "x": 0, "y": 0, "keep_position": True},
+    ),
 )
 
 
@@ -1752,6 +1764,67 @@ def route_macos_intent(
                 dry_run=dry_run,
             )
 
+    # Explicit window-bounds/resize intents must win over workflow matching.
+    m_set_bounds = re.fullmatch(
+        r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds\s+to\s+(\d+)\s*x\s*(\d+)\s*(?:at|from)\s+(\d+)\s*,\s*(\d+)\s*(?:[?!.]*)$",
+        cleaned,
+    )
+    if m_set_bounds:
+        return True, _exec(
+            "set_window_bounds",
+            default_registry.execute,
+            "set_window_bounds",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            app_name=m_set_bounds.group(1).strip(),
+            width=int(m_set_bounds.group(2)),
+            height=int(m_set_bounds.group(3)),
+            x=int(m_set_bounds.group(4)),
+            y=int(m_set_bounds.group(5)),
+        )
+    m_resize = re.fullmatch(
+        r"(?i)^(?:please\s+|kindly\s+)?resize\s+([a-zA-Z0-9_.\s-]+?)\s+to\s+(\d+)\s*x\s*(\d+)\s*(?:[?!.]*)$",
+        cleaned,
+    )
+    if m_resize:
+        return True, _exec(
+            "set_window_bounds",
+            default_registry.execute,
+            "set_window_bounds",
+            dry_run=dry_run,
+            confirmed=confirmed,
+            app_name=m_resize.group(1).strip(),
+            width=int(m_resize.group(2)),
+            height=int(m_resize.group(3)),
+            x=0,
+            y=0,
+            keep_position=True,
+        )
+
+    # Incomplete window positioning intents must clarify rather than silently drop.
+    m_move_no_position = re.fullmatch(
+        r"(?i)^(?:please\s+|kindly\s+)?move\s+([a-zA-Z0-9_.\s-]+?)\s*(?:to\s+(?:the\s+)?(?:window|screen|display)\s*)?(?:[?!.]*)$",
+        cleaned,
+    )
+    if m_move_no_position and not re.search(
+        r"(?i)\b(?:left|right|top|bottom|center|maximi[sz]e|half|side)\b", cleaned
+    ):
+        return True, ActionResult(
+            success=False,
+            action_name="clarify",
+            error=f"Which position should {m_move_no_position.group(1).strip()} be moved to? Choose left, right, top, bottom, center, or maximize.",
+        )
+    m_set_bounds_incomplete = re.fullmatch(
+        r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds(?:\s+to\s+(\d+)(?:\s*x\s*(\d+))?)?(?:\s+(?:at|from)\s+(\d+)\s*,\s*(\d+))?(?:[?!.]*)$",
+        cleaned,
+    )
+    if m_set_bounds_incomplete and not re.search(r"\d+\s*x\s*\d+", cleaned):
+        return True, ActionResult(
+            success=False,
+            action_name="clarify",
+            error=f"Please specify the size and position for {m_set_bounds_incomplete.group(1).strip()}, e.g. 800x600 at 100,100.",
+        )
+
     matched_workflow, workflow_result = route_workflow_intent(cleaned, dry_run=dry_run)
     if matched_workflow:
         return True, workflow_result
@@ -2450,12 +2523,39 @@ def format_action_result(action_result: ActionResult) -> str:
     if act == "position_window" and isinstance(data, dict):
         if "error" in data:
             return f"Window position error: {data['error']}"
-        return f"Window positioned to '{data.get('position')}'."
+        position = data.get("position")
+        if position is None:
+            status = data.get("status")
+            if status in {"no_windows", "not_running"}:
+                return f"No windows available for {data.get('application', 'the application')}."
+            if status == "clarify":
+                return f"Multiple windows available for {data.get('application', 'the application')}; specify a window id."
+            if status == "not_found":
+                return f"Window not found for {data.get('application', 'the application')}."
+            if status == "unsupported":
+                return f"Window positioning is unsupported for {data.get('application', 'the application')}."
+            if status == "measurement_unavailable":
+                return f"Window position could not be verified for {data.get('application', 'the application')}."
+            return f"Window positioning for {data.get('application', 'the application')} returned status '{status}' without a position."
+        return f"Window positioned to '{position}'."
 
     if act == "set_window_bounds" and isinstance(data, dict):
         if "error" in data:
             return f"Window bounds error: {data['error']}"
-        bounds = data.get("bounds", {})
+        bounds = data.get("bounds") or {}
+        if not bounds:
+            status = data.get("status")
+            if status in {"no_windows", "not_running"}:
+                return f"No windows available for {data.get('application', 'the application')}."
+            if status == "clarify":
+                return f"Multiple windows available for {data.get('application', 'the application')}; specify a window id."
+            if status == "not_found":
+                return f"Window not found for {data.get('application', 'the application')}."
+            if status == "unsupported":
+                return f"Window bounds are unsupported for {data.get('application', 'the application')}."
+            if status == "measurement_unavailable":
+                return f"Window bounds could not be verified for {data.get('application', 'the application')}."
+            return f"Window bounds for {data.get('application', 'the application')} returned status '{status}' without bounds."
         return f"Window positioned to custom bounds: {bounds.get('width')}x{bounds.get('height')} at ({bounds.get('x')}, {bounds.get('y')})."
 
     if act == "zoom_window" and isinstance(data, dict):

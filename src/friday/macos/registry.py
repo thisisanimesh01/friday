@@ -1099,7 +1099,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=set_window_bounds,
             required_args=frozenset({"x", "y", "width", "height"}),
-            arg_schema={"x": int, "y": int, "width": int, "height": int, "app_name": str},
+            arg_schema={"x": int, "y": int, "width": int, "height": int, "app_name": str, "keep_position": bool},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"window_management"}),

@@ -3241,6 +3241,7 @@ def set_window_bounds(
     app_name: str | None = None,
     *,
     window_id: str | None = None,
+    keep_position: bool = False,
 ) -> dict[str, Any]:
     """Resize/position a window to explicit bounds, clamped to safe display bounds."""
 
@@ -3266,6 +3267,12 @@ def set_window_bounds(
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
         return _window_selection_failure(candidate.name, records, window_id)
+    if keep_position:
+        actual = _measured_window_bounds(window)
+        if actual is None:
+            return {"status": "measurement_unavailable", "verified": False, "application": candidate.name,
+                    "window_id": window.get("window_id"), "error": "Current window position could not be measured."}
+        x, y = int(actual.get("x", 0)), int(actual.get("y", 0))
     display, display_error = _display_bounds(1)
     if display is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": display_error or "Unable to read display geometry."}
