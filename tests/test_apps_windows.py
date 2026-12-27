@@ -62,6 +62,8 @@ class _Native:
         self.calls.append((script, list(params), timeout))
         if self.queue:
             return self.queue.pop(0)
+        if "whose bundle identifier is" in script or "whose name is" in script:
+            return ("false", "", 0)
         return ("", "", 0)
 
     def run_open(self, command: list[str]):
