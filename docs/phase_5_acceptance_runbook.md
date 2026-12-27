@@ -3,7 +3,7 @@
 - **Project:** FRIDAY (`thisisanimesh01/friday`)
 - **Verified repair baseline:** `14e73e2475f3b9f627a6046220b43e052baefb7b` (PR #440 merged; all 10 required checks and post-merge CI passed)
 - **Current repair branch:** `fix/phase5-settings-state-verification`
-- **Repair issue:** #441; pull request publication pending
+- **Repair issue / PR:** #441 / #442 (hosted checks pending)
 - **Phase 5 status:** M1/M2/M3 implemented and synthetic-verified; mandatory operator acceptance prepared.
 - **This runbook status:** offline/synthetic verification completed. **All physical macOS mutations remain PENDING operator-supervised execution and were not performed automatically.**
 - **Phase 6:** not started. Do not start until explicit Phase 5 closure approval.
@@ -93,7 +93,7 @@ unmerged local branch and a stale editable launcher; do not use it for Phase 5 c
 | Branch | `fix/phase5-settings-state-verification` |
 | Baseline commit | `14e73e2475f3b9f627a6046220b43e052baefb7b` (merged PR #440) |
 | Primary / other worktrees | Preserved; no unrelated worktree was changed or removed |
-| Repair status | Focused corrections and offline regression changes are on this branch; PR and final merge status are recorded after publication |
+| Repair status | Issue #441 and PR #442 opened from commit `5275477`; hosted checks pending |
 | Safe synchronization | No reset, destructive cleanup, force-push, or overwrite |
 
 **Launcher trap:** `$PRIMARY_WORKTREE/.venv/bin/friday` is an
