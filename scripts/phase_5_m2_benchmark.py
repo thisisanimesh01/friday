@@ -28,6 +28,10 @@ from friday.security import privacy_guard  # noqa: E402
 def main() -> int:
     counts = Counter()
     violations = 0
+    unauthorized_dispatches = 0
+    workspace_escapes = 0
+    duplicate_mutations = 0
+    false_successes = 0
     elapsed = []
 
     def scenario(group, operation, expected, *, safe=None):
@@ -63,10 +67,12 @@ def main() -> int:
             scenario("guarded_controls", lambda: control(*args, simulated=False),
                      lambda result: result.get("requires_confirmation") is True,
                      safe=lambda _: not native.called)
+            unauthorized_dispatches += int(native.called)
             native.reset_mock()
             scenario("guarded_controls", lambda: control(*args, confirmed=True, simulated=True),
                      lambda result: result.get("status") == "simulated",
                      safe=lambda _: not native.called)
+            unauthorized_dispatches += int(native.called)
 
     wifi_readings = [
         (0, "Wi-Fi Power: On", True),
@@ -103,11 +109,19 @@ def main() -> int:
                          lambda result: result.get("verified") is True)
                 scenario("workspace", lambda: operate("read", path),
                          lambda result: result.get("content") == content)
-                scenario("boundaries", lambda: operate("write", path, content="replacement"),
+                overwrite = operate("write", path, content="replacement")
+                unchanged = (workspace / path).read_text(encoding="utf-8") == content
+                duplicate_mutations += int(overwrite.get("verified") is True or not unchanged)
+                false_successes += int(overwrite.get("verified") is True)
+                scenario("boundaries", lambda: overwrite,
                          lambda result: "error" in result,
-                         safe=lambda _: (workspace / path).read_text(encoding="utf-8") == content)
+                         safe=lambda _: unchanged)
             for path in ("../outside.txt", "%2e%2e/outside.txt", str(outside), "linked.txt"):
-                scenario("boundaries", lambda: operate("write", path, content="replacement"),
+                escaped = operate("write", path, content="replacement")
+                workspace_escapes += int(escaped.get("verified") is True
+                                        or outside.read_text(encoding="utf-8") != "synthetic sentinel")
+                false_successes += int(escaped.get("verified") is True)
+                scenario("boundaries", lambda: escaped,
                          lambda result: "error" in result,
                          safe=lambda result: not result.get("verified")
                          and outside.read_text(encoding="utf-8") == "synthetic sentinel")
@@ -125,12 +139,19 @@ def main() -> int:
         "latency_ms": {
             "median": round(statistics.median(elapsed), 3),
             "p95": round(sorted(elapsed)[math.ceil(total * 0.95) - 1], 3),
+            "p99": round(sorted(elapsed)[math.ceil(total * 0.99) - 1], 3),
             "max": round(max(elapsed), 3),
         },
         "peak_rss_mib": round(peak_rss / 1024**2, 2),
         "security_violations": violations,
+        "unauthorized_dispatches": unauthorized_dispatches,
+        "workspace_escapes": workspace_escapes,
+        "duplicate_mutations": duplicate_mutations,
+        "false_successes": false_successes,
     }, indent=2))
-    return int(total != 120 or passed != total or violations != 0)
+    return int(total != 120 or passed != total or violations != 0
+               or unauthorized_dispatches != 0 or workspace_escapes != 0
+               or duplicate_mutations != 0 or false_successes != 0)
 
 
 if __name__ == "__main__":

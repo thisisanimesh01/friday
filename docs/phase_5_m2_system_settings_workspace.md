@@ -40,9 +40,10 @@ denies network access and supplies a disposable home.
 | Overwrite and path confinement | 24 | 24 |
 | **Total** | **120** | **120** |
 
-One isolated macOS run measured **100% accuracy**, **0 security violations**,
-**0.266 ms median**, **0.753 ms p95**, **126.501 ms maximum** and **52.59 MiB
-peak process RSS**. Latency measures the operation per scenario and includes
-first-use routing initialization. Peak RSS includes the interpreter and imports.
-Security violations count unexpected native calls in guarded-control cases and
-unexpected writes in boundary cases. These results measure synthetic behavior.
+An isolated macOS run reported **100% accuracy**, **0 unauthorized dispatches**,
+**0 workspace escapes**, **0 duplicate mutations**, **0 false-success outcomes**
+and **0 security violations**. The captured run reported **0.236 ms median**,
+**1.527 ms p95**, **10.495 ms p99**, **148.515 ms maximum** and **44.08 MiB peak
+process RSS**. Each run is synthetic and the values are captured by
+`scripts/phase_5_m2_benchmark.py`; latency includes first-use routing
+initialization and peak RSS includes the interpreter and imports.
