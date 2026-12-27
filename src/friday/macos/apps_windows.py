@@ -2686,8 +2686,6 @@ def _window_action(
             "ALREADY_ZOOMED": "already_zoomed",
             "UNVERIFIED_STATE": "unverified",
             "FULLSCREEN_LAYOUT": "fullscreen_layout",
-            "STALE_PROCESS": "stale",
-            "IDENTITY_MISMATCH": "stale",
         }[out]
         result = {"status": status, "verified": False, "application": candidate.name}
         if status == "fullscreen_layout":
