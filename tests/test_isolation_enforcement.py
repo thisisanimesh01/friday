@@ -457,7 +457,7 @@ def test_wifi_power_change_is_simulated():
     assert res.get("status") == "simulated"
 
 
-def test_bluetooth_status_is_simulated():
+def test_bluetooth_status_is_simulated(synthetic_blueutil):
     from friday.macos.system_settings import get_bluetooth_status
 
     res = get_bluetooth_status()

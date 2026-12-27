@@ -133,7 +133,7 @@ def test_get_hardware_metrics(synthetic_hardware_metrics):
     assert hw["disk_total_gb"] > 0
 
 
-def test_get_wifi_and_bluetooth_status():
+def test_get_wifi_and_bluetooth_status(synthetic_blueutil):
     """Verify Wi-Fi and Bluetooth queries."""
     wifi = get_wifi_status()
     assert "power" in wifi
