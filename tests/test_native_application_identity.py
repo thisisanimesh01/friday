@@ -61,20 +61,33 @@ def test_resolution_associates_display_name_with_native_process(native, query):
         "Visual Studio Code", "Code", BUNDLE, 123,
     )
     assert candidate.source == "installed_running"
-    assert "get every application process" in calls[0][0]
-    assert "unix id of p" in calls[0][0]
+    assert "get name of every application process" in calls[0][0]
+    assert "get unix id of every application process" in calls[0][0]
 
 
-def test_startup_then_restarted_process_does_not_dispatch(native):
+def test_action_refuses_process_that_vanished_between_snapshot_and_dispatch(native):
     calls, responses = native
-    responses.extend(["", "NO_PROCESS"])
-    assert apps_windows.list_application_windows("Visual Studio Code")["status"] == "not_running"
-    responses.extend([process("Code", BUNDLE, 123), "STALE_PROCESS"])
+    responses.extend([process("Code", BUNDLE, 123), window(123), "STALE_PROCESS"])
     result = apps_windows.position_window("left_half", "Code")
     assert result["status"] == "stale"
     assert not result["verified"]
-    assert calls[-1][1] == ["Code", BUNDLE, "123"]
-    assert len(calls) == 4
+    assert len(calls) == 3
+    assert calls[2][1][1] == "123"
+
+
+def test_changed_pid_after_restart_uses_live_process(native):
+    calls, responses = native
+    target, _ = apps_windows._safe_rect({"x": 0, "y": 0, "width": 1440, "height": 900}, "left_half")
+    responses.extend([
+        process("Code", BUNDLE, 456),
+        window(456),
+        FIELD.join(("false", "false", "false", "40", "50", "500", "400")),
+        window(456, **target),
+    ])
+    result = apps_windows.position_window("left_half", "Code")
+    assert result["status"] == "positioned"
+    assert result["verified"]
+    assert calls[2][1][1] == "456"
 
 
 @pytest.mark.parametrize("marker", ["IDENTITY_MISMATCH", "STALE_PROCESS"])
@@ -147,16 +160,16 @@ def test_native_preflight_or_geometry_failure_is_not_retried(native, marker, sta
     assert script.index('if (my currentTitle) is not') < script.index("set position of")
 
 
-def test_other_bundle_cannot_verify_associated_process(native):
+def test_same_name_helper_with_other_bundle_requires_clarification(native):
     calls, responses = native
-    responses.extend([
-        process("Code", BUNDLE, 123),
-        FIELD.join(("true", "123", BUNDLE + ".helper", "true", "true")),
-    ])
+    responses.append(
+        process("Code", BUNDLE, 123)
+        + process("Code", BUNDLE + ".helper", 124)
+    )
     result = apps_windows.is_application_running("Code")
-    assert result["status"] == "stale"
+    assert result["status"] == "ambiguous"
     assert not result["verified"]
-    assert calls[-1][1] == ["Code"]
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("query", ["", "NoSuchNativeAppXYZ", BUNDLE + "Typo"])

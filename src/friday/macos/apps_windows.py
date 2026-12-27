@@ -196,7 +196,7 @@ class AppResolution:
         return self.status == "resolved" and self.app_name is not None
 
 
-def _resolve_application(
+def _resolve_application_core(
     name_query: str,
     *,
     include_running: bool = True,
@@ -388,6 +388,221 @@ def _resolve_application(
     )
 
 
+def _probe_bundle(bundle_id: str) -> dict[str, Any] | None:
+    """Return live state for one bundle identifier.
+
+    ``None`` means System Events verified that no process owns the bundle.
+    A mapping with ``verified=False`` means the lookup failed and is not
+    evidence that the application is stopped.
+    """
+
+    if not isinstance(bundle_id, str) or not bundle_id:
+        return {
+            "application": None,
+            "bundle_id": bundle_id,
+            "state": "unavailable",
+            "running": None,
+            "verified": False,
+            "error": "A bundle identifier is required to probe process state.",
+        }
+    if any(ch in bundle_id for ch in '"\n\r\x1f\x1e') or "  " in bundle_id:
+        return {
+            "application": None,
+            "bundle_id": bundle_id,
+            "state": "unavailable",
+            "running": None,
+            "verified": False,
+            "error": "The bundle identifier is not safe for native lookup.",
+        }
+    script = _script(
+        """
+        set bundleId to item 1 of parts
+        set delimiter to character id 31
+        tell application "System Events"
+          set processMatches to get every application process whose bundle identifier is (my bundleId)
+          if (count of processMatches) is 0 then return "false"
+          if (count of processMatches) is not 1 then return "AMBIGUOUS_PROCESS"
+          set p to item 1 of processMatches
+          set actualBundle to ""
+          try
+            set actualBundle to bundle identifier of p
+            if actualBundle is missing value then set actualBundle to ""
+          end try
+          return "true" & delimiter & ((unix id of p) as text) & delimiter & (name of p) & delimiter & (visible of p) & delimiter & (frontmost of p) & delimiter & actualBundle
+        end tell
+        """
+    )
+    out, err, code = _applescript(script, [bundle_id], timeout=_APPLE_SCRIPT_TIMEOUT_S)
+    if code != 0:
+        return {
+            "application": None,
+            "bundle_id": bundle_id,
+            "state": _native_error_state(err or ""),
+            "running": None,
+            "verified": False,
+            "error": err or "Native bundle lookup failed.",
+        }
+    if out.strip().casefold() == "false":
+        return None
+    if out.strip() == "AMBIGUOUS_PROCESS":
+        return {
+            "application": None,
+            "bundle_id": bundle_id,
+            "state": "ambiguous",
+            "running": None,
+            "verified": False,
+            "error": "Multiple application processes own the bundle identifier.",
+        }
+    parts = out.split(_PARAM_SEP)
+    if len(parts) < 6:
+        return {
+            "application": None,
+            "bundle_id": bundle_id,
+            "state": "enumeration_failed",
+            "running": None,
+            "verified": False,
+            "error": "Native bundle lookup returned incomplete data.",
+        }
+    try:
+        pid = int(parts[1])
+        if pid <= 0:
+            raise ValueError("Invalid native PID")
+    except ValueError:
+        return {
+            "application": None,
+            "bundle_id": bundle_id,
+            "state": "enumeration_failed",
+            "running": None,
+            "verified": False,
+            "error": "Native bundle lookup returned an invalid PID.",
+        }
+    return {
+        "application": parts[2],
+        "bundle_id": parts[5] or bundle_id,
+        "pid": pid,
+        "visible": parts[3].casefold() == "true",
+        "frontmost": parts[4].casefold() == "true",
+        "state": "running",
+        "running": True,
+        "verified": True,
+    }
+
+
+def _probe_candidate(candidate: AppCandidate) -> tuple[dict[str, Any] | None, str | None]:
+    """Probe a candidate using bundle identity first, then its process name.
+
+    Returns ``(None, None)`` only when both lookups verified absence. Any
+    unavailable lookup wins over an absence result, so a failed native lookup
+    can never be reported as a verified stop.
+    """
+
+    bundle_probe: dict[str, Any] | None = None
+    process_probe: dict[str, Any] | None = None
+    if candidate.bundle_id:
+        bundle_probe = _probe_bundle(candidate.bundle_id)
+    process_name = candidate.process_name or candidate.name
+    if process_name:
+        process_probe = _probe_process(process_name)
+
+    probes = [probe for probe in (bundle_probe, process_probe) if probe is not None]
+    for probe in probes:
+        if _probe_confirms_running(probe):
+            return probe, None
+    if all(probe is None for probe in (bundle_probe, process_probe)):
+        return None, None
+    return None, "unavailable"
+
+
+def _refresh_candidate(candidate: AppCandidate) -> tuple[AppCandidate | None, str | None]:
+    """Return a candidate carrying live PID/process data, or a not-running copy."""
+
+    probe, state = _probe_candidate(candidate)
+    if state == "unavailable":
+        return None, "unavailable"
+    if probe is None:
+        return (
+            AppCandidate(
+                name=candidate.name,
+                bundle_id=candidate.bundle_id,
+                path=candidate.path,
+                process_name=None,
+                pid=None,
+                source="installed",
+            ),
+            "not_running",
+        )
+    return (
+        AppCandidate(
+            name=candidate.name,
+            bundle_id=candidate.bundle_id or probe.get("bundle_id"),
+            path=candidate.path,
+            process_name=probe.get("application") or probe.get("name") or candidate.process_name,
+            pid=probe.get("pid"),
+            visible=probe.get("visible"),
+            frontmost=probe.get("frontmost"),
+            source="installed_running",
+        ),
+        "running",
+    )
+
+
+def _resolution_with_candidate(resolution: AppResolution, candidate: AppCandidate) -> AppResolution:
+    return AppResolution(
+        status=resolution.status,
+        app_name=resolution.app_name,
+        bundle_id=candidate.bundle_id or resolution.bundle_id,
+        path=candidate.path or resolution.path,
+        source=candidate.source,
+        candidates=(candidate,),
+        error=resolution.error,
+        discovery_complete=resolution.discovery_complete,
+    )
+
+
+def _resolve_live_application(name_query: str) -> AppResolution:
+    full = _resolve_application_core(name_query, include_running=True)
+    if full.status == "ambiguous":
+        return full
+    if full.status == "resolved" and full.candidates and full.candidates[0].pid is not None:
+        return full
+    if (
+        full.status == "resolved"
+        and full.candidates
+        and full.candidates[0].source == "installed"
+        and full.discovery_complete
+        and not full.error
+    ):
+        return full
+
+    installed_only = _resolve_application_core(name_query, include_running=False)
+    if installed_only.status == "unknown":
+        return full
+    if installed_only.status == "ambiguous":
+        return full if full.status == "ambiguous" else installed_only
+
+    candidate = installed_only.candidates[0]
+    refreshed, state = _refresh_candidate(candidate)
+    if state == "running" and refreshed is not None:
+        return _resolution_with_candidate(installed_only, refreshed)
+    if state == "not_running" and refreshed is not None:
+        return installed_only
+    return AppResolution(
+        "unavailable",
+        error="Native application state is unavailable; running presence cannot be verified.",
+        discovery_complete=False,
+    )
+
+
+def _resolve_application(
+    name_query: str,
+    *,
+    include_running: bool = True,
+) -> AppResolution:
+    if not include_running:
+        return _resolve_application_core(name_query, include_running=False)
+    return _resolve_live_application(name_query)
+
+
 def _finalize_candidates(
     candidates: Sequence[AppCandidate],
     query: str,
@@ -554,25 +769,28 @@ def _read_bundle_id(app_path: Path) -> str | None:
 
 def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
     script = _script(
-        '''
+        """
         set delimiter to character id 31
         set recordSep to character id 30
         tell application "System Events"
-          set processList to get every application process
+          set names to get name of every application process
+          set bundles to get bundle identifier of every application process
+          set pids to get unix id of every application process
+          set visibles to get visible of every application process
+          set frontmosts to get frontmost of every application process
           set outputText to ""
-          repeat with processItem in processList
-            set p to contents of processItem
-            try
-              set bundleId to bundle identifier of p
-              if bundleId is missing value then set bundleId to ""
-              set outputText to outputText & (name of p) & delimiter & bundleId & delimiter & ((unix id of p) as text) & delimiter & (visible of p) & delimiter & (frontmost of p) & recordSep
-            on error number -1728
-              -- The process disappeared while reading the snapshot.
-            end try
+          repeat with i from 1 to count of names
+            set n to item i of names
+            set b to item i of bundles
+            if b is missing value then set b to ""
+            set p to item i of pids
+            set v to item i of visibles
+            set f to item i of frontmosts
+            set outputText to outputText & n & delimiter & b & delimiter & (p as text) & delimiter & (v as text) & delimiter & (f as text) & recordSep
           end repeat
           return outputText
         end tell
-        '''
+        """
     )
     out, err, code = _applescript(script, [], timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
@@ -654,7 +872,13 @@ def _frontmost_record() -> tuple[dict[str, Any] | None, str | None]:
 
 def _native_error_state(detail: str) -> str:
     lower = detail.casefold()
-    if "-1743" in lower or "not authorized" in lower or "not authorised" in lower:
+    if (
+        "-1743" in lower
+        or "-25211" in lower
+        or "not authorized" in lower
+        or "not authorised" in lower
+        or "assistive access" in lower
+    ):
         return "permission_denied"
     return "enumeration_failed"
 
@@ -942,20 +1166,15 @@ def is_application_running(app_name: str) -> dict[str, Any]:
         }
 
     candidate = resolution.candidates[0]
-    probe = _probe_process(candidate.process_name or candidate.name)
-    if candidate.pid is not None and (
-        probe is None or (
-            _probe_confirms_running(probe)
-            and (probe.get("pid") != candidate.pid or probe.get("bundle_id") != candidate.bundle_id)
-        )
-    ):
+    probe, state = _probe_candidate(candidate)
+    if state == "unavailable":
         return {
             "application": candidate.name,
             "bundle_id": candidate.bundle_id,
-            "status": "stale",
+            "status": "unavailable",
             "running": None,
             "verified": False,
-            "error": "The live process identity did not match the resolved application.",
+            "error": "Native process inspection is unavailable; running presence is not verified.",
         }
     if probe is None:
         return {
@@ -965,24 +1184,29 @@ def is_application_running(app_name: str) -> dict[str, Any]:
             "verified": True,
             "pid": None,
         }
-    if _probe_is_unavailable(probe) and not _probe_confirms_running(probe):
-        state = probe.get("state", "unavailable")
+    probe_bundle = probe.get("bundle_id")
+    if (
+        candidate.bundle_id
+        and probe_bundle
+        and probe_bundle.casefold() != candidate.bundle_id.casefold()
+    ):
         return {
             "application": candidate.name,
-            "status": state,
-            "bundle_id": candidate.bundle_id or probe.get("bundle_id"),
+            "bundle_id": candidate.bundle_id,
+            "status": "stale",
             "running": None,
             "verified": False,
-            "error": probe.get("error") or "Native process inspection is unavailable.",
+            "error": "The live process identity does not match the resolved application bundle.",
         }
     return {
         "application": candidate.name,
-        "bundle_id": candidate.bundle_id or probe.get("bundle_id"),
+        "bundle_id": probe_bundle or candidate.bundle_id,
         "running": True,
         "verified": True,
         "pid": probe.get("pid"),
         "visible": probe.get("visible"),
         "frontmost": probe.get("frontmost"),
+        "restarted": candidate.pid is not None and probe.get("pid") != candidate.pid,
     }
 
 
@@ -2441,9 +2665,21 @@ def _window_action(
             "application": candidate.name,
             "error": detail,
         }
-    if out in {"STALE", "UNSUPPORTED", "ALREADY_MINIMIZED", "ALREADY_FULLSCREEN", "ALREADY_ZOOMED", "UNVERIFIED_STATE", "FULLSCREEN_LAYOUT"}:
+    if out in {
+        "STALE",
+        "STALE_PROCESS",
+        "IDENTITY_MISMATCH",
+        "UNSUPPORTED",
+        "ALREADY_MINIMIZED",
+        "ALREADY_FULLSCREEN",
+        "ALREADY_ZOOMED",
+        "UNVERIFIED_STATE",
+        "FULLSCREEN_LAYOUT",
+    }:
         status = {
             "STALE": "stale",
+            "STALE_PROCESS": "stale",
+            "IDENTITY_MISMATCH": "stale",
             "UNSUPPORTED": "unsupported",
             "ALREADY_MINIMIZED": "already_minimized",
             "ALREADY_FULLSCREEN": "already_fullscreen",
