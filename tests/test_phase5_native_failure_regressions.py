@@ -260,7 +260,6 @@ def test_ambiguous_same_name_helper_requires_clarification(native, monkeypatch):
 
 
 def test_resolve_unknown_and_ambiguous_never_use_foreground(native, monkeypatch):
-    calls = native.calls
     responses = native.queue
     responses.append(process("Code", VS_BUNDLE, VS_PID))
     unexpected = []
