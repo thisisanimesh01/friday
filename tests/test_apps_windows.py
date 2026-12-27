@@ -1131,3 +1131,76 @@ def test_routing_matrix():
                     assert data.get(k) == v, (text, k, data.get(k))
                 else:
                     assert str(v) in str(result.data), (text, k, result.data)
+
+
+def test_applescript_templates_qualify_all_parts_items(native, monkeypatch):
+    import re
+
+    from friday.macos.apps_windows import _list_windows_script, _window_action, focus_window
+
+    captured_scripts: list[str] = [_list_windows_script()]
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/System/Applications/Calculator.app")
+    candidate = SimpleNamespace(name="Calculator", bundle_id="com.apple.calculator", pid=111)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._resolve_target",
+        lambda _app: (candidate, None),
+    )
+
+    native.enqueue("false\x1ffalse\x1ffalse\x1f0\x1f0\x1f400\x1f500")
+    _window_action(candidate, {"pid": 111, "index": 1, "title": "Calculator", "window_id": "111:1"}, "minimize")
+    captured_scripts.append(native.calls[-1][0])
+
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {
+            "application": "Calculator",
+            "pid": 111,
+            "windows": [
+                {
+                    "window_id": "111:1",
+                    "application": "Calculator",
+                    "pid": 111,
+                    "index": 1,
+                    "title": "Calculator",
+                    "position": {"x": 0, "y": 0},
+                    "size": {"width": 400, "height": 500},
+                    "minimized": False,
+                    "fullscreen": False,
+                    "visible": True,
+                    "frontmost": True,
+                }
+            ],
+            "state": "running",
+        },
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: (
+            {
+                "name": "Calculator",
+                "bundle_id": "com.apple.calculator",
+                "pid": 111,
+                "visible": True,
+                "frontmost": True,
+            },
+            None,
+        ),
+    )
+    native.enqueue("true")
+    focus_window("Calculator", "Calculator", window_id="111:1")
+    captured_scripts.append(native.calls[-1][0])
+
+    assert "set expectedPid to (item 3 of parts as integer)" in captured_scripts[0]
+    assert "set expectedPid to (item 2 of parts as integer)" in captured_scripts[1]
+    assert "set expectedIndex to (item 3 of parts as integer)" in captured_scripts[1]
+    assert "set xPos to (item 6 of parts as integer)" in captured_scripts[1]
+    assert "set yPos to (item 7 of parts as integer)" in captured_scripts[1]
+    assert "set wSize to (item 8 of parts as integer)" in captured_scripts[1]
+    assert "set hSize to (item 9 of parts as integer)" in captured_scripts[1]
+    assert "set enabledValue to (item 10 of parts as text)" in captured_scripts[1]
+    assert "set expectedPid to (item 3 of parts as integer)" in captured_scripts[2]
+    assert "set expectedIndex to (item 4 of parts as integer)" in captured_scripts[2]
+
+    bare_item_re = re.compile(r"\bitem\s+\d+\b(?!\s+of\b)")
+    for script in captured_scripts:
+        assert bare_item_re.search(script) is None, f"Unqualified item reference in script:\n{script}"

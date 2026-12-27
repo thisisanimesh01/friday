@@ -1631,7 +1631,7 @@ def _list_windows_script() -> str:
         '''
         set appName to item 1 of parts
         set expectedBundle to item 2 of parts
-        set expectedPid to (item 3 as integer)
+        set expectedPid to (item 3 of parts as integer)
         set windowFieldDelimiter to character id 31
         set windowRecordSeparator to character id 30
         set windowOrdinal to 0
@@ -2162,15 +2162,15 @@ def _window_action(
     script = _script(
         '''
         set appName to item 1 of parts
-        set expectedPid to (item 2 as integer)
-        set expectedIndex to (item 3 as integer)
+        set expectedPid to (item 2 of parts as integer)
+        set expectedIndex to (item 3 of parts as integer)
         set expectedTitle to item 4 of parts
         set actionName to item 5 of parts
-        set xPos to (item 6 as integer)
-        set yPos to (item 7 as integer)
-        set wSize to (item 8 as integer)
-        set hSize to (item 9 as integer)
-        set enabledValue to (item 10 as text)
+        set xPos to (item 6 of parts as integer)
+        set yPos to (item 7 of parts as integer)
+        set wSize to (item 8 of parts as integer)
+        set hSize to (item 9 of parts as integer)
+        set enabledValue to (item 10 of parts as text)
         set expectedBundle to item 11 of parts
         set fieldDelimiter to character id 31
         set processRef to missing value
@@ -3074,8 +3074,8 @@ def focus_window(
         '''
         set appName to item 1 of parts
         set expectedBundle to item 2 of parts
-        set expectedPid to (item 3 as integer)
-        set expectedIndex to (item 4 as integer)
+        set expectedPid to (item 3 of parts as integer)
+        set expectedIndex to (item 4 of parts as integer)
         set expectedTitle to item 5 of parts
         set processRef to missing value
         set processMatches to {}
