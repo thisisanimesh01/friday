@@ -120,6 +120,7 @@ def test_memory_pressure_reports_or_declines(monkeypatch):
     def good(command, **kwargs):
         return subprocess.CompletedProcess(list(command), 0, "system-wide memory pressure: 42.5%\n", "")
 
+    monkeypatch.setattr(ss.shutil, "which", lambda name: "/synthetic/memory_pressure")
     monkeypatch.setattr(ss.subprocess, "run", good)
     assert get_memory_pressure()["pressure_percent"] == 42.5
 
