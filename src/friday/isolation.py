@@ -387,7 +387,10 @@ def _osascript_response(script: str, env: dict[str, str] | None = None) -> tuple
     if "every application process whose bundle identifier is" in s and "processmatches" in s:
         bundle_id = params[0] if params else ""
         return 0, ("true\n" if bundle_id in _SIMULATED.launched_apps else "false\n"), ""
-    if "every process whose name is appname" in s:
+    if (
+        "every application process whose name is (my appname)" in s
+        or "every process whose name is appname" in s
+    ):
         app_name = params[0] if params else ""
         simulated_names = {
             "com.apple.finder": "Finder",

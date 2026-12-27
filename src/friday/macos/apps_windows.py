@@ -14,6 +14,7 @@ import difflib
 import math
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import time
@@ -258,6 +259,16 @@ def _resolve_application(
             )
         )
 
+    def finalize(matched: Sequence[AppCandidate]) -> AppResolution:
+        identities = {candidate.identity_key for candidate in matched if candidate.bundle_id}
+        return _finalize_candidates(
+            [
+                candidate for candidate in candidates
+                if candidate in matched or candidate.identity_key in identities
+            ],
+            query,
+        )
+
     if not candidates:
         if running_error:
             return AppResolution(
@@ -276,7 +287,17 @@ def _resolve_application(
         if c.bundle_id and c.bundle_id.casefold() == folded
     ]
     if by_bundle:
-        return _finalize_candidates(by_bundle, query)
+        return finalize(by_bundle)
+    if re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+){2,}", folded):
+        if running_error:
+            return AppResolution("unavailable", error=running_error, discovery_complete=False)
+        return AppResolution("unknown", error=f"No application matches bundle identifier '{query}'.")
+
+    canonical = APP_ALIASES.get(folded)
+    alias_bundles = {
+        key.casefold() for key, value in BUNDLE_ID_ALIASES.items()
+        if canonical and value.casefold() == canonical.casefold()
+    }
 
     # Exact application/process names (case-insensitive).
     exact = [
@@ -285,32 +306,36 @@ def _resolve_application(
         if c.name.casefold() == folded
         or (c.process_name and c.process_name.casefold() == folded)
     ]
+    if exact and alias_bundles:
+        exact.extend(c for c in candidates if c.bundle_id and c.bundle_id.casefold() in alias_bundles)
     if exact:
-        return _finalize_candidates(exact, query)
+        return finalize(exact)
 
     # Common aliases.  An alias resolves to its canonical display name; the
     # application must still be installed or running to be launched, so an
     # alias for an absent application is reported as unknown, not launched.
-    canonical = APP_ALIASES.get(folded)
     if canonical:
         alias_matched = [
             c
             for c in candidates
             if c.name.casefold() == canonical.casefold()
-            or (c.process_name and c.process_name.casefold() in ALIAS_PROCESS_NAMES.get(folded, set()))
+            or (
+                c.process_name
+                and c.process_name.casefold() in ALIAS_PROCESS_NAMES.get(folded, set())
+                and (not alias_bundles or (c.bundle_id and c.bundle_id.casefold() in alias_bundles))
+            )
         ]
         if alias_matched:
-            return _finalize_candidates(alias_matched, query)
+            return finalize(alias_matched)
         # Bundle-identifier alias chain for a running app whose display name is
         # not the canonical one (e.g. accessory/helper processes).
         bundle_matched = [
             c
             for c in candidates
-            if c.bundle_id
-            and BUNDLE_ID_ALIASES.get(c.bundle_id.casefold(), "").casefold() == canonical.casefold()
+            if c.bundle_id and c.bundle_id.casefold() in alias_bundles
         ]
         if bundle_matched:
-            return _finalize_candidates(bundle_matched, query)
+            return finalize(bundle_matched)
         return AppResolution(
             "unknown",
             error=f"Application '{canonical}' is not installed or running.",
@@ -326,7 +351,7 @@ def _resolve_application(
         or folded in {token for token in c.name.casefold().replace("-", " ").split()}
     ]
     if prefixed:
-        return _finalize_candidates(prefixed, query)
+        return finalize(prefixed)
 
     # Unambiguous fuzzy matching only.  Several close candidates => clarify.
     search_keys: list[str] = []
@@ -345,13 +370,11 @@ def _resolve_application(
     fuzzy_candidates: list[AppCandidate] = []
     for key in close:
         for candidate in key_to_candidates[key]:
-            if candidate.identity_key not in {c.identity_key for c in fuzzy_candidates}:
+            if candidate not in fuzzy_candidates:
                 fuzzy_candidates.append(candidate)
 
-    if len(fuzzy_candidates) == 1:
-        return _finalize_candidates(fuzzy_candidates, query)
-    if len(fuzzy_candidates) > 1:
-        return _ambiguous(fuzzy_candidates, query)
+    if fuzzy_candidates:
+        return finalize(fuzzy_candidates)
 
     if running_error and not any(c.source == "installed" for c in candidates):
         return AppResolution(
@@ -399,6 +422,8 @@ def _finalize_candidates(
 
         installed = [candidate for candidate in group if candidate.source == "installed"]
         running = [candidate for candidate in group if candidate.source == "running"]
+        if len(running) > 1:
+            return _ambiguous(group, query)
         anchor = installed[0] if len(installed) == 1 else (running[0] if running else group[0])
         live = running[0] if running else None
         merged = AppCandidate(
@@ -428,13 +453,12 @@ def _finalize_candidates(
         anchor = next((c for c in group if c.source == "installed"), group[0])
         reconciled.append(anchor)
 
-    # Collapse exact duplicate unproven names, but never merge different
-    # unproven bundles/installations merely because their display name matches.
+    # Separate running processes without a bundle cannot be reconciled by name.
     final: list[AppCandidate] = []
     seen: set[tuple[str, str, str]] = set()
     for candidate in reconciled:
         if candidate.identity_key in seen:
-            continue
+            return _ambiguous(reconciled, query)
         seen.add(candidate.identity_key)
         final.append(candidate)
 
@@ -534,15 +558,19 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
         set delimiter to character id 31
         set recordSep to character id 30
         tell application "System Events"
-          set out to ""
-          repeat with p in (every process)
-            set bundleId to ""
+          set processList to get every application process
+          set outputText to ""
+          repeat with processItem in processList
+            set p to contents of processItem
             try
               set bundleId to bundle identifier of p
+              if bundleId is missing value then set bundleId to ""
+              set outputText to outputText & (name of p) & delimiter & bundleId & delimiter & ((unix id of p) as text) & delimiter & (visible of p) & delimiter & (frontmost of p) & recordSep
+            on error number -1728
+              -- The process disappeared while reading the snapshot.
             end try
-            set out to out & (name of p) & delimiter & bundleId & delimiter & ((id of p) as text) & delimiter & (visible of p) & delimiter & (frontmost of p) & recordSep
           end repeat
-          return out
+          return outputText
         end tell
         '''
     )
@@ -559,11 +587,13 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
         if not record:
             continue
         parts = record.split(_PARAM_SEP)
-        if len(parts) < 5:
+        if len(parts) != 5 or not parts[0]:
             malformed = True
             continue
         try:
             pid = int(parts[2])
+            if pid <= 0:
+                raise ValueError("Invalid native PID")
         except ValueError:
             malformed = True
             continue
@@ -577,7 +607,7 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
                 "process_name": parts[0],
             }
         )
-    if malformed and not records:
+    if malformed or len({record["pid"] for record in records}) != len(records):
         return [], "System Events returned malformed running application data."
     return records, None
 
@@ -591,8 +621,9 @@ def _frontmost_record() -> tuple[dict[str, Any] | None, str | None]:
           set bundleId to ""
           try
             set bundleId to bundle identifier of p
+            if bundleId is missing value then set bundleId to ""
           end try
-          return (name of p) & delimiter & bundleId & delimiter & ((id of p) as text) & delimiter & (visible of p) & delimiter & (frontmost of p)
+          return (name of p) & delimiter & bundleId & delimiter & ((unix id of p) as text) & delimiter & (visible of p) & delimiter & (frontmost of p)
         end tell
         '''
     )
@@ -604,6 +635,8 @@ def _frontmost_record() -> tuple[dict[str, Any] | None, str | None]:
         return None, "Foreground application data was incomplete."
     try:
         pid = int(parts[2])
+        if pid <= 0:
+            raise ValueError("Invalid native PID")
     except ValueError:
         return None, "Foreground application identifier was invalid."
     return (
@@ -638,14 +671,16 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
         set delimiter to character id 31
         set appName to item 1 of parts
         tell application "System Events"
-          set matches to (every process whose name is appName)
-          if (count of matches) = 0 then return "false"
-          set p to item 1 of matches
+          set processMatches to get every application process whose name is (my appName)
+          if (count of processMatches) = 0 then return "false"
+          if (count of processMatches) is not 1 then return "AMBIGUOUS_PROCESS"
+          set p to item 1 of processMatches
           set bundleId to ""
           try
             set bundleId to bundle identifier of p
+            if bundleId is missing value then set bundleId to ""
           end try
-          return "true" & delimiter & ((id of p) as text) & delimiter & bundleId & delimiter & (visible of p) & delimiter & (frontmost of p)
+          return "true" & delimiter & ((unix id of p) as text) & delimiter & bundleId & delimiter & (visible of p) & delimiter & (frontmost of p)
         end tell
         '''
     )
@@ -664,13 +699,19 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
     if len(parts) < 5:
         return {
             "application": app_name,
-            "state": "enumeration_failed",
+            "state": "ambiguous" if out == "AMBIGUOUS_PROCESS" else "enumeration_failed",
             "running": None,
             "verified": False,
-            "error": "Native process inspection returned malformed data.",
+            "error": (
+                "Multiple application processes have the requested name."
+                if out == "AMBIGUOUS_PROCESS"
+                else "Native process inspection returned malformed data."
+            ),
         }
     try:
         pid = int(parts[1])
+        if pid <= 0:
+            raise ValueError("Invalid native PID")
     except ValueError:
         return {
             "application": app_name,
@@ -707,7 +748,7 @@ def _bundle_running(bundle_id: str) -> bool | None:
         set bundleId to item 1 of parts
         set processMatches to {}
         tell application "System Events"
-          set my processMatches to (every application process whose bundle identifier is (my bundleId))
+          set my processMatches to get every application process whose bundle identifier is (my bundleId)
           return ((count of (my processMatches)) > 0) as text
         end tell
         '''
@@ -901,7 +942,21 @@ def is_application_running(app_name: str) -> dict[str, Any]:
         }
 
     candidate = resolution.candidates[0]
-    probe = _probe_process(candidate.name)
+    probe = _probe_process(candidate.process_name or candidate.name)
+    if candidate.pid is not None and (
+        probe is None or (
+            _probe_confirms_running(probe)
+            and (probe.get("pid") != candidate.pid or probe.get("bundle_id") != candidate.bundle_id)
+        )
+    ):
+        return {
+            "application": candidate.name,
+            "bundle_id": candidate.bundle_id,
+            "status": "stale",
+            "running": None,
+            "verified": False,
+            "error": "The live process identity did not match the resolved application.",
+        }
     if probe is None:
         return {
             "application": candidate.name,
@@ -1043,7 +1098,7 @@ def launch_application(
         bundle_running = _bundle_running(resolved_bundle) if resolved_bundle else None
         if bundle_running is True:
             return True
-        last_probe = _probe_process(resolved_name)
+        last_probe = _probe_process(candidate.process_name or resolved_name)
         if _probe_confirms_running(last_probe):
             return True
         if last_probe is None:
@@ -1117,7 +1172,7 @@ def launch_application(
             "bundle_id": resolved_bundle,
             "error": "The launch command completed, but the application was not running after verification.",
         }
-    running = _probe_process(resolved_name)
+    running = _probe_process(candidate.process_name or resolved_name)
     return {
         "status": "launched",
         "verified": True,
@@ -1134,26 +1189,32 @@ def _quit_processes_for_app(candidate: AppCandidate) -> list[int]:
         set appName to item 1 of parts
         set bundleId to item 2 of parts
         tell application "System Events"
-          set matches to (every process whose name is appName)
-          if bundleId is not "" then
-            set bundleMatches to (every process whose bundle identifier is bundleId)
-            if (count of bundleMatches) > 0 then set matches to bundleMatches
+          if (my bundleId) is not "" then
+            set matches to get every application process whose bundle identifier is (my bundleId)
+          else
+            set matches to get every application process whose name is (my appName)
           end if
+          if (count of matches) is not 1 then return ""
           set out to ""
           repeat with p in matches
-            set out to out & ((id of p) as text) & delimiter
+            set out to out & ((unix id of p) as text) & delimiter
           end repeat
           return out
         end tell
         '''
     )
-    out, err, code = _applescript(script, [candidate.name, candidate.bundle_id or ""], timeout=_APPLE_SCRIPT_TIMEOUT_S)
+    out, _err, code = _applescript(
+        script, [candidate.process_name or candidate.name, candidate.bundle_id or ""],
+        timeout=_APPLE_SCRIPT_TIMEOUT_S,
+    )
     if code != 0:
         return []
     pids: list[int] = []
     for part in out.split(_PARAM_SEP):
         try:
-            pids.append(int(part))
+            pid = int(part)
+            if pid > 0 and (candidate.pid is None or pid == candidate.pid):
+                pids.append(pid)
         except ValueError:
             continue
     return pids
@@ -1273,7 +1334,7 @@ def quit_application(
                     "application": candidate.name,
                     "error": f"Unable to terminate process {pid}: {exc}",
                 }
-        if not _wait_for_not_running(candidate.name, timeout=_VERIFY_TIMEOUT_S):
+        if not _wait_for_not_running(candidate.process_name or candidate.name, timeout=_VERIFY_TIMEOUT_S):
             return {
                 "status": "uncertain",
                 "verified": False,
@@ -1289,7 +1350,7 @@ def quit_application(
             "pids_terminated": terminated,
         }
 
-    probe = _probe_process(candidate.name)
+    probe = _probe_process(candidate.process_name or candidate.name)
     if probe is None:
         return {
             "status": "not_running",
@@ -1327,7 +1388,7 @@ def quit_application(
             }
         return {"status": "error", "verified": False, "application": candidate.name, "error": detail}
 
-    if not _wait_for_not_running(candidate.name, timeout=_VERIFY_TIMEOUT_S):
+    if not _wait_for_not_running(candidate.process_name or candidate.name, timeout=_VERIFY_TIMEOUT_S):
         return {
             "status": "quit_uncertain",
             "verified": False,
@@ -1373,7 +1434,9 @@ def switch_application(app_name: str) -> dict[str, Any]:
         record, _ = _frontmost_record()
         if record is None:
             return False
-        return record.get("bundle_id") == candidate.bundle_id or record.get("name") == candidate.name
+        if candidate.bundle_id:
+            return record.get("bundle_id") == candidate.bundle_id
+        return record.get("name") == (candidate.process_name or candidate.name)
 
     if not _wait_until(foreground, timeout=_VERIFY_TIMEOUT_S):
         return {
@@ -1666,11 +1729,11 @@ def _list_windows_script() -> str:
         set windowOutput to ""
         tell application "System Events"
           if (my expectedPid) > 0 then
-            set my processMatches to (every application process whose id is (my expectedPid))
+            set my processMatches to get every application process whose unix id is (my expectedPid)
           else if (my expectedBundle) is not "" then
-            set my processMatches to (every application process whose bundle identifier is (my expectedBundle))
+            set my processMatches to get every application process whose bundle identifier is (my expectedBundle)
           else
-            set my processMatches to (every application process whose name is (my appName))
+            set my processMatches to get every application process whose name is (my appName)
           end if
           if (count of (my processMatches)) is 0 then
             if (my expectedPid) > 0 then return "STALE_PROCESS"
@@ -1762,7 +1825,7 @@ def _list_windows_script() -> str:
             on error
               set my frontmostText to ""
             end try
-            set my windowOutput to (my windowOutput) & (((id of (my processRef)) as text) & (my windowFieldDelimiter) & ((my windowOrdinal) as text) & (my windowFieldDelimiter) & (my positionX) & (my windowFieldDelimiter) & (my positionY) & (my windowFieldDelimiter) & (my sizeWidth) & (my windowFieldDelimiter) & (my sizeHeight) & (my windowFieldDelimiter) & (my minimizedText) & (my windowFieldDelimiter) & (my fullscreenText) & (my windowFieldDelimiter) & (my visibleText) & (my windowFieldDelimiter) & (my frontmostText) & (my windowFieldDelimiter) & (my windowTitle) & (my windowRecordSeparator))
+            set my windowOutput to (my windowOutput) & (((unix id of (my processRef)) as text) & (my windowFieldDelimiter) & ((my windowOrdinal) as text) & (my windowFieldDelimiter) & (my positionX) & (my windowFieldDelimiter) & (my positionY) & (my windowFieldDelimiter) & (my sizeWidth) & (my windowFieldDelimiter) & (my sizeHeight) & (my windowFieldDelimiter) & (my minimizedText) & (my windowFieldDelimiter) & (my fullscreenText) & (my windowFieldDelimiter) & (my visibleText) & (my windowFieldDelimiter) & (my frontmostText) & (my windowFieldDelimiter) & (my windowTitle) & (my windowRecordSeparator))
           end repeat
           return my windowOutput
         end tell
@@ -1843,12 +1906,13 @@ def _window_records(
     *,
     bundle_id: str | None = None,
     pid: int | None = None,
+    process_name: str | None = None,
 ) -> dict[str, Any] | None:
     script = _list_windows_script()
     expected_pid = int(pid or 0)
     out, err, code = _applescript(
         script,
-        [app_name, bundle_id or "", expected_pid],
+        [process_name or app_name, bundle_id or "", expected_pid],
         timeout=_APPLE_SCRIPT_TIMEOUT_S,
     )
     if code != 0:
@@ -1897,6 +1961,17 @@ def _window_records(
     else:
         state = "unknown"
     return {"application": app_name, "pid": result_pid, "windows": windows, "state": state}
+
+
+def _candidate_window_records(
+    candidate: AppCandidate, *, pid: int | None = None
+) -> dict[str, Any] | None:
+    return _window_records(
+        candidate.name,
+        bundle_id=candidate.bundle_id,
+        pid=pid or candidate.pid,
+        process_name=getattr(candidate, "process_name", None),
+    )
 
 
 def _window_data_failure(app_name: str, records: Mapping[str, Any]) -> dict[str, Any]:
@@ -1983,7 +2058,7 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
     if mac_error:
         return {"status": "unsupported", "verified": False, "error": mac_error}
 
-    if app_name:
+    if app_name is not None:
         resolution = _resolve_application(app_name, include_running=True)
         if resolution.status == "ambiguous":
             return {"status": "clarify", "verified": False, "error": resolution.error or "Application is ambiguous."}
@@ -1992,38 +2067,17 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
             return {"status": _native_error_state(detail), "verified": False, "error": detail}
         if resolution.status == "unknown":
             return {"status": "error", "verified": False, "error": resolution.error or f"Unknown application: {app_name}"}
-        target_name = resolution.candidates[0].name
-        probe_before = _probe_process(target_name)
-        if probe_before is None:
-            return {
-                "status": "not_running",
-                "verified": True,
-                "application": target_name,
-                "windows": [],
-                "count": 0,
-                "state": "not_running",
-                "error": f"{target_name} is not running; it has no open windows.",
-            }
-        if _probe_is_unavailable(probe_before) and not _probe_confirms_running(probe_before):
-            return {
-                "status": probe_before.get("state", "unavailable"),
-                "verified": False,
-                "application": target_name,
-                "windows": [],
-                "error": probe_before.get("error") or "Native process inspection is unavailable.",
-            }
-        target_bundle_id = resolution.candidates[0].bundle_id or probe_before.get("bundle_id")
-        target_pid = probe_before.get("pid") or resolution.candidates[0].pid
+        candidate = resolution.candidates[0]
+        target_name = candidate.name
+        data = _candidate_window_records(candidate)
     else:
         record, err = _frontmost_record()
         if record is None:
             detail = err or "No foreground application."
             return {"status": _native_error_state(detail), "verified": False, "error": detail}
         target_name = record["name"]
-        target_bundle_id = record.get("bundle_id")
-        target_pid = record.get("pid")
+        data = _window_records(target_name, bundle_id=record.get("bundle_id"), pid=record.get("pid"))
 
-    data = _window_records(target_name, bundle_id=target_bundle_id, pid=target_pid)
     if data is None:
         return {"status": "error", "verified": False, "application": target_name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(target_name, data)
@@ -2045,7 +2099,7 @@ def _resolve_target(
     *,
     allow_frontmost: bool = True,
 ) -> tuple[AppCandidate | None, dict[str, Any] | None]:
-    if app_name:
+    if app_name is not None:
         resolution = _resolve_application(app_name, include_running=True)
         if resolution.status != "resolved":
             if resolution.status == "ambiguous":
@@ -2187,6 +2241,10 @@ def _window_action(
     }:
         return {"status": "unsupported", "verified": False, "error": f"Unsupported window action: {action}"}
 
+    window_pid = window.get("pid") or candidate.pid
+    if candidate.pid is not None and window_pid != candidate.pid:
+        return {"status": "stale", "verified": False, "application": candidate.name}
+
     script = _script(
         '''
         set appName to item 1 of parts
@@ -2221,7 +2279,7 @@ def _window_action(
         set outputHeight to ""
         tell application "System Events"
           if (my expectedPid) < 1 then return "STALE"
-          set my processMatches to (every application process whose id is (my expectedPid))
+          set my processMatches to get every application process whose unix id is (my expectedPid)
           if (count of (my processMatches)) is not 1 then return "STALE"
           set my processRef to item 1 of (my processMatches)
           if (name of (my processRef)) is not (my appName) then return "STALE"
@@ -2235,14 +2293,12 @@ def _window_action(
           set my windowList to windows of (my processRef)
           if (count of (my windowList)) < (my expectedIndex) then return "STALE"
           set my targetWindow to item (my expectedIndex) of (my windowList)
-          if (my expectedTitle) is not "" then
-            try
-              set my currentTitle to (get name of (my targetWindow)) as text
-            on error
-              return "STALE"
-            end try
-            if (my currentTitle) is not (my expectedTitle) then return "STALE"
-          end if
+          try
+            set my currentTitle to (get name of (my targetWindow)) as text
+          on error
+            return "STALE"
+          end try
+          if (my currentTitle) is not (my expectedTitle) then return "STALE"
           set my minimizedValue to missing value
           try
             set my minimizedValue to value of attribute "AXMinimized" of (my targetWindow)
@@ -2293,6 +2349,7 @@ def _window_action(
               return "UNSUPPORTED"
             end try
           else if (my actionName) is "position" then
+            if (my fullscreenValue) is true then return "FULLSCREEN_LAYOUT"
             try
               set position of (my targetWindow) to {(my xPos), (my yPos)}
               set size of (my targetWindow) to {(my wSize), (my hSize)}
@@ -2363,8 +2420,8 @@ def _window_action(
     )
 
     params = [
-        candidate.name,
-        int(window.get("pid") or candidate.pid or 0),
+        getattr(candidate, "process_name", None) or candidate.name,
+        int(window_pid or 0),
         int(window.get("index", 0)),
         str(window.get("title", "")),
         action,
@@ -2384,7 +2441,7 @@ def _window_action(
             "application": candidate.name,
             "error": detail,
         }
-    if out in {"STALE", "UNSUPPORTED", "ALREADY_MINIMIZED", "ALREADY_FULLSCREEN", "ALREADY_ZOOMED", "UNVERIFIED_STATE"}:
+    if out in {"STALE", "UNSUPPORTED", "ALREADY_MINIMIZED", "ALREADY_FULLSCREEN", "ALREADY_ZOOMED", "UNVERIFIED_STATE", "FULLSCREEN_LAYOUT"}:
         status = {
             "STALE": "stale",
             "UNSUPPORTED": "unsupported",
@@ -2392,8 +2449,12 @@ def _window_action(
             "ALREADY_FULLSCREEN": "already_fullscreen",
             "ALREADY_ZOOMED": "already_zoomed",
             "UNVERIFIED_STATE": "unverified",
+            "FULLSCREEN_LAYOUT": "fullscreen_layout",
         }[out]
-        return {"status": status, "verified": False, "application": candidate.name}
+        result = {"status": status, "verified": False, "application": candidate.name}
+        if status == "fullscreen_layout":
+            result["error"] = "Desktop positioning is unavailable while the window is fullscreen or in Split View."
+        return result
     parts = out.split(_PARAM_SEP)
     if len(parts) != 7:
         return {"status": "unverified", "verified": False, "application": candidate.name, "error": "The window operation result could not be parsed."}
@@ -2423,18 +2484,14 @@ def _window_action(
 
 
 def _refresh_window(candidate: AppCandidate, window: Mapping[str, Any]) -> dict[str, Any] | None:
-    records = _window_records(
-        candidate.name,
-        bundle_id=candidate.bundle_id,
-        pid=window.get("pid") or candidate.pid,
-    )
+    records = _candidate_window_records(candidate, pid=window.get("pid"))
     if records is None:
         return None
     state_result = _window_records_state_result(candidate.name, records)
     if state_result is not None:
         return records
     chosen = _choose_window(records, window.get("window_id"), prefer_minimized=bool(window.get("minimized")))
-    if chosen is None:
+    if chosen is None or chosen.get("title") != window.get("title"):
         return None
     return chosen
 
@@ -2494,7 +2551,7 @@ def minimize_window(app_name: str | None = None, window_id: str | None = None) -
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -2545,7 +2602,7 @@ def restore_window(app_name: str | None = None, window_id: str | None = None) ->
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -2600,7 +2657,7 @@ def set_fullscreen_window(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -2707,7 +2764,7 @@ def zoom_window(app_name: str | None = None, window_id: str | None = None) -> di
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -2850,7 +2907,7 @@ def position_window(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -2964,7 +3021,7 @@ def set_window_bounds(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -3079,7 +3136,7 @@ def focus_window(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
+    records = _candidate_window_records(candidate)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
     state_result = _window_records_state_result(candidate.name, records)
@@ -3128,11 +3185,6 @@ def focus_window(
         if state_result is not None:
             return state_result
         target = refreshed
-    if target.get("visible") is False:
-        hidden = unhide_application(candidate.name)
-        if not hidden.get("verified"):
-            return hidden
-
     # Activate the application and raise the exact window.
     script = _script(
         '''
@@ -3149,7 +3201,7 @@ def focus_window(
         set focusResult to false
         tell application "System Events"
           if (my expectedPid) < 1 then return "STALE"
-          set my processMatches to (every application process whose id is (my expectedPid))
+          set my processMatches to get every application process whose unix id is (my expectedPid)
           if (count of (my processMatches)) is not 1 then return "STALE"
           set my processRef to item 1 of (my processMatches)
           if (name of (my processRef)) is not (my appName) then return "STALE"
@@ -3163,17 +3215,15 @@ def focus_window(
           set my windowList to windows of (my processRef)
           if (count of (my windowList)) < (my expectedIndex) then return "STALE"
           set my targetWindow to item (my expectedIndex) of (my windowList)
-          if (my expectedTitle) is not "" then
-            try
-              set my currentTitle to (get name of (my targetWindow)) as text
-            on error
-              return "STALE"
-            end try
-            if (my currentTitle) is not (my expectedTitle) then return "STALE"
-          end if
-        end tell
-        tell application (my appName) to activate
-        tell application "System Events"
+          try
+            set my currentTitle to (get name of (my targetWindow)) as text
+          on error
+            return "STALE"
+          end try
+          if (my currentTitle) is not (my expectedTitle) then return "STALE"
+          try
+            set visible of (my processRef) to true
+          end try
           try
             set frontmost of (my targetWindow) to true
           end try
@@ -3191,7 +3241,7 @@ def focus_window(
     out, err, code = _applescript(
         script,
         [
-            candidate.name,
+            getattr(candidate, "process_name", None) or candidate.name,
             candidate.bundle_id or "",
             int(target.get("pid") or candidate.pid or 0),
             int(target.get("index", 0)),
