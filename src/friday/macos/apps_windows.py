@@ -1549,8 +1549,10 @@ def get_running_applications() -> list[str] | dict[str, str]:
             stderr=subprocess.STDOUT,
             text=True,
             timeout=_APPLE_SCRIPT_TIMEOUT_S,
-            check=False,
         )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.output or "").strip() if isinstance(exc.output, str) else ""
+        return {"error": detail or "Unable to list running applications."}
     except subprocess.TimeoutExpired:
         return {"error": "Listing running applications timed out."}
     except OSError as exc:
@@ -1601,8 +1603,15 @@ def get_active_application() -> dict[str, Any]:
             stderr=subprocess.STDOUT,
             text=True,
             timeout=_APPLE_SCRIPT_TIMEOUT_S,
-            check=False,
         )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.output or "").strip() if isinstance(exc.output, str) else ""
+        return {
+            "application": None,
+            "active_application": None,
+            "verified": False,
+            "error": detail or "Unable to identify foreground application.",
+        }
     except subprocess.TimeoutExpired:
         return {"application": None, "active_application": None, "verified": False, "error": "Foreground application lookup timed out."}
     except OSError as exc:
@@ -1651,6 +1660,8 @@ def _list_windows_script() -> str:
         set fullscreenText to ""
         set visibleText to ""
         set frontmostText to ""
+        set windowFocused to missing value
+        set windowMain to missing value
         set windowOutput to ""
         tell application "System Events"
           if (my expectedPid) > 0 then
@@ -1730,7 +1741,23 @@ def _list_windows_script() -> str:
             end try
             set my frontmostText to ""
             try
-              set my frontmostText to (value of attribute "AXFocused" of (my currentWindow)) as text
+              if (frontmost of (my processRef)) is false then
+                set my frontmostText to "false"
+              else
+                set my windowFocused to missing value
+                try
+                  set my windowFocused to value of attribute "AXFocused" of (my currentWindow)
+                end try
+                set my windowMain to missing value
+                try
+                  set my windowMain to value of attribute "AXMain" of (my currentWindow)
+                end try
+                if (my windowFocused) is true or (my windowMain) is true then
+                  set my frontmostText to "true"
+                else if (my windowFocused) is false or (my windowMain) is false then
+                  set my frontmostText to "false"
+                end if
+              end if
             on error
               set my frontmostText to ""
             end try

@@ -1204,3 +1204,115 @@ def test_applescript_templates_qualify_all_parts_items(native, monkeypatch):
     bare_item_re = re.compile(r"\bitem\s+\d+\b(?!\s+of\b)")
     for script in captured_scripts:
         assert bare_item_re.search(script) is None, f"Unqualified item reference in script:\n{script}"
+
+
+def test_get_active_and_running_apps_do_not_pass_check_to_check_output(monkeypatch):
+    import subprocess
+    import sys
+
+    from friday.macos.apps_windows import get_active_application, get_running_applications
+
+    calls: list[dict[str, object]] = []
+
+    def fake_check_output(argv, **kwargs):
+        calls.append({"argv": argv, "kwargs": kwargs})
+        if "check" in kwargs:
+            # Mirror stdlib subprocess.check_output validation
+            raise ValueError("check argument not allowed, it will be overridden.")
+        if "frontmost is true" in argv[-1]:
+            return "Calculator\n"
+        return "Calculator\nFinder\n"
+
+    monkeypatch.setattr("friday.macos.apps_windows._is_macos", lambda: True)
+    monkeypatch.setattr("friday.macos.apps_windows.subprocess.check_output", fake_check_output)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: ({"name": "Calculator", "bundle_id": "com.apple.calculator", "pid": 111}, None),
+    )
+
+    active = get_active_application()
+    running = get_running_applications()
+
+    assert active["verified"] is True
+    assert active["application"] == "Calculator"
+    assert running == ["Calculator", "Finder"]
+    assert all("check" not in call["kwargs"] for call in calls)
+
+    # Also verify stdlib subprocess.check_output itself rejects check=False on this Python runtime.
+    import pytest
+
+    with pytest.raises(ValueError, match="check argument not allowed"):
+        subprocess.check_output([sys.executable, "-c", "pass"], check=False)
+
+
+def test_get_active_and_running_apps_fail_closed_on_called_process_error(monkeypatch):
+    import subprocess
+
+    from friday.macos.apps_windows import get_active_application, get_running_applications
+
+    def failing_check_output(*_args, **_kwargs):
+        raise subprocess.CalledProcessError(1, ["osascript"], output="osascript error")
+
+    monkeypatch.setattr("friday.macos.apps_windows._is_macos", lambda: True)
+    monkeypatch.setattr("friday.macos.apps_windows.subprocess.check_output", failing_check_output)
+
+    active = get_active_application()
+    running = get_running_applications()
+
+    assert active["verified"] is False
+    assert active["application"] is None
+    assert "osascript error" in active["error"]
+    assert isinstance(running, dict) and "osascript error" in running["error"]
+
+
+def test_list_windows_script_uses_axfocused_or_axmain_when_process_frontmost():
+    from friday.macos.apps_windows import _list_windows_script
+
+    script = _list_windows_script()
+    assert "(frontmost of (my processRef)) is false" in script
+    assert 'attribute "AXFocused" of (my currentWindow)' in script
+    assert 'attribute "AXMain" of (my currentWindow)' in script
+    assert "if (my windowFocused) is true or (my windowMain) is true then" in script
+
+
+def test_focus_window_fails_closed_when_frontmost_state_unverified(native, monkeypatch):
+    from friday.macos.apps_windows import focus_window
+
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/System/Applications/Calculator.app")
+    candidate = SimpleNamespace(name="Calculator", bundle_id="com.apple.calculator", pid=111)
+    win = {
+        "window_id": "111:1",
+        "application": "Calculator",
+        "pid": 111,
+        "index": 1,
+        "title": "Calculator",
+        "position": {"x": 0, "y": 0},
+        "size": {"width": 400, "height": 500},
+        "minimized": False,
+        "fullscreen": False,
+        "visible": True,
+        "frontmost": False,
+    }
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {"application": "Calculator", "pid": 111, "windows": [dict(win)], "state": "running"},
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: ({"name": "Calculator", "bundle_id": "com.apple.calculator", "pid": 111, "visible": True, "frontmost": True}, None),
+    )
+
+    # Unavailable AX state (None) must fail closed, never pass.
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: dict(win, frontmost=None))
+    native.enqueue("true")
+    res_none = focus_window("Calculator", "Calculator", window_id="111:1")
+    assert res_none["status"] == "unverified"
+    assert res_none["verified"] is False
+
+    # False frontmost state must also fail closed.
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: dict(win, frontmost=False))
+    native.enqueue("true")
+    res_false = focus_window("Calculator", "Calculator", window_id="111:1")
+    assert res_false["status"] == "unverified"
+    assert res_false["verified"] is False
