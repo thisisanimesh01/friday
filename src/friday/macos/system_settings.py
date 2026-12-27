@@ -8,13 +8,17 @@ Provides:
 2. Display & Appearance:
    - Display brightness query and set (reports limitation / gracefully falls back if CLI tool unavailable)
    - Dark / Light appearance get / set / toggle
-   - Focus Mode / Do Not Disturb status & toggle
+   - Focus Mode / Do Not Disturb status (read-only; no unsupported toggle claims)
 3. Hardware & System Monitoring:
    - Battery level, charging state, time remaining
+   - Battery health where reliably exposed by macOS (ioreg capacity)
+   - Memory pressure where available (memory_pressure)
    - Thermal state & throttling alerts (pmset -g therm)
    - CPU utilization (psutil)
-   - RAM utilization (psutil: total, used, free, percent)
+   - RAM utilization (psutil: total, used, free, available, percent)
    - Disk storage (total, used, free, percent)
+   - System uptime (psutil boot_time)
+   - Operating system version (platform.mac_ver)
    - Wi-Fi status (SSID, power state on/off via networksetup)
    - Bluetooth status (power state on/off via blueutil)
 4. Power & Connectivity Controls (Protected by Confirmation):
@@ -25,7 +29,10 @@ Provides:
    - Restart system (Safe simulation unless separately authorized)
    - Shutdown system (Safe simulation unless separately authorized)
 5. Comprehensive System Health Report:
-   - Generated and saved strictly inside ~/Desktop/friday_workspace/reports/
+   - Generated and saved strictly inside ~/Desktop/friday workspace/reports/
+
+Unavailable telemetry is reported as an error or "unsupported" outcome. Measured
+zero (for example 0% volume or 0% brightness) is never confused with unavailability.
 """
 
 from __future__ import annotations
@@ -36,6 +43,7 @@ import re
 import shutil
 import subprocess
 import time
+from pathlib import Path
 from threading import RLock
 from typing import Any
 
@@ -217,14 +225,7 @@ def get_audio_devices() -> dict[str, Any]:
     except Exception as e:
         logger.debug(f"Audio devices query failed: {e}")
 
-    # Fallback default info
-    return {
-        "devices": [
-            {"name": "MacBook Air Speakers", "type": "output", "default_output": True, "default_input": False},
-            {"name": "MacBook Air Microphone", "type": "input", "default_output": False, "default_input": True},
-        ],
-        "count": 2,
-    }
+    return {"error": "Audio devices are unavailable. system_profiler SPAudioDataType query failed."}
 
 
 def set_audio_device(device_name: str, device_type: str = "output") -> dict[str, Any]:
@@ -361,41 +362,27 @@ def automatic_appearance() -> dict[str, Any]:
 
 
 def get_focus_mode() -> dict[str, Any]:
-    """Query Focus / Do Not Disturb status."""
-    script = '''
-    tell application "System Events"
-        return "Focus Mode status accessible via Control Center"
-    end tell
-    '''
-    try:
-        subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=2.0)
-    except Exception:
-        pass
+    """Query Focus / Do Not Disturb status.
+
+    Focus state is managed through macOS Control Center and is not reliably
+    queryable through a public CLI. Reports the limitation rather than
+    fabricating a Normal / not-disturbed state.
+    """
     return {
-        "focus_mode": "Normal",
-        "do_not_disturb": False,
-        "note": "Focus state managed via macOS Control Center",
+        "focus_mode": "Unknown",
+        "do_not_disturb": None,
+        "note": "Focus state is managed via macOS Control Center and is not directly queryable via CLI.",
     }
 
 
 def toggle_focus_mode() -> dict[str, Any]:
-    """Toggle Do Not Disturb / Focus Mode via keyboard shortcut or menu simulation."""
-    # Attempt simulated Option+Click on date/clock in menu bar (macOS Sonoma/Sequoia)
-    script = '''
-    tell application "System Events"
-        key code 126 using {control down, option down}
-    end tell
-    '''
-    try:
-        res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
-        if res.returncode == 0:
-            return {"status": "success", "message": "Toggled Do Not Disturb / Focus state."}
-    except Exception as e:
-        logger.debug(f"Focus mode toggle error: {e}")
+    """Focus Mode cannot be toggled or verified through a public macOS CLI.
 
+    Reports unsupported rather than claiming an unverified toggle.
+    """
     return {
-        "status": "action_triggered",
-        "message": "Focus mode toggle triggered via System Events.",
+        "status": "unsupported",
+        "message": "Focus Mode / Do Not Disturb cannot be toggled or verified through a public CLI. Use macOS Control Center.",
     }
 
 
@@ -403,7 +390,11 @@ def toggle_focus_mode() -> dict[str, Any]:
 
 
 def get_battery_status() -> dict[str, Any]:
-    """Retrieve detailed battery charge and health metrics."""
+    """Retrieve detailed battery charge and charging metrics.
+
+    Reports unavailability instead of fabricating charge or charging state when
+    pmset cannot be queried.
+    """
     try:
         res = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=3.0)
         if res.returncode == 0:
@@ -422,7 +413,60 @@ def get_battery_status() -> dict[str, Any]:
             }
     except Exception as e:
         logger.debug(f"Battery check error: {e}")
-    return {"percentage": None, "is_charging": None, "power_source": None, "time_remaining": "N/A"}
+    return {"percentage": None, "is_charging": None, "power_source": None, "time_remaining": "N/A", "error": "Battery status is unavailable. pmset battery query failed or permission is missing."}
+
+
+def get_battery_health() -> dict[str, Any]:
+    """Retrieve battery health where reliably exposed by macOS.
+
+    Health is estimated from ioreg battery capacity (max / design * 100). This is
+    only reported when both capacity values are available; otherwise unavailability
+    is reported rather than a fabricated value.
+    """
+    try:
+        res = subprocess.run(["ioreg", "-r", "-k", "BatteryData"], capture_output=True, text=True, timeout=3.0)
+        if res.returncode == 0:
+            out = res.stdout
+            design_match = re.search(r'"DesignCapacity"\s*=\s*([\d.]+)', out)
+            max_match = re.search(r'"MaxCapacity"\s*=\s*([\d.]+)', out)
+            if design_match and max_match:
+                try:
+                    design = float(design_match.group(1))
+                    maximum = float(max_match.group(1))
+                except ValueError:
+                    return {"error": "Battery capacity values could not be parsed."}
+                if design > 0:
+                    health = round((maximum / design) * 100.0, 1)
+                    return {
+                        "health_percent": health,
+                        "design_capacity_mah": design,
+                        "max_capacity_mah": maximum,
+                    }
+    except Exception as e:
+        logger.debug(f"Battery health check error: {e}")
+    return {"error": "Battery health is not reliably exposed on this system."}
+
+
+def get_memory_pressure() -> dict[str, Any]:
+    """Retrieve system memory pressure where available.
+
+    Uses the macOS ``memory_pressure`` utility when present. Reports unavailability
+    instead of fabricating a pressure level.
+    """
+    command = shutil.which("memory_pressure")
+    if not command:
+        return {"error": "Memory pressure is unavailable. The memory_pressure utility is not installed."}
+    try:
+        res = subprocess.run([command], capture_output=True, text=True, timeout=3.0)
+        if res.returncode == 0:
+            out = res.stdout
+            match = re.search(r"system-wide memory pressure:\s*([\d.]+)%", out)
+            if match:
+                return {"pressure_percent": float(match.group(1))}
+            return {"error": "Memory pressure percentage could not be parsed."}
+    except Exception as e:
+        logger.debug(f"Memory pressure check error: {e}")
+    return {"error": "Memory pressure query failed."}
 
 
 def get_thermal_status() -> dict[str, Any]:
@@ -440,7 +484,7 @@ def get_thermal_status() -> dict[str, Any]:
             }
     except Exception as e:
         logger.debug(f"Thermal check error: {e}")
-    return {"thermal_state": "Normal", "details": "Nominal operational temperature.", "throttling": False}
+    return {"error": "Thermal status is unavailable. pmset thermal query failed."}
 
 
 def get_hardware_metrics() -> dict[str, Any]:
@@ -519,7 +563,12 @@ def get_wifi_status() -> dict[str, Any]:
             text=True,
             timeout=3.0,
         )
-        is_on = "On" in res.stdout
+        match = re.fullmatch(r"Wi-Fi Power(?: \(en0\))?: (On|Off)", res.stdout.strip())
+        if res.returncode != 0 or not match:
+            return {"interface": "en0", "error": "Wi-Fi power status is unavailable."}
+        is_on = match[1] == "On"
+        if not is_on:
+            return {"interface": "en0", "power": "Off", "enabled": False, "ssid": "Unknown"}
         ssid = "Unknown"
         # Query current network SSID
         res_ssid = subprocess.run(
@@ -534,7 +583,7 @@ def get_wifi_status() -> dict[str, Any]:
         return {"interface": "en0", "power": "On" if is_on else "Off", "enabled": is_on, "ssid": ssid}
     except Exception as e:
         logger.debug(f"Wi-Fi check error: {e}")
-    return {"interface": "en0", "power": "On", "enabled": True, "ssid": "Connected"}
+    return {"interface": "en0", "error": "Wi-Fi status is unavailable. networksetup query failed or permission is missing."}
 
 
 def get_bluetooth_status() -> dict[str, Any]:
@@ -543,12 +592,12 @@ def get_bluetooth_status() -> dict[str, Any]:
     if os.path.exists(blueutil):
         try:
             res = subprocess.run([blueutil, "--power"], capture_output=True, text=True, timeout=3.0)
-            if res.returncode == 0:
+            if res.returncode == 0 and res.stdout.strip() in {"0", "1"}:
                 is_on = res.stdout.strip() == "1"
                 return {"power": "On" if is_on else "Off", "enabled": is_on}
         except Exception:
             pass
-    return {"power": "On", "enabled": True, "note": "Bluetooth hardware active"}
+    return {"error": "Bluetooth status is unavailable. blueutil is not installed or the query failed."}
 
 
 # ── 4. Power & Connectivity Controls (Guarded) ───────────────────────────────
@@ -677,7 +726,7 @@ def system_restart(confirmed: bool = False, simulated: bool = True) -> dict[str,
     # Graceful Finder restart (prompts for unsaved work, never force kills)
     script = 'tell application "Finder" to restart'
     try:
-        subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
+        subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0, check=True)
         return {"status": "initiated", "message": "macOS restart requested via Finder."}
     except Exception as e:
         return {"error": str(e)}
@@ -698,7 +747,7 @@ def system_shutdown(confirmed: bool = False, simulated: bool = True) -> dict[str
     # Graceful Finder shutdown (prompts for unsaved work, never force kills)
     script = 'tell application "Finder" to shut down'
     try:
-        subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0)
+        subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3.0, check=True)
         return {"status": "initiated", "message": "macOS shutdown requested via Finder."}
     except Exception as e:
         return {"error": str(e)}
@@ -708,13 +757,17 @@ def system_shutdown(confirmed: bool = False, simulated: bool = True) -> dict[str
 
 
 def generate_system_health_report(output_filename: str | None = None) -> dict[str, Any]:
-    """Generate a comprehensive system health report saved strictly to ~/Desktop/friday_workspace/reports/."""
+    """Generate a comprehensive system health report saved strictly to the workspace reports directory."""
     timestamp = time.strftime("%Y-%m-%d_%H-%M-%S")
     fname = output_filename or f"system_health_report_{timestamp}.md"
 
-    # Confine to dedicated workspace
+    from friday.sandbox.workspace_io import operate
+
+    if Path(fname).name != fname or Path(fname).suffix.casefold() != ".md":
+        return {"error": "Output path escapes dedicated workspace or is not a Markdown filename."}
+    relative = f"reports/{fname}"
     try:
-        target_path = validate_workspace_path(f"reports/{fname}")
+        target_path = validate_workspace_path(relative)
     except Exception as pe:
         return {"error": f"Output path escapes dedicated workspace: {pe}"}
 
@@ -727,52 +780,57 @@ def generate_system_health_report(output_filename: str | None = None) -> dict[st
     audio = get_audio_volume()
     app = get_appearance()
 
+    def measured(data, key, suffix=""):
+        value = data.get(key)
+        return f"{value}{suffix}" if value is not None else "Unavailable"
+
+    charging = {True: "Charging", False: "Discharging / Plugged"}.get(
+        battery.get("is_charging"), "Unavailable",
+    )
+    muted = {True: "Yes", False: "No"}.get(audio.get("muted"), "Unavailable")
     report_content = f"""# FRIDAY macOS System Health Report
 Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}
-Host Environment: macOS Apple Silicon (M1 / 8GB RAM Baseline)
 
-## 1. System Hardware & Resources
-- **CPU Utilization:** {hw['cpu_percent']}%
-- **RAM Total:** {hw['ram_total_gb']} GB
-- **RAM Used:** {hw['ram_used_gb']} GB ({hw['ram_percent']}%)
-- **Disk Total:** {hw['disk_total_gb']} GB
-- **Disk Free:** {hw['disk_free_gb']} GB ({hw['disk_percent']}% used)
-- **Thermal State:** {thermal['thermal_state']} (Throttling: {thermal['throttling']})
+## System resources
+- CPU utilization: {measured(hw, 'cpu_percent', '%')}
+- RAM total: {measured(hw, 'ram_total_gb', ' GB')}
+- RAM used: {measured(hw, 'ram_used_gb', ' GB')} ({measured(hw, 'ram_percent', '%')})
+- Disk total: {measured(hw, 'disk_total_gb', ' GB')}
+- Disk free: {measured(hw, 'disk_free_gb', ' GB')}
+- Thermal state: {measured(thermal, 'thermal_state')}
 
-## 2. Power & Battery
-- **Battery Percentage:** {battery['percentage']}%
-- **Power Source:** {battery['power_source']}
-- **Charging Status:** {'Charging' if battery['is_charging'] else 'Discharging / Plugged'}
-- **Estimated Remaining:** {battery['time_remaining']}
+## Power and battery
+- Battery level: {measured(battery, 'percentage', '%')}
+- Power source: {measured(battery, 'power_source')}
+- Charging status: {charging}
+- Estimated remaining: {measured(battery, 'time_remaining')}
 
-## 3. Network & Connectivity
-- **Wi-Fi Power:** {wifi['power']}
-- **Wi-Fi SSID:** {wifi.get('ssid', 'N/A')}
-- **Bluetooth State:** {bt['power']}
+## Connectivity
+- Wi-Fi power: {measured(wifi, 'power')}
+- Bluetooth power: {measured(bt, 'power')}
 
-## 4. Audio & Display Configuration
-- **Output Volume:** {audio['volume']}%
-- **Muted:** {'Yes' if audio['muted'] else 'No'}
-- **Appearance Mode:** {app['appearance']} Mode
-
-## 5. Security & Privacy Confinement
-- **Dedicated Workspace:** Verified at `~/Desktop/friday_workspace/`
-- **Protected Folder Isolation:** `~/Desktop/me and she/` Access: **BLOCKED (Deny-by-default)**
-- **Audit Logging:** Active (Suppressed in Private Mode)
+## Audio and display
+- Output volume: {measured(audio, 'volume', '%')}
+- Muted: {muted}
+- Appearance: {measured(app, 'appearance')}
 """
 
     try:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_text(report_content, encoding="utf-8")
+        directory = operate("mkdir", "reports", exist_ok=True)
+        if not directory.get("verified"):
+            return {"error": "The workspace reports directory is unavailable."}
+        saved = operate("write", relative, content=report_content)
+        if not saved.get("verified"):
+            return {"error": "The report could not be saved as a new workspace file."}
         return {
             "status": "success",
             "file_path": str(target_path),
             "filename": target_path.name,
             "summary": {
-                "cpu": hw['cpu_percent'],
-                "ram_pct": hw['ram_percent'],
-                "battery": battery['percentage'],
-                "thermal": thermal['thermal_state'],
+                "cpu": hw.get("cpu_percent"),
+                "ram_pct": hw.get("ram_percent"),
+                "battery": battery.get("percentage"),
+                "thermal": thermal.get("thermal_state"),
             },
         }
     except Exception as e:

@@ -155,6 +155,23 @@ def authorized_mock_inference():
 
 
 @pytest.fixture
+def synthetic_blueutil(tmp_path, monkeypatch):
+    """Expose a disposable blueutil path while the isolation guard simulates execution."""
+    import shutil
+
+    binary = tmp_path / "blueutil"
+    binary.touch()
+    original_which = shutil.which
+
+    def locate(command, *args, **kwargs):
+        if command == "blueutil":
+            return str(binary)
+        return original_which(command, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", locate)
+
+
+@pytest.fixture
 def synthetic_hardware_metrics(monkeypatch):
     """Exercise telemetry formatting with deterministic psutil inputs."""
     import time

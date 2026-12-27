@@ -846,12 +846,21 @@ def _settings_intent(text: str) -> tuple[str, dict] | None:
     for action, pattern in reads.items():
         if re.fullmatch(pattern, text):
             return action, {}
-    mute = re.fullmatch(r"(?:(mac )?(unmute|mute)(?: (?:the )?mac| kar do)?|awaaz (band|chalu) karo|shant ho jao)", text)
+    mute = re.fullmatch(r"(?:(mac )?(unmute|mute)(?: (?:the )?(?:mac|sound)| kar do)?|awaaz (band|chalu) karo|shant ho jao)", text)
     if mute:
         return "set_mute", {"mute": mute[2] != "unmute" and mute[3] != "chalu"}
-    appearance = re.fullmatch(r"(?:(?:switch to|enable) (dark|light) (?:mode|appearance)|(dark|light) (?:mode|appearance) (?:on(?: karo)?|karo))", text)
+    appearance = re.fullmatch(r"(?:(?:switch to|enable|turn on) (dark|light) (?:mode|appearance)|(dark|light) (?:mode|appearance) (?:on(?: karo)?|karo))", text)
     if appearance:
         return "set_appearance", {"dark_mode": (appearance[1] or appearance[2]) == "dark"}
+    restore_volume = re.fullmatch(r"restore (?:\w+ )?(?:previous )?volume(?: state)?", text)
+    if restore_volume:
+        return "restore_volume", {}
+    restore_mute = re.fullmatch(r"restore (?:\w+ )?(?:previous )?mute(?: state)?", text)
+    if restore_mute:
+        return "restore_mute", {}
+    restore_appearance = re.fullmatch(r"restore (?:\w+ )?(?:previous )?appearance", text)
+    if restore_appearance:
+        return "restore_appearance", {}
     relative = re.fullmatch(r"(increase|decrease|raise|lower) (?:the )?(volume|brightness)(?: by (.+?)(?: percent(?:age points)?|%| points)?)?", text)
     hinglish = re.fullmatch(r"(volume|brightness) (?:(.+?) )?(badha|kam) (?:kar )?do", text)
     if relative or hinglish:

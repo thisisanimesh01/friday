@@ -99,3 +99,10 @@
   multi-display/safety on the Mac; CI 10 hosted checks on head; merge only when all pass.
 - ⛔ No direct pushes to main; merge only via green PR; zero live inference/paid API/credential
   use; zero physical app/window mutations in automated tests.
+
+## Phase 5 M2 — System Settings Intelligence and Secure Workspace
+
+The milestone covers settings readback and restoration, explicit telemetry
+availability, confirmation-bound system controls and confined workspace
+operations. The offline benchmark verified all 120 scenarios with zero
+security violations. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_system_settings_workspace.md).

@@ -403,6 +403,12 @@ macOS System Events automation permission. The Phase 5 release record covers
 the approved voice and microphone configuration.
 
 
+## Phase 5 M2 — System Settings Intelligence and Secure Workspace
+
+M2 extends the macOS system settings and workspace routes. The release gate
+covers isolated regression, 120 synthetic scenarios, publication review,
+dependency auditing and all ten hosted CI checks. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_system_settings_workspace.md).
+
 ## Current release record
 
 Phase 5 is complete (**4/4**). Phase 5.4 merged via PR #238 at

@@ -34,6 +34,11 @@ and no-unknown-auto-launch routing. All automated tests mock the native layer
 unauthorized dispatches and 0 duplicate spawns. See
 [`docs/phase_5_m1_application_window_control.md`](docs/phase_5_m1_application_window_control.md).
 
+Phase 5 M2 adds verified system settings and workspace routes, explicit
+unavailable telemetry, and confirmation for connectivity and power controls.
+The synthetic benchmark passed 120 scenarios with zero security violations.
+See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_system_settings_workspace.md).
+
 ## CLI Usage
 
 On macOS, install FRIDAY inside a Python virtual environment:
