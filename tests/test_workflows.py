@@ -296,3 +296,67 @@ def test_volume_acknowledgement_with_wrong_readback_is_unverified():
     })):
         result = engine.execute_reviewed(review["workflow_id"], confirmed=True)
     assert result["step_results"]["a"]["status"] == "unverified"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_actions"),
+    [
+        ("Start my coding session.", ["set_appearance", "launch_app", "launch_app", "position_window"]),
+        ("Open Calculator and move it to the left.", ["launch_app", "position_window"]),
+        ("Organize my workspace.", ["workspace_organize_preview"]),
+        ("Generate a system health report.", ["generate_health_report"]),
+    ],
+)
+def test_phase5_m3_named_routes(text, expected_actions):
+    matched, result = route_macos_intent(text, dry_run=True)
+    assert matched
+    assert result.success
+    assert [entry["action"] for entry in result.data["steps"]] == expected_actions
+
+
+def test_remove_second_step_invalidates_previous_review():
+    engine = WorkflowEngine(create_default_registry())
+    plan = engine.propose(
+        "Three reads",
+        [step("a", "get_volume"), step("b", "get_battery"), step("c", "get_volume", depends_on=["b"])],
+        dry_run=True,
+    )
+    edited = engine.followup(plan["workflow_id"], "Remove the second step.")
+    assert [entry["id"] for entry in edited["steps"]] == ["a", "c"]
+    assert "error" in engine.execute_reviewed(plan["workflow_id"], confirmed=True, dry_run=True)
+
+
+def test_custom_workflow_save_is_declarative_and_requires_fresh_review(tmp_path, monkeypatch):
+    from friday.macos import workflows
+    from friday.security import privacy_guard
+
+    root = tmp_path.resolve()
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", root)
+    definition = workflows.WorkflowDefinition(
+        id="synthetic_read",
+        name="Synthetic read",
+        description="Read synthetic volume",
+        author="user",
+        steps=[
+            workflows.WorkflowStep(id="read", action="get_volume", args={}, description="Read volume"),
+        ],
+    )
+    saved = workflows.save_custom_workflow(definition)
+    assert saved["status"] == "SAVED"
+    assert saved["authorized"] is False
+    listed = workflows.list_custom_workflows()
+    assert [workflow.id for workflow in listed] == ["synthetic_read"]
+    assert workflows.delete_custom_workflow("synthetic_read")["status"] == "DELETED"
+
+
+def test_planner_preview_contains_typed_review_metadata():
+    engine = WorkflowEngine(create_default_registry())
+    review = engine.propose(
+        "Open and position",
+        [step("a", "launch_app", {"bundle_id": "com.apple.Safari"}),
+         step("b", "position_window", {"app_name": "Safari", "position": "left_half"}, ["a"])],
+        dry_run=True,
+    )
+    assert all("target" in entry and "risk" in entry for entry in review["steps"])
+    assert all("expected" in entry and "timeout_s" in entry for entry in review["steps"])
+    assert all(entry["confirmation_required"] is True for entry in review["steps"])

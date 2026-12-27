@@ -520,6 +520,7 @@ class CognitiveCore:
                 effects.set_pending = {
                     "type": "workflow_review", "token": token, "language": language, "code": code,
                     "expires": time.monotonic() + result.data["expires_in_seconds"],
+                    "session_key": getattr(session, "session_key", ""),
                 }
                 if mic_active or session.mic_active:
                     hint = {
