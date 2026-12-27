@@ -218,7 +218,7 @@ path to rule out an older installed package):
 
 ```sh
 cd ~/Desktop/project/friday-native-window-reference
-PYTHONPATH="$PWD/src" python -c 'import friday.macos.apps_windows as w; print(w.__file__); print(w.list_application_windows("Calculator"))'
+PYTHONPATH="$PWD/src" python3 -c 'import friday.macos.apps_windows as w; print(w.__file__); print(w.list_application_windows("Calculator"))'
 ```
 
 Confirm the printed module path is inside this checkout and the result is
