@@ -11,6 +11,7 @@ script.  No shell is used for desktop operations.
 from __future__ import annotations
 
 import difflib
+import math
 import os
 import plistlib
 import subprocess
@@ -546,8 +547,7 @@ def _discover_running_records() -> tuple[list[dict[str, Any]], str | None]:
     )
     out, err, code = _applescript(script, [], timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
-        lower = (err or "").casefold()
-        if "-1743" in lower or "not authorized" in lower or "permission" in lower:
+        if _native_error_state(err or "") == "permission_denied":
             return [], f"Permission denied while inspecting running applications: {err or 'Automation permission required.'}"
         return [], err or "System Events did not return running application data."
     if not out.strip():
@@ -618,11 +618,18 @@ def _frontmost_record() -> tuple[dict[str, Any] | None, str | None]:
     )
 
 
+def _native_error_state(detail: str) -> str:
+    lower = detail.casefold()
+    if "-1743" in lower or "not authorized" in lower or "not authorised" in lower:
+        return "permission_denied"
+    return "enumeration_failed"
+
+
 def _probe_process(app_name: str) -> dict[str, Any] | None:
     """Return live process state.
 
-    ``None`` is a verified absent process.  A returned mapping with
-    ``verified=False`` or ``state="unavailable"`` is never a negative result.
+    ``None`` is a verified absent process. A returned mapping with
+    ``verified=False`` or a native failure state is never a negative result.
     """
 
     script = _script(
@@ -643,11 +650,9 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
     )
     out, err, code = _applescript(script, [app_name], timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
-        lower = (err or "").casefold()
-        permission_denied = "-1743" in lower or "not authorized" in lower or "permission" in lower
         return {
             "application": app_name,
-            "state": "permission_denied" if permission_denied else "unavailable",
+            "state": _native_error_state(err or ""),
             "running": None,
             "verified": False,
             "error": err or "Native process inspection failed.",
@@ -658,7 +663,7 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
     if len(parts) < 5:
         return {
             "application": app_name,
-            "state": "unavailable",
+            "state": "enumeration_failed",
             "running": None,
             "verified": False,
             "error": "Native process inspection returned malformed data.",
@@ -668,7 +673,7 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
     except ValueError:
         return {
             "application": app_name,
-            "state": "unavailable",
+            "state": "enumeration_failed",
             "running": None,
             "verified": False,
             "error": "Native process inspection returned an invalid PID.",
@@ -685,22 +690,32 @@ def _probe_process(app_name: str) -> dict[str, Any] | None:
     }
 
 
-def _bundle_running(bundle_id: str) -> bool:
+def _bundle_running(bundle_id: str) -> bool | None:
     """Check whether a bundle identifier reports itself as running.
 
-    Uses the fixed ``application id "<bundle>" is running`` form so the
-    repository's isolated-test simulation and real macOS both answer it.
+    ``None`` means native inspection failed; it is not evidence that the app is
+    stopped. The bundle ID is passed as data to a fixed AppleScript template.
     """
 
     if not isinstance(bundle_id, str) or not bundle_id:
-        return False
+        return None
     if any(ch in bundle_id for ch in '"\n\r\x1f\x1e') or "  " in bundle_id:
-        return False
-    script = f'application id "{bundle_id}" is running'
-    out, err, code = _applescript(script, [], timeout=_APPLE_SCRIPT_TIMEOUT_S)
+        return None
+    script = _script(
+        '''
+        set bundleId to item 1 of parts
+        set processMatches to {}
+        tell application "System Events"
+          set my processMatches to (every application process whose bundle identifier is (my bundleId))
+          return ((count of (my processMatches)) > 0) as text
+        end tell
+        '''
+    )
+    out, err, code = _applescript(script, [bundle_id], timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
-        return False
-    return out.strip().casefold() == "true"
+        return None
+    normalized = out.strip().casefold()
+    return normalized == "true" if normalized in {"true", "false"} else None
 
 
 def _is_macos() -> bool:
@@ -750,7 +765,7 @@ def _applescript(
         return "", "macOS AppleScript command timed out.", 124
     except OSError as exc:
         return "", f"Unable to run osascript: {exc}", 126
-    return completed.stdout.strip(), completed.stderr.strip(), completed.returncode
+    return completed.stdout.strip(" \t\r\n"), completed.stderr.strip(" \t\r\n"), completed.returncode
 
 
 def _script(body: str) -> str:
@@ -862,16 +877,19 @@ def is_application_running(app_name: str) -> dict[str, Any]:
     if resolution.status == "ambiguous":
         return {
             "application": app_name,
+            "status": "ambiguous",
             "running": False,
             "verified": False,
             "error": resolution.error or "Application is ambiguous.",
         }
     if resolution.status == "unavailable":
+        detail = resolution.error or "Native application inspection failed."
         return {
             "application": app_name,
+            "status": _native_error_state(detail),
             "running": False,
             "verified": False,
-            "error": resolution.error or "Application state unavailable.",
+            "error": detail,
         }
     if resolution.status == "unknown":
         return {
@@ -895,10 +913,10 @@ def is_application_running(app_name: str) -> dict[str, Any]:
         state = probe.get("state", "unavailable")
         return {
             "application": candidate.name,
+            "status": state,
             "bundle_id": candidate.bundle_id or probe.get("bundle_id"),
             "running": None,
             "verified": False,
-            "status": state,
             "error": probe.get("error") or "Native process inspection is unavailable.",
         }
     return {
@@ -946,7 +964,7 @@ def _probe_confirms_running(probe: dict[str, Any] | None) -> bool:
         if "running" not in probe:
             return probe.get("pid") is not None
         return False
-    if probe.get("state") in {"unavailable", "permission_denied"}:
+    if probe.get("state") in {"unavailable", "enumeration_failed", "permission_denied"}:
         return False
     if "running" in probe:
         return probe.get("running") is True
@@ -959,7 +977,7 @@ def _probe_is_unavailable(probe: dict[str, Any] | None) -> bool:
     return (
         probe.get("verified") is False
         or ("running" in probe and probe.get("running") is None)
-        or probe.get("state") in {"unavailable", "permission_denied"}
+        or probe.get("state") in {"unavailable", "enumeration_failed", "permission_denied"}
     )
 
 
@@ -1002,7 +1020,8 @@ def launch_application(
     if resolution.status == "ambiguous":
         return {"status": "clarify", "verified": False, "error": resolution.error or "Application is ambiguous."}
     if resolution.status == "unavailable":
-        return {"status": "unavailable", "verified": False, "error": resolution.error or "Application state unavailable."}
+        detail = resolution.error or "Native application inspection failed."
+        return {"status": _native_error_state(detail), "verified": False, "error": detail}
     if resolution.status == "unknown":
         return {"status": "error", "verified": False, "error": resolution.error or f"Unknown application: {app_name}"}
 
@@ -1016,19 +1035,50 @@ def launch_application(
             "error": "The supplied bundle identifier does not match the resolved application.",
         }
 
-    def _app_is_running_now() -> bool:
-        if resolved_bundle and _bundle_running(resolved_bundle):
-            return True
-        return _probe_confirms_running(_probe_process(resolved_name))
+    last_probe: dict[str, Any] | None = None
 
-    if _app_is_running_now():
+    def _app_is_running_now() -> bool | None:
+        nonlocal last_probe
+        bundle_running = _bundle_running(resolved_bundle) if resolved_bundle else None
+        if bundle_running is True:
+            return True
+        last_probe = _probe_process(resolved_name)
+        if _probe_confirms_running(last_probe):
+            return True
+        if last_probe is None:
+            return False
+        if _probe_is_unavailable(last_probe) or bundle_running is None:
+            return None
+        return False
+
+    initial_running_state = _app_is_running_now()
+    if initial_running_state is None:
+        state = (last_probe or {}).get("state", "enumeration_failed")
+        return {
+            "status": state,
+            "verified": False,
+            "application": resolved_name,
+            "bundle_id": resolved_bundle,
+            "error": (last_probe or {}).get("error") or "Native application-state inspection failed.",
+        }
+
+    if initial_running_state:
         # Already running: activate without launching a duplicate.
-        probe = _probe_process(resolved_name)
+        probe = last_probe
         command = _launch_command(resolved_name, resolved_bundle)
         ok, err = _run_open(command)
         if not ok:
             return {"status": "error", "verified": False, "application": resolved_name, "error": err}
-        if not _wait_until(_app_is_running_now, timeout=2.0):
+        if not _wait_until(lambda: _app_is_running_now() is True, timeout=2.0):
+            if _app_is_running_now() is None:
+                state = (last_probe or {}).get("state", "enumeration_failed")
+                return {
+                    "status": state,
+                    "verified": False,
+                    "application": resolved_name,
+                    "bundle_id": resolved_bundle,
+                    "error": (last_probe or {}).get("error") or "Native activation verification failed.",
+                }
             return {
                 "status": "unverified",
                 "verified": False,
@@ -1049,7 +1099,16 @@ def launch_application(
     if not ok:
         return {"status": "error", "verified": False, "application": resolved_name, "error": err}
 
-    if not _wait_until(_app_is_running_now, timeout=_VERIFY_TIMEOUT_S):
+    if not _wait_until(lambda: _app_is_running_now() is True, timeout=_VERIFY_TIMEOUT_S):
+        if _app_is_running_now() is None:
+            state = (last_probe or {}).get("state", "enumeration_failed")
+            return {
+                "status": state,
+                "verified": False,
+                "application": resolved_name,
+                "bundle_id": resolved_bundle,
+                "error": (last_probe or {}).get("error") or "Native launch verification failed.",
+            }
         return {
             "status": "unverified",
             "verified": False,
@@ -1162,7 +1221,8 @@ def quit_application(
     if resolution.status == "ambiguous":
         return {"status": "clarify", "verified": False, "error": resolution.error or "Application is ambiguous."}
     if resolution.status == "unavailable":
-        return {"status": "unavailable", "verified": False, "error": resolution.error or "Application state unavailable."}
+        detail = resolution.error or "Native application inspection failed."
+        return {"status": _native_error_state(detail), "verified": False, "error": detail}
     if resolution.status == "unknown":
         return {"status": "error", "verified": False, "error": resolution.error or f"Unknown application: {app_name}"}
 
@@ -1298,7 +1358,8 @@ def switch_application(app_name: str) -> dict[str, Any]:
     if resolution.status == "ambiguous":
         return {"status": "clarify", "verified": False, "error": resolution.error or "Application is ambiguous."}
     if resolution.status == "unavailable":
-        return {"status": "unavailable", "verified": False, "error": resolution.error or "Application state unavailable."}
+        detail = resolution.error or "Native application inspection failed."
+        return {"status": _native_error_state(detail), "verified": False, "error": detail}
     if resolution.status == "unknown":
         return {"status": "error", "verified": False, "error": resolution.error or f"Unknown application: {app_name}"}
 
@@ -1359,7 +1420,8 @@ def hide_application(app_name: str | None = None) -> dict[str, Any]:
     else:
         record, err = _frontmost_record()
         if record is None:
-            return {"status": "error", "verified": False, "error": err or "No foreground application."}
+            detail = err or "No foreground application."
+            return {"status": _native_error_state(detail), "verified": False, "error": detail}
         candidate = AppCandidate(
             name=record["name"],
             bundle_id=record.get("bundle_id"),
@@ -1487,8 +1549,10 @@ def get_running_applications() -> list[str] | dict[str, str]:
             stderr=subprocess.STDOUT,
             text=True,
             timeout=_APPLE_SCRIPT_TIMEOUT_S,
-            check=False,
         )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.output or "").strip() if isinstance(exc.output, str) else ""
+        return {"error": detail or "Unable to list running applications."}
     except subprocess.TimeoutExpired:
         return {"error": "Listing running applications timed out."}
     except OSError as exc:
@@ -1539,8 +1603,15 @@ def get_active_application() -> dict[str, Any]:
             stderr=subprocess.STDOUT,
             text=True,
             timeout=_APPLE_SCRIPT_TIMEOUT_S,
-            check=False,
         )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.output or "").strip() if isinstance(exc.output, str) else ""
+        return {
+            "application": None,
+            "active_application": None,
+            "verified": False,
+            "error": detail or "Unable to identify foreground application.",
+        }
     except subprocess.TimeoutExpired:
         return {"application": None, "active_application": None, "verified": False, "error": "Foreground application lookup timed out."}
     except OSError as exc:
@@ -1568,49 +1639,129 @@ def _list_windows_script() -> str:
     return _script(
         '''
         set appName to item 1 of parts
+        set expectedBundle to item 2 of parts
+        set expectedPid to (item 3 of parts as integer)
         set windowFieldDelimiter to character id 31
         set windowRecordSeparator to character id 30
         set windowOrdinal to 0
         set processRef to missing value
+        set processMatches to {}
         set windowList to {}
-        set windowRef to missing value
-        set windowPosition to {0, 0}
-        set windowSize to {0, 0}
-        set minimizedValue to false
-        set fullscreenValue to false
-        set visibleValue to true
-        set frontmostValue to false
+        set windowCount to 0
+        set currentWindow to missing value
+        set positionPair to {}
+        set sizePair to {}
+        set positionX to ""
+        set positionY to ""
+        set sizeWidth to ""
+        set sizeHeight to ""
+        set windowTitle to ""
+        set minimizedText to ""
+        set fullscreenText to ""
+        set visibleText to ""
+        set frontmostText to ""
+        set windowFocused to missing value
+        set windowMain to missing value
         set windowOutput to ""
         tell application "System Events"
-          set my processRef to first process whose name is (my appName)
+          if (my expectedPid) > 0 then
+            set my processMatches to (every application process whose id is (my expectedPid))
+          else if (my expectedBundle) is not "" then
+            set my processMatches to (every application process whose bundle identifier is (my expectedBundle))
+          else
+            set my processMatches to (every application process whose name is (my appName))
+          end if
+          if (count of (my processMatches)) is 0 then
+            if (my expectedPid) > 0 then return "STALE_PROCESS"
+            return "NO_PROCESS"
+          end if
+          if (count of (my processMatches)) > 1 then return "AMBIGUOUS_PROCESS"
+          set my processRef to item 1 of (my processMatches)
+          if (name of (my processRef)) is not (my appName) then return "IDENTITY_MISMATCH"
+          if (my expectedBundle) is not "" then
+            try
+              if (bundle identifier of (my processRef)) is not (my expectedBundle) then return "IDENTITY_MISMATCH"
+            on error
+              return "IDENTITY_MISMATCH"
+            end try
+          end if
           set my windowList to windows of (my processRef)
-          repeat with windowRef in (my windowList)
+          set my windowCount to count of (my windowList)
+          if (my windowCount) is 0 then return "NO_WINDOWS"
+          repeat (my windowCount) times
             set my windowOrdinal to (my windowOrdinal) + 1
-            set my windowPosition to {0, 0}
-            set my windowSize to {0, 0}
+            set my currentWindow to item (my windowOrdinal) of (my windowList)
+            set my positionX to ""
+            set my positionY to ""
+            set my sizeWidth to ""
+            set my sizeHeight to ""
+            set my windowTitle to ""
             try
-              set my windowPosition to position of (my windowRef)
+              set my positionPair to position of (my currentWindow)
+              if (count of (my positionPair)) is 2 then
+                set my positionX to (item 1 of (my positionPair)) as text
+                set my positionY to (item 2 of (my positionPair)) as text
+              end if
+            on error
+              set my positionX to ""
+              set my positionY to ""
             end try
             try
-              set my windowSize to size of (my windowRef)
+              set my sizePair to size of (my currentWindow)
+              if (count of (my sizePair)) is 2 then
+                set my sizeWidth to (item 1 of (my sizePair)) as text
+                set my sizeHeight to (item 2 of (my sizePair)) as text
+              end if
+            on error
+              set my sizeWidth to ""
+              set my sizeHeight to ""
             end try
-            set my minimizedValue to false
             try
-              set my minimizedValue to value of attribute "AXMinimized" of (my windowRef)
+              set my windowTitle to (get name of (my currentWindow)) as text
+            on error
+              set my windowTitle to ""
             end try
-            set my fullscreenValue to false
+            set my minimizedText to ""
             try
-              set my fullscreenValue to value of attribute "AXFullScreen" of (my windowRef)
+              set my minimizedText to (value of attribute "AXMinimized" of (my currentWindow)) as text
+            on error
+              set my minimizedText to ""
             end try
-            set my visibleValue to true
+            set my fullscreenText to ""
             try
-              set my visibleValue to visible of (my processRef)
+              set my fullscreenText to (value of attribute "AXFullScreen" of (my currentWindow)) as text
+            on error
+              set my fullscreenText to ""
             end try
-            set my frontmostValue to false
+            set my visibleText to ""
             try
-              set my frontmostValue to frontmost of (my processRef)
+              set my visibleText to (visible of (my processRef)) as text
+            on error
+              set my visibleText to ""
             end try
-            set my windowOutput to (my windowOutput) & (((id of (my processRef)) as text) & (my windowFieldDelimiter) & (my windowOrdinal) & (my windowFieldDelimiter) & (item 1 of (my windowPosition)) & (my windowFieldDelimiter) & (item 2 of (my windowPosition)) & (my windowFieldDelimiter) & (item 1 of (my windowSize)) & (my windowFieldDelimiter) & (item 2 of (my windowSize)) & (my windowFieldDelimiter) & (my minimizedValue) & (my windowFieldDelimiter) & (my fullscreenValue) & (my windowFieldDelimiter) & (my visibleValue) & (my windowFieldDelimiter) & (my frontmostValue) & (my windowFieldDelimiter) & (name of (my windowRef)) & (my windowRecordSeparator))
+            set my frontmostText to ""
+            try
+              if (frontmost of (my processRef)) is false then
+                set my frontmostText to "false"
+              else
+                set my windowFocused to missing value
+                try
+                  set my windowFocused to value of attribute "AXFocused" of (my currentWindow)
+                end try
+                set my windowMain to missing value
+                try
+                  set my windowMain to value of attribute "AXMain" of (my currentWindow)
+                end try
+                if (my windowFocused) is true or (my windowMain) is true then
+                  set my frontmostText to "true"
+                else if (my windowFocused) is false or (my windowMain) is false then
+                  set my frontmostText to "false"
+                end if
+              end if
+            on error
+              set my frontmostText to ""
+            end try
+            set my windowOutput to (my windowOutput) & (((id of (my processRef)) as text) & (my windowFieldDelimiter) & ((my windowOrdinal) as text) & (my windowFieldDelimiter) & (my positionX) & (my windowFieldDelimiter) & (my positionY) & (my windowFieldDelimiter) & (my sizeWidth) & (my windowFieldDelimiter) & (my sizeHeight) & (my windowFieldDelimiter) & (my minimizedText) & (my windowFieldDelimiter) & (my fullscreenText) & (my windowFieldDelimiter) & (my visibleText) & (my windowFieldDelimiter) & (my frontmostText) & (my windowFieldDelimiter) & (my windowTitle) & (my windowRecordSeparator))
           end repeat
           return my windowOutput
         end tell
@@ -1618,23 +1769,56 @@ def _list_windows_script() -> str:
     )
 
 
-def _parse_window_records(out: str, app_name: str) -> list[dict[str, Any]]:
+def _parse_window_pair(first: str, second: str, *, positive: bool = False) -> dict[str, int] | None:
+    if not first and not second:
+        return None
+    if not first or not second:
+        raise ValueError("Incomplete native window geometry.")
+    values = (float(first), float(second))
+    if any(not math.isfinite(value) or not value.is_integer() for value in values):
+        raise ValueError("Invalid native window geometry.")
+    pair = (int(values[0]), int(values[1]))
+    if positive and any(value <= 0 for value in pair):
+        return None
+    return pair
+
+
+def _parse_native_bool(value: str) -> bool | None:
+    normalized = value.casefold()
+    if normalized == "":
+        return None
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise ValueError("Invalid native window state.")
+
+
+def _parse_window_records(
+    out: str,
+    app_name: str,
+    expected_pid: int | None = None,
+) -> list[dict[str, Any]]:
     windows: list[dict[str, Any]] = []
     for record in out.split(_RECORD_SEP):
         if not record:
             continue
         parts = record.split(_PARAM_SEP, 10)
-        if len(parts) < 11:
-            continue
+        if len(parts) != 11:
+            return []
         try:
             pid = int(parts[0])
             index = int(parts[1])
-            x = int(float(parts[2]))
-            y = int(float(parts[3]))
-            width = int(float(parts[4]))
-            height = int(float(parts[5]))
-        except ValueError:
-            continue
+            if pid <= 0 or index <= 0 or (expected_pid is not None and pid != expected_pid):
+                return []
+            position = _parse_window_pair(parts[2], parts[3])
+            size = _parse_window_pair(parts[4], parts[5], positive=True)
+            minimized = _parse_native_bool(parts[6])
+            fullscreen = _parse_native_bool(parts[7])
+            visible = _parse_native_bool(parts[8])
+            frontmost = _parse_native_bool(parts[9])
+        except (OverflowError, ValueError):
+            return []
         windows.append(
             {
                 "window_id": f"{pid}:{index}",
@@ -1642,24 +1826,33 @@ def _parse_window_records(out: str, app_name: str) -> list[dict[str, Any]]:
                 "pid": pid,
                 "index": index,
                 "title": parts[10],
-                "position": {"x": x, "y": y},
-                "size": {"width": width, "height": height},
-                "minimized": _bool_text(parts[6]),
-                "fullscreen": _bool_text(parts[7]),
-                "visible": _bool_text(parts[8]),
-                "frontmost": _bool_text(parts[9]),
+                "position": {"x": position[0], "y": position[1]} if position is not None else None,
+                "size": {"width": size[0], "height": size[1]} if size is not None else None,
+                "minimized": minimized,
+                "fullscreen": fullscreen,
+                "visible": visible,
+                "frontmost": frontmost,
             }
         )
     return windows
 
 
-def _window_records(app_name: str) -> dict[str, Any] | None:
+def _window_records(
+    app_name: str,
+    *,
+    bundle_id: str | None = None,
+    pid: int | None = None,
+) -> dict[str, Any] | None:
     script = _list_windows_script()
-    out, err, code = _applescript(script, [app_name], timeout=_APPLE_SCRIPT_TIMEOUT_S)
+    expected_pid = int(pid or 0)
+    out, err, code = _applescript(
+        script,
+        [app_name, bundle_id or "", expected_pid],
+        timeout=_APPLE_SCRIPT_TIMEOUT_S,
+    )
     if code != 0:
         detail = err or out or "osascript failed without diagnostic details."
-        lower = detail.casefold()
-        state = "permission_denied" if "-1743" in lower or "not authorized" in lower or "not authorised" in lower else "unavailable"
+        state = _native_error_state(detail)
         return {
             "application": app_name,
             "pid": None,
@@ -1667,27 +1860,53 @@ def _window_records(app_name: str) -> dict[str, Any] | None:
             "state": state,
             "error": detail,
         }
-    if not out:
-        return {"application": app_name, "pid": None, "windows": [], "state": "closed"}
-    windows = _parse_window_records(out, app_name)
+    marker_states = {
+        "NO_PROCESS": ("not_running", "System Events found no matching application process."),
+        "NO_WINDOWS": ("no_windows", None),
+        "AMBIGUOUS_PROCESS": ("ambiguous", "More than one application process matched the requested identity."),
+        "STALE_PROCESS": ("stale", "The resolved application process is no longer available."),
+        "IDENTITY_MISMATCH": ("stale", "The live process identity did not match the resolved application."),
+    }
+    if out in marker_states:
+        state, error = marker_states[out]
+        return {"application": app_name, "pid": None, "windows": [], "state": state, "error": error}
+    windows = _parse_window_records(out, app_name, expected_pid or None)
     if not windows:
         return {
             "application": app_name,
             "pid": None,
             "windows": [],
-            "state": "unavailable",
+            "state": "enumeration_failed",
             "error": "Native window inspection returned malformed window data.",
         }
-    pid = windows[0]["pid"] if windows else None
-    state = "closed" if not windows else ("hidden" if not any(w["visible"] for w in windows) else "running")
-    return {"application": app_name, "pid": pid, "windows": windows, "state": state}
+    result_pid = windows[0]["pid"]
+    if any(window["pid"] != result_pid for window in windows):
+        return {
+            "application": app_name,
+            "pid": None,
+            "windows": [],
+            "state": "enumeration_failed",
+            "error": "Native window inspection mixed multiple process identities.",
+        }
+    visibility = [window["visible"] for window in windows]
+    if any(value is True for value in visibility):
+        state = "running"
+    elif visibility and all(value is False for value in visibility):
+        state = "hidden"
+    else:
+        state = "unknown"
+    return {"application": app_name, "pid": result_pid, "windows": windows, "state": state}
 
 
 def _window_data_failure(app_name: str, records: Mapping[str, Any]) -> dict[str, Any]:
-    state = str(records.get("state", "unavailable"))
+    state = str(records.get("state", "enumeration_failed"))
     error = str(records.get("error") or "Native window inspection failed without diagnostic details.")
     if state == "permission_denied":
         message = f"Automation permission was denied while inspecting windows for {app_name}: {error}"
+    elif state == "ambiguous":
+        message = f"Application process selection is ambiguous for {app_name}: {error}"
+    elif state == "stale":
+        message = f"The resolved application identity is stale for {app_name}: {error}"
     else:
         message = f"Native window inspection failed for {app_name}: {error}"
     return {
@@ -1696,6 +1915,25 @@ def _window_data_failure(app_name: str, records: Mapping[str, Any]) -> dict[str,
         "application": app_name,
         "error": message,
     }
+
+
+def _window_records_state_result(
+    app_name: str,
+    records: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    state = records.get("state")
+    if state in {"enumeration_failed", "unavailable", "permission_denied", "ambiguous", "stale"}:
+        return _window_data_failure(app_name, records)
+    if state in {"not_running", "no_windows"}:
+        return {
+            "status": state,
+            "verified": True,
+            "application": app_name,
+            "windows": [],
+            "count": 0,
+            "state": state,
+        }
+    return None
 
 
 def _redact_title(app_name: str, title: str) -> str:
@@ -1709,9 +1947,15 @@ def _window_state(window: Mapping[str, Any]) -> str:
         return "minimized"
     if window.get("fullscreen"):
         return "fullscreen"
-    if not window.get("visible", True):
+    if window.get("visible") is False:
         return "hidden"
-    return "normal"
+    if (
+        window.get("minimized") is False
+        and window.get("fullscreen") is False
+        and window.get("visible") is True
+    ):
+        return "normal"
+    return "unknown"
 
 
 def _window_view(window: Mapping[str, Any], app_name: str) -> dict[str, Any]:
@@ -1722,10 +1966,10 @@ def _window_view(window: Mapping[str, Any], app_name: str) -> dict[str, Any]:
         "title": title,
         "position": window.get("position"),
         "size": window.get("size"),
-        "minimized": bool(window.get("minimized")),
-        "fullscreen": bool(window.get("fullscreen")),
-        "visible": bool(window.get("visible", True)),
-        "frontmost": bool(window.get("frontmost")),
+        "minimized": window.get("minimized"),
+        "fullscreen": window.get("fullscreen"),
+        "visible": window.get("visible"),
+        "frontmost": window.get("frontmost"),
         "state": _window_state(window),
         "application": app_name,
     }
@@ -1743,7 +1987,8 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
         if resolution.status == "ambiguous":
             return {"status": "clarify", "verified": False, "error": resolution.error or "Application is ambiguous."}
         if resolution.status == "unavailable":
-            return {"status": "unavailable", "verified": False, "error": resolution.error or "Application state unavailable."}
+            detail = resolution.error or "Native application inspection failed."
+            return {"status": _native_error_state(detail), "verified": False, "error": detail}
         if resolution.status == "unknown":
             return {"status": "error", "verified": False, "error": resolution.error or f"Unknown application: {app_name}"}
         target_name = resolution.candidates[0].name
@@ -1754,7 +1999,8 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
                 "verified": True,
                 "application": target_name,
                 "windows": [],
-                "state": "closed",
+                "count": 0,
+                "state": "not_running",
                 "error": f"{target_name} is not running; it has no open windows.",
             }
         if _probe_is_unavailable(probe_before) and not _probe_confirms_running(probe_before):
@@ -1765,17 +2011,23 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
                 "windows": [],
                 "error": probe_before.get("error") or "Native process inspection is unavailable.",
             }
+        target_bundle_id = resolution.candidates[0].bundle_id or probe_before.get("bundle_id")
+        target_pid = probe_before.get("pid") or resolution.candidates[0].pid
     else:
         record, err = _frontmost_record()
         if record is None:
-            return {"status": "error", "verified": False, "error": err or "No foreground application."}
+            detail = err or "No foreground application."
+            return {"status": _native_error_state(detail), "verified": False, "error": detail}
         target_name = record["name"]
+        target_bundle_id = record.get("bundle_id")
+        target_pid = record.get("pid")
 
-    data = _window_records(target_name)
+    data = _window_records(target_name, bundle_id=target_bundle_id, pid=target_pid)
     if data is None:
         return {"status": "error", "verified": False, "application": target_name, "error": "Window data is unavailable."}
-    if data.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(target_name, data)
+    state_result = _window_records_state_result(target_name, data)
+    if state_result is not None:
+        return state_result
     windows = [_window_view(window, target_name) for window in data.get("windows", [])]
     return {
         "status": "listed",
@@ -1801,6 +2053,13 @@ def _resolve_target(
                     "verified": False,
                     "error": resolution.error or "Application is ambiguous.",
                 }
+            if resolution.status == "unavailable":
+                detail = resolution.error or "Native application inspection failed."
+                return None, {
+                    "status": _native_error_state(detail),
+                    "verified": False,
+                    "error": detail,
+                }
             # A specific, unresolved target must never fall back to the foreground
             # window or execute against it. Ask for clarification instead.
             return None, {
@@ -1817,7 +2076,8 @@ def _resolve_target(
         return None, {"status": "error", "verified": False, "error": "An application target is required."}
     record, err = _frontmost_record()
     if record is None:
-        return None, {"status": "error", "verified": False, "error": err or "No foreground application."}
+        detail = err or "No foreground application."
+        return None, {"status": _native_error_state(detail), "verified": False, "error": detail}
     return (
         AppCandidate(
             name=record["name"],
@@ -1861,13 +2121,47 @@ def _choose_window(
                 return window
         return None
     if prefer_minimized:
-        for window in windows:
-            if window.get("minimized"):
-                return window
-    for window in windows:
-        if window.get("frontmost"):
-            return window
-    return windows[0]
+        minimized = [window for window in windows if window.get("minimized") is True]
+        if len(minimized) == 1:
+            return minimized[0]
+        if len(minimized) > 1:
+            return None
+    frontmost = [window for window in windows if window.get("frontmost") is True]
+    if len(frontmost) == 1:
+        return frontmost[0]
+    if len(frontmost) > 1:
+        return None
+    return windows[0] if len(windows) == 1 else None
+
+
+def _window_selection_failure(
+    app_name: str,
+    records: Mapping[str, Any],
+    window_id: str | None,
+) -> dict[str, Any]:
+    windows = list(records.get("windows", []))
+    if window_id:
+        return {
+            "status": "not_found",
+            "verified": False,
+            "application": app_name,
+            "error": f"Window {window_id} was not found in {app_name}.",
+        }
+    if len(windows) > 1:
+        return {
+            "status": "clarify",
+            "verified": False,
+            "application": app_name,
+            "error": f"More than one window is available in {app_name}; specify a window id.",
+            "candidates": [_window_view(window, app_name) for window in windows],
+        }
+    return {
+        "status": "no_windows",
+        "verified": True,
+        "application": app_name,
+        "windows": [],
+        "count": 0,
+    }
 
 
 def _window_action(
@@ -1895,49 +2189,69 @@ def _window_action(
     script = _script(
         '''
         set appName to item 1 of parts
-        set expectedPid to (item 2 as integer)
-        set expectedIndex to (item 3 as integer)
+        set expectedPid to (item 2 of parts as integer)
+        set expectedIndex to (item 3 of parts as integer)
         set expectedTitle to item 4 of parts
         set actionName to item 5 of parts
-        set xPos to (item 6 as integer)
-        set yPos to (item 7 as integer)
-        set wSize to (item 8 as integer)
-        set hSize to (item 9 as integer)
-        set enabledValue to (item 10 as text)
+        set xPos to (item 6 of parts as integer)
+        set yPos to (item 7 of parts as integer)
+        set wSize to (item 8 of parts as integer)
+        set hSize to (item 9 of parts as integer)
+        set enabledValue to (item 10 of parts as text)
+        set expectedBundle to item 11 of parts
         set fieldDelimiter to character id 31
         set processRef to missing value
+        set processMatches to {}
         set windowList to {}
         set targetWindow to missing value
-        set minimizedValue to false
-        set fullscreenValue to false
+        set currentTitle to ""
+        set minimizedValue to missing value
+        set fullscreenValue to missing value
         set desiredFullscreen to false
-        set zoomedValue to false
-        set minimizedOutput to false
-        set fullscreenOutput to false
-        set zoomedOutput to false
-        set outputPosition to {0, 0}
-        set outputSize to {0, 0}
+        set zoomedValue to missing value
+        set minimizedOutput to ""
+        set fullscreenOutput to ""
+        set zoomedOutput to ""
+        set outputPosition to {}
+        set outputSize to {}
+        set outputX to ""
+        set outputY to ""
+        set outputWidth to ""
+        set outputHeight to ""
         tell application "System Events"
-          set my processRef to first process whose name is (my appName)
-          if (id of (my processRef)) is not (my expectedPid) then return "STALE"
+          if (my expectedPid) < 1 then return "STALE"
+          set my processMatches to (every application process whose id is (my expectedPid))
+          if (count of (my processMatches)) is not 1 then return "STALE"
+          set my processRef to item 1 of (my processMatches)
+          if (name of (my processRef)) is not (my appName) then return "STALE"
+          if (my expectedBundle) is not "" then
+            try
+              if (bundle identifier of (my processRef)) is not (my expectedBundle) then return "STALE"
+            on error
+              return "STALE"
+            end try
+          end if
           set my windowList to windows of (my processRef)
           if (count of (my windowList)) < (my expectedIndex) then return "STALE"
           set my targetWindow to item (my expectedIndex) of (my windowList)
           if (my expectedTitle) is not "" then
             try
-              if (name of (my targetWindow)) is not (my expectedTitle) then return "STALE"
+              set my currentTitle to (get name of (my targetWindow)) as text
+            on error
+              return "STALE"
             end try
+            if (my currentTitle) is not (my expectedTitle) then return "STALE"
           end if
-          set my minimizedValue to false
+          set my minimizedValue to missing value
           try
             set my minimizedValue to value of attribute "AXMinimized" of (my targetWindow)
           end try
-          set my fullscreenValue to false
+          set my fullscreenValue to missing value
           try
             set my fullscreenValue to value of attribute "AXFullScreen" of (my targetWindow)
           end try
           if (my actionName) is "minimize" then
-            if my minimizedValue then return "ALREADY_MINIMIZED"
+            if (my minimizedValue) is true then return "ALREADY_MINIMIZED"
             try
               set value of attribute "AXMinimized" of (my targetWindow) to true
             on error
@@ -1951,7 +2265,7 @@ def _window_action(
             try
               set visible of (my processRef) to true
             end try
-            if my minimizedValue then
+            if (my minimizedValue) is true then
               try
                 set value of attribute "AXMinimized" of (my targetWindow) to false
               on error
@@ -1964,13 +2278,14 @@ def _window_action(
             end if
           else if (my actionName) starts with "fullscreen" then
             if (my actionName) is "fullscreen_toggle" then
+              if (my fullscreenValue) is missing value then return "UNVERIFIED_STATE"
               set my desiredFullscreen to not (my fullscreenValue)
             else if (my actionName) is "fullscreen_on" then
               set my desiredFullscreen to true
             else
               set my desiredFullscreen to false
             end if
-            if my fullscreenValue is my desiredFullscreen then return "ALREADY_FULLSCREEN"
+            if (my fullscreenValue) is not missing value and (my fullscreenValue) is (my desiredFullscreen) then return "ALREADY_FULLSCREEN"
             try
               set value of attribute "AXFullScreen" of (my targetWindow) to (my desiredFullscreen)
             on error
@@ -1984,11 +2299,11 @@ def _window_action(
               return "UNSUPPORTED"
             end try
           else if (my actionName) is "zoom" then
-            set my zoomedValue to false
+            set my zoomedValue to missing value
             try
               set my zoomedValue to zoomed of (my targetWindow)
             end try
-            if my zoomedValue then return "ALREADY_ZOOMED"
+            if (my zoomedValue) is true then return "ALREADY_ZOOMED"
             try
               set zoomed of (my targetWindow) to true
             on error
@@ -1999,27 +2314,49 @@ def _window_action(
               end try
             end try
           end if
-          set my minimizedOutput to false
+          set my minimizedOutput to ""
           try
-            set my minimizedOutput to value of attribute "AXMinimized" of (my targetWindow)
+            set my minimizedOutput to (value of attribute "AXMinimized" of (my targetWindow)) as text
+          on error
+            set my minimizedOutput to ""
           end try
-          set my fullscreenOutput to false
+          set my fullscreenOutput to ""
           try
-            set my fullscreenOutput to value of attribute "AXFullScreen" of (my targetWindow)
+            set my fullscreenOutput to (value of attribute "AXFullScreen" of (my targetWindow)) as text
+          on error
+            set my fullscreenOutput to ""
           end try
-          set my zoomedOutput to false
+          set my zoomedOutput to ""
           try
-            set my zoomedOutput to zoomed of (my targetWindow)
+            set my zoomedOutput to (zoomed of (my targetWindow)) as text
+          on error
+            set my zoomedOutput to ""
           end try
-          set my outputPosition to {0, 0}
-          set my outputSize to {0, 0}
+          set my outputX to ""
+          set my outputY to ""
+          set my outputWidth to ""
+          set my outputHeight to ""
           try
             set my outputPosition to position of (my targetWindow)
+            if (count of (my outputPosition)) is 2 then
+              set my outputX to (item 1 of (my outputPosition)) as text
+              set my outputY to (item 2 of (my outputPosition)) as text
+            end if
+          on error
+            set my outputX to ""
+            set my outputY to ""
           end try
           try
             set my outputSize to size of (my targetWindow)
+            if (count of (my outputSize)) is 2 then
+              set my outputWidth to (item 1 of (my outputSize)) as text
+              set my outputHeight to (item 2 of (my outputSize)) as text
+            end if
+          on error
+            set my outputWidth to ""
+            set my outputHeight to ""
           end try
-          return ((my minimizedOutput) as text) & (my fieldDelimiter) & ((my fullscreenOutput) as text) & (my fieldDelimiter) & ((my zoomedOutput) as text) & (my fieldDelimiter) & (item 1 of (my outputPosition)) & (my fieldDelimiter) & (item 2 of (my outputPosition)) & (my fieldDelimiter) & (item 1 of (my outputSize)) & (my fieldDelimiter) & (item 2 of (my outputSize))
+          return ((my minimizedOutput) as text) & (my fieldDelimiter) & ((my fullscreenOutput) as text) & (my fieldDelimiter) & ((my zoomedOutput) as text) & (my fieldDelimiter) & (my outputX) & (my fieldDelimiter) & (my outputY) & (my fieldDelimiter) & (my outputWidth) & (my fieldDelimiter) & (my outputHeight)
         end tell
         '''
     )
@@ -2035,39 +2372,65 @@ def _window_action(
         width if width is not None else 0,
         height if height is not None else 0,
         "true" if enabled else "false",
+        candidate.bundle_id or "",
     ]
     out, err, code = _applescript(script, params, timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
-        return {"status": "error", "verified": False, "error": err or "The window operation failed."}
-    if out in {"STALE", "UNSUPPORTED", "ALREADY_MINIMIZED", "ALREADY_FULLSCREEN", "ALREADY_ZOOMED"}:
+        detail = err or out or "The window operation failed."
+        return {
+            "status": _native_error_state(detail),
+            "verified": False,
+            "application": candidate.name,
+            "error": detail,
+        }
+    if out in {"STALE", "UNSUPPORTED", "ALREADY_MINIMIZED", "ALREADY_FULLSCREEN", "ALREADY_ZOOMED", "UNVERIFIED_STATE"}:
         status = {
             "STALE": "stale",
             "UNSUPPORTED": "unsupported",
             "ALREADY_MINIMIZED": "already_minimized",
             "ALREADY_FULLSCREEN": "already_fullscreen",
             "ALREADY_ZOOMED": "already_zoomed",
+            "UNVERIFIED_STATE": "unverified",
         }[out]
         return {"status": status, "verified": False, "application": candidate.name}
     parts = out.split(_PARAM_SEP)
-    if len(parts) < 7:
+    if len(parts) != 7:
         return {"status": "unverified", "verified": False, "application": candidate.name, "error": "The window operation result could not be parsed."}
+    try:
+        position = _parse_window_pair(parts[3], parts[4])
+        size = _parse_window_pair(parts[5], parts[6], positive=True)
+        minimized = _parse_native_bool(parts[0])
+        fullscreen = _parse_native_bool(parts[1])
+        zoomed = _parse_native_bool(parts[2])
+    except (OverflowError, ValueError):
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "error": "The window operation returned invalid native state.",
+        }
     return {
         "status": "ok",
         "verified": True,
         "application": candidate.name,
-        "minimized": _bool_text(parts[0]),
-        "fullscreen": _bool_text(parts[1]),
-        "zoomed": _bool_text(parts[2]),
-        "position": {"x": int(parts[3]), "y": int(parts[4])},
-        "size": {"width": int(parts[5]), "height": int(parts[6])},
+        "minimized": minimized,
+        "fullscreen": fullscreen,
+        "zoomed": zoomed,
+        "position": {"x": position[0], "y": position[1]} if position is not None else None,
+        "size": {"width": size[0], "height": size[1]} if size is not None else None,
     }
 
 
 def _refresh_window(candidate: AppCandidate, window: Mapping[str, Any]) -> dict[str, Any] | None:
-    records = _window_records(candidate.name)
+    records = _window_records(
+        candidate.name,
+        bundle_id=candidate.bundle_id,
+        pid=window.get("pid") or candidate.pid,
+    )
     if records is None:
         return None
-    if records.get("state") in {"unavailable", "permission_denied"}:
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
         return records
     chosen = _choose_window(records, window.get("window_id"), prefer_minimized=bool(window.get("minimized")))
     if chosen is None:
@@ -2081,15 +2444,16 @@ def minimize_window(app_name: str | None = None, window_id: str | None = None) -
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
-        return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
-    if window.get("minimized"):
+        return _window_selection_failure(candidate.name, records, window_id)
+    if window.get("minimized") is True:
         return {
             "status": "already_minimized",
             "verified": True,
@@ -2111,11 +2475,13 @@ def minimize_window(app_name: str | None = None, window_id: str | None = None) -
             "window_id": window.get("window_id"),
             "error": "Could not re-read the minimized window state.",
         }
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
+    state_result = _window_records_state_result(candidate.name, refreshed)
+    if state_result is not None:
+        return state_result
+    minimized = refreshed.get("minimized")
     return {
-        "status": "minimized",
-        "verified": bool(refreshed.get("minimized")),
+        "status": "minimized" if minimized is True else "minimized_unverified",
+        "verified": minimized is True,
         "application": candidate.name,
         "window_id": window.get("window_id"),
         "window": _window_view(refreshed, candidate.name),
@@ -2129,15 +2495,16 @@ def restore_window(app_name: str | None = None, window_id: str | None = None) ->
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     window = _choose_window(records, window_id, prefer_minimized=True)
     if window is None:
-        return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
-    if not window.get("minimized") and window.get("visible", True):
+        return _window_selection_failure(candidate.name, records, window_id)
+    if window.get("minimized") is False and window.get("visible") is True:
         return {
             "status": "already_visible",
             "verified": True,
@@ -2159,11 +2526,13 @@ def restore_window(app_name: str | None = None, window_id: str | None = None) ->
             "window_id": window.get("window_id"),
             "error": "Could not re-read the restored window state.",
         }
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
+    state_result = _window_records_state_result(candidate.name, refreshed)
+    if state_result is not None:
+        return state_result
+    restored_verified = refreshed.get("minimized") is False and refreshed.get("visible") is True
     return {
-        "status": "restored",
-        "verified": bool(refreshed.get("minimized") is False and refreshed.get("visible", True)),
+        "status": "restored" if restored_verified else "restore_unverified",
+        "verified": restored_verified,
         "application": candidate.name,
         "window_id": window.get("window_id"),
         "window": _window_view(refreshed, candidate.name),
@@ -2181,16 +2550,25 @@ def set_fullscreen_window(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
-        return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
+        return _window_selection_failure(candidate.name, records, window_id)
     action = "fullscreen_toggle" if enabled is None else ("fullscreen_on" if enabled else "fullscreen_off")
-    before_fullscreen = bool(window.get("fullscreen"))
+    before_fullscreen = window.get("fullscreen")
+    if enabled is None and type(before_fullscreen) is not bool:
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "The current fullscreen state could not be read, so toggle was not attempted.",
+        }
     result = _window_action(candidate, window, action)
     if result is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window operation failed."}
@@ -2204,7 +2582,33 @@ def set_fullscreen_window(
         }
     if result.get("status") != "ok":
         return result
-    refreshed = _refresh_window(candidate, window)
+    expected = (not before_fullscreen) if enabled is None else bool(enabled)
+    deadline = time.monotonic() + _VERIFY_TIMEOUT_S
+    refreshed: dict[str, Any] | None = None
+    state_result: dict[str, Any] | None = None
+    while True:
+        refreshed = _refresh_window(candidate, window)
+        if refreshed is None:
+            state_result = None
+        else:
+            state_result = _window_records_state_result(candidate.name, refreshed)
+            if state_result is None:
+                now_fullscreen = refreshed.get("fullscreen")
+                if type(now_fullscreen) is bool and now_fullscreen == expected:
+                    return {
+                        "status": "fullscreen_on" if now_fullscreen else "fullscreen_off",
+                        "verified": True,
+                        "application": candidate.name,
+                        "window_id": window.get("window_id"),
+                        "window": _window_view(refreshed, candidate.name),
+                        "result": result,
+                    }
+            elif refreshed.get("state") in {"permission_denied", "stale", "ambiguous", "not_running"}:
+                return state_result
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(_POLL_INTERVAL_S)
+
     if refreshed is None:
         return {
             "status": "unverified",
@@ -2213,10 +2617,26 @@ def set_fullscreen_window(
             "window_id": window.get("window_id"),
             "error": "Could not re-read the fullscreen state.",
         }
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
-    now_fullscreen = bool(refreshed.get("fullscreen"))
-    expected = (not before_fullscreen) if enabled is None else bool(enabled)
+    if state_result is not None:
+        if refreshed.get("state") == "no_windows":
+            return {
+                "status": "unverified",
+                "verified": False,
+                "application": candidate.name,
+                "window_id": window.get("window_id"),
+                "error": "The target window remained unavailable during the fullscreen transition.",
+            }
+        return state_result
+    now_fullscreen = refreshed.get("fullscreen")
+    if type(now_fullscreen) is not bool:
+        return {
+            "status": "fullscreen_unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "window": _window_view(refreshed, candidate.name),
+            "error": "The resulting fullscreen state could not be read.",
+        }
     return {
         "status": "fullscreen_on" if now_fullscreen else "fullscreen_off",
         "verified": now_fullscreen == expected,
@@ -2237,14 +2657,15 @@ def zoom_window(app_name: str | None = None, window_id: str | None = None) -> di
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
-        return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
+        return _window_selection_failure(candidate.name, records, window_id)
     result = _window_action(candidate, window, "zoom")
     if result is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window operation failed."}
@@ -2259,8 +2680,9 @@ def zoom_window(app_name: str | None = None, window_id: str | None = None) -> di
             "window_id": window.get("window_id"),
             "error": "Could not re-read the zoom state.",
         }
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
+    state_result = _window_records_state_result(candidate.name, refreshed)
+    if state_result is not None:
+        return state_result
     zoomed = bool(result.get("zoomed")) or bool(refreshed.get("fullscreen"))
     return {
         "status": "zoomed" if zoomed else "zoom_unverified",
@@ -2417,14 +2839,15 @@ def position_window(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
-        return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
+        return _window_selection_failure(candidate.name, records, window_id)
     display, display_error = _display_bounds(display_index)
     if display is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": display_error or "Unable to read display geometry."}
@@ -2461,15 +2884,25 @@ def position_window(
             "window_id": window.get("window_id"),
             "error": "Could not re-read the positioned window bounds.",
         }
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
-    actual = {
-        "x": int(refreshed["position"]["x"]),
-        "y": int(refreshed["position"]["y"]),
-        "width": int(refreshed["size"]["width"]),
-        "height": int(refreshed["size"]["height"]),
-    }
-    matches = (
+    state_result = _window_records_state_result(candidate.name, refreshed)
+    if state_result is not None:
+        return state_result
+    actual_position = refreshed.get("position")
+    actual_size = refreshed.get("size")
+    actual = None
+    if (
+        isinstance(actual_position, Mapping)
+        and isinstance(actual_size, Mapping)
+        and all(type(actual_position.get(key)) is int for key in ("x", "y"))
+        and all(type(actual_size.get(key)) is int for key in ("width", "height"))
+    ):
+        actual = {
+            "x": actual_position["x"],
+            "y": actual_position["y"],
+            "width": actual_size["width"],
+            "height": actual_size["height"],
+        }
+    matches = actual is not None and (
         abs(actual["x"] - target["x"]) <= 2
         and abs(actual["y"] - target["y"]) <= 2
         and abs(actual["width"] - target["width"]) <= 2
@@ -2485,7 +2918,17 @@ def position_window(
         "actual_bounds": actual,
         "window": _window_view(refreshed, candidate.name),
         "result": result,
-        **({"error": "The window did not move to the requested safe bounds; the application may have refused the resize."} if not matches else {}),
+        **(
+            {
+                "error": (
+                    "Native position or size was unavailable, so the resize could not be verified."
+                    if actual is None
+                    else "The window did not move to the requested safe bounds; the application may have refused the resize."
+                )
+            }
+            if not matches
+            else {}
+        ),
     }
 
 
@@ -2513,14 +2956,15 @@ def set_window_bounds(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
-        return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
+        return _window_selection_failure(candidate.name, records, window_id)
     display, display_error = _display_bounds(1)
     if display is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": display_error or "Unable to read display geometry."}
@@ -2565,15 +3009,25 @@ def set_window_bounds(
             "window_id": window.get("window_id"),
             "error": "Could not re-read the positioned window bounds.",
         }
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
-    actual = {
-        "x": int(refreshed["position"]["x"]),
-        "y": int(refreshed["position"]["y"]),
-        "width": int(refreshed["size"]["width"]),
-        "height": int(refreshed["size"]["height"]),
-    }
-    matches = (
+    state_result = _window_records_state_result(candidate.name, refreshed)
+    if state_result is not None:
+        return state_result
+    actual_position = refreshed.get("position")
+    actual_size = refreshed.get("size")
+    actual = None
+    if (
+        isinstance(actual_position, Mapping)
+        and isinstance(actual_size, Mapping)
+        and all(type(actual_position.get(key)) is int for key in ("x", "y"))
+        and all(type(actual_size.get(key)) is int for key in ("width", "height"))
+    ):
+        actual = {
+            "x": actual_position["x"],
+            "y": actual_position["y"],
+            "width": actual_size["width"],
+            "height": actual_size["height"],
+        }
+    matches = actual is not None and (
         actual["x"] == clamped["x"]
         and actual["y"] == clamped["y"]
         and actual["width"] == clamped["width"]
@@ -2589,7 +3043,17 @@ def set_window_bounds(
         "actual_bounds": actual,
         "window": _window_view(refreshed, candidate.name),
         "result": result,
-        **({"error": "The window did not match the requested bounds."} if not matches else {}),
+        **(
+            {
+                "error": (
+                    "Native position or size was unavailable, so the bounds could not be verified."
+                    if actual is None
+                    else "The window did not match the requested bounds."
+                )
+            }
+            if not matches
+            else {}
+        ),
     }
 
 
@@ -2610,11 +3074,12 @@ def focus_window(
     candidate, error = _resolve_target(app_name)
     if error:
         return error
-    records = _window_records(candidate.name)
+    records = _window_records(candidate.name, bundle_id=candidate.bundle_id, pid=candidate.pid)
     if records is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
-    if records.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, records)
+    state_result = _window_records_state_result(candidate.name, records)
+    if state_result is not None:
+        return state_result
     windows = list(records.get("windows", []))
     if not windows:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2654,10 +3119,11 @@ def focus_window(
         refreshed = _refresh_window(candidate, target)
         if refreshed is None:
             return {"status": "error", "verified": False, "application": candidate.name, "error": "Could not re-read the target window."}
-        if refreshed.get("state") in {"unavailable", "permission_denied"}:
-            return _window_data_failure(candidate.name, refreshed)
+        state_result = _window_records_state_result(candidate.name, refreshed)
+        if state_result is not None:
+            return state_result
         target = refreshed
-    if not target.get("visible", True):
+    if target.get("visible") is False:
         hidden = unhide_application(candidate.name)
         if not hidden.get("verified"):
             return hidden
@@ -2666,19 +3132,43 @@ def focus_window(
     script = _script(
         '''
         set appName to item 1 of parts
-        set expectedPid to (item 2 as integer)
-        set expectedIndex to (item 3 as integer)
+        set expectedBundle to item 2 of parts
+        set expectedPid to (item 3 of parts as integer)
+        set expectedIndex to (item 4 of parts as integer)
+        set expectedTitle to item 5 of parts
         set processRef to missing value
+        set processMatches to {}
         set windowList to {}
         set targetWindow to missing value
+        set currentTitle to ""
         set focusResult to false
-        tell application (my appName) to activate
         tell application "System Events"
-          set my processRef to first process whose name is (my appName)
-          if (id of (my processRef)) is not (my expectedPid) then return "STALE"
+          if (my expectedPid) < 1 then return "STALE"
+          set my processMatches to (every application process whose id is (my expectedPid))
+          if (count of (my processMatches)) is not 1 then return "STALE"
+          set my processRef to item 1 of (my processMatches)
+          if (name of (my processRef)) is not (my appName) then return "STALE"
+          if (my expectedBundle) is not "" then
+            try
+              if (bundle identifier of (my processRef)) is not (my expectedBundle) then return "STALE"
+            on error
+              return "STALE"
+            end try
+          end if
           set my windowList to windows of (my processRef)
           if (count of (my windowList)) < (my expectedIndex) then return "STALE"
           set my targetWindow to item (my expectedIndex) of (my windowList)
+          if (my expectedTitle) is not "" then
+            try
+              set my currentTitle to (get name of (my targetWindow)) as text
+            on error
+              return "STALE"
+            end try
+            if (my currentTitle) is not (my expectedTitle) then return "STALE"
+          end if
+        end tell
+        tell application (my appName) to activate
+        tell application "System Events"
           try
             set frontmost of (my targetWindow) to true
           end try
@@ -2695,30 +3185,77 @@ def focus_window(
     )
     out, err, code = _applescript(
         script,
-        [candidate.name, int(target.get("pid") or candidate.pid or 0), int(target.get("index", 0))],
+        [
+            candidate.name,
+            candidate.bundle_id or "",
+            int(target.get("pid") or candidate.pid or 0),
+            int(target.get("index", 0)),
+            str(target.get("title", "")),
+        ],
         timeout=_APPLE_SCRIPT_TIMEOUT_S,
     )
-    if code != 0 or out != "true":
+    if code != 0:
+        detail = err or out or "The window could not be focused."
+        return {
+            "status": _native_error_state(detail),
+            "verified": False,
+            "application": candidate.name,
+            "window_id": target.get("window_id"),
+            "error": detail,
+        }
+    if out == "STALE":
+        return {
+            "status": "stale",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": target.get("window_id"),
+            "error": "The resolved application or window identity changed before focus.",
+        }
+    if out != "true":
         return {
             "status": "unverified",
             "verified": False,
             "application": candidate.name,
             "window_id": target.get("window_id"),
-            "error": err or "The window could not be focused.",
+            "error": "The window could not be focused.",
         }
     refreshed = _refresh_window(candidate, target)
     if refreshed is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Could not re-read the focused window."}
-    if refreshed.get("state") in {"unavailable", "permission_denied"}:
-        return _window_data_failure(candidate.name, refreshed)
-    foreground, _ = _frontmost_record()
-    if foreground is None or foreground.get("bundle_id") != candidate.bundle_id and foreground.get("name") != candidate.name:
+    state_result = _window_records_state_result(candidate.name, refreshed)
+    if state_result is not None:
+        return state_result
+    foreground, foreground_error = _frontmost_record()
+    if foreground is None:
+        detail = foreground_error or "Foreground application inspection failed."
+        return {
+            "status": _native_error_state(detail),
+            "verified": False,
+            "application": candidate.name,
+            "window_id": target.get("window_id"),
+            "error": detail,
+        }
+    expected_pid = target.get("pid") or candidate.pid
+    identity_matches = (
+        foreground.get("name") == candidate.name
+        and foreground.get("pid") == expected_pid
+        and (
+            not candidate.bundle_id
+            or str(foreground.get("bundle_id") or "").casefold() == candidate.bundle_id.casefold()
+        )
+        and foreground.get("frontmost") is True
+        and foreground.get("visible") is True
+        and refreshed.get("frontmost") is True
+        and refreshed.get("minimized") is False
+        and refreshed.get("visible") is True
+    )
+    if not identity_matches:
         return {
             "status": "unverified",
             "verified": False,
             "application": candidate.name,
             "window_id": target.get("window_id"),
-            "error": "The target application is not the foreground application.",
+            "error": "The selected window's focused and visible state could not be verified.",
         }
     return {
         "status": "focused",
@@ -2737,89 +3274,55 @@ def get_active_window() -> dict[str, Any]:
     if mac_error:
         return {"status": "unsupported", "verified": False, "error": mac_error}
 
-    # Compatibility path for older adapters/tests: fixed AppleScript, no params.
-    script = (
-        'tell application "System Events" to set p to first application process whose frontmost is true\n'
-        "return (name of p) & (character id 31) & (name of front window)"
-    )
-    raw = ""
-    try:
-        raw = subprocess.check_output(
-            ["osascript", "-e", script],
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=_APPLE_SCRIPT_TIMEOUT_S,
-            check=False,
-        ).strip()
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "verified": False, "error": "Active window lookup timed out."}
-    except OSError as exc:
-        return {"status": "error", "verified": False, "error": f"Unable to identify active window: {exc}"}
-    if not raw:
-        record, err = _frontmost_record()
-        if record is None:
-            return {"status": "error", "verified": False, "error": err or "No active window is available."}
-        app_name = record["name"]
-        data = _window_records(app_name)
-        windows = (data or {}).get("windows", [])
-        if not windows:
-            return {"status": "error", "verified": False, "application": app_name, "error": "No active window is available."}
-        front = next((w for w in windows if w.get("frontmost")), windows[0])
-        view = _window_view(front, app_name)
+    record, err = _frontmost_record()
+    if record is None:
+        detail = err or "No foreground application is available."
         return {
-            "status": "ok",
-            "verified": True,
-            "application": app_name,
-            "bundle_id": record.get("bundle_id"),
-            "pid": record.get("pid"),
-            "window_id": view.get("window_id"),
-            "window_title": view.get("title"),
-            "title": view.get("title"),
-            "position": view.get("position"),
-            "size": view.get("size"),
-            "minimized": view.get("minimized"),
-            "fullscreen": view.get("fullscreen"),
-            "state": view.get("state") or _window_state(front),
+            "status": _native_error_state(detail),
+            "verified": False,
+            "error": detail,
         }
-
-    parts = raw.split("\x1f")
-    if len(parts) < 2:
-        parts = raw.split("||")
-    if len(parts) < 2:
-        return {"status": "error", "verified": False, "error": "Active window data was incomplete."}
-    app_name, title = parts[0], parts[1]
-    resolution = _resolve_application(app_name, include_running=True)
-    if resolution.resolved:
-        app_name = resolution.app_name or app_name
-    record, _ = _frontmost_record()
-    bundle_id = record.get("bundle_id") if record else None
-    pid = record.get("pid") if record else None
-    windows = _window_records(app_name)
-    window = None
-    if windows and windows.get("windows"):
-        front = next((w for w in windows["windows"] if w.get("frontmost")), windows["windows"][0])
-        window = _window_view(front, app_name)
+    app_name = record["name"]
+    data = _window_records(
+        app_name,
+        bundle_id=record.get("bundle_id"),
+        pid=record.get("pid"),
+    )
+    if data is None:
+        return {"status": "enumeration_failed", "verified": False, "application": app_name, "error": "Active window data is unavailable."}
+    state_result = _window_records_state_result(app_name, data)
+    if state_result is not None:
+        return state_result
+    front = _choose_window(data, None)
+    if front is None:
+        return {
+            "status": "ambiguous",
+            "verified": False,
+            "application": app_name,
+            "error": "The frontmost window could not be identified unambiguously.",
+        }
+    window = _window_view(front, app_name)
     try:
         from friday.macos.desktop_context import filter_sensitive_title
 
-        safe_title, _ = filter_sensitive_title(title)
+        safe_title, _ = filter_sensitive_title(str(window.get("title") or ""))
     except Exception:
-        safe_title = title
+        safe_title = str(window.get("title") or "")
     safe_title = _redact_title(app_name, safe_title)
     return {
         "status": "ok",
         "verified": True,
         "application": app_name,
-        "bundle_id": bundle_id,
-        "pid": pid,
-        "window_id": window.get("window_id") if window else None,
-        "window_title": window["title"] if window else safe_title,
-        "title": window["title"] if window else safe_title,
-        "position": window.get("position") if window else None,
-        "size": window.get("size") if window else None,
-        "minimized": window.get("minimized") if window else False,
-        "fullscreen": window.get("fullscreen") if window else False,
-        "state": window.get("state") if window else "unknown",
+        "bundle_id": record.get("bundle_id"),
+        "pid": record.get("pid"),
+        "window_id": window.get("window_id"),
+        "window_title": safe_title,
+        "title": safe_title,
+        "position": window.get("position"),
+        "size": window.get("size"),
+        "minimized": window.get("minimized"),
+        "fullscreen": window.get("fullscreen"),
+        "state": window.get("state"),
     }
 
 def _escape_applescript_string(value: str) -> str:

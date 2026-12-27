@@ -17,8 +17,10 @@ from friday.macos.apps_windows import (
     APP_ALIASES,
     BUNDLE_ID_ALIASES,
     WORKFLOW_APP_BUNDLES,
+    _bundle_running,
     _list_windows_script,
     _parse_window_records,
+    _probe_process,
     _window_action,
     _window_records,
     check_accessibility_permission,
@@ -200,7 +202,19 @@ def test_probe_malformed_response_is_unavailable(native):
     assert probe is not None
     assert probe["verified"] is False
     assert probe["running"] is None
-    assert probe["state"] == "unavailable"
+    assert probe["state"] == "enumeration_failed"
+
+
+@pytest.mark.parametrize("error_number", [-1719, -1728])
+def test_process_lookup_native_errors_are_not_absence(native, error_number):
+    native.enqueue("", f"System Events lookup failed ({error_number}).", 1)
+
+    probe = _probe_process("TextEdit")
+
+    assert probe is not None
+    assert probe["state"] == "enumeration_failed"
+    assert probe["running"] is None
+    assert probe["verified"] is False
 
 
 def test_is_running_permission_error_is_not_false_negative(native, monkeypatch):
@@ -250,6 +264,7 @@ def test_launch_installed_application_verified(native, monkeypatch):
     res = launch_application("Calculator")
     assert res["status"] == "unverified"
     assert res["verified"] is False
+    assert len(native.open_calls) == 1
     # Now running -> activate, no duplicate launch.
     state["running"] = True
     res = launch_application("Calculator")
@@ -268,7 +283,38 @@ def test_launch_already_running_no_duplicate(native, monkeypatch):
     assert res["verified"] is True
     assert res["application"] == "Safari"
     assert res["bundle_id"] == "com.apple.Safari"
-    assert native.open_calls  # activation was dispatched via the native launcher
+    assert len(native.open_calls) == 1
+
+
+def test_launch_does_not_dispatch_when_native_running_check_fails(native, monkeypatch):
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/Applications/Calculator.app")
+    monkeypatch.setattr("friday.macos.apps_windows._bundle_running", lambda _bundle: None)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._probe_process",
+        lambda name: {
+            "application": name,
+            "state": "enumeration_failed",
+            "running": None,
+            "verified": False,
+            "error": "Native process lookup failed (-1719).",
+        },
+    )
+
+    result = launch_application("Calculator")
+
+    assert result["status"] == "enumeration_failed"
+    assert result["verified"] is False
+    assert native.open_calls == []
+
+
+def test_bundle_running_script_is_fixed_and_parameterized(native):
+    native.enqueue("true")
+
+    assert _bundle_running("com.apple.calculator") is True
+
+    script, params, _ = native.calls[-1]
+    assert "com.apple.calculator" not in script
+    assert params == ["com.apple.calculator"]
 
 
 def test_launch_unknown_refused(native):
@@ -397,7 +443,7 @@ def _mock_windows(monkeypatch, window: dict[str, Any] | None = None, records=Non
     win = dict(window or WINDOW)
     if records is None:
         records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111, "visible": True})
 
 
@@ -419,6 +465,12 @@ def test_list_windows_script_keeps_ordinal_out_of_system_events_scope():
     system_events_scope = script.index('tell application "System Events"')
     assert script.index("set windowOrdinal to 0") < system_events_scope
     assert "set my windowOrdinal to (my windowOrdinal) + 1" in script
+    assert "repeat (my windowCount) times" in script
+    assert "set my currentWindow to item (my windowOrdinal) of (my windowList)" in script
+    assert "get name of (my currentWindow)" in script
+    assert 'attribute "AXFocused"' in script
+    assert "repeat with windowRef" not in script
+    assert "name of (my windowRef)" not in script
     assert "set index to 0" not in script
 
 
@@ -448,7 +500,8 @@ def test_window_script_failure_minus_10006_is_not_permission_denial(native, monk
     monkeypatch.setattr(
         "friday.macos.apps_windows._resolve_application",
         lambda *_args, **_kwargs: SimpleNamespace(
-            status="resolved", candidates=[SimpleNamespace(name="Calculator")]
+            status="resolved",
+            candidates=[SimpleNamespace(name="Calculator", bundle_id="com.apple.calculator", pid=123)],
         ),
     )
     monkeypatch.setattr(
@@ -459,13 +512,31 @@ def test_window_script_failure_minus_10006_is_not_permission_denial(native, monk
 
     result = list_application_windows("Calculator")
 
-    assert result["status"] == "unavailable"
+    assert result["status"] == "enumeration_failed"
     assert result["verified"] is False
     assert "-10006" in result["error"]
     assert "permission" not in result["error"].casefold()
     script, params, _ = native.calls[-1]
     assert "Calculator" not in script
-    assert params == ["Calculator"]
+    assert params == ["Calculator", "com.apple.calculator", 123]
+
+
+def test_window_script_failure_minus_1700_is_native_enumeration_failure(native):
+    native.enqueue(
+        "",
+        "Can't make name of windowRef of «script» into type Unicode text. (-1700)",
+        1,
+    )
+
+    records = _window_records("Calculator", bundle_id="com.apple.calculator", pid=123)
+
+    assert records is not None
+    assert records["state"] == "enumeration_failed"
+    assert "-1700" in records["error"]
+    assert "permission" not in records["error"].casefold()
+    script, params, _ = native.calls[-1]
+    assert "Calculator" not in script
+    assert params == ["Calculator", "com.apple.calculator", 123]
 
 
 def test_window_script_permission_error_is_classified_separately(native, monkeypatch):
@@ -476,12 +547,110 @@ def test_window_script_permission_error_is_classified_separately(native, monkeyp
     assert "-1743" in records["error"]
 
 
+def test_window_parser_keeps_title_optional_and_never_fabricates_geometry():
+    record = "\x1f".join(
+        ["123", "1", "", "", "", "", "false", "false", "true", "false", ""]
+    )
+
+    windows = _parse_window_records(record + "\x1e", "Calculator", expected_pid=123)
+
+    assert len(windows) == 1
+    assert windows[0]["title"] == ""
+    assert windows[0]["position"] is None
+    assert windows[0]["size"] is None
+
+
+def test_window_parser_preserves_unavailable_ax_state_as_unknown():
+    record = "\x1f".join(["123", "1", "", "", "", "", "", "", "", "", ""])
+
+    windows = _parse_window_records(record + "\x1e", "Calculator")
+
+    assert windows[0]["minimized"] is None
+    assert windows[0]["fullscreen"] is None
+    assert windows[0]["visible"] is None
+    assert windows[0]["frontmost"] is None
+
+
+def test_window_parser_rejects_mixed_pid_and_malformed_geometry():
+    record = "\x1f".join(
+        ["123", "1", "0", "25", "640", "480", "false", "false", "true", "false", ""]
+    )
+
+    assert _parse_window_records(record + "\x1e", "Calculator", expected_pid=124) == []
+    malformed = record.replace("640", "NaN")
+    assert _parse_window_records(malformed + "\x1e", "Calculator") == []
+
+
+@pytest.mark.parametrize(
+    ("native_marker", "expected_state"),
+    [("NO_PROCESS", "not_running"), ("NO_WINDOWS", "no_windows"), ("AMBIGUOUS_PROCESS", "ambiguous")],
+)
+def test_window_enumeration_distinguishes_process_and_window_outcomes(native, native_marker, expected_state):
+    native.enqueue(native_marker)
+
+    records = _window_records("Calculator")
+
+    assert records is not None
+    assert records["state"] == expected_state
+    assert records["windows"] == []
+
+
+def test_multiple_running_apps_keep_window_identity_separate(monkeypatch):
+    from friday.macos.apps_windows import AppCandidate, AppResolution
+
+    candidates = {
+        "Calculator": AppCandidate(name="Calculator", bundle_id="com.apple.calculator", pid=111),
+        "Safari": AppCandidate(name="Safari", bundle_id="com.apple.Safari", pid=222),
+    }
+
+    def resolve(name, include_running=True):
+        candidate = candidates[name]
+        return AppResolution(status="resolved", app_name=name, candidates=(candidate,))
+
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_application", resolve)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._probe_process",
+        lambda name: {
+            "state": "running",
+            "running": True,
+            "verified": True,
+            "pid": candidates[name].pid,
+            "bundle_id": candidates[name].bundle_id,
+        },
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda name, **_kwargs: {
+            "application": name,
+            "pid": candidates[name].pid,
+            "windows": [
+                dict(
+                    WINDOW,
+                    application=name,
+                    pid=candidates[name].pid,
+                    window_id=f"{candidates[name].pid}:1",
+                    title=f"{name} window",
+                )
+            ],
+            "state": "running",
+        },
+    )
+
+    calculator = list_application_windows("Calculator")
+    safari = list_application_windows("Safari")
+
+    assert calculator["windows"][0]["window_id"] == "111:1"
+    assert calculator["windows"][0]["title"] == "Calculator window"
+    assert safari["windows"][0]["window_id"] == "222:1"
+    assert safari["windows"][0]["title"] == "Safari window"
+
+
 def test_window_action_uses_fixed_script_and_parses_native_state(native):
     window = dict(WINDOW, title='Window"; do shell script "unsafe"')
     native.enqueue("true\x1ffalse\x1ffalse\x1f10\x1f20\x1f300\x1f400")
 
     result = _window_action(
-        SimpleNamespace(name="Terminal", pid=111),
+        SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111),
         window,
         "position",
         x=10,
@@ -503,6 +672,7 @@ def test_window_action_uses_fixed_script_and_parses_native_state(native):
     script, params, _ = native.calls[-1]
     assert window["title"] not in script
     assert params[3] == window["title"]
+    assert params[10] == "com.apple.Terminal"
 
 
 def test_minimize_window_verified(native, monkeypatch):
@@ -515,7 +685,7 @@ def test_minimize_window_verified(native, monkeypatch):
         assert action == "minimize"
         return {"status": "ok", "verified": True, "minimized": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -531,11 +701,11 @@ def test_minimize_window_does_not_claim_success_when_reread_fails(native, monkey
     _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
     monkeypatch.setattr(
         "friday.macos.apps_windows._resolve_target",
-        lambda _app: (SimpleNamespace(name="Terminal"), None),
+        lambda _app: (SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111), None),
     )
     monkeypatch.setattr(
         "friday.macos.apps_windows._window_records",
-        lambda _app: {"application": "Terminal", "windows": [dict(WINDOW)], "state": "running"},
+        lambda _app, **_kwargs: {"application": "Terminal", "windows": [dict(WINDOW)], "state": "running"},
     )
     monkeypatch.setattr(
         "friday.macos.apps_windows._window_action",
@@ -550,7 +720,7 @@ def test_minimize_window_does_not_claim_success_when_reread_fails(native, monkey
 
 
 def test_minimize_preserves_native_reread_error_without_permission_guidance(monkeypatch):
-    candidate = SimpleNamespace(name="Terminal")
+    candidate = SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111)
     current_window = dict(WINDOW, pid=111)
     window_reads = iter(
         [
@@ -558,7 +728,7 @@ def test_minimize_preserves_native_reread_error_without_permission_guidance(monk
             {
                 "application": "Terminal",
                 "windows": [],
-                "state": "unavailable",
+                "state": "enumeration_failed",
                 "error": "Can't set index to 0. (-10006)",
             },
         ]
@@ -569,7 +739,7 @@ def test_minimize_preserves_native_reread_error_without_permission_guidance(monk
     )
     monkeypatch.setattr(
         "friday.macos.apps_windows._window_records",
-        lambda _app: next(window_reads),
+        lambda _app, **_kwargs: next(window_reads),
     )
     monkeypatch.setattr(
         "friday.macos.apps_windows._window_action",
@@ -578,7 +748,7 @@ def test_minimize_preserves_native_reread_error_without_permission_guidance(monk
 
     result = minimize_window("Terminal")
 
-    assert result["status"] == "unavailable"
+    assert result["status"] == "enumeration_failed"
     assert result["verified"] is False
     assert "-10006" in result["error"]
     assert "permission" not in result["error"].casefold()
@@ -594,7 +764,7 @@ def test_restore_window_verified(native, monkeypatch):
         assert action == "restore"
         return {"status": "ok", "verified": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -620,7 +790,7 @@ def test_position_window_left_half_verified(native, monkeypatch):
         assert action == "position"
         return {"status": "ok", "verified": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -631,6 +801,107 @@ def test_position_window_left_half_verified(native, monkeypatch):
     assert res["status"] == "positioned"
     assert res["verified"] is True
     assert res["position"] == "left_half"
+
+
+def test_fixed_size_window_never_reports_resize_success_and_mutates_once(native, monkeypatch):
+    candidate = SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111)
+    window = dict(WINDOW, pid=111, window_id="111:1")
+    records = {"application": "Terminal", "pid": 111, "windows": [window], "state": "running"}
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app, **_kwargs: records)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._display_bounds",
+        lambda _index: ({"x": 0, "y": 0, "width": 1440, "height": 900}, None),
+    )
+    native.enqueue("UNSUPPORTED")
+
+    result = position_window("left_half", "Terminal")
+
+    assert result["status"] == "unsupported"
+    assert result["verified"] is False
+    assert len(native.calls) == 1
+
+
+def test_minimize_with_unavailable_ax_state_is_not_verified(native, monkeypatch):
+    candidate = SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111)
+    window = dict(WINDOW, pid=111, minimized=None)
+    records = {"application": "Terminal", "pid": 111, "windows": [window], "state": "running"}
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app, **_kwargs: records)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_action",
+        lambda *_args, **_kwargs: {"status": "ok", "verified": True},
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda *_args: dict(window),
+    )
+
+    result = minimize_window("Terminal")
+
+    assert result["status"] == "minimized_unverified"
+    assert result["verified"] is False
+
+
+def test_ambiguous_window_selection_does_not_mutate(native, monkeypatch):
+    candidate = SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111)
+    windows = [
+        dict(WINDOW, pid=111, frontmost=None),
+        dict(WINDOW, pid=111, index=2, window_id="111:2", title="Window 2", frontmost=None),
+    ]
+    records = {"application": "Terminal", "pid": 111, "windows": windows, "state": "running"}
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app, **_kwargs: records)
+
+    result = minimize_window("Terminal")
+
+    assert result["status"] == "clarify"
+    assert result["verified"] is False
+    assert len(result["candidates"]) == 2
+    assert native.calls == []
+
+
+def test_fullscreen_toggle_requires_readable_before_state(native, monkeypatch):
+    candidate = SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111)
+    window = dict(WINDOW, pid=111, fullscreen=None)
+    records = {"application": "Terminal", "pid": 111, "windows": [window], "state": "running"}
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app, **_kwargs: records)
+
+    result = set_fullscreen_window("Terminal", enabled=None)
+
+    assert result["status"] == "unverified"
+    assert result["verified"] is False
+    assert native.calls == []
+
+
+def test_position_window_without_native_geometry_is_unverified(native, monkeypatch):
+    candidate = SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=111)
+    initial = dict(WINDOW, pid=111, window_id="111:1")
+    reread = dict(initial, position=None, size=None)
+    reads = iter(
+        [
+            {"application": "Terminal", "pid": 111, "windows": [initial], "state": "running"},
+            {"application": "Terminal", "pid": 111, "windows": [reread], "state": "running"},
+        ]
+    )
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app, **_kwargs: next(reads))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._display_bounds",
+        lambda _index: ({"x": 0, "y": 0, "width": 1440, "height": 900}, None),
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_action",
+        lambda *_args, **_kwargs: {"status": "ok", "verified": True},
+    )
+
+    result = position_window("left_half", "Terminal")
+
+    assert result["status"] == "positioned_unverified"
+    assert result["verified"] is False
+    assert result["actual_bounds"] is None
+    assert "unavailable" in result["error"]
 
 
 def test_position_window_invalid_rejected(native, monkeypatch):
@@ -654,7 +925,7 @@ def test_set_window_bounds_verified(native, monkeypatch):
         assert action == "position"
         return {"status": "ok", "verified": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -676,7 +947,7 @@ def test_zoom_window_verified(native, monkeypatch):
         assert action == "zoom"
         return {"status": "ok", "verified": True, "zoomed": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -698,7 +969,7 @@ def test_fullscreen_enter_verified(native, monkeypatch):
         assert action == "fullscreen_on"
         return {"status": "ok", "verified": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -720,7 +991,7 @@ def test_fullscreen_exit_verified(native, monkeypatch):
         assert action == "fullscreen_off"
         return {"status": "ok", "verified": True}
 
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda app, **_kwargs: records)
     monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: {"pid": 111})
     monkeypatch.setattr("friday.macos.apps_windows._window_action", action)
     monkeypatch.setattr(
@@ -737,21 +1008,33 @@ def test_focus_window_uses_fixed_script_and_verifies_foreground(native, monkeypa
     records = {
         "application": "Terminal",
         "pid": 111,
-        "windows": [dict(WINDOW, pid=111)],
+        "windows": [
+            dict(WINDOW, pid=111),
+            dict(WINDOW, pid=111, index=2, window_id="111:2", title="Window 2"),
+        ],
         "state": "running",
     }
     monkeypatch.setattr(
         "friday.macos.apps_windows._resolve_target",
         lambda _app: (candidate, None),
     )
-    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app: records)
+    monkeypatch.setattr("friday.macos.apps_windows._window_records", lambda _app, **_kwargs: records)
     monkeypatch.setattr(
         "friday.macos.apps_windows._frontmost_record",
-        lambda: ({"name": "Terminal", "bundle_id": "com.apple.Terminal"}, None),
+        lambda: (
+            {
+                "name": "Terminal",
+                "bundle_id": "com.apple.Terminal",
+                "pid": 111,
+                "visible": True,
+                "frontmost": True,
+            },
+            None,
+        ),
     )
     native.enqueue("true")
 
-    result = focus_window("Window 1", "Terminal", window_id="111:1")
+    result = focus_window("Window 2", "Terminal", window_id="111:2")
 
     assert result["status"] == "focused"
     assert result["verified"] is True
@@ -760,12 +1043,16 @@ def test_focus_window_uses_fixed_script_and_verifies_foreground(native, monkeypa
         'tell application "System Events"'
     )
     assert "Terminal" not in script
-    assert params == ["Terminal", 111, 1]
+    assert params == ["Terminal", "com.apple.Terminal", 111, 2, "Window 2"]
 
 
 def test_window_not_running(native, monkeypatch):
     _installed(monkeypatch, "Terminal", "com.apple.Terminal", "/Applications/Terminal.app")
-    monkeypatch.setattr("friday.macos.apps_windows._probe_process", lambda name: None)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._resolve_target",
+        lambda _app: (SimpleNamespace(name="Terminal", bundle_id="com.apple.Terminal", pid=None), None),
+    )
+    native.enqueue("NO_PROCESS")
     res = minimize_window("Terminal")
     assert res["status"] == "not_running"
     assert res["verified"] is True
@@ -844,3 +1131,308 @@ def test_routing_matrix():
                     assert data.get(k) == v, (text, k, data.get(k))
                 else:
                     assert str(v) in str(result.data), (text, k, result.data)
+
+
+def test_applescript_templates_qualify_all_parts_items(native, monkeypatch):
+    import re
+
+    from friday.macos.apps_windows import _list_windows_script, _window_action, focus_window
+
+    captured_scripts: list[str] = [_list_windows_script()]
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/System/Applications/Calculator.app")
+    candidate = SimpleNamespace(name="Calculator", bundle_id="com.apple.calculator", pid=111)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._resolve_target",
+        lambda _app: (candidate, None),
+    )
+
+    native.enqueue("false\x1ffalse\x1ffalse\x1f0\x1f0\x1f400\x1f500")
+    _window_action(candidate, {"pid": 111, "index": 1, "title": "Calculator", "window_id": "111:1"}, "minimize")
+    captured_scripts.append(native.calls[-1][0])
+
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {
+            "application": "Calculator",
+            "pid": 111,
+            "windows": [
+                {
+                    "window_id": "111:1",
+                    "application": "Calculator",
+                    "pid": 111,
+                    "index": 1,
+                    "title": "Calculator",
+                    "position": {"x": 0, "y": 0},
+                    "size": {"width": 400, "height": 500},
+                    "minimized": False,
+                    "fullscreen": False,
+                    "visible": True,
+                    "frontmost": True,
+                }
+            ],
+            "state": "running",
+        },
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: (
+            {
+                "name": "Calculator",
+                "bundle_id": "com.apple.calculator",
+                "pid": 111,
+                "visible": True,
+                "frontmost": True,
+            },
+            None,
+        ),
+    )
+    native.enqueue("true")
+    focus_window("Calculator", "Calculator", window_id="111:1")
+    captured_scripts.append(native.calls[-1][0])
+
+    assert "set expectedPid to (item 3 of parts as integer)" in captured_scripts[0]
+    assert "set expectedPid to (item 2 of parts as integer)" in captured_scripts[1]
+    assert "set expectedIndex to (item 3 of parts as integer)" in captured_scripts[1]
+    assert "set xPos to (item 6 of parts as integer)" in captured_scripts[1]
+    assert "set yPos to (item 7 of parts as integer)" in captured_scripts[1]
+    assert "set wSize to (item 8 of parts as integer)" in captured_scripts[1]
+    assert "set hSize to (item 9 of parts as integer)" in captured_scripts[1]
+    assert "set enabledValue to (item 10 of parts as text)" in captured_scripts[1]
+    assert "set expectedPid to (item 3 of parts as integer)" in captured_scripts[2]
+    assert "set expectedIndex to (item 4 of parts as integer)" in captured_scripts[2]
+
+    bare_item_re = re.compile(r"\bitem\s+\d+\b(?!\s+of\b)")
+    for script in captured_scripts:
+        assert bare_item_re.search(script) is None, f"Unqualified item reference in script:\n{script}"
+
+
+def test_get_active_and_running_apps_do_not_pass_check_to_check_output(monkeypatch):
+    import subprocess
+    import sys
+
+    from friday.macos.apps_windows import get_active_application, get_running_applications
+
+    calls: list[dict[str, object]] = []
+
+    def fake_check_output(argv, **kwargs):
+        calls.append({"argv": argv, "kwargs": kwargs})
+        if "check" in kwargs:
+            # Mirror stdlib subprocess.check_output validation
+            raise ValueError("check argument not allowed, it will be overridden.")
+        if "frontmost is true" in argv[-1]:
+            return "Calculator\n"
+        return "Calculator\nFinder\n"
+
+    monkeypatch.setattr("friday.macos.apps_windows._is_macos", lambda: True)
+    monkeypatch.setattr("friday.macos.apps_windows.subprocess.check_output", fake_check_output)
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: ({"name": "Calculator", "bundle_id": "com.apple.calculator", "pid": 111}, None),
+    )
+
+    active = get_active_application()
+    running = get_running_applications()
+
+    assert active["verified"] is True
+    assert active["application"] == "Calculator"
+    assert running == ["Calculator", "Finder"]
+    assert all("check" not in call["kwargs"] for call in calls)
+
+    # Also verify stdlib subprocess.check_output itself rejects check=False on this Python runtime.
+    import pytest
+
+    with pytest.raises(ValueError, match="check argument not allowed"):
+        subprocess.check_output([sys.executable, "-c", "pass"], check=False)
+
+
+def test_get_active_and_running_apps_fail_closed_on_called_process_error(monkeypatch):
+    import subprocess
+
+    from friday.macos.apps_windows import get_active_application, get_running_applications
+
+    def failing_check_output(*_args, **_kwargs):
+        raise subprocess.CalledProcessError(1, ["osascript"], output="osascript error")
+
+    monkeypatch.setattr("friday.macos.apps_windows._is_macos", lambda: True)
+    monkeypatch.setattr("friday.macos.apps_windows.subprocess.check_output", failing_check_output)
+
+    active = get_active_application()
+    running = get_running_applications()
+
+    assert active["verified"] is False
+    assert active["application"] is None
+    assert "osascript error" in active["error"]
+    assert isinstance(running, dict) and "osascript error" in running["error"]
+
+
+def test_list_windows_script_uses_axfocused_or_axmain_when_process_frontmost():
+    from friday.macos.apps_windows import _list_windows_script
+
+    script = _list_windows_script()
+    assert "(frontmost of (my processRef)) is false" in script
+    assert 'attribute "AXFocused" of (my currentWindow)' in script
+    assert 'attribute "AXMain" of (my currentWindow)' in script
+    assert "if (my windowFocused) is true or (my windowMain) is true then" in script
+
+
+def test_focus_window_fails_closed_when_frontmost_state_unverified(native, monkeypatch):
+    from friday.macos.apps_windows import focus_window
+
+    _installed(monkeypatch, "Calculator", "com.apple.calculator", "/System/Applications/Calculator.app")
+    candidate = SimpleNamespace(name="Calculator", bundle_id="com.apple.calculator", pid=111)
+    win = {
+        "window_id": "111:1",
+        "application": "Calculator",
+        "pid": 111,
+        "index": 1,
+        "title": "Calculator",
+        "position": {"x": 0, "y": 0},
+        "size": {"width": 400, "height": 500},
+        "minimized": False,
+        "fullscreen": False,
+        "visible": True,
+        "frontmost": False,
+    }
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (candidate, None))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {"application": "Calculator", "pid": 111, "windows": [dict(win)], "state": "running"},
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._frontmost_record",
+        lambda: ({"name": "Calculator", "bundle_id": "com.apple.calculator", "pid": 111, "visible": True, "frontmost": True}, None),
+    )
+
+    # Unavailable AX state (None) must fail closed, never pass.
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: dict(win, frontmost=None))
+    native.enqueue("true")
+    res_none = focus_window("Calculator", "Calculator", window_id="111:1")
+    assert res_none["status"] == "unverified"
+    assert res_none["verified"] is False
+
+    # False frontmost state must also fail closed.
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: dict(win, frontmost=False))
+    native.enqueue("true")
+    res_false = focus_window("Calculator", "Calculator", window_id="111:1")
+    assert res_false["status"] == "unverified"
+    assert res_false["verified"] is False
+
+
+def test_applescript_preserves_control_delimiters_for_empty_window_action_fields(monkeypatch):
+    from friday.macos.apps_windows import _applescript, _window_action
+
+    monkeypatch.setattr(
+        "friday.macos.apps_windows.subprocess.run",
+        lambda *_a, **_k: SimpleNamespace(stdout="\x1f\x1f\x1f\x1f\x1f\x1f\n", stderr="", returncode=0),
+    )
+    out, err, code = _applescript("return \"\"", [])
+    assert code == 0
+    assert err == ""
+    assert out == "\x1f\x1f\x1f\x1f\x1f\x1f"
+
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    action_res = _window_action(cand, {"pid": 222, "index": 1, "title": "Untitled"}, "fullscreen_on")
+    assert action_res["status"] == "ok"
+    assert action_res["fullscreen"] is None
+
+
+def test_window_action_rejects_malformed_result_output(native):
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    native.enqueue("malformed_without_delimiters")
+    res = __import__("friday.macos.apps_windows", fromlist=["_window_action"])._window_action(
+        cand,
+        {"pid": 222, "index": 1, "title": "Untitled"},
+        "fullscreen_on",
+    )
+    assert res["status"] == "unverified"
+    assert res["verified"] is False
+    assert "could not be parsed" in res["error"]
+
+
+@pytest.mark.parametrize(
+    ("enabled", "before", "after", "expected_status"),
+    [
+        (True, False, True, "fullscreen_on"),
+        (False, True, False, "fullscreen_off"),
+    ],
+)
+def test_fullscreen_handles_transient_no_windows_and_delayed_transition_without_retrying_mutation(
+    monkeypatch, enabled, before, after, expected_status
+):
+    from friday.macos.apps_windows import set_fullscreen_window
+
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    win = dict(WINDOW, application="TextEdit", pid=222, window_id="222:1", fullscreen=before)
+    action_calls = []
+
+    def fake_action(candidate, window, action, **_kwargs):
+        action_calls.append(action)
+        return {"status": "ok", "verified": True, "fullscreen": None}
+
+    reads = iter(
+        [
+            {"application": "TextEdit", "pid": None, "windows": [], "state": "no_windows", "error": None},
+            dict(win, fullscreen=before),
+            dict(win, fullscreen=after),
+        ]
+    )
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (cand, None))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {"application": "TextEdit", "pid": 222, "windows": [win], "state": "running"},
+    )
+    monkeypatch.setattr("friday.macos.apps_windows._window_action", fake_action)
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: next(reads))
+    monkeypatch.setattr("friday.macos.apps_windows.time.sleep", lambda _s: None)
+
+    res = set_fullscreen_window("TextEdit", enabled=enabled, window_id="222:1")
+
+    assert res["status"] == expected_status
+    assert res["verified"] is True
+    assert len(action_calls) == 1
+
+
+def test_fullscreen_fails_closed_on_identity_change_and_timeout(monkeypatch):
+    from friday.macos.apps_windows import set_fullscreen_window
+
+    cand = SimpleNamespace(name="TextEdit", bundle_id="com.apple.TextEdit", pid=222)
+    win = dict(WINDOW, application="TextEdit", pid=222, window_id="222:1", fullscreen=False)
+
+    monkeypatch.setattr("friday.macos.apps_windows._resolve_target", lambda _app: (cand, None))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_records",
+        lambda _app, **_kwargs: {"application": "TextEdit", "pid": 222, "windows": [win], "state": "running"},
+    )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._window_action",
+        lambda *_args, **_kwargs: {"status": "ok", "verified": True},
+    )
+    monkeypatch.setattr("friday.macos.apps_windows.time.sleep", lambda _s: None)
+
+    # Identity change ("stale") fails closed immediately.
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda *_args: {"application": "TextEdit", "pid": None, "windows": [], "state": "stale", "error": "Process changed."},
+    )
+    stale_res = set_fullscreen_window("TextEdit", enabled=True, window_id="222:1")
+    assert stale_res["status"] == "stale"
+    assert stale_res["verified"] is False
+
+    # Persistent no_windows until timeout fails closed as unverified (never quit/success).
+    ticks = iter([0.0, 0.5, 10.0])
+    monkeypatch.setattr("friday.macos.apps_windows.time.monotonic", lambda: next(ticks))
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._refresh_window",
+        lambda *_args: {"application": "TextEdit", "pid": None, "windows": [], "state": "no_windows", "error": None},
+    )
+    timeout_res = set_fullscreen_window("TextEdit", enabled=True, window_id="222:1")
+    assert timeout_res["status"] == "unverified"
+    assert timeout_res["verified"] is False
+
+    # Postcondition mismatch at timeout fails closed.
+    ticks2 = iter([0.0, 10.0])
+    monkeypatch.setattr("friday.macos.apps_windows.time.monotonic", lambda: next(ticks2))
+    monkeypatch.setattr("friday.macos.apps_windows._refresh_window", lambda *_args: dict(win, fullscreen=False))
+    mismatch_res = set_fullscreen_window("TextEdit", enabled=True, window_id="222:1")
+    assert mismatch_res["status"] == "fullscreen_off"
+    assert mismatch_res["verified"] is False

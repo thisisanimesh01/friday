@@ -93,7 +93,7 @@ def _mock_windows(monkeypatch, *, minimized=False, fullscreen=False):
             candidates=(candidate,),
         )
 
-    def window_records(app):
+    def window_records(app, **_kwargs):
         return {"application": app, "pid": 4242, "windows": [dict(state["window"])], "state": "running"}
 
     def applescript(script, params=(), **kw):

@@ -221,6 +221,45 @@ def test_graceful_quit_response_is_natural_and_requires_verified_success():
     assert "closed successfully" not in response
 
 
+def test_unverified_launch_has_truthful_production_response():
+    unverified = ActionResult(
+        success=True,
+        action_name="launch_app",
+        data={
+            "status": "unverified",
+            "verified": False,
+            "application": "Calculator",
+            "error": "The launch command completed, but the application was not running after verification.",
+        },
+    )
+
+    response = format_action_result(unverified)
+
+    assert "Calculator" in response
+    assert "couldn’t confirm" in response
+    assert "running" in response
+    assert "couldn’t verify that operation" not in response
+    assert "successfully" not in response
+
+
+def test_launch_failure_response_never_invents_permission_denial():
+    failed = ActionResult(
+        success=True,
+        action_name="launch_app",
+        data={
+            "status": "enumeration_failed",
+            "verified": False,
+            "application": "Calculator",
+            "error": "Native process lookup failed (-1719).",
+        },
+    )
+
+    response = format_action_result(failed)
+
+    assert "process inspection failed" in response
+    assert "permission" not in response.casefold()
+
+
 def test_cli_macos_action_commands():
     """Verify CLI flags --list-actions and --mac-action."""
     from friday.cli import main

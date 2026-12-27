@@ -376,11 +376,46 @@ def _validate_argv(argv: list[str]) -> None:
 # ── Simulated command responses ──────────────────────────────────────────────
 
 
-def _osascript_response(script: str) -> tuple[int, str, str]:
+def _osascript_response(script: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
     s = script.lower()
     if s.startswith('application id "') and s.endswith('" is running'):
         bundle_id = script.split('"')[1]
         return 0, ("true\n" if bundle_id in _SIMULATED.launched_apps else "false\n"), ""
+    params = (env or {}).get("FRIDAY_PARAMS", "").split("\x1f")
+    if "every application process whose bundle identifier is" in s and "processmatches" in s:
+        bundle_id = params[0] if params else ""
+        return 0, ("true\n" if bundle_id in _SIMULATED.launched_apps else "false\n"), ""
+    if "every process whose name is appname" in s:
+        app_name = params[0] if params else ""
+        simulated_names = {
+            "com.apple.finder": "Finder",
+            "com.apple.terminal": "Terminal",
+            "com.apple.calculator": "Calculator",
+            "com.apple.safari": "Safari",
+            "com.microsoft.vscode": "Visual Studio Code",
+        }
+        running_name = next(
+            (
+                simulated_names.get(target.casefold(), target.rsplit(".", 1)[-1])
+                for target in _SIMULATED.launched_apps
+                if target.casefold() == app_name.casefold()
+                or simulated_names.get(target.casefold(), target.rsplit(".", 1)[-1]).casefold()
+                == app_name.casefold()
+            ),
+            None,
+        )
+        if running_name is None:
+            return 0, "false\n", ""
+        bundle_id = next(
+            (
+                target
+                for target in _SIMULATED.launched_apps
+                if simulated_names.get(target.casefold(), target.rsplit(".", 1)[-1]).casefold()
+                == app_name.casefold()
+            ),
+            "",
+        )
+        return 0, f"true\x1f4321\x1f{bundle_id}\x1ftrue\x1ffalse\n", ""
     if "output muted" in s and ("output volume of (get volume settings)" in s or "output volume of audiosettings" in s):
         return 0, f"{_SIMULATED.volume},{'true' if _SIMULATED.muted else 'false'}\n", ""
     if "output volume of (get volume settings)" in s:
@@ -495,14 +530,14 @@ def _generic_response(argv: list[str]) -> tuple[int, str, str]:
     return 0, "", ""
 
 
-def _simulate(argv: list[str]) -> tuple[int, str, str]:
+def _simulate(argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
     _SIMULATED.record(argv)
     exe = os.path.basename(str(argv[0]))
     if exe == "osascript":
         script = argv[argv.index("-e") + 1] if "-e" in argv else " ".join(argv[1:])
         if script == "on run argv\nreturn item 1 of argv\nend run" and argv[-2] == "--":
             return 0, argv[-1] + "\n", ""
-        return _osascript_response(script)
+        return _osascript_response(script, env)
     return _generic_response(argv)
 
 
@@ -639,7 +674,7 @@ def _guard_run(argv, *args, **kwargs):
         _validate_argv(argv_list)
         return _ORIGINALS["run"](argv, *args, **kwargs)
     if kind == "simulate":
-        rc, out, err = _simulate(argv_list)
+        rc, out, err = _simulate(argv_list, kwargs.get("env"))
         return _completed(argv_list, rc, out, err)
     _SIMULATED.blocked_commands.append(" ".join(argv_list))
     raise SystemActionBlockedError(
