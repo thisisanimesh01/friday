@@ -226,6 +226,33 @@ def test_incomplete_or_mixed_request_does_not_dispatch_partially():
     assert matched and not result.success and result.action_name == "workflow_preview"
 
 
+def test_preview_this_workflow_alias_keeps_review_single_use():
+    from friday.cognition.contracts import SessionContext
+    from friday.cognition.core import get_core
+
+    core = get_core()
+    preview = core.process_turn(
+        "Friday, open Safari and set volume to 30.", SessionContext(), dry_run=True
+    )
+    pending = preview.effects.set_pending
+    assert pending and pending["type"] == "workflow_review"
+
+    again = core.process_turn(
+        "Preview this workflow", SessionContext(pending_action=pending), dry_run=True
+    )
+    assert again.effects.set_pending
+    assert again.effects.set_pending["token"] == pending["token"]
+    assert "simulation only" in again.response.lower()
+    assert "proceed" in again.response.lower()
+
+    executed = core.process_turn("yes", SessionContext(pending_action=pending), dry_run=True)
+    assert executed.effects.local_only
+    assert "simulation is complete" in executed.response.lower()
+
+    replay = core.process_turn("yes", SessionContext(pending_action=pending), dry_run=True)
+    assert "already been used" in replay.response.lower()
+
+
 def test_conversation_reviews_locally_and_confirms_once():
     from friday.cognition.contracts import SessionContext
     from friday.cognition.core import get_core
