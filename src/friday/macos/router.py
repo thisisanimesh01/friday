@@ -122,7 +122,7 @@ ROUTING_PATTERNS = [
     ),
     # Launch application (e.g., "open calculator", "launch terminal", "calculator kholo", "start brave")
     (
-        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_\s]+?)(?:\s+(?:please|kindly))?(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?\s*[?!.]*$"),
+        re.compile(r"(?i)\b(?:open|launch|start|chalu\s+karo|kholo)\s+(?!developer\s+mode|study\s+mode|night\s+mode|focus\s+mode|system\s+health|python\s+project|workspace\s+organization|morning\s+routine|workflow)([a-zA-Z0-9_.\s-]+?)(?:\s+(?:please|kindly))?(?:\s+app|\s+application|\s+kholo|\s+chalu\s+karo)?\s*[?!.]*$"),
         "launch_app",
         lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
     ),
@@ -154,7 +154,7 @@ ROUTING_PATTERNS = [
         lambda m, text: {"position": "maximize"},
     ),
     (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+of\s+(?:the\s+)?(?:my\s+)?screen)?(?:\s+on\s+display\s+(\d+))?[?!.]*$"),
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:move|put|snap)\s+([a-zA-Z0-9_.\s-]+?)\s+(?:on|to)\s+(?:the\s+)?(left|right|top|bottom|center)(?:\s+half|\s+side)?(?:\s+of\s+(?:the\s+)?(?:my\s+)?screen)?(?:\s+on\s+display\s+(\d+))?[?!.]*$"),
         "position_window",
         lambda m, text: {
             "position": "center" if m.group(2).lower() == "center" else f"{m.group(2).lower()}_half",
@@ -279,7 +279,7 @@ ROUTING_PATTERNS = [
     ),
     # Check if application is running ("Is Calculator running?")
     (
-        re.compile(r"(?i)^(?:is\s+([a-zA-Z0-9_\s]+?)\s+(?:currently\s+)?running)$"),
+        re.compile(r"(?i)^(?:is\s+([a-zA-Z0-9_.\s-]+?)\s+(?:currently\s+)?running)$"),
         "is_app_running",
         lambda m, text: {"app_name": m.group(1).strip()},
     ),
@@ -297,7 +297,7 @@ ROUTING_PATTERNS = [
     ),
     # Bring application to front ("Bring VS Code to the front")
     (
-        re.compile(r"(?i)^(?:bring\s+([a-zA-Z0-9_\s]+?)\s+to\s+(?:the\s+)?front)$"),
+        re.compile(r"(?i)^(?:bring\s+([a-zA-Z0-9_.\s-]+?)\s+to\s+(?:the\s+)?front)$"),
         "switch_app",
         lambda m, text: {"app_name": m.group(1).strip()},
     ),
@@ -305,7 +305,7 @@ ROUTING_PATTERNS = [
     # Restore previous/last/current window
     # Switch application (e.g., "switch to terminal", "focus notes", "terminal pe switch karo")
     (
-        re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode|window\s+)([a-zA-Z0-9_\s]+?)(?:\s+app|\s+application)?$"),
+        re.compile(r"(?i)\b(?:switch\s+to|focus|bring\s+up)\s+(?!dark\s+mode|light\s+mode|focus\s+mode|mode|window\s+)([a-zA-Z0-9_.\s-]+?)(?:\s+app|\s+application)?$"),
         "switch_app",
         lambda m, text: {"app_name": m.group(1).strip()},
     ),
@@ -719,7 +719,7 @@ ROUTING_PATTERNS = [
     # ── Phase 5 M1: app/window phrasing coverage (app-targeted + polite forms) ──
     # Maximize/zoom a specific app.
     (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:maximize|maximise)\s+([a-zA-Z0-9_\s]+?)(?:\s+window)?\s*(?:please|kindly)?\s*[?!.]*$"),
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?(?:maximize|maximise)\s+([a-zA-Z0-9_.\s-]+?)(?:\s+window)?\s*(?:please|kindly)?\s*[?!.]*$"),
         "position_window",
         lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I), "position": "maximize"},
     ),
@@ -751,7 +751,7 @@ ROUTING_PATTERNS = [
     ),
     # Bring a specific app forward (incl. "forward").
     (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?bring\s+([a-zA-Z0-9_\s]+?)\s+(?:to\s+)?(?:the\s+)?(?:front|forward)\s*(?:please|kindly)?\s*[?!.]*$"),
+        re.compile(r"(?i)^(?:please\s+|kindly\s+)?bring\s+([a-zA-Z0-9_.\s-]+?)\s+(?:to\s+)?(?:the\s+)?(?:front|forward)\s*(?:please|kindly)?\s*[?!.]*$"),
         "switch_app",
         lambda m, text: {"app_name": re.sub(r"^(?:the|a|an)\s+", "", m.group(1).strip(), flags=re.I)},
     ),
