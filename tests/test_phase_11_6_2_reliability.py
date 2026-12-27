@@ -163,7 +163,7 @@ def test_position_window_handles_non_resizable_size_gracefully(monkeypatch):
     res = position_window("right_half", app_name="Calculator")
     assert res["status"] in ("positioned", "positioned_unverified")
     assert "error" not in res
-    assert any("set position of w" in s for s in scripts), "position must set the window position/size"
+    assert any("set position of (my targetWindow)" in s for s in scripts), "position must set the window position/size"
     assert res.get("verified") in (True, False)
 
 

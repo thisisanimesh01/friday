@@ -93,18 +93,20 @@ reservations, execution receipts, and unauthorized-dispatch prevention.
 
 ## Verification (automated, mocked — no physical mutation)
 
-- `tests/test_apps_windows.py` (30): resolution/aliases/ambiguity, launch
+- `tests/test_apps_windows.py` (43): resolution/aliases/ambiguity, launch
   already-running/no-duplicate, graceful vs force quit confirmation, window
-  actions, safe-rect/custom bounds, display bounds, escaping, accessibility probe.
+  enumeration/parsing, native failure classification, actions, safe-rect/custom
+  bounds, display bounds, escaping, accessibility probe.
 - `tests/test_isolation_enforcement.py`: app/window actions use mocked native
   adapters and assert new contracts + no duplicate launch; isolation records intact.
 - `tests/test_phase10_1_action_gateway.py`, `tests/test_phase10_2_macos_control.py`,
   `tests/test_phase10_5_acceptance.py`, `tests/test_phase_11_6_2_reliability.py`:
   gateway confirmation/no-replay/expiry, routing, live-acceptance mocks, AXMinimized
   and non-resizable positioning with mocked native.
-- Full suite: **4901 passed, 1 skipped, 0 failed** (baseline 4894/3 skips).
-- Ruff clean on changed files; compileall pass; Bandit 0 high / 0 medium
-  (remaining Low are list-arg `subprocess` calls, no `shell=True`).
+- Full suite: **4972 passed, 3 skipped, 0 failed** (2 warnings).
+- `ruff check tests/` and `python -m compileall -q .` pass.
+- Bandit gate-level findings: **0** (209 LOW and 4 MEDIUM severity findings,
+  with no medium/high-confidence blockers).
 
 ## Synthetic benchmark (`tests/m1_app_window_benchmark.py`)
 
@@ -146,13 +148,44 @@ Automated tests never touch real apps/windows. To physically validate on the Mac
 5. Safety: ambiguous targets ("Open Microsoft") should clarify; unknown app
    ("Open NonexistentAppXYZ") should not claim success; deictic with no context
    ("Minimize this window") should clarify.
-6. Accessibility: first run may prompt for Automation/Accessibility permission;
-   FRIDAY never bypasses TCC. If denied, reads report unavailable rather than
-   fabricating state.
+6. Permission/error classification: FRIDAY never bypasses TCC. An actual Apple
+   Events denial (`-1743` / “not authorized”) is reported as
+   `permission_denied`. Other AppleScript failures retain their native diagnostic
+   and are reported as `unavailable`; do not recommend changing permissions for
+   an unrelated script error such as `-10006`.
+
+### Exact operator-controlled physical retest commands
+
+These are live macOS commands, not automated tests. Run them individually from
+the repository root only when you intentionally want to control Calculator.
+First open Calculator and ensure its current window contains no work that must be
+preserved. The agent and CI must not run these commands. The first command is
+read-only; every later command can change the visible window state, and the final
+command quits Calculator gracefully.
+
+```sh
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import list_application_windows; print(list_application_windows("Calculator"))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import minimize_window; print(minimize_window("Calculator"))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import restore_window; print(restore_window("Calculator"))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import focus_window; print(focus_window("Calculator", "Calculator"))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import set_fullscreen_window; print(set_fullscreen_window("Calculator", enabled=True))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import set_fullscreen_window; print(set_fullscreen_window("Calculator", enabled=False))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import position_window; print(position_window("left_half", "Calculator"))'
+PYTHONPATH=src python -c 'from friday.macos.apps_windows import quit_application; print(quit_application("Calculator", force=False))'
+```
+
+Confirm each mutating result has `verified: True` and visually check the
+minimize/restore, focus, fullscreen, and position changes. If Calculator's
+window title is not exactly `Calculator`, use the exact title shown by the
+read-only listing as the first argument to `focus_window`. Run the graceful quit
+command only after saving any work and only if closing Calculator is intended.
+`-10006` or another script error is not evidence of a permission denial; retain
+the native error and stop instead of changing macOS permissions.
 
 ### Live app-resolution retest after identity reconciliation
 
-After granting any requested Automation/Accessibility permission:
+Only grant Automation/Accessibility permission when native diagnostics show a
+real denial (`-1743` / “not authorized”):
 
 1. Say "Open Calculator." Then "Is Calculator running?". The running result must
    resolve one canonical `Calculator` / `com.apple.calculator` identity and report
@@ -192,7 +225,8 @@ After granting any requested Automation/Accessibility permission:
 - Tests: `tests/test_apps_windows.py`, `tests/test_isolation_enforcement.py`,
   `tests/test_phase10_1_action_gateway.py`, `tests/test_phase10_2_macos_control.py`,
   `tests/test_phase10_5_acceptance.py`, `tests/test_phase_11_6_2_reliability.py`,
-  `tests/m1_app_window_benchmark.py`, `tests/test_m1_app_window_benchmark.py`.
+  `tests/test_macos_control.py`, `tests/m1_app_window_benchmark.py`,
+  `tests/test_m1_app_window_benchmark.py`.
 
 ## Publication
 

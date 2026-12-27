@@ -2346,9 +2346,23 @@ def format_action_result(action_result: ActionResult) -> str:
         url = data.get("url", "")
         return f"Opened {title} ({url})."
 
+    if act == "quit_app_graceful" and isinstance(data, dict):
+        if data.get("error"):
+            return f"Failed to quit: {data['error']}"
+        application = data.get("application", "The application")
+        if data.get("verified") is not True:
+            return f"I couldn’t verify that {application} closed."
+        if data.get("status") == "quit":
+            return f"{application} closed successfully."
+        if data.get("status") == "not_running":
+            return f"{application} was already closed."
+        return f"I couldn’t verify that {application} closed."
+
     if act == "quit_app" and isinstance(data, dict):
         if data.get("error"):
             return f"Failed to quit: {data['error']}"
+        if data.get("verified") is not True:
+            return f"I couldn’t verify that {data.get('application', 'the application')} closed."
         status = "Force-quit" if data.get("status") == "force_quit" else "Closed"
         return f"{status} application '{data.get('application')}'."
 

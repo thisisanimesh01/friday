@@ -203,6 +203,24 @@ def test_format_action_result():
     assert "Running visible applications: Terminal, Finder." in format_action_result(res_apps)
 
 
+def test_graceful_quit_response_is_natural_and_requires_verified_success():
+    verified = ActionResult(
+        success=True,
+        action_name="quit_app_graceful",
+        data={"status": "quit", "verified": True, "application": "Calculator"},
+    )
+    assert format_action_result(verified) == "Calculator closed successfully."
+
+    unverified = ActionResult(
+        success=True,
+        action_name="quit_app_graceful",
+        data={"status": "quit", "verified": False, "application": "Calculator"},
+    )
+    response = format_action_result(unverified)
+    assert "couldn’t verify" in response
+    assert "closed successfully" not in response
+
+
 def test_cli_macos_action_commands():
     """Verify CLI flags --list-actions and --mac-action."""
     from friday.cli import main
