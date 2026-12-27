@@ -67,7 +67,7 @@ def test_position_window_uses_bounded_readback(monkeypatch):
     )
     result = position_window("left_half", "TextEdit")
     assert result["verified"] is False
-    assert result["status"] in {"unverified", "positioned_unverified"}
+    assert result["status"] == "measurement_unavailable"
     assert result["error"]
 
 
@@ -130,14 +130,20 @@ def test_external_audio_change_blocks_restore(monkeypatch):
 
 def test_appearance_restoration_preserves_light_snapshot(monkeypatch):
     _previous_settings.clear()
-    state = {"appearance": "Light", "dark_mode": False, "automatic": False}
+    state = {
+        "appearance": "Light",
+        "configured_appearance": "Light",
+        "effective_appearance": "Light",
+        "dark_mode": False,
+        "automatic": False,
+    }
     monkeypatch.setattr("friday.macos.system_settings.get_appearance", lambda: dict(state))
     def settings_command(command):
         script = " ".join(command)
         if "set dark mode to true" in script:
-            state.update(appearance="Dark", dark_mode=True)
+            state.update(appearance="Dark", configured_appearance="Dark", effective_appearance="Dark", dark_mode=True)
         elif "set dark mode to false" in script:
-            state.update(appearance="Light", dark_mode=False)
+            state.update(appearance="Light", configured_appearance="Light", effective_appearance="Light", dark_mode=False)
         return ""
     monkeypatch.setattr("friday.macos.system_settings._settings_command", settings_command)
     changed = set_appearance(True)

@@ -37,6 +37,7 @@ zero (for example 0% volume or 0% brightness) is never confused with unavailabil
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
@@ -328,16 +329,18 @@ def get_appearance() -> dict[str, Any]:
     try:
         value = _settings_command(["osascript", "-e", script]).lower()
         if value in {"true", "false"}:
-            automatic = False
-            try:
-                automatic_value = _settings_command(
-                    ["defaults", "read", "-g", "AppleInterfaceStyleSwitchesAutomatically"]
-                ).lower()
-                automatic = automatic_value == "1" or automatic_value == "true"
-            except (OSError, subprocess.TimeoutExpired):
-                automatic = False
+            automatic_value = _settings_command(
+                ["defaults", "read", "-g", "AppleInterfaceStyleSwitchesAutomatically"]
+            ).strip().casefold()
+            if automatic_value not in {"1", "0", "true", "false"}:
+                return {"error": "Configured appearance mode is unavailable or malformed."}
+            automatic = automatic_value in {"1", "true"}
+            effective = "Dark" if value == "true" else "Light"
+            configured = "Automatic" if automatic else effective
             return {
-                "appearance": "Automatic" if automatic else ("Dark" if value == "true" else "Light"),
+                "appearance": configured,
+                "configured_appearance": configured,
+                "effective_appearance": effective,
                 "dark_mode": value == "true",
                 "automatic": automatic,
             }
@@ -346,43 +349,92 @@ def get_appearance() -> dict[str, Any]:
     return {"error": "Appearance is unavailable. System Events automation permission may be required."}
 
 
+def _apply_appearance(configured: str, *, save_history: bool) -> dict[str, Any]:
+    if configured not in {"Light", "Dark", "Automatic"}:
+        return {"error": "Choose Light, Dark, or Automatic appearance."}
+    with _settings_lock:
+        before = get_appearance()
+        if "error" in before:
+            return before
+        expected = (
+            {"automatic": True}
+            if configured == "Automatic"
+            else {"automatic": False, "dark_mode": configured == "Dark"}
+        )
+        if all(before.get(key) == value for key, value in expected.items()):
+            return {**before, "status": "success", "changed": False}
+
+        history = _previous_settings.get("appearance")
+        if save_history and history is None:
+            _previous_settings["appearance"] = (before, None)
+
+        try:
+            if configured == "Automatic":
+                _settings_command([
+                    "defaults", "write", "-g", "AppleInterfaceStyleSwitchesAutomatically", "-bool", "true",
+                ])
+            else:
+                if before.get("automatic") is True:
+                    _settings_command([
+                        "defaults", "write", "-g", "AppleInterfaceStyleSwitchesAutomatically", "-bool", "false",
+                    ])
+                script = (
+                    'tell application "System Events" to tell appearance preferences '
+                    f'to set dark mode to {str(configured == "Dark").lower()}'
+                )
+                _settings_command(["osascript", "-e", script])
+        except subprocess.TimeoutExpired:
+            return {
+                "status": "unverified",
+                "error": "Appearance request timed out. Read the current state before retrying.",
+            }
+        except OSError:
+            return {"status": "unverified", "error": "macOS rejected the appearance request or permission is unavailable."}
+
+        observed: dict[str, Any] = {}
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            observed = get_appearance()
+            if not any(observed.get(key) != value for key, value in expected.items()):
+                result = {**observed, "status": "success", "changed": True}
+                if save_history:
+                    original = history[0] if history else before
+                    _previous_settings["appearance"] = (original, observed)
+                return result
+            time.sleep(0.1)
+        return {
+            "status": "unverified",
+            "error": "Could not verify configured appearance and effective theme. No rollback was attempted.",
+            **({"effective_appearance": observed.get("effective_appearance")} if observed else {}),
+        }
+
+
 def set_appearance(dark_mode: bool) -> dict[str, Any]:
     if type(dark_mode) is not bool:
         return {"error": "Choose Dark or Light explicitly."}
-    script = (
-        'tell application "System Events" to tell appearance preferences '
-        f'to set dark mode to {str(dark_mode).lower()}'
-    )
-    with _settings_lock:
-        before = get_appearance()
-        disable_auto = [
-            "osascript",
-            "-e",
-            'do shell script "defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool false"',
-        ]
-        try:
-            _settings_command(disable_auto)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-        result = _write_setting(["osascript", "-e", script], get_appearance, before, {"dark_mode": dark_mode})
-        return _remember("appearance", before, result)
+    return _apply_appearance("Dark" if dark_mode else "Light", save_history=True)
 
 
 def restore_appearance() -> dict[str, Any]:
     with _settings_lock:
         if "appearance" not in _previous_settings:
             return {"error": "No previous verified state is available in this session."}
-        before, _applied = _previous_settings["appearance"]
+        before, applied = _previous_settings["appearance"]
         if "error" in before:
             return {"error": "No previous readable appearance state is available for restoration."}
-        if before.get("automatic") is True:
-            result = automatic_appearance()
-        elif before.get("dark_mode") is True:
-            result = set_appearance(True)
-        elif before.get("dark_mode") is False:
-            result = set_appearance(False)
-        else:
+        target = before.get("configured_appearance")
+        if target not in {"Light", "Dark", "Automatic"}:
             return {"error": "The previous appearance state is unsupported."}
+        current = get_appearance()
+        if "error" in current:
+            return current
+        if isinstance(applied, dict):
+            drifted = current.get("automatic") != applied.get("automatic")
+            if not drifted and current.get("automatic") is False:
+                drifted = current.get("dark_mode") != applied.get("dark_mode")
+            if drifted:
+                return {"error": "Current appearance changed since FRIDAY last set it. Restore it explicitly by value."}
+        result = _apply_appearance(target, save_history=False)
         if result.get("status") == "success":
             _previous_settings.pop("appearance", None)
         return result
@@ -457,22 +509,7 @@ def adjust_brightness(delta: int) -> dict[str, Any]:
 
 
 def automatic_appearance() -> dict[str, Any]:
-    script = 'do shell script "defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool true"'
-    with _settings_lock:
-        before = get_appearance()
-        try:
-            _settings_command(["osascript", "-e", script])
-        except (OSError, subprocess.TimeoutExpired):
-            return {"status": "unverified", "error": "Could not verify the automatic appearance state."}
-        deadline = time.monotonic() + 3.0
-        observed = None
-        while time.monotonic() < deadline:
-            observed = get_appearance()
-            if observed.get("automatic") is True:
-                result = {**observed, "status": "success", "changed": before != observed}
-                return _remember("appearance", before, result)
-            time.sleep(0.1)
-        return {"status": "unverified", "error": "Could not verify automatic appearance readback."}
+    return _apply_appearance("Automatic", save_history=True)
 
 
 def get_focus_mode() -> dict[str, Any]:
@@ -531,34 +568,48 @@ def get_battery_status() -> dict[str, Any]:
 
 
 def get_battery_health() -> dict[str, Any]:
-    """Retrieve battery health where reliably exposed by macOS.
+    """Return only macOS's explicitly labelled maximum-capacity percentage.
 
-    Health is estimated from ioreg battery capacity (max / design * 100). This is
-    only reported when both capacity values are available; otherwise unavailability
-    is reported rather than a fabricated value.
+    I/O Registry capacity keys are intentionally not divided: their units and
+    normalization vary by hardware generation and are not encoded in the keys.
     """
     try:
-        res = subprocess.run(["ioreg", "-r", "-k", "BatteryData"], capture_output=True, text=True, timeout=3.0)
+        res = subprocess.run(
+            ["system_profiler", "SPPowerDataType", "-json"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
         if res.returncode == 0:
-            out = res.stdout
-            design_match = re.search(r'"DesignCapacity"\s*=\s*([\d.]+)', out)
-            max_match = re.search(r'"MaxCapacity"\s*=\s*([\d.]+)', out)
-            if design_match and max_match:
-                try:
-                    design = float(design_match.group(1))
-                    maximum = float(max_match.group(1))
-                except ValueError:
-                    return {"error": "Battery capacity values could not be parsed."}
-                if design > 0:
-                    health = round((maximum / design) * 100.0, 1)
-                    return {
-                        "health_percent": health,
-                        "design_capacity_mah": design,
-                        "max_capacity_mah": maximum,
-                    }
-    except Exception as e:
-        logger.debug(f"Battery health check error: {e}")
-    return {"error": "Battery health is not reliably exposed on this system."}
+            payload = json.loads(res.stdout)
+            maximum_capacity = _find_reported_battery_capacity(payload)
+            if maximum_capacity is not None:
+                return {"health_percent": maximum_capacity, "source": "macOS System Information"}
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        logger.debug("Battery health check unavailable: %s", type(exc).__name__)
+    return {"error": "Battery maximum capacity is unavailable or not reported with a verified percentage."}
+
+
+def _find_reported_battery_capacity(payload: Any) -> float | None:
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            normalized = re.sub(r"[^a-z]", "", str(key).casefold())
+            if normalized in {"sppowerbatterymaxcapacity", "maximumcapacity"}:
+                if isinstance(value, str):
+                    match = re.fullmatch(r"\s*(\d{1,3}(?:\.\d+)?)\s*%\s*", value)
+                    if match:
+                        percent = float(match.group(1))
+                        if 0 <= percent <= 100:
+                            return percent
+            found = _find_reported_battery_capacity(value)
+            if found is not None:
+                return found
+    elif isinstance(payload, list):
+        for value in payload:
+            found = _find_reported_battery_capacity(value)
+            if found is not None:
+                return found
+    return None
 
 
 def get_memory_pressure() -> dict[str, Any]:
@@ -573,14 +624,27 @@ def get_memory_pressure() -> dict[str, Any]:
     try:
         res = subprocess.run([command], capture_output=True, text=True, timeout=3.0)
         if res.returncode == 0:
-            out = res.stdout
-            match = re.search(r"system-wide memory pressure:\s*([\d.]+)%", out)
-            if match:
-                return {"pressure_percent": float(match.group(1))}
-            return {"error": "Memory pressure percentage could not be parsed."}
+            parsed = _parse_memory_pressure(res.stdout)
+            if parsed:
+                return parsed
+            return {"error": "Memory pressure output did not contain a recognized measurement."}
     except Exception as e:
         logger.debug(f"Memory pressure check error: {e}")
     return {"error": "Memory pressure query failed."}
+
+
+def _parse_memory_pressure(output: str) -> dict[str, float]:
+    result: dict[str, float] = {}
+    for label, key in (
+        (r"system-wide memory pressure", "pressure_percent"),
+        (r"system-wide memory free percentage", "free_percent"),
+    ):
+        match = re.search(rf"(?mi)^\s*{label}\s*:\s*(\d{{1,3}}(?:\.\d+)?)\s*%\s*$", output)
+        if match:
+            value = float(match.group(1))
+            if 0 <= value <= 100:
+                result[key] = value
+    return result
 
 
 def get_thermal_status() -> dict[str, Any]:
@@ -872,7 +936,7 @@ def system_shutdown(confirmed: bool = False, simulated: bool = True) -> dict[str
 
 def get_system_health() -> dict[str, Any]:
     """Return read-only system health telemetry with unavailable fields explicit."""
-    return {
+    health = {
         "status": "success",
         "battery": get_battery_status(),
         "battery_health": get_battery_health(),
@@ -884,6 +948,81 @@ def get_system_health() -> dict[str, Any]:
         "audio": get_audio_volume(),
         "appearance": get_appearance(),
     }
+    health["summary"] = format_system_health_summary(health)
+    return health
+
+
+def _health_metric(data: dict[str, Any], key: str, suffix: str = "") -> str:
+    value = data.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "Unavailable"
+    return f"{value:g}{suffix}"
+
+
+def _health_state(data: dict[str, Any], key: str, true_text: str, false_text: str) -> str:
+    value = data.get(key)
+    if type(value) is not bool:
+        return "Unavailable"
+    return true_text if value else false_text
+
+
+def format_system_health_summary(health: dict[str, Any]) -> str:
+    """Render a concise health report without exposing identifiers or raw payloads."""
+    battery = health.get("battery", {})
+    battery_health = health.get("battery_health", {})
+    thermal = health.get("thermal", {})
+    hardware = health.get("hardware", {})
+    pressure = health.get("memory_pressure", {})
+    wifi = health.get("wifi", {})
+    bluetooth = health.get("bluetooth", {})
+    audio = health.get("audio", {})
+    appearance = health.get("appearance", {})
+
+    charge = _health_metric(battery, "percentage", "%")
+    if charge != "Unavailable":
+        charge += f", {_health_state(battery, 'is_charging', 'charging', 'not charging')}"
+    health_percent = _health_metric(battery_health, "health_percent", "%")
+    cpu = _health_metric(hardware, "cpu_percent", "%")
+    ram_used = _health_metric(hardware, "ram_used_gb", " GB")
+    ram_total = _health_metric(hardware, "ram_total_gb", " GB")
+    ram_percent = _health_metric(hardware, "ram_percent", "%")
+    ram = f"{ram_used} of {ram_total} ({ram_percent})"
+    disk_free = _health_metric(hardware, "disk_free_gb", " GB")
+    disk_total = _health_metric(hardware, "disk_total_gb", " GB")
+    disk = f"{disk_free} free of {disk_total}"
+    pressure_value = _health_metric(pressure, "pressure_percent", "%")
+    pressure_text = (
+        f"{pressure_value} pressure"
+        if pressure_value != "Unavailable"
+        else f"Unavailable (free memory: {_health_metric(pressure, 'free_percent', '%')})"
+    )
+    wifi_state = _health_state(wifi, "enabled", "On", "Off")
+    if wifi_state == "Unavailable" and wifi.get("power") in {"On", "Off"}:
+        wifi_state = wifi["power"]
+    bluetooth_state = bluetooth.get("power")
+    if bluetooth_state not in {"On", "Off"}:
+        bluetooth_state = "Unavailable"
+    volume = _health_metric(audio, "volume", "%")
+    muted = _health_state(audio, "muted", "yes", "no")
+    configured = appearance.get("configured_appearance", appearance.get("appearance"))
+    effective = appearance.get("effective_appearance")
+    if configured in {"Light", "Dark", "Automatic"}:
+        appearance_text = str(configured)
+        if configured == "Automatic":
+            appearance_text += f" (effective: {effective or 'Unavailable'})"
+    else:
+        appearance_text = "Unavailable"
+
+    return "\n".join((
+        "System health:",
+        f"- Battery: {charge}; health: {health_percent}",
+        f"- CPU: {cpu}; RAM: {ram}",
+        f"- Disk: {disk}",
+        f"- Thermal: {thermal.get('thermal_state', 'Unavailable') if not thermal.get('error') else 'Unavailable'}; memory pressure: {pressure_text}",
+        f"- Connectivity: Wi-Fi {wifi_state}; Bluetooth {bluetooth_state}",
+        f"- Audio: volume {volume}; muted: {muted}",
+        f"- Configured appearance: {appearance_text}",
+    ))
 
 
 def generate_system_health_report(output_filename: str | None = None) -> dict[str, Any]:

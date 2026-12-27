@@ -33,6 +33,7 @@ friday = "friday.cli:main"
 
 [tool.setuptools.package-data]
 "friday.audio" = ["native/*.swift"]
+"friday.macos" = ["bin/*.swift"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

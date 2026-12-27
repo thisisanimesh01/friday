@@ -37,9 +37,11 @@ def helper(monkeypatch, tmp_path):
         if scope in {"displays", "associated", "context"}:
             data["displays"] = [
                 {"id": 3, "primary": True, "x": 0, "y": 0, "width": 1440, "height": 900,
-                 "pixel_width": 2880, "pixel_height": 1800},
+                 "pixel_width": 2880, "pixel_height": 1800,
+                 "visible_x": 0, "visible_y": 25, "visible_width": 1440, "visible_height": 850},
                 {"id": 4, "primary": False, "x": -1000, "y": -250, "width": 1000, "height": 800,
-                 "pixel_width": 2000, "pixel_height": 1600},
+                 "pixel_width": 2000, "pixel_height": 1600,
+                 "visible_x": -1000, "visible_y": -220, "visible_width": 1000, "visible_height": 770},
             ]
         if mutate := changes.get("mutate"):
             data = mutate(data)
@@ -66,6 +68,9 @@ def test_window_display_layout_and_association_are_separately_scoped(helper):
     calls, _ = helper
     display = desktop_context.observe_desktop_context("displays")
     assert [item["pixel_width"] for item in display["displays"]] == [2880, 2000]
+    assert display["displays"][1]["visible_frame"] == {
+        "x": -1000, "y": -220, "width": 1000, "height": 770,
+    }
     assert "app" not in display
     window = desktop_context.observe_desktop_context("window")
     assert window["window"]["x"] == -800
@@ -96,6 +101,15 @@ def test_invalid_window_fields_fail_closed(helper, field, value, status):
     changes["mutate"] = corrupt
     result = desktop_context.observe_desktop_context("window")
     assert result["status"] == status
+
+
+def test_visible_display_frame_outside_physical_bounds_fails_closed(helper):
+    _, changes = helper
+    changes["mutate"] = lambda data: (
+        data["displays"][0].update(visible_x=-1) or data
+    )
+    result = desktop_context.observe_desktop_context("displays")
+    assert result["status"] == "provider_failure"
     assert result.keys() == {"status", "error"}
     assert "private-document" not in desktop_context.format_desktop_observation(result)
 

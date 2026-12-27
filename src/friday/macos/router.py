@@ -845,7 +845,10 @@ def _settings_intent(text: str) -> tuple[str, dict] | None:
         "restore_volume": r"restore (?:previous )?volume",
         "restore_mute": r"restore (?:previous )?mute(?: state)?",
         "restore_appearance": r"restore (?:previous )?appearance",
-        "automatic_appearance": r"(?:set appearance to auto(?:matic)?|automatic appearance)",
+        "automatic_appearance": (
+            r"(?:turn on|enable|set|switch to) automatic(?: appearance| mode)?|"
+            r"(?:set|switch) appearance to automatic"
+        ),
         "toggle_appearance": r"(?:toggle (?:appearance|dark mode)|theme badlo)",
     }
     for action, pattern in reads.items():
@@ -2362,8 +2365,21 @@ def format_action_result(action_result: ActionResult) -> str:
         return f"Running visible applications: {', '.join(data)}."
 
     if act == "get_appearance" and isinstance(data, dict):
-        app = data.get("appearance", "Unknown")
-        return f"macOS system appearance is currently in {app} Mode."
+        configured = data.get("configured_appearance", data.get("appearance", "Unavailable"))
+        effective = data.get("effective_appearance")
+        effective = effective if effective in {"Light", "Dark"} else "unavailable"
+        return f"macOS appearance is configured as {configured}; the current effective theme is {effective}."
+
+    if act == "get_system_health" and isinstance(data, dict):
+        from friday.macos.system_settings import format_system_health_summary
+
+        return data.get("summary") or format_system_health_summary(data)
+
+    if act == "automatic_appearance" and isinstance(data, dict):
+        if data.get("status") != "success":
+            return f"Automatic appearance could not be verified: {data.get('error', 'state unavailable')}."
+        effective = data.get("effective_appearance", "unavailable")
+        return f"Automatic appearance is enabled; the current effective theme is {effective}."
 
     if act == "get_storage" and isinstance(data, dict):
         free = data.get("free_gb")

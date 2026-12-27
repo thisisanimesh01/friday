@@ -227,8 +227,16 @@ def _decode_observation(raw: Any, scope: str, nonce: str) -> dict[str, Any]:
         displays = []
         identities = set()
         for display in found:
-            if not isinstance(display, dict) or display.keys() != {
+            base_fields = {
                 "id", "x", "y", "width", "height", "pixel_width", "pixel_height", "primary",
+            }
+            visible_fields = {"visible_x", "visible_y", "visible_width", "visible_height"}
+            if not isinstance(display, dict):
+                return _context_status("provider_failure")
+            fields = frozenset(display)
+            if fields not in {
+                frozenset(base_fields),
+                frozenset(base_fields | visible_fields),
             }:
                 return _context_status("provider_failure")
             identity = display["id"]
@@ -240,10 +248,27 @@ def _decode_observation(raw: Any, scope: str, nonce: str) -> dict[str, Any]:
             ):
                 return _context_status("provider_failure")
             identities.add(identity)
-            displays.append({
+            decoded = {
                 **_checked_geometry(display), "primary": display["primary"],
                 "pixel_width": display["pixel_width"], "pixel_height": display["pixel_height"],
-            })
+            }
+            if visible_fields.issubset(display):
+                visible = _checked_geometry({
+                    "x": display["visible_x"],
+                    "y": display["visible_y"],
+                    "width": display["visible_width"],
+                    "height": display["visible_height"],
+                })
+                full = _checked_geometry(display)
+                if (
+                    visible["x"] < full["x"]
+                    or visible["y"] < full["y"]
+                    or visible["x"] + visible["width"] > full["x"] + full["width"]
+                    or visible["y"] + visible["height"] > full["y"] + full["height"]
+                ):
+                    return _context_status("provider_failure")
+                decoded["visible_frame"] = visible
+            displays.append(decoded)
         if sum(display["primary"] for display in displays) != 1:
             return _context_status("ambiguous_context")
         displays.sort(key=lambda display: not display["primary"])

@@ -782,6 +782,10 @@ def test_position_window_left_half_verified(native, monkeypatch):
         "friday.macos.apps_windows._safe_rect",
         lambda display, position: ({"x": 20, "y": 25, "width": 700, "height": 875}, None),
     )
+    monkeypatch.setattr(
+        "friday.macos.apps_windows._display_bounds",
+        lambda _index: ({"x": 0, "y": 0, "width": 1440, "height": 900}, None),
+    )
     win = dict(WINDOW, minimized=False)
     records = {"application": "Terminal", "pid": 111, "windows": [win], "state": "normal"}
     refreshed = dict(WINDOW, position={"x": 20, "y": 25}, size={"width": 700, "height": 875})
@@ -898,7 +902,7 @@ def test_position_window_without_native_geometry_is_unverified(native, monkeypat
 
     result = position_window("left_half", "Terminal")
 
-    assert result["status"] == "positioned_unverified"
+    assert result["status"] == "measurement_unavailable"
     assert result["verified"] is False
     assert result["actual_bounds"] is None
     assert "unavailable" in result["error"]

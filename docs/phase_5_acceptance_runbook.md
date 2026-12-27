@@ -1,11 +1,11 @@
 # Phase 5 Mandatory Operator Acceptance — Consolidated Runbook
 
 - **Project:** FRIDAY (`thisisanimesh01/friday`)
-- **Verified baseline:** `3a04d216691c8fe6d9e7e8cdc16c1c7dac698124` (`origin/main`, PR #436)
-- **Latest merged PR:** #436 — *Fix macOS native window reference enumeration* (MERGED)
-- **Related closed issue:** #435 — *Fix macOS native window reference enumeration (-1700)* (CLOSED)
+- **Verified repair baseline:** `14e73e2475f3b9f627a6046220b43e052baefb7b` (PR #440 merged; all 10 required checks and post-merge CI passed)
+- **Current repair branch:** `fix/phase5-settings-state-verification`
+- **Repair issue / PR:** #441 / #442
 - **Phase 5 status:** M1/M2/M3 implemented and synthetic-verified; mandatory operator acceptance prepared.
-- **This runbook status:** dry run and offline/synthetic verification completed by the agent. **All physical macOS mutations are PENDING operator-supervised execution and were not executed automatically.**
+- **This runbook status:** offline/synthetic verification completed. **All physical macOS mutations remain PENDING operator-supervised execution and were not performed automatically.**
 - **Phase 6:** not started. Do not start until explicit Phase 5 closure approval.
 
 > Safety rule: native physical mutations are operator-controlled. The agent must not
@@ -15,8 +15,8 @@
 
 ## Final correction operator retest commands
 
-The correction merge is not physical Phase 5 approval. After the final merged head
-is available, operator-supervised retesting must cover:
+The settings/verification repair is not physical Phase 5 approval. After its final
+merged head is available, operator-supervised retesting must cover:
 
 ```text
 Open TextEdit and move it to the left.
@@ -27,27 +27,56 @@ Open Safari and move it to the left.
 Open Terminal and move it to the right.
 Open Visual Studio Code and move it to the left.
 Show system health.
-Set the volume to 40 percent.
-Restore my previous volume.
 Turn on dark mode.
+Show system health.
 Restore my previous appearance.
 Turn on light mode.
 Restore my previous appearance.
-Turn on automatic appearance.
+Set appearance to automatic.
+Show system health.
 Restore my previous appearance.
+Enable automatic appearance.
+Switch to automatic appearance.
+Set the volume to 40 percent.
+Restore my previous volume.
 ```
 
 Expected disposition:
 
 - TextEdit/Calculator movement reports exact layout only after native readback confirms
-  the requested geometry; otherwise it reports movement, unverified, constrained, or
-  unsupported rather than false success.
-- `Show system health` is read-only and reports unavailable fields explicitly.
+  position and size; otherwise it distinguishes measured movement, constrained size,
+  mismatched geometry, and unavailable measurements. Confirm that the window stays
+  inside the visible display area, including the Dock, during the physical retest.
+  Target bounds come from the native `NSScreen.visibleFrame`; if that metadata is
+  missing, positioning fails closed rather than falling back to pixel or guessed
+  display geometry.
+- `Show system health` is read-only, human-readable, and reports unavailable fields.
+  Battery health must be unavailable unless macOS returns an explicitly labeled
+  percentage; raw capacity values must not be interpreted by dividing them.
+- Appearance output distinguishes configured mode from the current effective theme.
+  Automatic-to-manual changes must disable automatic mode even when the effective
+  theme already matches, and restoration must return to the original Automatic mode.
+- An automatic Light/Dark transition must not be reported as manual appearance drift.
 - Volume restoration restores the verified volume and mute snapshot and does not retry
   uncertain mutations.
-- Appearance restoration accepts Light, Dark, and Automatic only after readback.
 - Repeating `yes` after a workflow is completed or expired reports a consumed or expired
   approval, never duplicate side effects.
+
+Run the focused synthetic repair coverage from the repair checkout before any operator
+retest:
+
+```bash
+FRIDAY_TEST_MODE=1 FRIDAY_NETWORK_ISOLATED=1 pytest -q \
+  tests/test_phase5_settings_repair.py \
+  tests/test_phase5_final_correction.py \
+  tests/test_phase_5_m2_system_settings_workspace.py \
+  tests/test_apps_windows.py tests/test_desktop_observation.py \
+  tests/test_phase63_settings.py
+python3 scripts/phase5_correction_benchmark.py
+```
+
+No command above performs physical mutations. Do not use tests or benchmark output as
+physical acceptance evidence.
 
 Set `ACCEPTANCE_CHECKOUT` to the acceptance checkout and `PRIMARY_WORKTREE` to the
 primary worktree. Use only the former for acceptance. The primary worktree contains an
@@ -59,14 +88,13 @@ unmerged local branch and a stale editable launcher; do not use it for Phase 5 c
 
 | Item | Result |
 |---|---|
-| Acceptance checkout | `$ACCEPTANCE_CHECKOUT` |
-| Branch during dry run | `fix/phase5-preview-workflow-alias` (narrow correction; see §9) |
-| Baseline commit | `3a04d216691c8fe6d9e7e8cdc16c1c7dac698124` |
-| `origin/main` | `3a04d216691c8fe6d9e7e8cdc16c1c7dac698124` |
-| Primary worktree | `$PRIMARY_WORKTREE` on `fix/fix_issue_01` (44 local commits, **not** merged; left untouched) |
-| Other worktrees | Preserved; no worktree deleted or reset |
-| Clean status | Acceptance worktree clean before the correction; correction branch contains only the alias fix, regression test, this runbook, and the roadmap status entry |
-| Safe synchronization | `git merge --ff-only origin/main` on the clean `main` worktree only; no reset, delete, force-push, or overwrite |
+| Acceptance checkout | `$ACCEPTANCE_CHECKOUT` (operator retest target; left untouched) |
+| Repair worktree | `$HOME/Desktop/project/friday-phase5-settings-repair` |
+| Branch | `fix/phase5-settings-state-verification` |
+| Baseline commit | `14e73e2475f3b9f627a6046220b43e052baefb7b` (merged PR #440) |
+| Primary / other worktrees | Preserved; no unrelated worktree was changed or removed |
+| Repair status | Issue #441 / PR #442 track this repair; physical operator retests remain pending |
+| Safe synchronization | No reset, destructive cleanup, force-push, or overwrite |
 
 **Launcher trap:** `$PRIMARY_WORKTREE/.venv/bin/friday` is an
 editable launcher pointing at the primary worktree (`fix/fix_issue_01`), not the
@@ -159,6 +187,10 @@ success.
 
 ## 2. Previously accepted evidence (reuse, do not re-run physically)
 
+- **Latest pre-repair baseline:** PR #440 is merged at
+  `14e73e2475f3b9f627a6046220b43e052baefb7b`; the 10 required hosted checks and
+  post-merge CI passed. The focused settings/geometry repair below has not yet been
+  physically accepted.
 - **M1 native-window correction:** 11 physical capabilities demonstrated across
   Calculator and TextEdit, including fullscreen entry and exit. This is prior accepted
   operator evidence; this dry run reuses it and verifies the conversational/workflow
