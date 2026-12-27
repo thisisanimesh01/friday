@@ -32,16 +32,32 @@ func observeDesktop(_ scope: String, _ nonce: String, _ follow: Bool,
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success,
               count > 0, count < 32 else { return nil }
+        let screensByID: [CGDirectDisplayID: NSScreen] = Dictionary(
+            uniqueKeysWithValues: NSScreen.screens.compactMap { screen -> (CGDirectDisplayID, NSScreen)? in
+                guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+                else { return nil }
+                return (CGDirectDisplayID(number.uint32Value), screen)
+            }
+        )
         return ids.prefix(Int(count)).sorted().map { id in
             let bounds = CGDisplayBounds(id)
             let mode = CGDisplayCopyDisplayMode(id)
-            return [
+            var display: [String: Any] = [
                 "id": Int(id), "primary": id == CGMainDisplayID(),
                 "x": bounds.minX, "y": bounds.minY,
                 "width": bounds.width, "height": bounds.height,
                 "pixel_width": mode?.pixelWidth ?? CGDisplayPixelsWide(id),
                 "pixel_height": mode?.pixelHeight ?? CGDisplayPixelsHigh(id)
             ]
+            if let screen = screensByID[id] {
+                let frame = screen.frame
+                let visible = screen.visibleFrame
+                display["visible_x"] = bounds.minX + visible.minX - frame.minX
+                display["visible_y"] = bounds.minY + frame.maxY - visible.maxY
+                display["visible_width"] = visible.width
+                display["visible_height"] = visible.height
+            }
+            return display
         }
     }
 

@@ -142,6 +142,19 @@ def test_multi_display_window_positioning_and_validation(monkeypatch):
             {"index": 2, "x": 1440, "y": 0, "width": 1920, "height": 1080},
         ],
     )
+    displays = [
+        {"index": 1, "x": 0, "y": 0, "width": 1440, "height": 900},
+        {"index": 2, "x": 1440, "y": 0, "width": 1920, "height": 1080},
+    ]
+    monkeypatch.setattr(
+        apps_windows,
+        "_display_bounds",
+        lambda display_index: (
+            (dict(displays[display_index - 1]), None)
+            if 1 <= display_index <= len(displays)
+            else (None, f"Display {display_index} was not found.")
+        ),
+    )
     candidate = apps_windows.AppCandidate(name="Safari", bundle_id="com.apple.Safari", path="/Applications/Safari.app")
     monkeypatch.setattr(apps_windows, "_resolve_target", lambda name: (candidate, None))
     window = {

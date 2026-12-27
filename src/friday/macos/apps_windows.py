@@ -2439,6 +2439,55 @@ def _refresh_window(candidate: AppCandidate, window: Mapping[str, Any]) -> dict[
     return chosen
 
 
+def _measured_window_bounds(window: Mapping[str, Any]) -> dict[str, int] | None:
+    position = window.get("position")
+    size = window.get("size")
+    if not (
+        isinstance(position, Mapping)
+        and isinstance(size, Mapping)
+        and all(type(position.get(key)) is int for key in ("x", "y"))
+        and all(type(size.get(key)) is int for key in ("width", "height"))
+        and size["width"] > 0
+        and size["height"] > 0
+    ):
+        return None
+    return {
+        "x": position["x"],
+        "y": position["y"],
+        "width": size["width"],
+        "height": size["height"],
+    }
+
+
+def _classify_window_geometry(
+    actual: Mapping[str, int] | None,
+    target: Mapping[str, int],
+    *,
+    tolerance: int = 2,
+) -> dict[str, Any]:
+    if actual is None:
+        return {
+            "status": "measurement_unavailable",
+            "verified": False,
+            "movement_verified": False,
+            "layout_verified": False,
+        }
+    movement = (
+        abs(actual["x"] - target["x"]) <= tolerance
+        and abs(actual["y"] - target["y"]) <= tolerance
+    )
+    exact = movement and (
+        abs(actual["width"] - target["width"]) <= tolerance
+        and abs(actual["height"] - target["height"]) <= tolerance
+    )
+    return {
+        "status": "positioned" if exact else "constrained_layout" if movement else "positioned_unverified",
+        "verified": exact,
+        "movement_verified": movement,
+        "layout_verified": exact,
+    }
+
+
 def minimize_window(app_name: str | None = None, window_id: str | None = None) -> dict[str, Any]:
     """Minimize a specific or frontmost window and verify AXMinimized."""
 
@@ -2696,7 +2745,7 @@ def zoom_window(app_name: str | None = None, window_id: str | None = None) -> di
 
 
 def _display_bounds(display_index: int) -> tuple[dict[str, int] | None, str | None]:
-    """Return a display's safe bounds in points using CoreGraphics.
+    """Return the native visible frame for a display in Accessibility points.
 
     macOS-only and lazy.  If geometry is unavailable, callers fail closed instead
     of guessing a screen origin.
@@ -2704,72 +2753,33 @@ def _display_bounds(display_index: int) -> tuple[dict[str, int] | None, str | No
 
     if not _is_macos():
         return None, "Unsupported operating system for display geometry."
+    from friday.macos.desktop_context import observe_desktop_context
+
+    observation = observe_desktop_context("displays")
+    if observation.get("status") != "success":
+        return None, observation.get("error", "Native display geometry is unavailable.")
+    displays = observation.get("displays")
+    if not isinstance(displays, list):
+        return None, "Native display geometry is unavailable."
+    selected = next(
+        (display for display in displays if display.get("number") == display_index),
+        None,
+    )
+    if selected is None:
+        return None, f"Display {display_index} was not found."
+    visible = selected.get("visible_frame")
+    if not isinstance(visible, Mapping):
+        return None, f"Visible bounds for display {display_index} are unavailable."
     try:
-        from friday.macos import media_capture
-
-        displays = media_capture.discover_displays()
-        for entry in displays:
-            if int(entry.get("index", 0)) == int(display_index):
-                x = int(entry.get("x", 0))
-                y = int(entry.get("y", 0))
-                width = int(entry.get("width", 0))
-                height = int(entry.get("height", 0))
-                if width > 0 and height > 0:
-                    return {"x": x, "y": y, "width": width, "height": height}, None
-                return None, f"Display {display_index} has zero geometry."
-        return None, f"Display {display_index} not found."
-    except Exception:
-        pass
-    try:
-        import ctypes
-        import ctypes.util
-
-        core_graphics = ctypes.CDLL(ctypes.util.find_library("CoreGraphics"))
-
-        class CGPoint(ctypes.Structure):
-            _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
-
-        class CGSize(ctypes.Structure):
-            _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
-
-        class CGRect(ctypes.Structure):
-            _fields_ = [("origin", CGPoint), ("size", CGSize)]
-
-        core_graphics.CGGetActiveDisplayList.argtypes = [
-            ctypes.c_uint32,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        core_graphics.CGGetActiveDisplayList.restype = ctypes.c_int
-        core_graphics.CGDisplayBounds.argtypes = [ctypes.c_uint32, ctypes.POINTER(CGRect)]
-        core_graphics.CGDisplayBounds.restype = ctypes.c_int
-
-        count = ctypes.c_uint32(32)
-        ids = (ctypes.c_uint32 * 32)()
-        error = core_graphics.CGGetActiveDisplayList(32, ids, ctypes.byref(count))
-        if error != 0:
-            return None, "Unable to enumerate displays."
-        index = max(1, display_index) - 1
-        if index >= count.value:
-            return None, f"Display {display_index} was not found."
-        bounds = CGRect()
-        if core_graphics.CGDisplayBounds(ids[index], ctypes.byref(bounds)) != 0:
-            return None, f"Unable to read bounds for display {display_index}."
-        width = int(bounds.size.width)
-        height = int(bounds.size.height)
-        if width <= 0 or height <= 0:
-            # The main display can be described by its pixel dimensions; use a
-            # zero origin only for the main screen.  Secondary displays require
-            # real geometry and must not be guessed.
-            if index != 0:
-                return None, f"Geometry for display {display_index} is unavailable."
-            width = int(core_graphics.CGDisplayPixelsWide(ids[index]))
-            height = int(core_graphics.CGDisplayPixelsHigh(ids[index]))
-            if width <= 0 or height <= 0:
-                return None, f"Geometry for display {display_index} is unavailable."
-        return {"x": 0, "y": 0, "width": width, "height": height}, None
-    except Exception as exc:  # pragma: no cover - platform-specific fallback
-        return None, f"Unable to read display geometry: {exc}"
+        left = math.ceil(visible["x"])
+        top = math.ceil(visible["y"])
+        right = math.floor(visible["x"] + visible["width"])
+        bottom = math.floor(visible["y"] + visible["height"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None, f"Visible bounds for display {display_index} are malformed."
+    if right <= left or bottom <= top:
+        return None, f"Visible bounds for display {display_index} are invalid."
+    return {"x": left, "y": top, "width": right - left, "height": bottom - top}, None
 
 
 def _safe_rect(
@@ -2885,51 +2895,32 @@ def position_window(
         state_result = _window_records_state_result(candidate.name, refreshed)
         if state_result is not None:
             return False
-        return refreshed.get("position") is not None or refreshed.get("size") is not None
+        return _measured_window_bounds(refreshed) is not None
     _wait_until(refresh_matches, timeout=_VERIFY_TIMEOUT_S)
-    if refreshed is None:
+    if refreshed is not None:
+        state_result = _window_records_state_result(candidate.name, refreshed)
+        if state_result is not None:
+            return state_result
+    actual = _measured_window_bounds(refreshed) if refreshed is not None else None
+    if refreshed is None or actual is None:
         return {
-            "status": "unverified",
+            "status": "measurement_unavailable",
             "verified": False,
+            "movement_verified": False,
+            "layout_verified": False,
+            "actual_bounds": None,
             "application": candidate.name,
             "window_id": window.get("window_id"),
-            "error": "Could not re-read the positioned window bounds.",
-        }
-    if refreshed is None:
-        return {
-            "status": "unverified",
-            "verified": False,
-            "application": candidate.name,
-            "window_id": window.get("window_id"),
-            "error": "Could not re-read the positioned window bounds.",
+            "error": "Native window position and size measurements are unavailable after dispatch.",
         }
     state_result = _window_records_state_result(candidate.name, refreshed)
     if state_result is not None:
         return state_result
-    actual_position = refreshed.get("position")
-    actual_size = refreshed.get("size")
-    actual = None
-    if (
-        isinstance(actual_position, Mapping)
-        and isinstance(actual_size, Mapping)
-        and all(type(actual_position.get(key)) is int for key in ("x", "y"))
-        and all(type(actual_size.get(key)) is int for key in ("width", "height"))
-    ):
-        actual = {
-            "x": actual_position["x"],
-            "y": actual_position["y"],
-            "width": actual_size["width"],
-            "height": actual_size["height"],
-        }
-    matches = actual is not None and (
-        abs(actual["x"] - target["x"]) <= 2
-        and abs(actual["y"] - target["y"]) <= 2
-        and abs(actual["width"] - target["width"]) <= 2
-        and abs(actual["height"] - target["height"]) <= 2
-    )
+    classification = _classify_window_geometry(actual, target)
+    movement_matches = classification["movement_verified"]
+    layout_matches = classification["layout_verified"]
     return {
-        "status": "positioned" if matches else "positioned_unverified",
-        "verified": matches,
+        **classification,
         "application": candidate.name,
         "window_id": window.get("window_id"),
         "position": normalized,
@@ -2939,13 +2930,11 @@ def position_window(
         "result": result,
         **(
             {
-                "error": (
-                    "Native position or size was unavailable, so the resize could not be verified."
-                    if actual is None
-                    else "The window did not move to the requested safe bounds; the application may have refused the resize."
-                )
+                "error": "The window reached the requested position, but its measured size did not match the requested layout; the app may impose a minimum or fixed size."
+                if movement_matches
+                else "The measured window geometry did not reach the requested safe bounds."
             }
-            if not matches
+            if not layout_matches
             else {}
         ),
     }
@@ -3028,51 +3017,32 @@ def set_window_bounds(
         state_result = _window_records_state_result(candidate.name, refreshed)
         if state_result is not None:
             return False
-        return refreshed.get("position") is not None or refreshed.get("size") is not None
+        return _measured_window_bounds(refreshed) is not None
     _wait_until(refresh_matches, timeout=_VERIFY_TIMEOUT_S)
-    if refreshed is None:
+    if refreshed is not None:
+        state_result = _window_records_state_result(candidate.name, refreshed)
+        if state_result is not None:
+            return state_result
+    actual = _measured_window_bounds(refreshed) if refreshed is not None else None
+    if refreshed is None or actual is None:
         return {
-            "status": "unverified",
+            "status": "measurement_unavailable",
             "verified": False,
+            "movement_verified": False,
+            "layout_verified": False,
+            "actual_bounds": None,
             "application": candidate.name,
             "window_id": window.get("window_id"),
-            "error": "Could not re-read the positioned window bounds.",
-        }
-    if refreshed is None:
-        return {
-            "status": "unverified",
-            "verified": False,
-            "application": candidate.name,
-            "window_id": window.get("window_id"),
-            "error": "Could not re-read the positioned window bounds.",
+            "error": "The native window position and size could not both be measured after dispatch.",
         }
     state_result = _window_records_state_result(candidate.name, refreshed)
     if state_result is not None:
         return state_result
-    actual_position = refreshed.get("position")
-    actual_size = refreshed.get("size")
-    actual = None
-    if (
-        isinstance(actual_position, Mapping)
-        and isinstance(actual_size, Mapping)
-        and all(type(actual_position.get(key)) is int for key in ("x", "y"))
-        and all(type(actual_size.get(key)) is int for key in ("width", "height"))
-    ):
-        actual = {
-            "x": actual_position["x"],
-            "y": actual_position["y"],
-            "width": actual_size["width"],
-            "height": actual_size["height"],
-        }
-    matches = actual is not None and (
-        actual["x"] == clamped["x"]
-        and actual["y"] == clamped["y"]
-        and actual["width"] == clamped["width"]
-        and actual["height"] == clamped["height"]
-    )
+    classification = _classify_window_geometry(actual, clamped, tolerance=0)
+    movement_matches = classification["movement_verified"]
+    layout_matches = classification["layout_verified"]
     return {
-        "status": "positioned" if matches else "positioned_unverified",
-        "verified": matches,
+        **classification,
         "application": candidate.name,
         "window_id": window.get("window_id"),
         "position": "custom",
@@ -3082,13 +3052,11 @@ def set_window_bounds(
         "result": result,
         **(
             {
-                "error": (
-                    "Native position or size was unavailable, so the bounds could not be verified."
-                    if actual is None
-                    else "The window did not match the requested bounds."
-                )
+                "error": "The window reached the requested position, but its measured size did not match the requested bounds."
+                if movement_matches
+                else "The measured window geometry did not reach the requested bounds."
             }
-            if not matches
+            if not layout_matches
             else {}
         ),
     }

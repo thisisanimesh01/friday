@@ -99,14 +99,19 @@ def test_battery_health_reports_or_declines(monkeypatch):
     from friday.macos import system_settings as ss
 
     def good(command, **kwargs):
-        return subprocess.CompletedProcess(list(command), 0, '"DesignCapacity" = 5000\n"MaxCapacity" = 4500\n', "")
+        return subprocess.CompletedProcess(
+            list(command),
+            0,
+            '{"SPPowerDataType": [{"sppower_battery_max_capacity": "90%"}]}',
+            "",
+        )
 
     monkeypatch.setattr(ss.subprocess, "run", good)
     health = get_battery_health()
     assert health["health_percent"] == 90.0
 
     def empty(command, **kwargs):
-        return subprocess.CompletedProcess(list(command), 0, "No battery data\n", "")
+        return subprocess.CompletedProcess(list(command), 0, '{"SPPowerDataType": []}', "")
 
     monkeypatch.setattr(ss.subprocess, "run", empty)
     assert "error" in get_battery_health()
@@ -270,6 +275,8 @@ def test_restore_refuses_when_external_change_detected(monkeypatch):
 
 
 def test_set_appearance_verifies_postcondition():
+    from friday.macos import system_settings as ss
+    ss._previous_settings.pop("appearance", None)
     reset_simulated_state()
     res = set_appearance(True)
     assert res.get("status") in ("success", "unsupported")
@@ -278,6 +285,8 @@ def test_set_appearance_verifies_postcondition():
 
 
 def test_set_appearance_restores():
+    from friday.macos import system_settings as ss
+    ss._previous_settings.pop("appearance", None)
     reset_simulated_state()
     set_appearance(True)
     res = restore_appearance()

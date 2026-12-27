@@ -681,11 +681,12 @@ def create_default_registry() -> ActionRegistry:
         ))
     reg.register(ActionDefinition(
         name="automatic_appearance",
-        description="Explain availability of automatic appearance.",
-        risk=RiskTier.READ_ONLY,
+        description="Enable and verify automatic macOS appearance.",
+        risk=RiskTier.LOW,
         handler=automatic_appearance,
         platform_requirements=frozenset({"macos"}),
         simulation_supported=True,
+        required_permissions=frozenset({"display"}),
     ))
 
     from friday.sandbox.workspace_io import apply_copies, plan_copies

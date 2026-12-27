@@ -220,6 +220,7 @@ class SimulatedMacOS:
     """
 
     appearance_dark: bool = False
+    appearance_automatic: bool = False
     volume: int = 50
     muted: bool = False
     brightness: int = 75
@@ -259,6 +260,7 @@ class SimulatedMacOS:
     def reset(self) -> None:
         with self._lock:
             self.appearance_dark = False
+            self.appearance_automatic = False
             self.volume = 50
             self.muted = False
             self.brightness = 75
@@ -506,6 +508,17 @@ def _generic_response(argv: list[str]) -> tuple[int, str, str]:
         return 0, "Apple M1\n", ""
     if exe == "system_profiler":
         return 0, "", ""
+    if exe == "defaults":
+        if argv[1:] == ["read", "-g", "AppleInterfaceStyleSwitchesAutomatically"]:
+            return 0, ("true\n" if _SIMULATED.appearance_automatic else "false\n"), ""
+        if (
+            len(argv) == 6
+            and argv[1:5] == ["write", "-g", "AppleInterfaceStyleSwitchesAutomatically", "-bool"]
+            and argv[5].casefold() in {"true", "false"}
+        ):
+            _SIMULATED.appearance_automatic = argv[5].casefold() == "true"
+            return 0, "", ""
+        return 1, "", "Unsupported simulated defaults request."
     if exe == "shortcuts":
         if "list" in low:
             return 0, "Charger Sound\nOpen Workspace\n", ""
