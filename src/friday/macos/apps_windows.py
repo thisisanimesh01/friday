@@ -1567,43 +1567,52 @@ def get_active_application() -> dict[str, Any]:
 def _list_windows_script() -> str:
     return _script(
         '''
-        set delimiter to character id 31
-        set recordSep to character id 30
         set appName to item 1 of parts
+        set windowFieldDelimiter to character id 31
+        set windowRecordSeparator to character id 30
+        set windowOrdinal to 0
+        set processRef to missing value
+        set windowList to {}
+        set windowRef to missing value
+        set windowPosition to {0, 0}
+        set windowSize to {0, 0}
+        set minimizedValue to false
+        set fullscreenValue to false
+        set visibleValue to true
+        set frontmostValue to false
+        set windowOutput to ""
         tell application "System Events"
-          set proc to first process whose name is appName
-          set wins to windows of proc
-          set out to ""
-          set index to 0
-          repeat with w in wins
-            set index to index + 1
-            set pos to {0, 0}
-            set sz to {0, 0}
+          set my processRef to first process whose name is (my appName)
+          set my windowList to windows of (my processRef)
+          repeat with windowRef in (my windowList)
+            set my windowOrdinal to (my windowOrdinal) + 1
+            set my windowPosition to {0, 0}
+            set my windowSize to {0, 0}
             try
-              set pos to position of w
+              set my windowPosition to position of (my windowRef)
             end try
             try
-              set sz to size of w
+              set my windowSize to size of (my windowRef)
             end try
-            set min to false
+            set my minimizedValue to false
             try
-              set min to value of attribute "AXMinimized" of w
+              set my minimizedValue to value of attribute "AXMinimized" of (my windowRef)
             end try
-            set fs to false
+            set my fullscreenValue to false
             try
-              set fs to value of attribute "AXFullScreen" of w
+              set my fullscreenValue to value of attribute "AXFullScreen" of (my windowRef)
             end try
-            set vis to true
+            set my visibleValue to true
             try
-              set vis to visible of proc
+              set my visibleValue to visible of (my processRef)
             end try
-            set front to false
+            set my frontmostValue to false
             try
-              set front to frontmost of proc
+              set my frontmostValue to frontmost of (my processRef)
             end try
-            set out to out & ((id of proc) as text) & delimiter & index & delimiter & (item 1 of pos) & delimiter & (item 2 of pos) & delimiter & (item 1 of sz) & delimiter & (item 2 of sz) & delimiter & min & delimiter & fs & delimiter & vis & delimiter & front & delimiter & (name of w) & recordSep
+            set my windowOutput to (my windowOutput) & (((id of (my processRef)) as text) & (my windowFieldDelimiter) & (my windowOrdinal) & (my windowFieldDelimiter) & (item 1 of (my windowPosition)) & (my windowFieldDelimiter) & (item 2 of (my windowPosition)) & (my windowFieldDelimiter) & (item 1 of (my windowSize)) & (my windowFieldDelimiter) & (item 2 of (my windowSize)) & (my windowFieldDelimiter) & (my minimizedValue) & (my windowFieldDelimiter) & (my fullscreenValue) & (my windowFieldDelimiter) & (my visibleValue) & (my windowFieldDelimiter) & (my frontmostValue) & (my windowFieldDelimiter) & (name of (my windowRef)) & (my windowRecordSeparator))
           end repeat
-          return out
+          return my windowOutput
         end tell
         '''
     )
@@ -1648,13 +1657,45 @@ def _window_records(app_name: str) -> dict[str, Any] | None:
     script = _list_windows_script()
     out, err, code = _applescript(script, [app_name], timeout=_APPLE_SCRIPT_TIMEOUT_S)
     if code != 0:
-        return None
+        detail = err or out or "osascript failed without diagnostic details."
+        lower = detail.casefold()
+        state = "permission_denied" if "-1743" in lower or "not authorized" in lower or "not authorised" in lower else "unavailable"
+        return {
+            "application": app_name,
+            "pid": None,
+            "windows": [],
+            "state": state,
+            "error": detail,
+        }
     if not out:
         return {"application": app_name, "pid": None, "windows": [], "state": "closed"}
     windows = _parse_window_records(out, app_name)
+    if not windows:
+        return {
+            "application": app_name,
+            "pid": None,
+            "windows": [],
+            "state": "unavailable",
+            "error": "Native window inspection returned malformed window data.",
+        }
     pid = windows[0]["pid"] if windows else None
     state = "closed" if not windows else ("hidden" if not any(w["visible"] for w in windows) else "running")
     return {"application": app_name, "pid": pid, "windows": windows, "state": state}
+
+
+def _window_data_failure(app_name: str, records: Mapping[str, Any]) -> dict[str, Any]:
+    state = str(records.get("state", "unavailable"))
+    error = str(records.get("error") or "Native window inspection failed without diagnostic details.")
+    if state == "permission_denied":
+        message = f"Automation permission was denied while inspecting windows for {app_name}: {error}"
+    else:
+        message = f"Native window inspection failed for {app_name}: {error}"
+    return {
+        "status": state,
+        "verified": False,
+        "application": app_name,
+        "error": message,
+    }
 
 
 def _redact_title(app_name: str, title: str) -> str:
@@ -1732,12 +1773,9 @@ def list_application_windows(app_name: str | None = None) -> dict[str, Any]:
 
     data = _window_records(target_name)
     if data is None:
-        return {
-            "status": "error",
-            "verified": False,
-            "application": target_name,
-            "error": "Window data is unavailable; Accessibility permission may be required.",
-        }
+        return {"status": "error", "verified": False, "application": target_name, "error": "Window data is unavailable."}
+    if data.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(target_name, data)
     windows = [_window_view(window, target_name) for window in data.get("windows", [])]
     return {
         "status": "listed",
@@ -1856,7 +1894,6 @@ def _window_action(
 
     script = _script(
         '''
-        set delimiter to character id 31
         set appName to item 1 of parts
         set expectedPid to (item 2 as integer)
         set expectedIndex to (item 3 as integer)
@@ -1867,109 +1904,122 @@ def _window_action(
         set wSize to (item 8 as integer)
         set hSize to (item 9 as integer)
         set enabledValue to (item 10 as text)
+        set fieldDelimiter to character id 31
+        set processRef to missing value
+        set windowList to {}
+        set targetWindow to missing value
+        set minimizedValue to false
+        set fullscreenValue to false
+        set desiredFullscreen to false
+        set zoomedValue to false
+        set minimizedOutput to false
+        set fullscreenOutput to false
+        set zoomedOutput to false
+        set outputPosition to {0, 0}
+        set outputSize to {0, 0}
         tell application "System Events"
-          set proc to first process whose name is appName
-          if ((id of proc) as text) is not expectedPid then return "STALE"
-          set wins to windows of proc
-          if (count of wins) < expectedIndex then return "STALE"
-          set w to item expectedIndex of wins
-          if expectedTitle is not "" then
+          set my processRef to first process whose name is (my appName)
+          if (id of (my processRef)) is not (my expectedPid) then return "STALE"
+          set my windowList to windows of (my processRef)
+          if (count of (my windowList)) < (my expectedIndex) then return "STALE"
+          set my targetWindow to item (my expectedIndex) of (my windowList)
+          if (my expectedTitle) is not "" then
             try
-              if (name of w) is not expectedTitle then return "STALE"
+              if (name of (my targetWindow)) is not (my expectedTitle) then return "STALE"
             end try
           end if
-          set min to false
+          set my minimizedValue to false
           try
-            set min to value of attribute "AXMinimized" of w
+            set my minimizedValue to value of attribute "AXMinimized" of (my targetWindow)
           end try
-          set fs to false
+          set my fullscreenValue to false
           try
-            set fs to value of attribute "AXFullScreen" of w
+            set my fullscreenValue to value of attribute "AXFullScreen" of (my targetWindow)
           end try
-          if actionName is "minimize" then
-            if min then return "ALREADY_MINIMIZED"
+          if (my actionName) is "minimize" then
+            if my minimizedValue then return "ALREADY_MINIMIZED"
             try
-              set value of attribute "AXMinimized" of w to true
+              set value of attribute "AXMinimized" of (my targetWindow) to true
             on error
               try
-                click (first button of w whose subrole is "AXMinimizeButton")
+                click (first button of (my targetWindow) whose subrole is "AXMinimizeButton")
               on error
-                set miniaturized of w to true
+                set miniaturized of (my targetWindow) to true
               end try
             end try
-          else if actionName is "restore" then
+          else if (my actionName) is "restore" then
             try
-              set visible of proc to true
+              set visible of (my processRef) to true
             end try
-            if min then
+            if my minimizedValue then
               try
-                set value of attribute "AXMinimized" of w to false
+                set value of attribute "AXMinimized" of (my targetWindow) to false
               on error
-                set zoomed of w to false
+                set zoomed of (my targetWindow) to false
               end try
             else
               try
-                set value of attribute "AXMinimized" of w to false
+                set value of attribute "AXMinimized" of (my targetWindow) to false
               end try
             end if
-          else if actionName starts with "fullscreen" then
-            if actionName is "fullscreen_toggle" then
-              set desired to not fs
-            else if actionName is "fullscreen_on" then
-              set desired to true
+          else if (my actionName) starts with "fullscreen" then
+            if (my actionName) is "fullscreen_toggle" then
+              set my desiredFullscreen to not (my fullscreenValue)
+            else if (my actionName) is "fullscreen_on" then
+              set my desiredFullscreen to true
             else
-              set desired to false
+              set my desiredFullscreen to false
             end if
-            if fs is desired then return "ALREADY_FULLSCREEN"
+            if my fullscreenValue is my desiredFullscreen then return "ALREADY_FULLSCREEN"
             try
-              set value of attribute "AXFullScreen" of w to desired
+              set value of attribute "AXFullScreen" of (my targetWindow) to (my desiredFullscreen)
             on error
               return "UNSUPPORTED"
             end try
-          else if actionName is "position" then
+          else if (my actionName) is "position" then
             try
-              set position of w to {xPos, yPos}
-              set size of w to {wSize, hSize}
+              set position of (my targetWindow) to {(my xPos), (my yPos)}
+              set size of (my targetWindow) to {(my wSize), (my hSize)}
             on error
               return "UNSUPPORTED"
             end try
-          else if actionName is "zoom" then
-            set zoomedState to false
+          else if (my actionName) is "zoom" then
+            set my zoomedValue to false
             try
-              set zoomedState to zoomed of w
+              set my zoomedValue to zoomed of (my targetWindow)
             end try
-            if zoomedState then return "ALREADY_ZOOMED"
+            if my zoomedValue then return "ALREADY_ZOOMED"
             try
-              set zoomed of w to true
+              set zoomed of (my targetWindow) to true
             on error
               try
-                click (button 2 of w)
+                click (button 2 of (my targetWindow))
               on error
                 return "UNSUPPORTED"
               end try
             end try
           end if
-          set minOut to false
+          set my minimizedOutput to false
           try
-            set minOut to value of attribute "AXMinimized" of w
+            set my minimizedOutput to value of attribute "AXMinimized" of (my targetWindow)
           end try
-          set fsOut to false
+          set my fullscreenOutput to false
           try
-            set fsOut to value of attribute "AXFullScreen" of w
+            set my fullscreenOutput to value of attribute "AXFullScreen" of (my targetWindow)
           end try
-          set zoomedOut to false
+          set my zoomedOutput to false
           try
-            set zoomedOut to zoomed of w
+            set my zoomedOutput to zoomed of (my targetWindow)
           end try
-          set posOut to {0, 0}
-          set sizeOut to {0, 0}
+          set my outputPosition to {0, 0}
+          set my outputSize to {0, 0}
           try
-            set posOut to position of w
+            set my outputPosition to position of (my targetWindow)
           end try
           try
-            set sizeOut to size of w
+            set my outputSize to size of (my targetWindow)
           end try
-          return (minOut as text) & delimiter & (fsOut as text) & delimiter & (zoomedOut as text) & delimiter & (item 1 of posOut) & delimiter & (item 2 of posOut) & delimiter & (item 1 of sizeOut) & delimiter & (item 2 of sizeOut)
+          return ((my minimizedOutput) as text) & (my fieldDelimiter) & ((my fullscreenOutput) as text) & (my fieldDelimiter) & ((my zoomedOutput) as text) & (my fieldDelimiter) & (item 1 of (my outputPosition)) & (my fieldDelimiter) & (item 2 of (my outputPosition)) & (my fieldDelimiter) & (item 1 of (my outputSize)) & (my fieldDelimiter) & (item 2 of (my outputSize))
         end tell
         '''
     )
@@ -2017,6 +2067,8 @@ def _refresh_window(candidate: AppCandidate, window: Mapping[str, Any]) -> dict[
     records = _window_records(candidate.name)
     if records is None:
         return None
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return records
     chosen = _choose_window(records, window.get("window_id"), prefer_minimized=bool(window.get("minimized")))
     if chosen is None:
         return None
@@ -2031,7 +2083,9 @@ def minimize_window(app_name: str | None = None, window_id: str | None = None) -
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2050,7 +2104,15 @@ def minimize_window(app_name: str | None = None, window_id: str | None = None) -
         return result
     refreshed = _refresh_window(candidate, window)
     if refreshed is None:
-        return result
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the minimized window state.",
+        }
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     return {
         "status": "minimized",
         "verified": bool(refreshed.get("minimized")),
@@ -2069,7 +2131,9 @@ def restore_window(app_name: str | None = None, window_id: str | None = None) ->
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     window = _choose_window(records, window_id, prefer_minimized=True)
     if window is None:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2088,7 +2152,15 @@ def restore_window(app_name: str | None = None, window_id: str | None = None) ->
         return result
     refreshed = _refresh_window(candidate, window)
     if refreshed is None:
-        return result
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the restored window state.",
+        }
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     return {
         "status": "restored",
         "verified": bool(refreshed.get("minimized") is False and refreshed.get("visible", True)),
@@ -2111,7 +2183,9 @@ def set_fullscreen_window(
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2132,7 +2206,15 @@ def set_fullscreen_window(
         return result
     refreshed = _refresh_window(candidate, window)
     if refreshed is None:
-        return result
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the fullscreen state.",
+        }
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     now_fullscreen = bool(refreshed.get("fullscreen"))
     expected = (not before_fullscreen) if enabled is None else bool(enabled)
     return {
@@ -2157,7 +2239,9 @@ def zoom_window(app_name: str | None = None, window_id: str | None = None) -> di
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2168,7 +2252,15 @@ def zoom_window(app_name: str | None = None, window_id: str | None = None) -> di
         return result
     refreshed = _refresh_window(candidate, window)
     if refreshed is None:
-        return result
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the zoom state.",
+        }
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     zoomed = bool(result.get("zoomed")) or bool(refreshed.get("fullscreen"))
     return {
         "status": "zoomed" if zoomed else "zoom_unverified",
@@ -2327,7 +2419,9 @@ def position_window(
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2360,7 +2454,15 @@ def position_window(
         return result
     refreshed = _refresh_window(candidate, window)
     if refreshed is None:
-        return result
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the positioned window bounds.",
+        }
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     actual = {
         "x": int(refreshed["position"]["x"]),
         "y": int(refreshed["position"]["y"]),
@@ -2413,7 +2515,9 @@ def set_window_bounds(
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     window = _choose_window(records, window_id, prefer_minimized=False)
     if window is None:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2454,7 +2558,15 @@ def set_window_bounds(
         return result
     refreshed = _refresh_window(candidate, window)
     if refreshed is None:
-        return result
+        return {
+            "status": "unverified",
+            "verified": False,
+            "application": candidate.name,
+            "window_id": window.get("window_id"),
+            "error": "Could not re-read the positioned window bounds.",
+        }
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     actual = {
         "x": int(refreshed["position"]["x"]),
         "y": int(refreshed["position"]["y"]),
@@ -2500,7 +2612,9 @@ def focus_window(
         return error
     records = _window_records(candidate.name)
     if records is None:
-        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable; Accessibility permission may be required."}
+        return {"status": "error", "verified": False, "application": candidate.name, "error": "Window data is unavailable."}
+    if records.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, records)
     windows = list(records.get("windows", []))
     if not windows:
         return {"status": "not_running", "verified": True, "application": candidate.name, "windows": [], "error": f"{candidate.name} is not running or has no windows."}
@@ -2540,6 +2654,8 @@ def focus_window(
         refreshed = _refresh_window(candidate, target)
         if refreshed is None:
             return {"status": "error", "verified": False, "application": candidate.name, "error": "Could not re-read the target window."}
+        if refreshed.get("state") in {"unavailable", "permission_denied"}:
+            return _window_data_failure(candidate.name, refreshed)
         target = refreshed
     if not target.get("visible", True):
         hidden = unhide_application(candidate.name)
@@ -2549,27 +2665,31 @@ def focus_window(
     # Activate the application and raise the exact window.
     script = _script(
         '''
-        set delimiter to character id 31
         set appName to item 1 of parts
         set expectedPid to (item 2 as integer)
         set expectedIndex to (item 3 as integer)
-        tell application appName to activate
+        set processRef to missing value
+        set windowList to {}
+        set targetWindow to missing value
+        set focusResult to false
+        tell application (my appName) to activate
         tell application "System Events"
-          set proc to first process whose name is appName
-          if ((id of proc) as text) is not expectedPid then return "STALE"
-          set wins to windows of proc
-          if (count of wins) < expectedIndex then return "STALE"
-          set w to item expectedIndex of wins
+          set my processRef to first process whose name is (my appName)
+          if (id of (my processRef)) is not (my expectedPid) then return "STALE"
+          set my windowList to windows of (my processRef)
+          if (count of (my windowList)) < (my expectedIndex) then return "STALE"
+          set my targetWindow to item (my expectedIndex) of (my windowList)
           try
-            set frontmost of w to true
+            set frontmost of (my targetWindow) to true
           end try
           try
-            perform action "AXRaise" of w
+            perform action "AXRaise" of (my targetWindow)
           end try
           try
-            set frontmost of proc to true
+            set frontmost of (my processRef) to true
           end try
-          return (frontmost of proc as text)
+          set my focusResult to frontmost of (my processRef)
+          return (my focusResult as text)
         end tell
         '''
     )
@@ -2589,6 +2709,8 @@ def focus_window(
     refreshed = _refresh_window(candidate, target)
     if refreshed is None:
         return {"status": "error", "verified": False, "application": candidate.name, "error": "Could not re-read the focused window."}
+    if refreshed.get("state") in {"unavailable", "permission_denied"}:
+        return _window_data_failure(candidate.name, refreshed)
     foreground, _ = _frontmost_record()
     if foreground is None or foreground.get("bundle_id") != candidate.bundle_id and foreground.get("name") != candidate.name:
         return {
