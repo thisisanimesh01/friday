@@ -234,6 +234,7 @@ def run_benchmark(scenarios: list[dict[str, Any]] | None = None) -> dict[str, An
     latencies: list[float] = []
     mismatches: list[dict[str, Any]] = []
 
+    original_discover_installed_apps = apps_windows.discover_installed_apps  # type: ignore[assignment]
     apps_windows.discover_installed_apps = lambda: {n: f"/Applications/{n}.app" for n in INSTALLED}  # type: ignore[assignment]
 
     def fake_execute(name, dry_run=False, confirmed=False, **kwargs):
@@ -289,6 +290,7 @@ def run_benchmark(scenarios: list[dict[str, Any]] | None = None) -> dict[str, An
                                   "expected": scen["expected_args"], "got": real_kwargs, "diff": bad})
     finally:
         default_registry.execute = original_execute  # type: ignore[assignment]
+        apps_windows.discover_installed_apps = original_discover_installed_apps  # type: ignore[assignment]
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
 
@@ -346,7 +348,7 @@ def _check_duplicate_launch() -> int:
         spawned.append(argv)
         return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
-    original = (apps_windows._resolve_application, apps_windows._bundle_running, apps_windows._probe_process, apps_windows.subprocess.run)
+    original = (apps_windows._resolve_application, apps_windows._bundle_running, apps_windows._probe_process, apps_windows.subprocess.run, apps_windows._wait_until)
     try:
         apps_windows._resolve_application = resolve  # type: ignore[assignment]
         apps_windows._bundle_running = bundle_running  # type: ignore[assignment]
@@ -356,7 +358,7 @@ def _check_duplicate_launch() -> int:
         apps_windows.switch_application("Safari")
         apps_windows.launch_application("Safari")
     finally:
-        (apps_windows._resolve_application, apps_windows._bundle_running, apps_windows._probe_process, apps_windows.subprocess.run) = original  # type: ignore[assignment]
+        (apps_windows._resolve_application, apps_windows._bundle_running, apps_windows._probe_process, apps_windows.subprocess.run, apps_windows._wait_until) = original  # type: ignore[assignment]
     # Duplicate launch = `open -a <name>`; activation is `open -b`.
     return sum(1 for argv in spawned if argv[:2] == ["open", "-a"])
 
