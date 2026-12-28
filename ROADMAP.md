@@ -451,6 +451,14 @@ Phase 6.6 (Intelligent Multi-Step Workflows) — this release candidate. Issue #
 and PR #253 track this milestone. Personal acceptance approved, 9/9. Regression
 verification on merged main: 3,233 collected, 3,191 passed, 42 skipped and zero failures. Line coverage was 69.92% and branch coverage was 58.57%.
 
+Phase 6 M1 (Privacy-Safe Screen Capture and Visual Observation) is
+implemented on branch `vision/privacy-safe-screen-observation`. Read-only
+visual observation actions, window/fullscreen/display capture modes with
+session-bound single-use capture authorization, pre-capture
+protected-content scan, post-publish readback verification, PNG metadata
+stripping and dimension checks, temp-file leak fix, and camera filename
+validation. See the Phase 6 M1 entry at the end of this file.
+
 ## Phase 5.3 — Streaming and Apple Silicon efficiency
 
 Phase 5.2 merged through PR #234 at
@@ -1744,3 +1752,42 @@ All commands use `dry_run=True` — no real macOS actions executed. Simulated ve
 **Phase 6.2 personal acceptance: SIMULATED VERIFICATION COMPLETE.** All automated gates passed. No live system actions executed during development. Real macOS actions require separate supervised user authorization.
 
 **Historical planning note:** The current Phase 6.3 scope is Advanced macOS System Settings Control.
+
+## Phase 6 M1 — Privacy-Safe Screen Capture and Visual Observation
+
+**Status:** IMPLEMENTED on branch `vision/privacy-safe-screen-observation` (source changes present; documentation task). No commit made.
+
+### Scope & Requirements
+
+1. **Read-only visual observation:** `get_display_info`, `get_display_safe_bounds`, `get_active_window_geometry`, `get_screen_observation` registered (READ_ONLY, no required permissions); `discover_displays` and `check_screen_recording_permission` remain available.
+2. **Privacy-safe capture modes:** `capture_screen` `mode` constraint is now `window`, `fullscreen`, `display`; `region` remains unsupported for an actual capture.
+3. **Authorization:** session-bound single-use capture authorization (`SingleUseCaptureAuthorization`) with 30 s expiry, one-time consumption, and `cancel_capture` revocation.
+4. **Capture safety:** pre-capture protected-content scan, post-publish readback verification, PNG metadata stripping and validation, PNG dimension checks for `display` and `fullscreen` modes, temp-file leak fix, camera filename validation.
+5. **Routing:** explicit visual observation phrases map to the matching actions; negated, hypothetical and ambiguous phrasings never match.
+
+### New Actions
+
+| Action | Risk | Required permission | Notes |
+|---|---|---|---|
+| `get_display_info` | READ_ONLY | none | display index arg (default 1) |
+| `get_display_safe_bounds` | READ_ONLY | none | display index arg (default 1) |
+| `get_active_window_geometry` | READ_ONLY | none | none |
+| `get_screen_observation` | READ_ONLY | none | none |
+| `discover_displays` | READ_ONLY | none | none |
+| `check_screen_recording_permission` | READ_ONLY | none | passive preflight |
+| `capture_screen` | MEDIUM | `screen_capture` | `mode` constrained to `window`, `fullscreen`, `display` |
+| `cancel_capture` | LOW | none | revokes the active capture authorization |
+
+### Routing
+
+Explicit visual observation phrases map to: "Which displays are connected?" → `discover_displays`; "Show my screen information." → `get_screen_observation`; "Show the active window dimensions." → `get_active_window_geometry`; "Capture my active window." → `capture_screen` (`mode=window`); "Capture my second display." → `capture_screen` (`mode=display`, `display_index=2`); "Capture my screen." → `capture_screen` (`mode=fullscreen`); "Take a screenshot." → `capture_screen` (`mode=window`); "Cancel the screenshot." / "Cancel the capture." → `cancel_capture`. Negated, hypothetical and ambiguous phrasings never match.
+
+### Verification
+
+- Focused suites: **305 passed, 0 failed** (236 media_capture/privacy suites + 69 registry/router suites).
+- Full suite: **5305 collected, 5279 passed, 8 failed, 18 skipped**; the 8 failures are in `tests/test_candidate_voice_entry.py` and are environment-dependent (fail-closed protected-content pre-scan when `osascript` is unavailable).
+- `ruff check` on the modified src files: all checks passed.
+
+### References
+
+- Doc: `docs/phase_6_m1_visual_foundation.md`

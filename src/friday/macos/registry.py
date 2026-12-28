@@ -263,7 +263,12 @@ class ActionRegistry:
                 arguments = {key: value for key, value in kwargs.items() if key not in {"auth_token", "simulated"}}
                 review = prepare_screen_capture(**arguments)
                 if "auth_token" in review:
-                    message = "Save one screenshot of the current Calculator window? Confirm within 30 seconds."
+                    mode_label = {
+                        "window": "the current Calculator window",
+                        "fullscreen": "the screen",
+                        "display": f"display {kwargs.get('display_index', 1)}",
+                    }.get(arguments.get("mode", "window"), "the current Calculator window")
+                    message = f"Save one screenshot of {mode_label}? Confirm within 30 seconds."
                     return ActionResult(
                         success=False, requires_confirmation=True, confirmation_prompt=message,
                         confirmation_args={**arguments, "auth_token": review["auth_token"]}, action_name=name,
@@ -1208,8 +1213,18 @@ def create_default_registry() -> ActionRegistry:
         capture_screen,
         check_screen_recording_permission,
         discover_displays,
+        get_active_window_geometry,
+        get_display_info,
+        get_display_safe_bounds,
         get_frontmost_window_bounds,
+        get_screen_observation,
     )
+
+    def _cancel_capture_handler(**kwargs: Any) -> dict[str, Any]:
+        from friday.macos.media_capture import revoke_capture_authorization
+
+        revoke_capture_authorization()
+        return {"status": "cancelled", "message": "Capture authorization revoked."}
 
     def _capture_screen_handler(
         mode: str = "window",
@@ -1249,7 +1264,7 @@ def create_default_registry() -> ActionRegistry:
                 "auth_token": str,
                 "simulated": bool,
             },
-            arg_constraints={"mode": lambda v: (v in {"fullscreen", "window", "region"}, "Invalid capture mode")},
+            arg_constraints={"mode": lambda v: (v in {"window", "fullscreen", "region", "display"}, "Invalid capture mode")},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"screen_capture"}),
@@ -1287,6 +1302,78 @@ def create_default_registry() -> ActionRegistry:
         )
     )
 
+    def _get_display_info_handler(display_index: int = 1, **kwargs: Any) -> dict[str, Any]:
+        return get_display_info(display_index=display_index)
+
+    def _get_display_safe_bounds_handler(display_index: int = 1, **kwargs: Any) -> dict[str, Any]:
+        return get_display_safe_bounds(display_index=display_index)
+
+    def _get_active_window_geometry_handler(**kwargs: Any) -> dict[str, Any]:
+        return get_active_window_geometry()
+
+    def _get_screen_observation_handler(**kwargs: Any) -> dict[str, Any]:
+        return get_screen_observation()
+
+    reg.register(
+        ActionDefinition(
+            name="get_display_info",
+            description="Report display dimensions and safe bounds for a display index.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_display_info_handler,
+            required_args=frozenset(),
+            arg_schema={"display_index": int},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"index": int, "width": int, "height": int, "safe_bounds": dict},
+        )
+    )
+
+    reg.register(
+        ActionDefinition(
+            name="get_display_safe_bounds",
+            description="Report the safe bounds (menu bar and margins excluded) of one display.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_display_safe_bounds_handler,
+            required_args=frozenset(),
+            arg_schema={"display_index": int},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"x": int, "y": int, "width": int, "height": int},
+        )
+    )
+
+    reg.register(
+        ActionDefinition(
+            name="get_active_window_geometry",
+            description="Report the current frontmost window bounding geometry.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_active_window_geometry_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"app_name": str, "window_title": str, "x": int, "y": int, "width": int, "height": int},
+        )
+    )
+
+    reg.register(
+        ActionDefinition(
+            name="get_screen_observation",
+            description="Combined read-only screen observation: displays, safe bounds, foreground app, window geometry and recording permission.",
+            risk=RiskTier.READ_ONLY,
+            handler=_get_screen_observation_handler,
+            required_args=frozenset(),
+            arg_schema={},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset(),
+            result_schema={"displays": list, "frontmost_app": str, "active_window": dict, "screen_recording_permission": dict},
+        )
+    )
+
     reg.register(
         ActionDefinition(
             name="get_window_geometry",
@@ -1307,7 +1394,7 @@ def create_default_registry() -> ActionRegistry:
             name="cancel_capture",
             description="Revoke active capture authorization token and cancel pending capture.",
             risk=RiskTier.LOW,
-            handler=lambda **kwargs: {"status": "cancelled", "message": "Capture authorization revoked."},
+            handler=_cancel_capture_handler,
             required_args=frozenset(),
             arg_schema={},
             platform_requirements=frozenset({"macos"}),
