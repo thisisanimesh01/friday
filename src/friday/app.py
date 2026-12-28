@@ -743,6 +743,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
     user_input = ""
     previous_verification = None
     calculation = None
+    ocr_state = None
     stt_result_dict = None
 
     def cloud_link_available() -> bool:
@@ -1813,6 +1814,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         session = SessionContext(
             conversation_history=conversation_history,
             session_key=session_key,
+            ocr_state=ocr_state,
             pending_action=pending_action,
             input_source=input_source,
             user_initiated=True,
@@ -1831,6 +1833,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         # Apply the core's requested state effects (single authoritative route).
         fx = outcome.effects
+        ocr_state = session.ocr_state
         previous_verification = outcome.verification
         calculation = fx.calculation
         if fx.voice_active is not None:

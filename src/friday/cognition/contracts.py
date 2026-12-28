@@ -67,6 +67,7 @@ class SessionContext:
     calculation: CalculationContext | None = field(default=None, repr=False)
     user_initiated: bool = field(default=False, repr=False)
     session_key: str = ""
+    ocr_state: Any = field(default=None, repr=False)
     last_action: Optional[dict[str, Any]] = field(default=None, repr=False)
 
 

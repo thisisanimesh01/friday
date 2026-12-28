@@ -12,22 +12,27 @@ import struct
 import subprocess
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
+from threading import Event, Lock
 from typing import Any
 
 from friday.security import privacy_guard
 from friday.security.privacy_guard import (
     PrivacyViolationError,
-    ensure_workspace_layout,
-    get_workspace_path,
-    validate_workspace_path,
 )
 
 EXPORTS_SUBDIR = "exports"
 CALCULATOR_CAPTURE = "calculator:"
+MAX_OUTPUT = 256 * 1024
+MAX_TEXT = 24_000
+MAX_ELEMENTS = 1024
+PRODUCTION_LANGUAGES = ("en-US",)
+_OPERATION: ContextVar[tuple[Event | None, float] | None] = ContextVar("ocr_operation", default=None)
+
 TESSERACT_LANGUAGES = {"en-US": "eng", "en": "eng", "hi-IN": "hin", "hi": "hin"}
 VISION_LANGUAGES = {"en": "en-US", "hi": "hi-IN", "eng": "en-US", "hin": "hi-IN"}
 
@@ -88,6 +93,26 @@ class OCRResult:
         return d
 
 
+@dataclass
+class OCRSession:
+    """One bounded local result and, at most, one active extraction."""
+
+    lock: Lock = field(default_factory=Lock, repr=False)
+    active: Event | None = field(default=None, repr=False)
+    result: OCRResult | None = field(default=None, repr=False)
+    owner: str = field(default="", repr=False)
+    mode: str = ""
+
+    def bind(self, owner: str, mode: str) -> None:
+        with self.lock:
+            if self.owner != owner or self.mode != mode:
+                if self.active is not None:
+                    self.active.set()
+                self.active = None
+                self.result = None
+                self.owner, self.mode = owner, mode
+
+
 def redact_sensitive_text(text: str) -> str:
     """Redact passwords, tokens, API keys and secrets from output logs."""
     if not text:
@@ -121,23 +146,25 @@ def get_ocr_helper_binary_path() -> Path:
     ):
         return bin_path
 
-    # Check if we can build it from swift source
+    if not swift_src.exists():
+        return bin_path
+
+    # Build the packaged source into an isolated sibling before replacement.
     if swift_src.exists():
         bin_dir.mkdir(parents=True, exist_ok=True)
         try:
             swiftc_bin = "/usr/bin/swiftc"
-            subprocess.run(
-                [swiftc_bin, "-O", str(swift_src), "-o", str(bin_path)],
-                check=True,
-                capture_output=True,
-                timeout=60,
-            )
-            bin_path.chmod(0o755)
+            with TemporaryDirectory(prefix="ocr-build-", dir=bin_dir) as scratch:
+                executable = Path(scratch) / bin_path.name
+                built = _run_local([swiftc_bin, "-O", str(swift_src), "-o", str(executable)], 15)
+                built.check_returncode()
+                executable.chmod(0o755)
+                executable.replace(bin_path)
             return bin_path
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, OCRBackendOutputError, subprocess.SubprocessError):
             pass
 
-    return bin_path
+    return bin_path.with_name("friday_vision_ocr_unavailable")
 
 
 def inspect_ocr_languages(engine: str = "auto") -> dict[str, Any]:
@@ -149,38 +176,33 @@ def inspect_ocr_languages(engine: str = "auto") -> dict[str, Any]:
 
     if vision_bin is not None and vision_bin.exists() and os.access(vision_bin, os.X_OK):
         try:
-            proc = subprocess.run(
-                [str(vision_bin), "--list-languages"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
+            proc = _run_local([str(vision_bin), "--list-languages"], 4)
             if proc.returncode == 0:
-                data = json.loads(proc.stdout.strip())
-                if data.get("status") == "success":
-                    vision_supported = True
-                    vision_langs = data.get("supported_languages", [])
-                    vision_revs = data.get("supported_revisions", [])
-        except (OSError, ValueError, subprocess.SubprocessError):
+                data = json.loads(proc.stdout)
+                if isinstance(data, dict) and data.get("status") == "success":
+                    langs = data.get("supported_languages")
+                    revs = data.get("supported_revisions")
+                    if _valid_codes(langs) and isinstance(revs, list) and len(revs) <= 64 and all(
+                        isinstance(revision, str) and revision.isascii() and revision.isdigit()
+                        for revision in revs
+                    ):
+                        vision_supported, vision_langs, vision_revs = True, langs, revs
+        except (OSError, ValueError, OCRBackendOutputError, subprocess.SubprocessError):
             pass
 
-    tesseract_bin = shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
+    tesseract_bin = shutil.which("tesseract", path="/opt/homebrew/bin:/usr/local/bin:/usr/bin") or "/opt/homebrew/bin/tesseract"
     tesseract_supported = False
     tesseract_langs: list[str] = []
     if engine in {"auto", "tesseract"} and os.path.exists(tesseract_bin) and os.access(tesseract_bin, os.X_OK):
         try:
-            proc = subprocess.run(
-                [tesseract_bin, "--list-langs"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
+            proc = _run_local([tesseract_bin, "--list-langs"], 4)
             if proc.returncode == 0:
-                tesseract_supported = True
-                lines = proc.stdout.splitlines()
-                # Lines after header are languages
-                tesseract_langs = [line.strip() for line in lines[1:] if line.strip()]
-        except (OSError, ValueError, subprocess.SubprocessError):
+                lines = proc.stdout.decode("utf-8").splitlines()
+                if lines and lines[0].startswith("List of available languages"):
+                    langs = [line.strip() for line in lines[1:] if line.strip()]
+                    if _valid_codes(langs):
+                        tesseract_supported, tesseract_langs = True, langs
+        except (OSError, ValueError, OCRBackendOutputError, subprocess.SubprocessError):
             pass
 
     return {
@@ -204,13 +226,17 @@ def get_ocr_engine_status() -> dict[str, Any]:
     """Get active status and readiness of local OCR capabilities."""
     info = inspect_ocr_languages()
     primary = info.get("primary_engine", "none")
+    english = {"apple_vision": "en-US", "tesseract": "eng"}
+    primary = next((engine for engine, code in english.items()
+                    if info[engine]["available"] and code in info[engine]["supported_languages"]), "none")
     return {
         "status": "ready" if primary != "none" else "unavailable",
         "primary_engine": primary,
         "offline_only": True,
         "vision_available": info["apple_vision"]["available"],
         "tesseract_available": info["tesseract"]["available"],
-        "hindi_supported": "hi-IN" in info["apple_vision"]["supported_languages"] or "hin" in info["tesseract"]["supported_languages"],
+        "production_languages": list(PRODUCTION_LANGUAGES),
+        "hindi_supported": False,
         "english_supported": "en-US" in info["apple_vision"]["supported_languages"] or "eng" in info["tesseract"]["supported_languages"],
         "workspace_confinement": True,
         "prompt_injection_containment": True,
@@ -274,15 +300,15 @@ def parse_image_dimensions(file_path: Path) -> tuple[int, int]:
     return 0, 0
 
 
-def _ocr_input(target_path: str | Path) -> tuple[Path, bytes]:
+def _ocr_input(target_path: str | Path, *, capture_session: str | None = None) -> tuple[Path, bytes]:
     from friday.macos.media_capture import SCREENSHOTS_SUBDIR, latest_calculator_capture
-    from friday.sandbox.workspace_io import _directory, _parts, _read
+    from friday.sandbox.workspace_io import MAX_BYTES, _directory, _file, _identity, _parts
 
-    capture = latest_calculator_capture()
+    capture = latest_calculator_capture(capture_session)
     if target_path == CALCULATOR_CAPTURE:
         if capture is None:
             raise FileNotFoundError("No verified Calculator screenshot is available in this session.")
-        target_path = capture[0]
+        target_path = capture.path
     root = privacy_guard.WORKSPACE_ROOT
     if privacy_guard.references_protected_location(root):
         raise PrivacyViolationError("The workspace is protected.")
@@ -294,16 +320,22 @@ def _ocr_input(target_path: str | Path) -> tuple[Path, bytes]:
         raise ValueError("Choose an eligible PNG image.")
     path = root.joinpath(*parts)
     is_capture = parts[0].casefold() == SCREENSHOTS_SUBDIR
-    if is_capture and (capture is None or capture[0] != path):
+    if is_capture and (capture is None or capture.path != path):
         raise PrivacyViolationError("Choose the Calculator screenshot verified in this session.")
     try:
-        with _directory(root, parts[:-1]) as directory:
-            data = _read(directory, parts[-1])
+        with _directory(root, parts[:-1]) as directory, _file(directory, parts[-1]) as (stream, info):
+            if is_capture and _identity(info) != capture.file_identity:
+                raise PrivacyViolationError("The verified Calculator screenshot has changed.")
+            if info.st_size > MAX_BYTES:
+                raise ValueError("The workspace image exceeds the input size limit.")
+            data = stream.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
+                raise ValueError("The workspace image exceeds the input size limit.")
     except FileNotFoundError:
         raise FileNotFoundError("I couldn't find that workspace image.") from None
     except OSError:
         raise PrivacyViolationError("I couldn't safely open that workspace image.") from None
-    if is_capture and sha256(data).digest() != capture[1]:
+    if is_capture and sha256(data).digest() != capture.digest:
         raise PrivacyViolationError("The verified Calculator screenshot has changed.")
     return path, data
 
@@ -319,6 +351,65 @@ class OCRUnavailableError(RuntimeError):
 
 class OCRLanguageError(ValueError):
     """The installed OCR engines lack a requested language."""
+
+
+class OCRCancelledError(RuntimeError):
+    """The session cancelled its active local extraction."""
+
+
+class OCRBackendOutputError(RuntimeError):
+    """The native engine did not produce a bounded, valid envelope."""
+
+
+def _valid_codes(values):
+    return isinstance(values, list) and 0 < len(values) <= 256 and all(
+        isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value) for value in values
+    )
+
+
+def _remaining(limit):
+    context = _OPERATION.get()
+    if context is None:
+        return limit
+    cancelled, deadline = context
+    if cancelled is not None and cancelled.is_set():
+        raise OCRCancelledError("Text extraction was cancelled.")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise subprocess.TimeoutExpired("local OCR", limit)
+    return min(remaining, limit)
+
+
+def _run_local(command, timeout, *, image_path=None):
+    """Bound latency and stdout without loading arbitrary subprocess output in memory."""
+    from contextlib import ExitStack
+
+    deadline = time.monotonic() + _remaining(timeout)
+    with ExitStack() as stack:
+        output = stack.enter_context(TemporaryFile())
+        source = stack.enter_context(image_path.open("rb")) if image_path is not None else subprocess.DEVNULL
+        with subprocess.Popen(command, stdin=source, stdout=output, stderr=subprocess.DEVNULL) as process:
+            try:
+                while process.poll() is None:
+                    remaining = min(deadline - time.monotonic(), _remaining(timeout))
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command[0], timeout)
+                    if os.fstat(output.fileno()).st_size > MAX_OUTPUT:
+                        raise OCRBackendOutputError("The local OCR response exceeds its size limit.")
+                    try:
+                        process.wait(timeout=min(remaining, 0.04))
+                    except subprocess.TimeoutExpired:
+                        continue
+                _remaining(timeout)
+                output.seek(0)
+                data = output.read(MAX_OUTPUT + 1)
+                if len(data) > MAX_OUTPUT:
+                    raise OCRBackendOutputError("The local OCR response exceeds its size limit.")
+                return subprocess.CompletedProcess(command, process.returncode, data)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
 
 
 def execute_vision_ocr(
@@ -343,12 +434,7 @@ def execute_vision_ocr(
         args.append(recognition_mode)
 
     start_time = time.perf_counter()
-    proc = subprocess.run(
-        args,
-        capture_output=True,
-        text=True,
-        timeout=timeout_seconds,
-    )
+    proc = _run_local(args, timeout_seconds)
     latency = time.perf_counter() - start_time
 
     if proc.returncode != 0:
@@ -357,7 +443,7 @@ def execute_vision_ocr(
         data = json.loads(proc.stdout)
     except ValueError:
         raise RuntimeError("Apple Vision returned unreadable output.") from None
-    if data.get("status") != "success":
+    if not isinstance(data, dict) or data.get("status") != "success":
         raise RuntimeError("Apple Vision could not process the image.")
 
     data["latency_seconds"] = latency
@@ -372,7 +458,7 @@ def execute_tesseract_ocr(
     sparse_text: bool = False,
 ) -> dict[str, Any]:
     """Execute Tesseract OCR as fallback for Hindi or other unsupported languages."""
-    tesseract_bin = shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
+    tesseract_bin = shutil.which("tesseract", path="/opt/homebrew/bin:/usr/local/bin:/usr/bin") or "/opt/homebrew/bin/tesseract"
     if not os.path.exists(tesseract_bin) or not os.access(tesseract_bin, os.X_OK):
         raise OCRUnavailableError("Tesseract OCR is unavailable.")
 
@@ -387,17 +473,12 @@ def execute_tesseract_ocr(
     # Output TSV for bounding boxes and confidence scores
     # The caller has already confined and validated this temporary snapshot.
     # Feed bytes directly so Leptonica never reinterprets a path as an image list.
-    pixels = image_path.read_bytes()
+    with image_path.open("rb") as header:
+        dimensions = parse_png_dimensions(header.read(24))
     command = [tesseract_bin, "stdin", "stdout", "-l", lang_arg]
     if sparse_text:
         command.extend(("--psm", "11"))
-    tsv_proc = subprocess.run(
-        [*command, "-c", "tessedit_create_tsv=1"],
-        input=pixels,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        timeout=timeout_seconds,
-    )
+    tsv_proc = _run_local([*command, "tsv"], timeout_seconds, image_path=image_path)
     latency = time.perf_counter() - start_time
 
     if tsv_proc.returncode != 0:
@@ -408,13 +489,19 @@ def execute_tesseract_ocr(
     elements: list[dict[str, Any]] = []
     words_by_line: dict[tuple[str, ...], list[str]] = {}
 
+    if not lines or lines[0] != "level	page_num	block_num	par_num	line_num	word_num	left	top	width	height	conf	text":
+        raise OCRBackendOutputError("Tesseract returned an invalid TSV header.")
     if len(lines) > 1:
         for line in lines[1:]:
             parts = line.split("\t", 11)
-            if len(parts) >= 12:
+            if len(parts) != 12:
+                raise OCRBackendOutputError("Tesseract returned an invalid TSV row.")
+            if parts[0] == "5":
                 word = parts[11].strip()
-                conf_val = float(parts[10]) if parts[10] != "-1" else -1.0
-                if word and conf_val >= 0:
+                if word:
+                    conf_val = float(parts[10])
+                    if not math.isfinite(conf_val) or not 0 <= conf_val <= 100:
+                        raise OCRBackendOutputError("Tesseract returned invalid confidence.")
                     words_by_line.setdefault(tuple(parts[1:5]), []).append(word)
                     elements.append({
                         "text": word,
@@ -425,7 +512,7 @@ def execute_tesseract_ocr(
                         "height": float(parts[9]),
                     })
 
-    w, h = parse_png_dimensions(pixels)
+    w, h = dimensions
     return {
         "status": "success",
         "engine": "tesseract",
@@ -444,35 +531,46 @@ def export_ocr_result(
     custom_filename: str | None = None,
 ) -> Path:
     """Save user-requested OCR export strictly inside ~/Desktop/friday_workspace/exports/."""
-    exports_dir = get_workspace_path(EXPORTS_SUBDIR)
-    ensure_workspace_layout()
+    from friday.memory.memory_manager import is_private_session
+    from friday.runtime_mode import is_private_mode
+    from friday.sandbox.workspace_io import _directory, _publish, _read
 
+    if is_private_session() or is_private_mode():
+        raise PermissionError("OCR export is unavailable in private mode.")
     fmt = format_type.lower().strip()
     if fmt not in {"txt", "json"}:
-        raise ValueError(f"Invalid export format '{format_type}'. Supported: txt, json")
-
-    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    nonce = uuid.uuid4().hex[:6]
-
+        raise ValueError("Choose TXT or JSON for the OCR export.")
+    if ocr_result.status not in {"success", "low_confidence"} or not ocr_result.text:
+        raise ValueError("There is no extracted text to export.")
+    if custom_filename is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}(?:\.(?:txt|json))?", custom_filename):
+        raise ValueError("Use a simple export filename.")
     if custom_filename:
-        safe_name = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", custom_filename)
-        if not safe_name.endswith(f".{fmt}"):
-            safe_name = f"{safe_name}.{fmt}"
-        filename = f"ocr_{safe_name}"
+        stem = Path(custom_filename).stem
+        filename = f"ocr_{stem}.{fmt}"
     else:
-        filename = f"ocr_export_{timestamp}_{nonce}.{fmt}"
-
-    export_path = validate_workspace_path(exports_dir / filename, subfolder=EXPORTS_SUBDIR)
-
-    from friday.sandbox.workspace_io import _directory, _publish
-
-    payload = (
-        json.dumps(ocr_result.to_dict(), indent=2, ensure_ascii=False)
-        if fmt == "json" else ocr_result.text + "\n"
-    )
-    with _directory(exports_dir, ()) as directory:
-        _publish(directory, export_path.name, payload.encode("utf-8"))
-    return export_path
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"ocr_export_{timestamp}_{uuid.uuid4().hex[:6]}.{fmt}"
+    workspace = privacy_guard.WORKSPACE_ROOT
+    if privacy_guard.references_protected_location(workspace):
+        raise PrivacyViolationError("The workspace is protected.")
+    payload = (json.dumps(ocr_result.to_dict(), indent=2, ensure_ascii=False)
+               if fmt == "json" else ocr_result.text + "\n").encode()
+    if len(payload) > MAX_OUTPUT:
+        raise ValueError("The OCR export exceeds its size limit.")
+    with _directory(workspace, ()) as root:
+        try:
+            os.mkdir(EXPORTS_SUBDIR, mode=0o700, dir_fd=root)
+        except FileExistsError:
+            pass
+        with _directory(workspace, (EXPORTS_SUBDIR,)) as directory:
+            _publish(directory, filename, payload)
+            try:
+                if _read(directory, filename) != payload:
+                    raise OSError("The OCR export could not be verified.")
+            except (OSError, ValueError):
+                os.unlink(filename, dir_fd=directory)
+                raise
+    return workspace / EXPORTS_SUBDIR / filename
 
 
 def _recognize(
@@ -516,14 +614,20 @@ def _recognize(
                 elif mode == "calculator":
                     result = recognize(snapshot, languages=configured, sparse_text=True)
                 else:
-                    return recognize(snapshot, languages=configured)
+                    result = recognize(snapshot, languages=configured)
+                with snapshot.open("rb") as header:
+                    dimensions = parse_png_dimensions(header.read(24))
+                _validate_result(result, dimensions, engine, configured)
                 if mode != "calculator":
                     return result
                 if display := _calculator_reading(result):
                     return dict(result, elements=[display], text=display["text"])
                 if uncertain is None or (not uncertain["elements"] and result["elements"]):
                     uncertain = result
-            except (OSError, RuntimeError, UnicodeError, subprocess.SubprocessError) as exc:
+            except OCRCancelledError:
+                raise
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                _remaining(1)
                 failure = exc
     if uncertain is not None:
         return dict(uncertain, uncertain_display=True)
@@ -535,8 +639,7 @@ def _recognize(
 
 
 _CALCULATOR_NUMBER = re.compile(
-    r"[+−-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+|"
-    r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]+)?)"
+    r"[+−-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?)"
     r"(?:[eE][+−-]?[0-9]+)?"
 )
 
@@ -547,21 +650,29 @@ def _calculator_reading(result: dict[str, Any]) -> dict[str, Any] | None:
     candidates = [
         box for box in result["elements"]
         if box["y"] >= 0 and box["y"] + box["height"] <= height * 0.36
-        and box["x"] + box["width"] >= width * 0.65
-        and any(char.isdecimal() for char in box["text"])
+        and box["text"].strip()
     ]
     if len(candidates) != 1:
         return None
     reading = candidates[0]
-    if _CALCULATOR_NUMBER.fullmatch(reading["text"]) and 0.8 <= (reading["confidence"] or 0) <= 1:
+    if reading["x"] + reading["width"] < width * 0.65:
+        return None
+    text = reading["text"]
+    # A single comma followed by three digits has two common interpretations.
+    if re.fullmatch(r"[+−-]?[0-9]{1,3},[0-9]{3}(?:[eE][+−-]?[0-9]+)?", text):
+        return None
+    if _CALCULATOR_NUMBER.fullmatch(text) and 0.8 <= (reading["confidence"] or 0) <= 1:
         return reading
     return None
 
 
 def _text_element(raw: dict, width: int, height: int) -> TextElement:
-    x, y, w, h = (float(raw[key]) for key in ("x", "y", "width", "height"))
+    coordinates = tuple(raw[key] for key in ("x", "y", "width", "height"))
+    if any(type(value) not in {int, float} for value in coordinates):
+        raise RuntimeError("The OCR engine returned an invalid bounding box.")
+    x, y, w, h = coordinates
     confidence = raw.get("confidence")
-    if confidence is not None and (not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1):
+    if confidence is not None and (type(confidence) not in {int, float} or not 0 <= confidence <= 1):
         raise RuntimeError("The OCR engine returned invalid confidence.")
     # Vision can round a normalized edge a fraction of a pixel beyond the image.
     if not (all(math.isfinite(value) for value in (x, y, w, h))
@@ -583,6 +694,8 @@ def extract_text_from_image(
     export_format: str | None = None,
     dry_run: bool = False,
     is_private_session: bool = False,
+    capture_session: str | None = None,
+    cancellation: Event | None = None,
 ) -> OCRResult:
     """Extract text from an image with privacy checks, prompt injection containment, and structured output.
 
@@ -624,13 +737,43 @@ def extract_text_from_image(
             injection_warnings=[],
         )
 
-    _, pixels = _ocr_input(image_path)
+    _, pixels = _ocr_input(image_path, capture_session=capture_session)
     if image_path == CALCULATOR_CAPTURE and recognition_mode == "general":
         recognition_mode = "calculator"
-    res = _extract_pixels(pixels, languages, preferred_engine, recognition_mode)
-    if export_format and not is_private_session:
-        res.export_path = str(export_ocr_result(res, format_type=export_format))
-    return res
+    if recognition_mode not in {"general", "code", "numbers", "calculator"}:
+        raise ValueError("Choose a supported OCR recognition mode.")
+    operation = _OPERATION.set((cancellation, time.monotonic() + 20))
+    try:
+        _remaining(20)
+        res = _extract_pixels(pixels, languages, preferred_engine, recognition_mode)
+        _remaining(20)
+        if export_format and not is_private_session and res.status in {"success", "low_confidence"}:
+            res.export_path = str(export_ocr_result(res, format_type=export_format))
+        return res
+    finally:
+        _OPERATION.reset(operation)
+
+
+def _validate_result(raw, dimensions, engine, languages):
+    if (
+        not isinstance(raw, dict) or raw.get("engine") != engine
+        or raw.get("status") != "success"
+        or raw.get("languages") != languages
+        or any(type(raw.get(key)) is not int for key in ("image_width", "image_height"))
+        or (raw["image_width"], raw["image_height"]) != dimensions
+        or not isinstance(raw.get("elements"), list) or len(raw["elements"]) > MAX_ELEMENTS
+        or not isinstance(raw.get("text"), str) or len(raw["text"]) > MAX_TEXT
+    ):
+        raise OCRBackendOutputError("The local OCR engine returned an invalid result.")
+    total = 0
+    try:
+        for item in raw["elements"]:
+            element = _text_element(item, *dimensions)
+            total += len(element.text)
+            if not element.text.strip() or total > MAX_TEXT:
+                raise OCRBackendOutputError("The local OCR result exceeds its text limit.")
+    except (TypeError, ValueError, KeyError, OverflowError):
+        raise OCRBackendOutputError("The local OCR engine returned an invalid text element.") from None
 
 
 def _extract_pixels(
@@ -664,18 +807,29 @@ def _extract_pixels(
         extracted_text = "\n".join(element.text for element in elements)
     else:
         extracted_text = raw["text"].strip()
+    if len(extracted_text) > MAX_TEXT:
+        raise OCRBackendOutputError("The local OCR result exceeds its text limit.")
     has_injection, warnings = scan_for_prompt_injection(extracted_text)
     status = "success"
     if not elements:
         status, extracted_text = "no_text", ""
     elif raw.get("uncertain_display") or any(
-        element.confidence is not None and element.confidence < 0.5 for element in elements
+        element.confidence is None or element.confidence < 0.5 for element in elements
     ):
         status = "low_confidence"
+    from friday.macos.desktop_context import filter_sensitive_title
+
+    def sanitize(text):
+        return "\n".join(
+            filter_sensitive_title(redact_sensitive_text(line))[0] for line in text.split("\n")
+        )
+
+    for element in elements:
+        element.text = sanitize(element.text)
     return OCRResult(
         status=status,
         engine=raw["engine"],
-        text=extracted_text,
+        text=sanitize(extracted_text),
         elements=elements,
         languages=raw["languages"],
         image_width=width,

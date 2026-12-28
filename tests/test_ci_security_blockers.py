@@ -74,9 +74,23 @@ def test_swift_helper_uses_packaged_source_and_fixed_compiler(tmp_path, monkeypa
         binary.touch()
         return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr(subprocess, "run", compile_stub)
-    assert helper() == binary
-    assert invocations == [["/usr/bin/swiftc", "-O", str(binary.with_suffix(".swift")), "-o", str(binary)]]
+    if module is ocr:
+        def compile_ocr(args, timeout):
+            invocations.append(args)
+            target = Path(args[-1])
+            assert target.parent.parent == binary.parent and target.name == binary.name
+            assert not binary.exists()
+            target.touch()
+            return subprocess.CompletedProcess(args, 0, b"")
+
+        monkeypatch.setattr(ocr, "_run_local", compile_ocr)
+        assert helper() == binary and binary.is_file()
+        assert len(invocations) == 1
+        assert invocations[0][:-1] == ["/usr/bin/swiftc", "-O", str(binary.with_suffix(".swift")), "-o"]
+    else:
+        monkeypatch.setattr(subprocess, "run", compile_stub)
+        assert helper() == binary
+        assert invocations == [["/usr/bin/swiftc", "-O", str(binary.with_suffix(".swift")), "-o", str(binary)]]
 
 
 @pytest.mark.parametrize(("module", "generator", "extension"), [
@@ -87,8 +101,9 @@ def test_swift_helper_uses_packaged_source_and_fixed_compiler(tmp_path, monkeypa
 def test_swift_fixture_content_stays_in_stdin_and_temp_source_is_cleaned(
     tmp_path, monkeypatch, module, generator, extension, fails,
 ):
-    monkeypatch.setattr(module, "get_workspace_path", lambda subfolder: tmp_path)
-    monkeypatch.setattr(module, "validate_workspace_path", lambda path, **kwargs: path)
+    if module is not ocr:
+        monkeypatch.setattr(module, "get_workspace_path", lambda subfolder: tmp_path)
+        monkeypatch.setattr(module, "validate_workspace_path", lambda path, **kwargs: path)
     text = 'Synthetic "quotes" and \\ literal\nनमस्ते'
     observed = []
 

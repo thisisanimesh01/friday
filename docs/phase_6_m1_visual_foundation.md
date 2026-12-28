@@ -95,3 +95,6 @@ with a cleared disposable Calculator window and the system’s existing permissi
 A successful simulated run verifies dispatch and artifact handling under the
 fixture conditions. It does not establish native pixel correctness or physical
 acceptance.
+
+To check local OCR on the same approved Calculator artifact, continue in the
+same conversation with [the M2 operator steps](phase_6_m2_local_ocr.md#operator-controlled-acceptance).

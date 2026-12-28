@@ -73,6 +73,16 @@ guard let imageSource = CGImageSourceCreateWithURL(fileUrl as CFURL, nil) else {
     emitError("cannot_open_image_source")
 }
 
+guard CGImageSourceGetType(imageSource) as String? == "public.png",
+      CGImageSourceGetCount(imageSource) == 1,
+      let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
+      let pixelWidth = properties[kCGImagePropertyPixelWidth] as? Int,
+      let pixelHeight = properties[kCGImagePropertyPixelHeight] as? Int,
+      (1...8192).contains(pixelWidth), (1...8192).contains(pixelHeight),
+      pixelWidth * pixelHeight <= 8_000_000 else {
+    emitError("unsupported_image_dimensions")
+}
+
 guard let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
     emitError("corrupted_or_unsupported_image")
 }
@@ -86,11 +96,16 @@ guard width > 0 && height > 0 else {
 
 var recognizedBoxes: [OCRBox] = []
 var fullTextLines: [String] = []
+var resultBytes = 0
+var invalidResult = false
 
 let request = VNRecognizeTextRequest { req, error in
-    guard let observations = req.results as? [VNRecognizedTextObservation] else { return }
+    guard error == nil, let observations = req.results as? [VNRecognizedTextObservation],
+          observations.count <= 1024 else { invalidResult = true; return }
     for obs in observations {
         guard let candidate = obs.topCandidates(1).first else { continue }
+        resultBytes += candidate.string.utf8.count
+        guard resultBytes <= 24_000 else { invalidResult = true; return }
         let bbox = obs.boundingBox
         // Vision coordinates: origin at bottom-left normalized [0, 1].
         // Convert to standard top-left pixel coordinates.
@@ -116,7 +131,7 @@ request.recognitionLevel = .accurate
 var languageCorrection = true
 if CommandLine.arguments.count > 3 {
     let modeArg = CommandLine.arguments[3].lowercased()
-    if modeArg == "code" || modeArg == "raw" || modeArg == "false" || modeArg == "calculator" {
+    if modeArg == "code" || modeArg == "numbers" || modeArg == "raw" || modeArg == "false" || modeArg == "calculator" {
         languageCorrection = false
     }
     if modeArg == "calculator" {
@@ -139,6 +154,7 @@ if CommandLine.arguments.count > 2 && !CommandLine.arguments[2].isEmpty {
 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 do {
     try handler.perform([request])
+    if invalidResult { emitError("invalid_or_excessive_output") }
     let out = OCRResult(
         status: "success",
         engine: "apple_vision",
@@ -150,10 +166,9 @@ do {
         error: nil
     )
     let encoder = JSONEncoder()
-    encoder.outputFormatting = .prettyPrinted
-    if let data = try? encoder.encode(out), let str = String(data: data, encoding: .utf8) {
-        print(str)
-    }
+    guard let data = try? encoder.encode(out), data.count <= 256 * 1024,
+          let str = String(data: data, encoding: .utf8) else { emitError("invalid_or_excessive_output") }
+    print(str)
 } catch {
-    emitError(error.localizedDescription)
+    emitError("recognition_failed")
 }

@@ -38,12 +38,31 @@ logger = get_logger("MacOSMediaCapture")
 
 CAMERA_SUBDIR = "camera"
 SCREENSHOTS_SUBDIR = "screenshots"
-_latest_calculator_capture: tuple[Path, bytes] | None = None
+@dataclass(frozen=True)
+class CalculatorCapture:
+    path: Path
+    digest: bytes
+    file_identity: tuple[int, ...]
+    session: str
 
 
-def latest_calculator_capture() -> tuple[Path, bytes] | None:
-    """Return the file and digest from this process's last verified capture."""
-    return _latest_calculator_capture
+_latest_calculator_capture: CalculatorCapture | None = None
+
+
+def latest_calculator_capture(session: str | None = None) -> CalculatorCapture | None:
+    """Return provenance only to the session that authorized capture."""
+    with _CAPTURE_AUTH_LOCK:
+        capture = _latest_calculator_capture
+        if session and isinstance(capture, CalculatorCapture) and capture.session == session:
+            return capture
+        return None
+
+
+def clear_calculator_capture(session: str) -> None:
+    global _latest_calculator_capture
+    with _CAPTURE_AUTH_LOCK:
+        if isinstance(_latest_calculator_capture, CalculatorCapture) and _latest_calculator_capture.session == session:
+            _latest_calculator_capture = None
 
 
 # ── Single-Use Authorization Token ───────────────────────────────────────────
@@ -719,15 +738,15 @@ def _parse_png_dimensions(data: bytes) -> tuple[int, int] | None:
     return (width, int(height))
 
 
-def _read_published_capture(directory: int, filename: str) -> bytes | None:
+def _read_published_capture(directory: int, filename: str) -> tuple[bytes, tuple[int, ...]] | None:
     """Read the published file relative to the already verified directory."""
-    from friday.sandbox.workspace_io import _file
+    from friday.sandbox.workspace_io import _file, _identity
 
     try:
         with _file(directory, filename) as (stream, info):
             if info.st_size > 1024 * 1024:
                 return None
-            return stream.read(1024 * 1024 + 1)
+            return stream.read(1024 * 1024 + 1), _identity(info)
     except OSError:
         return None
 
@@ -906,11 +925,15 @@ def _publish_window_capture(grant, identity, filename):
                             return {"status": "authorization_required", "error": "Capture authorization was cancelled."}
                         _publish(current, filename, data)
                         # Commit registration only after exact, descriptor-relative readback.
-                        if _read_published_capture(current, filename) != data:
+                        published = _read_published_capture(current, filename)
+                        if published is None or published[0] != data:
                             os.unlink(filename, dir_fd=current)
                             return {"error": "The published screenshot could not be read back for verification."}
                         global _latest_calculator_capture
-                        _latest_calculator_capture = (root / SCREENSHOTS_SUBDIR / filename, sha256(data).digest())
+                        _latest_calculator_capture = CalculatorCapture(
+                            root / SCREENSHOTS_SUBDIR / filename, sha256(data).digest(),
+                            published[1], grant.session,
+                        )
     except FileExistsError:
         return {"error": "A screenshot with that name already exists."}
     except subprocess.TimeoutExpired:

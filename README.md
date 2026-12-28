@@ -52,6 +52,11 @@ acceptance suite exercises target changes, authorization and publication
 without reading real pixels. Physical acceptance remains pending.
 [Phase 6 M1 architecture and runbook](docs/phase_6_m1_visual_foundation.md)
 
+Phase 6 M2 adds local English OCR for selected workspace PNGs and verified
+Calculator captures from the current conversation. It supports session-local
+recall and explicit workspace exports. See the
+[local OCR architecture and operator runbook](docs/phase_6_m2_local_ocr.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health

@@ -15,7 +15,7 @@ from friday.macos.ocr import (
     validate_ocr_input_path,
 )
 from friday.macos.registry import default_registry
-from friday.macos.router import route_macos_intent
+from friday.macos.router import classify_ocr_intent, route_macos_intent
 from friday.security.privacy_guard import (
     PrivacyViolationError,
 )
@@ -97,5 +97,5 @@ def test_router_ocr_natural_language_intents():
     assert res3.action_name == "inspect_ocr_languages"
 
     m4, res4 = route_macos_intent("is image me kya likha hai memo.png", dry_run=True)
-    assert m4 is True
-    assert res4.action_name == "extract_text"
+    assert (m4, res4) == (False, None)
+    assert classify_ocr_intent("is image me kya likha hai memo.png") == "memo.png"

@@ -1,5 +1,12 @@
 # FRIDAY Roadmap Update
 
+## Phase 6 M2 — Local OCR
+
+English OCR now checks capture provenance per session, bounds and validates
+local recognition, and keeps recognized content out of action and model routing.
+The case inventory and synthetic-engine benchmarks separate automated evidence
+from physical acceptance. [Architecture and runbook](docs/phase_6_m2_local_ocr.md)
+
 ## Phase 6 M1 — Visual authorization integrity
 
 The capture adapter binds a single Calculator window and display topology to

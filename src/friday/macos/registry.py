@@ -2056,14 +2056,32 @@ def create_default_registry() -> ActionRegistry:
     )
 
     # 35. Milestone 7.2: Local OCR & Text Extraction Engine
+    from threading import Event
+
+    ocr_args = {
+        "image_path": str, "languages": list, "preferred_engine": str, "export_format": str,
+        "is_private_session": bool, "capture_session": str, "recognition_mode": str, "cancellation": Event,
+    }
     def _extract_text_handler(
         image_path: str,
         languages: list[str] | None = None,
         preferred_engine: str = "auto",
         export_format: str | None = None,
         is_private_session: bool = False,
+        capture_session: str = "",
+        recognition_mode: str = "general",
+        cancellation=None,
     ) -> dict[str, Any]:
-        from friday.macos.ocr import OCRLanguageError, OCRUnavailableError, extract_text_from_image
+        from friday.macos.ocr import (
+            OCRCancelledError,
+            OCRLanguageError,
+            OCRUnavailableError,
+            extract_text_from_image,
+        )
+
+        if languages and any(language not in {"en", "en-US", "eng"} for language in languages):
+            return {"status": "unsupported_language", "error": "Production OCR supports English only."}
+        languages = ["en-US"]
 
         try:
             return extract_text_from_image(
@@ -2072,7 +2090,12 @@ def create_default_registry() -> ActionRegistry:
                 preferred_engine=preferred_engine,
                 export_format=export_format,
                 is_private_session=is_private_session,
+                capture_session=capture_session,
+                recognition_mode=recognition_mode,
+                cancellation=cancellation,
             ).to_dict()
+        except OCRCancelledError:
+            return {"status": "cancelled", "error": "Text extraction was cancelled."}
         except PermissionError:
             return {"status": "privacy_rejection", "error": "I couldn't verify an authorized workspace image."}
         except OCRLanguageError as exc:
@@ -2103,7 +2126,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.READ_ONLY,
             handler=_extract_text_handler,
             required_args=frozenset({"image_path"}),
-            arg_schema={"image_path": str, "languages": list, "preferred_engine": str, "export_format": str, "is_private_session": bool},
+            arg_schema=ocr_args,
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"ocr"}),
@@ -2117,7 +2140,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.READ_ONLY,
             handler=_extract_text_handler,
             required_args=frozenset({"image_path"}),
-            arg_schema={"image_path": str, "languages": list, "preferred_engine": str, "export_format": str, "is_private_session": bool},
+            arg_schema=ocr_args,
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"ocr"}),
