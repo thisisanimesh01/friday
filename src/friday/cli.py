@@ -1540,6 +1540,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.capture_region or args.take_screenshot:
+        from secrets import token_hex
+
         from friday.macos.registry import default_registry
         from friday.macos.router import format_action_result
 
@@ -1556,17 +1558,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 1
             mode, region, display = "region", coords, 1
 
-        if not args.dry_run and not args.simulated_capture and not args.yes:
+        if mode == "window" and display == 1 and not args.dry_run and not args.simulated_capture and not args.yes:
             print("Confirmation required. Re-run this capture with --yes to authorize it once.")
             return 1
-        options = {"mode": mode, "display_index": display}
+        capture_session = token_hex(16)
+        options = {"mode": mode, "display_index": display, "capture_session": capture_session}
         if region is not None:
             options["region"] = region
         res = default_registry.execute(
             "capture_screen", dry_run=args.dry_run, simulated=args.simulated_capture, **options,
         )
         if args.yes and res.requires_confirmation:
-            res = default_registry.execute("capture_screen", confirmed=True, **res.confirmation_args)
+            res = default_registry.execute("capture_screen", confirmed=True, capture_session=capture_session, **res.confirmation_args)
         print(format_action_result(res))
         return 0 if res.success and not (isinstance(res.data, dict) and res.data.get("error")) else 1
 

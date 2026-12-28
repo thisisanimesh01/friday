@@ -220,7 +220,8 @@ def test_desktop_boundary(runtime, monkeypatch):
 
 
 def test_pending_code(runtime):
-    runtime.session.pending_action = {"type": "screen_capture", "code": "12345678", "expires": float("inf"), "args": {}}
+    runtime.session.session_key = "fixture-session"
+    runtime.session.pending_action = {"type": "screen_capture", "capture_session": "fixture-session", "code": "12345678", "expires": float("inf"), "args": {}}
     runtime.speak(USE, "entire code")
     runtime.speak("cancel", "cancelled")
     runtime.speak("Was the screenshot saved?", "cancelled")

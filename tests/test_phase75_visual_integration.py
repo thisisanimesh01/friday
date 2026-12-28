@@ -147,8 +147,8 @@ def test_uncertain_speech_clarifies_before_core_and_tts(text, confidence, final,
 
 
 def test_voice_bridge_cannot_confirm_capture_as_typed_input(monkeypatch):
-    review = {"type": "screen_capture", "args": {}, "code": "31415926", "expires": float("inf")}
-    session = SessionContext(pending_action=review)
+    review = {"type": "screen_capture", "capture_session": "fixture-session", "args": {}, "code": "31415926", "expires": float("inf")}
+    session = SessionContext(pending_action=review, session_key="fixture-session")
     observed = Mock(return_value=ActionResult(success=True, action_name="capture_screen", data={
         "status": "success", "media_type": "screenshot", "mode": "window", "simulated": False,
         "filename": "fixture.png", "file_path": "screenshots/fixture.png",
@@ -167,7 +167,7 @@ def test_voice_bridge_cannot_confirm_capture_as_typed_input(monkeypatch):
     first, second, third, replay = (pipe.process(b"synthetic", session=session) for _ in range(4))
     assert "entire code" in first.response_text and first.pending == {}
     assert second.reason == "low_confidence"
-    observed.assert_called_once_with("capture_screen", confirmed=True, dry_run=False)
+    observed.assert_called_once_with("capture_screen", confirmed=True, dry_run=False, capture_session="fixture-session")
     assert third.ok and not third.transcript and not second.transcript
     assert "no screenshot request" in replay.response_text and not replay.transcript
     assert session.conversation_history == []
@@ -214,7 +214,8 @@ def test_pending_code_never_reaches_online_recognition():
 def test_keyboard_confirmation_requires_the_visible_code(utterance, authorized, source, monkeypatch):
     session = SessionContext(
         input_source=source,
-        pending_action={"type": "screen_capture", "args": {}, "code": "31415926", "expires": float("inf")},
+        session_key="fixture-session",
+        pending_action={"type": "screen_capture", "capture_session": "fixture-session", "args": {}, "code": "31415926", "expires": float("inf")},
     )
     execute = Mock(return_value=ActionResult(success=True, action_name="capture_screen"))
     monkeypatch.setattr(default_registry, "execute", execute)

@@ -271,7 +271,7 @@ class ActionRegistry:
                     message = f"Save one screenshot of {mode_label}? Confirm within 30 seconds."
                     return ActionResult(
                         success=False, requires_confirmation=True, confirmation_prompt=message,
-                        confirmation_args={**arguments, "auth_token": review["auth_token"]}, action_name=name,
+                        confirmation_args={**{key: value for key, value in arguments.items() if key != "capture_session"}, "auth_token": review["auth_token"]}, action_name=name,
                     )
                 return ActionResult(success=False, action_name=name, data=review, error=review["error"])
 
@@ -1223,7 +1223,8 @@ def create_default_registry() -> ActionRegistry:
     def _cancel_capture_handler(**kwargs: Any) -> dict[str, Any]:
         from friday.macos.media_capture import revoke_capture_authorization
 
-        revoke_capture_authorization()
+        if session := kwargs.get("capture_session"):
+            revoke_capture_authorization(session)
         return {"status": "cancelled", "message": "Capture authorization revoked."}
 
     def _capture_screen_handler(
@@ -1246,6 +1247,7 @@ def create_default_registry() -> ActionRegistry:
             dry_run=dry_run,
             auth_token=auth_token,
             simulated=simulated,
+            capture_session=kwargs.get("capture_session"),
         )
 
     reg.register(
@@ -1262,6 +1264,7 @@ def create_default_registry() -> ActionRegistry:
                 "target_window": str,
                 "output_filename": str,
                 "auth_token": str,
+                "capture_session": str,
                 "simulated": bool,
             },
             arg_constraints={"mode": lambda v: (v in {"window", "fullscreen", "region", "display"}, "Invalid capture mode")},
@@ -1396,7 +1399,7 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=_cancel_capture_handler,
             required_args=frozenset(),
-            arg_schema={},
+            arg_schema={"capture_session": str},
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset(),

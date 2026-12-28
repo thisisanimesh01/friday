@@ -723,10 +723,13 @@ def run_friday(voice_mode: bool = False, *, wake_engine=None, session_timeout=30
 
 def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, language, speak, dry_run=False,
                  conversation_test=False, *, cleanup=None, continuous=False, owner_voice: bool | None = None):
+    from secrets import token_hex
+
     from friday.language_config import is_multilingual_enabled
     from friday.macos.desktop_context import DesktopSession
 
     desktop_session = DesktopSession()
+    session_key = token_hex(16)
     if cleanup is not None:
         cleanup.callback(desktop_session.close)
     pending_action = None
@@ -1809,6 +1812,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
         # ── Deterministic Voice Mode Commands ──────────────────────────────
         session = SessionContext(
             conversation_history=conversation_history,
+            session_key=session_key,
             pending_action=pending_action,
             input_source=input_source,
             user_initiated=True,

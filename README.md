@@ -45,17 +45,12 @@ and declarative custom-workflow storage. It uses the existing WorkflowEngine and
 ActionRegistry; preview and synthetic benchmark execution remain mutation-free.
 See [Phase 5 M3 Desktop Automation](docs/phase_5_m3_desktop_automation.md).
 
-Phase 6 M1 — Privacy-Safe Screen Capture and Visual Observation — is
-implemented on branch `vision/privacy-safe-screen-observation`: read-only
-visual observation actions (display info, safe bounds, active window
-geometry, combined screen observation), window/fullscreen/display capture
-modes with session-bound single-use capture authorization, pre-capture
-protected-content scan, post-publish readback verification, PNG metadata
-stripping and dimension checks, temp-file leak fix, and camera filename
-validation. Explicit visual observation phrases route to the matching
-actions; negated, hypothetical and ambiguous phrasings never dispatch.
-No OCR (M2) or advanced visual understanding (M3). See
-[`docs/phase_6_m1_visual_foundation.md`](docs/phase_6_m1_visual_foundation.md).
+Phase 6 M1 adds scoped read-only display and window observation and a
+session-bound, single-use screenshot review for the active system Calculator
+window. Fullscreen, display and region capture are unavailable. The isolated
+acceptance suite exercises target changes, authorization and publication
+without reading real pixels. Physical acceptance remains pending.
+[Phase 6 M1 architecture and runbook](docs/phase_6_m1_visual_foundation.md)
 
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application

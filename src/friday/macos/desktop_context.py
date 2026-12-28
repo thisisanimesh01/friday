@@ -85,6 +85,7 @@ class DesktopContextResult:
     contains_sensitive_content: bool
     error: str | None = None
     frontmost_bundle_path: str = ""
+    capture_displays: list[dict[str, Any]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -525,7 +526,7 @@ def get_desktop_context(
                 if isinstance(parsed, dict):
                     raw_data = parsed
                     if parsed.get("status") == "success":
-                        if parsed.get("capture_inspection_version") != 2:
+                        if parsed.get("capture_inspection_version") != 3:
                             raw_data = {"status": "helper_outdated"}
                         elif parsed.get("capture_inspection_nonce") != nonce:
                             raw_data = {"status": "stale_metadata"}
@@ -586,6 +587,7 @@ def get_desktop_context(
         frontmost_bundle_id=raw_data.get("frontmost_bundle_id", "Unknown"),
         frontmost_pid=raw_data.get("frontmost_pid", 0),
         frontmost_bundle_path=raw_data.get("frontmost_bundle_path", "") if native_only else "",
+        capture_displays=raw_data.get("capture_displays") if native_only else None,
         active_window_title=active_title,
         active_window_bounds=raw_data.get("active_window_bounds", {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.0}),
         active_window_display=raw_data.get("active_window_display", 0),

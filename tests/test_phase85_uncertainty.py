@@ -127,7 +127,7 @@ def test_cli(monkeypatch, capsys):
 
 
 def test_cancel():
-    session = SessionContext(pending_action={"type": "screen_capture", "expires": float("inf")})
+    session = SessionContext(session_key="fixture-session", pending_action={"type": "screen_capture", "capture_session": "fixture-session", "expires": float("inf")})
     first, _ = voice("cancel", session=session)
     assert "cancelled" in first.response_text
     follow, _ = voice("Was the screenshot saved?", session=session)
@@ -194,7 +194,7 @@ def test_failed_ocr_never_spoken(monkeypatch):
 
 
 def test_unverified_capture_never_spoken(monkeypatch):
-    session = SessionContext(pending_action={"type": "screen_capture", "args": {}, "code": "12345678", "expires": float("inf")})
+    session = SessionContext(session_key="fixture-session", pending_action={"type": "screen_capture", "capture_session": "fixture-session", "args": {}, "code": "12345678", "expires": float("inf")})
     handler = Mock(return_value=ActionResult(True, action_name="capture_screen"))
     monkeypatch.setattr(default_registry, "execute", handler)
     response, tts = voice("yes 12345678", session=session)

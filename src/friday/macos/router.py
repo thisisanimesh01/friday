@@ -1401,9 +1401,9 @@ def classify_screenshot_intent(text: str) -> str | None:
     return None
 
 
-def review_screenshot_intent(intent: str, *, dry_run: bool) -> ActionResult:
+def review_screenshot_intent(intent: str, *, dry_run: bool, session_key: str | None = None) -> ActionResult:
     if intent == "review":
-        return default_registry.execute("capture_screen", mode="window", dry_run=dry_run)
+        return default_registry.execute("capture_screen", mode="window", dry_run=dry_run, **({"capture_session": session_key} if session_key else {}))
     return ActionResult(success=False, action_name="capture_screen", error=_SCREENSHOT_MESSAGES[intent])
 
 
@@ -1519,6 +1519,7 @@ _CONTEXT_QUERIES = (
         r"(?:मैं )?(?:अभी )?कौन[- ]?सी ऐप (?:मैं )?(?:इस्तेमाल कर रह[ाी] हूँ|खुली है|चल रही है)",
     )),
     ("get_active_window_context", "window", (
+        r"show (?:(?:the|my) )?active window geometry",
         r"(?:tell me about|describe|show me) (?:this|the (?:current|active|focused)) window",
         r"(?:what|which) window (?:is (?:currently )?(?:active|focused|in focus)|am i using)",
         r"(?:this|current|active|focused) window(?: (?:size|position|bounds|state))?",
@@ -1532,6 +1533,7 @@ _CONTEXT_QUERIES = (
         r"यह विंडो किस (?:डिस्प्ले|मॉनिटर) पर है",
     )),
     ("get_display_layout", "displays", (
+        r"show (?:(?:the|my) )?(?:screen|display) information",
         r"(?:what is (?:my|the) )?(?:display|screen|monitor) resolution",
         r"how many (?:active )?(?:displays|monitors|screens) (?:are (?:active|connected)|do i have)",
         r"(?:display|screen|monitor) layout",
@@ -1671,8 +1673,8 @@ def _is_known_app(name: str) -> bool:
 
 _VISUAL_OBSERVATION_PATTERNS: tuple[tuple[re.Pattern, str, dict], ...] = (
     (re.compile(r"(?i)^which displays are connected\s*[?!.]*$"), "discover_displays", {}),
-    (re.compile(r"(?i)^(?:show|tell me about|what is|what's)\s+(?:my\s+)?screen information\s*[?!.]*$"), "get_screen_observation", {}),
-    (re.compile(r"(?i)^(?:show|tell me about|what are|what's)\s+(?:the\s+)?active window dimensions?\s*[?!.]*$"), "get_active_window_geometry", {}),
+    (re.compile(r"(?i)^(?:show|tell me about|what is|what's)\s+(?:(?:my|the)\s+)?(?:screen|display) information\s*[?!.]*$"), "get_screen_observation", {}),
+    (re.compile(r"(?i)^(?:show|tell me about|what are|what's)\s+(?:(?:the|my)\s+)?active window (?:dimensions?|geometry)\s*[?!.]*$"), "get_active_window_geometry", {}),
     (re.compile(r"(?i)^capture my active window\s*[?!.]*$"), "capture_screen", {"mode": "window"}),
     (re.compile(r"(?i)^capture my second display\s*[?!.]*$"), "capture_screen", {"mode": "display", "display_index": 2}),
     (re.compile(r"(?i)^capture my screen\s*[?!.]*$"), "capture_screen", {"mode": "fullscreen"}),
@@ -1758,13 +1760,14 @@ def route_macos_intent(
             visual_action,
             dry_run=dry_run,
             **visual_kwargs,
+            **({"capture_session": session_key} if session_key and visual_action in {"capture_screen", "cancel_capture"} else {}),
         )
 
     ocr_selection = classify_ocr_intent(cleaned)
     if ocr_selection is not None:
         return True, _exec("ocr_intent", dispatch_ocr_intent, ocr_selection, dry_run=dry_run)
     if screenshot_intent := classify_screenshot_intent(cleaned):
-        return True, _exec("screenshot_intent", review_screenshot_intent, screenshot_intent, dry_run=dry_run)
+        return True, _exec("screenshot_intent", review_screenshot_intent, screenshot_intent, dry_run=dry_run, session_key=session_key)
 
     read_action = desktop_read_action(cleaned)
     if read_action:

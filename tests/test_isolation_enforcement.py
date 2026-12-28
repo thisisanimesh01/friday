@@ -523,7 +523,8 @@ def test_screenshot_dry_run_writes_nothing(tmp_path):
     from friday.macos.media_capture import capture_screen
 
     target = tmp_path / "shot.png"
-    res = capture_screen(mode="fullscreen", output_filename=target.name, dry_run=True)
+    res = capture_screen(mode="window", output_filename=target.name, dry_run=True)
+    assert capture_screen(mode="fullscreen", output_filename=target.name, dry_run=True)["status"] == "unsupported"
     assert res.get("status") == "dry_run"
     assert not target.exists()
 

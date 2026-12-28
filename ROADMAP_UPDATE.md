@@ -1,5 +1,13 @@
 # FRIDAY Roadmap Update
 
+## Phase 6 M1 — Visual authorization integrity
+
+The capture adapter binds a single Calculator window and display topology to
+the approving conversation session. The isolated acceptance inventory grades
+production responses, native dispatch, grant transitions and artifact
+publication. Physical acceptance is pending.
+[Phase 6 M1 architecture and runbook](docs/phase_6_m1_visual_foundation.md)
+
 ## Phase 1 Final — Voice and HYBRID Acceptance (closure)
 - ✅ Conditional English text acceptance: 13/15 dry-run, 1924 regression, safety/authorization pass, PR #172 merged.
 - ✅ Physical voice acceptance (user): avg **6.67/10** — sustained mic conversation, recovery, arithmetic, memory, negation, playback; STT/naturalness need hardening.
