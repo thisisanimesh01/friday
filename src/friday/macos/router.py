@@ -1029,6 +1029,15 @@ _AUTOMATION_PATTERNS = (
 )
 
 
+_SET_BOUNDS = re.compile(
+    r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds\s+to\s+(\d+)\s*x\s*(\d+)\s*(?:at|from)\s+(\d+)\s*,\s*(\d+)\s*(?:[?!.]*)$",
+)
+
+_SET_BOUNDS_INCOMPLETE = re.compile(
+    r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds(?:\s+to\s+(\d+)(?:\s*x\s*(\d+))?)?(?:\s+(?:at|from)\s+(\d+)\s*,\s*(\d+))?(?:[?!.]*)$",
+)
+
+
 def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: str | None = None) -> tuple[bool, ActionResult | None]:
     """Recognize explicit supported clauses without dispatching incomplete plans."""
     from friday.authorization_guard import blocks_dispatch
@@ -1164,6 +1173,10 @@ def route_workflow_intent(text: str, *, dry_run: bool = False, replace_token: st
             "workflow_preview", objective=objective, steps=steps, dry_run=dry_run,
             **({"replace_token": replace_token} if replace_token is not None else {}),
         )
+
+    # A coordinate comma within one window command does not separate workflow steps.
+    if _SET_BOUNDS.fullmatch(objective) or _SET_BOUNDS_INCOMPLETE.fullmatch(objective):
+        return False, None
 
     clauses = re.split(r"(?i)\s*,\s*(?:then\s+|phir\s+|and\s+|फिर\s+)?|\s+(?:and then|and|then|aur|phir|और|फिर)\s+", objective)
     if len(clauses) < 2 or not any(
@@ -1765,10 +1778,7 @@ def route_macos_intent(
             )
 
     # Explicit window-bounds/resize intents must win over workflow matching.
-    m_set_bounds = re.fullmatch(
-        r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds\s+to\s+(\d+)\s*x\s*(\d+)\s*(?:at|from)\s+(\d+)\s*,\s*(\d+)\s*(?:[?!.]*)$",
-        cleaned,
-    )
+    m_set_bounds = _SET_BOUNDS.fullmatch(cleaned)
     if m_set_bounds:
         return True, _exec(
             "set_window_bounds",
@@ -1814,10 +1824,7 @@ def route_macos_intent(
             action_name="clarify",
             error=f"Which position should {m_move_no_position.group(1).strip()} be moved to? Choose left, right, top, bottom, center, or maximize.",
         )
-    m_set_bounds_incomplete = re.fullmatch(
-        r"(?i)^(?:please\s+|kindly\s+)?set\s+([a-zA-Z0-9_.\s-]+?)\s+(?:the\s+)?(?:window\s+)?bounds(?:\s+to\s+(\d+)(?:\s*x\s*(\d+))?)?(?:\s+(?:at|from)\s+(\d+)\s*,\s*(\d+))?(?:[?!.]*)$",
-        cleaned,
-    )
+    m_set_bounds_incomplete = _SET_BOUNDS_INCOMPLETE.fullmatch(cleaned)
     if m_set_bounds_incomplete and not re.search(r"\d+\s*x\s*\d+", cleaned):
         return True, ActionResult(
             success=False,

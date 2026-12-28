@@ -403,6 +403,15 @@ macOS System Events automation permission. The Phase 5 release record covers
 the approved voice and microphone configuration.
 
 
+## Phase 5 M1 — Acceptance test integrity
+
+The strict conversational suite checks action, application and process identity,
+requested and measured bounds, native status, verification, mutation count, and
+the final response. Negative controls exercise the scorer independently of
+physical macOS actions. The legacy matrix remains regression coverage with
+separate native read-only and operator evidence gates.
+[Acceptance integrity runbook](docs/phase_5_acceptance_runbook.md#strict-automated-window-acceptance)
+
 ## Phase 5 M2 — System Settings Intelligence and Secure Workspace
 
 M2 extends the macOS system settings and workspace routes. The release gate

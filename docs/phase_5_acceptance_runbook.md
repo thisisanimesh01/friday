@@ -712,3 +712,36 @@ marks none passed.
 - [ ] No physical test marked passed unless operator-verified.
 - [ ] Correction merged only after explicit approval; 10/10 checks verified on final SHA.
 - [ ] Roadmap and issue/PR links updated; Phase 5 closure decision recorded; Phase 6 not started.
+
+## Strict automated window acceptance
+
+The 39 original dry-run cases and the seven exact operator prompts execute a
+real `CognitiveCore.process_turn` through routing, the action registry, native
+result parsing, geometry verification, and response formatting. The native
+adapter supplies separate desktop, fullscreen, and Split View fixtures. The
+last two can present the same fullscreen flag to System Events. The simulated
+Calculator retains a fixed size, and the minimum-size fixtures can move while
+rejecting the requested size. The already-positioned fixtures start at the
+requested bounds.
+
+The scorer compares independent expectations with the routed action, native
+identity and status, requested bounds, geometry readback, verification flags,
+and final response. The report counts write attempts separately from simulated
+geometry changes. Preview must produce neither. Each negative control starts
+from a passing real conversation result, changes a designated field, and
+requires the scorer to return FAIL for that field.
+
+The automated tests run as part of the isolated regression suite. The optional
+`FRIDAY_PHASE5_OPERATOR_REPORT` and `FRIDAY_PHASE5_MATRIX_REPORT` variables
+enable a JSON report and an append-only JSON Lines report respectively. The
+original checked-in `tests/operator_dry_run_results.json` is historical output
+from the former scorer and is superseded by newly generated results.
+
+The legacy matrix contains 205 simulated cases, 10 native read-only entries, and
+7 operator-supervised entries. Its inventory assertion is the 206th automated
+check. The legacy executors have their own assertions and in some categories
+exercise shared fixture paths. The report leaves conversational response and
+mutation count empty where those executors do not capture them. The 10 native
+entries remain UNVERIFIED in the isolated run. The seven exact prompts provide
+simulated conversational evidence while their physical counterparts remain
+PENDING_OPERATOR.
