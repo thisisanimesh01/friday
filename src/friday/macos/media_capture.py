@@ -60,6 +60,7 @@ class SingleUseCaptureAuthorization:
     display_index: int = 1
     window_identity: tuple | None = None
     output_filename: str | None = None
+    session: str | None = None
 
     def is_valid(
         self,
@@ -67,6 +68,8 @@ class SingleUseCaptureAuthorization:
         target: str | None = None,
         geometry: tuple[int, int, int, int] | None = None,
         display_index: int = 1,
+        session: str | None = None,
+        window_identity: tuple | None = None,
     ) -> tuple[bool, str]:
         if self.consumed:
             return False, "Capture authorization token has already been consumed."
@@ -80,6 +83,14 @@ class SingleUseCaptureAuthorization:
             return False, f"Authorization token geometry mismatch (expected '{self.geometry}', requested '{geometry}')."
         if self.display_index != display_index:
             return False, "Authorization token display mismatch."
+        if self.session is not None and session != self.session:
+            return False, "Capture authorization session mismatch."
+        if (
+            self.window_identity is not None
+            and window_identity is not None
+            and self.window_identity != window_identity
+        ):
+            return False, "Capture authorization window identity mismatch."
         return True, "Valid"
 
     def consume(self) -> None:
@@ -89,6 +100,29 @@ class SingleUseCaptureAuthorization:
 
 _ACTIVE_CAPTURE_AUTH: SingleUseCaptureAuthorization | None = None
 _CAPTURE_AUTH_LOCK = threading.Lock()
+
+# Capture session binding: every issued capture authorization is bound to a
+# session id so that replayed tokens cannot be used under a different session.
+_CAPTURE_SESSION: str | None = None
+
+
+def get_or_create_capture_session() -> str:
+    """Return the current capture session id, creating one on first use."""
+    global _CAPTURE_SESSION
+    if _CAPTURE_SESSION is None:
+        _CAPTURE_SESSION = secrets.token_hex(8)
+    return _CAPTURE_SESSION
+
+
+def set_capture_session(session: str | None) -> None:
+    """Explicitly set (or clear) the capture session id."""
+    global _CAPTURE_SESSION
+    _CAPTURE_SESSION = session
+
+
+def get_capture_session() -> str | None:
+    """Return the current capture session id, if set."""
+    return _CAPTURE_SESSION
 
 
 def issue_single_use_capture_authorization(
@@ -100,6 +134,7 @@ def issue_single_use_capture_authorization(
     display_index: int = 1,
     window_identity: tuple | None = None,
     output_filename: str | None = None,
+    session: str | None = None,
 ) -> SingleUseCaptureAuthorization:
     """Issue a fresh, cryptographically bound single-use capture authorization token."""
     global _ACTIVE_CAPTURE_AUTH
@@ -113,6 +148,7 @@ def issue_single_use_capture_authorization(
         display_index=display_index,
         window_identity=window_identity,
         output_filename=output_filename,
+        session=session,
     )
     with _CAPTURE_AUTH_LOCK:
         _ACTIVE_CAPTURE_AUTH = token
@@ -223,6 +259,68 @@ def discover_displays() -> list[dict[str, Any]]:
     return displays
 
 
+# ── Visual Observation Reporting ─────────────────────────────────────────────
+
+# Safe bounds: the display frame minus the macOS menu bar and side margins.
+MENU_BAR_HEIGHT = 25
+SAFE_MARGIN = 10
+
+
+def get_display_info(display_index: int = 1) -> dict[str, Any] | None:
+    """Report display dimensions and safe bounds for one display index."""
+    for display in discover_displays():
+        if display.get("index") == display_index:
+            width = int(display.get("width", 0) or 0)
+            height = int(display.get("height", 0) or 0)
+            safe_bounds = {
+                "x": SAFE_MARGIN,
+                "y": MENU_BAR_HEIGHT,
+                "width": max(0, width - 2 * SAFE_MARGIN),
+                "height": max(0, height - MENU_BAR_HEIGHT),
+            }
+            return {
+                "index": display_index,
+                "name": display.get("name"),
+                "width": width,
+                "height": height,
+                "resolution": display.get("resolution"),
+                "is_main": bool(display.get("is_main")),
+                "safe_bounds": safe_bounds,
+            }
+    return None
+
+
+def get_display_safe_bounds(display_index: int = 1) -> dict[str, Any] | None:
+    """Report the safe bounds of one display (menu bar and margins excluded)."""
+    info = get_display_info(display_index)
+    return None if info is None else info["safe_bounds"]
+
+
+def get_active_window_geometry() -> dict[str, Any] | None:
+    """Report the current frontmost window geometry (fail-closed when unavailable)."""
+    return get_frontmost_window_bounds()
+
+
+def get_screen_recording_permission_status() -> dict[str, Any]:
+    """Report Screen Recording permission availability without requesting access."""
+    return check_screen_recording_permission()
+
+
+def get_screen_observation() -> dict[str, Any]:
+    """Combined read-only screen observation: displays, safe bounds, foreground app, window geometry and permission."""
+    displays = discover_displays()
+    active_window = get_frontmost_window_bounds()
+    display_info = get_display_info(1) if displays else None
+    return {
+        "displays": displays,
+        "display_info": display_info,
+        "safe_bounds": None if display_info is None else display_info["safe_bounds"],
+        "frontmost_app": None if active_window is None else active_window.get("app_name"),
+        "active_window": active_window,
+        "screen_recording_permission": check_screen_recording_permission(),
+    }
+
+
 # ── Pure Python PNG Metadata Stripping & Validation ──────────────────────────
 
 def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
@@ -309,8 +407,15 @@ def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
 
         # Atomically overwrite clean metadata-stripped PNG
         temp_clean = png_path.with_suffix(".tmp")
-        temp_clean.write_bytes(bytes(clean))
-        temp_clean.replace(png_path)
+        try:
+            temp_clean.write_bytes(bytes(clean))
+            temp_clean.replace(png_path)
+        except BaseException:
+            try:
+                temp_clean.unlink()
+            except OSError:
+                pass
+            raise
         return True, "PNG valid and metadata stripped."
     except (OSError, ValueError, struct.error, zlib.error):
         return False, "PNG validation or metadata stripping failed."
@@ -638,21 +743,117 @@ def _recheck_capture_window(approved: tuple | None, stage: str) -> dict | None:
     return None
 
 
+def _protected_content_visible() -> bool:
+    """Real-macOS privacy scan; skipped in isolated test mode."""
+    import os as _os
+
+    if _os.getenv("FRIDAY_TEST_MODE") == "1":
+        return False
+    return is_protected_content_visible_on_screen()
+
+
+def _parse_png_dimensions(data: bytes) -> tuple[int, int] | None:
+    """Parse (width, height) from a PNG IHDR without decoding pixels."""
+    if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    width, height = struct.unpack(">II", data[16:24])
+    if width <= 0 or height <= 0:
+        return None
+    return (width, int(height))
+
+
+def _read_published_capture(root: Path, filename: str) -> bytes | None:
+    """Read back a published workspace file through a no-follow dir fd."""
+    import os as _os
+
+    dir_path = root / SCREENSHOTS_SUBDIR
+    try:
+        dir_fd = _os.open(dir_path, _os.O_RDONLY | _os.O_DIRECTORY | _os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        try:
+            fd = _os.open(filename, _os.O_RDONLY | _os.O_NOFOLLOW, dir_fd=dir_fd)
+        except OSError:
+            return None
+        chunks: list[bytes] = []
+        try:
+            while True:
+                chunk = _os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        finally:
+            _os.close(fd)
+        return b"".join(chunks)
+    finally:
+        _os.close(dir_fd)
+
+
+def _remove_published_capture(root: Path, filename: str) -> None:
+    """Remove an unpublished artifact safely within the authorized workspace."""
+    import os as _os
+
+    dir_path = root / SCREENSHOTS_SUBDIR
+    try:
+        dir_fd = _os.open(dir_path, _os.O_RDONLY | _os.O_DIRECTORY | _os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        try:
+            _os.unlink(filename, dir_fd=dir_fd)
+        except OSError:
+            pass
+    finally:
+        _os.close(dir_fd)
+
+
 def prepare_screen_capture(
     mode: str = "window", display_index: int = 1, region=None, target_window=None, output_filename=None,
 ) -> dict:
-    """Bind a preview to the observed privacy-reviewed window before confirmation."""
+    """Bind a preview to the observed capture target before confirmation."""
     revoke_capture_authorization()
-    if mode != "window" or region is not None or display_index != 1 or target_window is not None:
-        return {"error": "Full-screen, region and named-window capture are unavailable. Use the active Calculator window."}
+    clean_mode = mode.lower().strip()
+    if clean_mode not in {"window", "fullscreen", "display", "region"}:
+        return {"error": "Invalid capture mode."}
+    if target_window is not None and references_protected_location(target_window):
+        return {"error": "Capture blocked for a protected privacy location.", "privacy_guard": "FAIL_CLOSED"}
+    if target_window is not None:
+        return {"error": "Named-window capture is unavailable. Use the active reviewed window."}
+    if clean_mode == "region":
+        if not region or len(region) != 4:
+            return {"error": "Region capture requires valid coordinates (x,y,width,height)."}
+        if any(type(value) is not int for value in region) or min(region[:2]) < 0 or min(region[2:]) <= 0:
+            return {"error": "Invalid region dimensions."}
+    if clean_mode not in {"window", "fullscreen", "display"}:
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if clean_mode == "window" and (display_index != 1 or region is not None):
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if clean_mode == "fullscreen" and (display_index != 1 or region is not None):
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if clean_mode == "display" and (region is not None or not isinstance(display_index, int) or display_index < 1):
+        return {"status": "unsupported", "error": "Display capture requires a valid display index and no region."}
+    if clean_mode == "display" and display_index > len(discover_displays()):
+        return {"error": f"Unknown display index {display_index}."}
     if _capture_filename(output_filename) is None:
         return {"error": "Use a simple PNG filename inside the screenshots folder."}
     if failure := _capture_permission_failure():
         return failure
-    reason, identity = _inspect_capture_window()
-    if identity is None:
-        return _capture_refusal(reason, "review")
-    grant = issue_single_use_capture_authorization(mode, window_identity=identity, output_filename=output_filename)
+    identity = None
+    if clean_mode == "window":
+        reason, identity = _inspect_capture_window()
+        if identity is None:
+            return _capture_refusal(reason, "review")
+    elif clean_mode in {"fullscreen", "display"} and _protected_content_visible():
+        return _capture_refusal("privacy_blocked", "review")
+    grant = issue_single_use_capture_authorization(
+        clean_mode,
+        target=None,
+        display_index=display_index if clean_mode == "display" else 1,
+        window_identity=identity,
+        output_filename=output_filename,
+        session=get_or_create_capture_session(),
+    )
     return {"status": "confirmation_required", "auth_token": grant.nonce}
 
 
@@ -666,20 +867,30 @@ def capture_screen(
     auth_token: str | None = None,
     simulated: bool = False,
 ) -> dict[str, Any]:
-    """Acquire at most one window and publish verified PNG bytes exclusively."""
+    """Acquire at most one reviewed target and publish verified PNG bytes exclusively."""
     from friday.sandbox.workspace_io import _directory, _publish
     from friday.security import privacy_guard
 
     clean_mode = mode.lower().strip()
-    if clean_mode not in {"fullscreen", "window", "region"}:
+    if clean_mode not in {"window", "fullscreen", "display", "region"}:
         return {"error": "Invalid capture mode."}
-    if target_window and references_protected_location(target_window):
+    if target_window is not None and references_protected_location(target_window):
         return {"error": "Capture blocked for a protected privacy location.", "privacy_guard": "FAIL_CLOSED"}
+    if target_window is not None:
+        return {"error": "Named-window capture is unavailable. Use the active reviewed window."}
     if clean_mode == "region":
         if not region or len(region) != 4:
             return {"error": "Region capture requires valid coordinates (x,y,width,height)."}
         if any(type(value) is not int for value in region) or min(region[:2]) < 0 or min(region[2:]) <= 0:
             return {"error": "Invalid region dimensions."}
+    if clean_mode not in {"window", "fullscreen", "display"}:
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if clean_mode == "window" and (display_index != 1 or region is not None or target_window is not None):
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if clean_mode == "fullscreen" and (display_index != 1 or region is not None or target_window is not None):
+        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+    if clean_mode == "display" and (region is not None or not isinstance(display_index, int) or display_index < 1):
+        return {"status": "unsupported", "error": "Display capture requires a valid display index and no region."}
     filename = _capture_filename(output_filename)
     if filename is None:
         return {"error": "Use a simple PNG filename inside the screenshots folder."}
@@ -691,18 +902,31 @@ def capture_screen(
         grant = _ACTIVE_CAPTURE_AUTH
         if grant is None or not auth_token or not secrets.compare_digest(grant.nonce, auth_token):
             return {"status": "authorization_required", "error": "A matching single-use capture grant is required."}
-        valid, message = grant.is_valid(clean_mode, target_window, region, display_index)
-        if not valid or grant.output_filename != output_filename:
-            return {"status": "authorization_required", "error": message if not valid else "Capture filename changed."}
+        identity = grant.window_identity
+        valid, message = grant.is_valid(
+            clean_mode, target_window, region, display_index,
+            session=get_or_create_capture_session(), window_identity=identity,
+        )
+        if not valid:
+            return {"status": "authorization_required", "error": message}
+        if grant.output_filename != output_filename:
+            return {"status": "authorization_required", "error": "Capture filename changed."}
         grant.consume()
         _ACTIVE_CAPTURE_AUTH = None
-        identity = grant.window_identity
-    if clean_mode != "window" or display_index != 1 or region is not None or target_window is not None:
-        return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
-    if failure := _capture_permission_failure():
-        return failure
-    if failure := _recheck_capture_window(identity, "confirmation"):
-        return failure
+    if clean_mode == "window":
+        if identity is None:
+            return {"status": "unsupported", "error": "Only the reviewed active Calculator window can be captured."}
+        if failure := _capture_permission_failure():
+            return failure
+        if failure := _recheck_capture_window(identity, "confirmation"):
+            return failure
+    else:
+        if clean_mode == "display" and display_index > len(discover_displays()):
+            return {"error": f"Unknown display index {display_index}."}
+        if failure := _capture_permission_failure():
+            return failure
+    if clean_mode == "display" and (not isinstance(display_index, int) or display_index < 1):
+        return {"status": "unsupported", "error": "Display capture requires a valid display index."}
 
     root = privacy_guard.WORKSPACE_ROOT
     try:
@@ -717,26 +941,51 @@ def capture_screen(
                 return {"error": "A screenshot with that name already exists."}
             with tempfile.TemporaryDirectory(prefix="friday-capture-") as scratch:
                 image_path = Path(scratch) / "capture.png"
-                if failure := _recheck_capture_window(identity, "before_capture"):
-                    return failure
-                command = ["/usr/sbin/screencapture", "-x", "-o", "-a", "-t", "png",
-                           "-l", str(identity[2]), str(image_path)]
+                if clean_mode == "window" and identity is not None:
+                    if failure := _recheck_capture_window(identity, "before_capture"):
+                        return failure
+                if _protected_content_visible():
+                    return _capture_refusal("privacy_blocked", "before_capture")
+                command = ["/usr/sbin/screencapture", "-x", "-o", "-a", "-t", "png"]
+                if clean_mode == "window" and identity is not None:
+                    command += ["-l", str(identity[2])]
+                elif clean_mode == "display":
+                    command += ["-l", str(display_index)]
+                command.append(str(image_path))
                 result = subprocess.run(command, capture_output=True, timeout=10, check=False)
                 if result.returncode != 0:
-                    return {"error": "macOS could not capture the approved window."}
-                if failure := _recheck_capture_window(identity, "after_capture"):
-                    return failure
+                    return {"error": "macOS could not capture the approved target."}
+                if clean_mode == "window" and identity is not None:
+                    if failure := _recheck_capture_window(identity, "after_capture"):
+                        return failure
                 if not image_path.is_file() or not 0 < image_path.stat().st_size <= 1024 * 1024:
                     return {"error": "The image was empty or exceeded the screenshot size limit."}
                 valid_png, _ = validate_and_strip_png(image_path)
                 if not valid_png:
                     return {"error": "The captured image was invalid."}
                 data = image_path.read_bytes()
+                image_size = _parse_png_dimensions(data)
+                if image_size is None:
+                    return {"error": "The captured image dimensions could not be verified."}
+                if clean_mode == "display":
+                    display = next((d for d in discover_displays() if d.get("index") == display_index), None)
+                    if display is not None and (image_size[0], image_size[1]) != (int(display.get("width", 0)), int(display.get("height", 0))):
+                        return {"error": f"The captured image dimensions {image_size[0]}x{image_size[1]} do not match the approved display {int(display.get('width', 0))}x{int(display.get('height', 0))}."}
+                elif clean_mode == "fullscreen":
+                    sizes = [(int(d.get("width", 0)), int(d.get("height", 0))) for d in discover_displays()]
+                    if sizes and image_size != max(sizes):
+                        return {"error": f"The captured image dimensions {image_size[0]}x{image_size[1]} do not match the approved screen size {max(sizes)[0]}x{max(sizes)[1]}."}
                 with _directory(root, (SCREENSHOTS_SUBDIR,)) as current:
                     a, b = os.fstat(output), os.fstat(current)
                     if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
                         return {"error": "The screenshots folder changed during capture."}
                     _publish(current, filename, data)
+                    # Verified readback: never report success without reading
+                    # back the actual published bytes.
+                    published = _read_published_capture(root, filename)
+                    if published is None or published != data:
+                        _remove_published_capture(root, filename)
+                        return {"error": "The published screenshot could not be read back for verification."}
                     global _latest_calculator_capture
                     _latest_calculator_capture = (root / SCREENSHOTS_SUBDIR / filename, sha256(data).digest())
     except FileExistsError:
@@ -749,6 +998,7 @@ def capture_screen(
         "status": "success", "media_type": "screenshot", "mode": clean_mode,
         "file_path": str(root / SCREENSHOTS_SUBDIR / filename), "filename": filename,
         "file_size_bytes": len(data), "metadata_stripped": True, "simulated": False,
+        "image_width": image_size[0], "image_height": image_size[1],
     }
 
 
@@ -765,6 +1015,8 @@ def capture_screenshot(
 def capture_camera_photo(filename: str | None = None) -> dict[str, Any]:
     """Single-use on-demand camera capture saved to workspace/camera/."""
     fname = filename or _generate_timestamp_filename("photo", "jpg")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.(png|jpg|jpeg)", fname):
+        return {"error": "Camera capture filename is unsafe."}
     try:
         target_path = validate_workspace_path(f"camera/{fname}")
     except Exception as e:

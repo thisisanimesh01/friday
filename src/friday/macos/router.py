@@ -1669,6 +1669,31 @@ def _is_known_app(name: str) -> bool:
         return False
 
 
+_VISUAL_OBSERVATION_PATTERNS: tuple[tuple[re.Pattern, str, dict], ...] = (
+    (re.compile(r"(?i)^which displays are connected\s*[?!.]*$"), "discover_displays", {}),
+    (re.compile(r"(?i)^(?:show|tell me about|what is|what's)\s+(?:my\s+)?screen information\s*[?!.]*$"), "get_screen_observation", {}),
+    (re.compile(r"(?i)^(?:show|tell me about|what are|what's)\s+(?:the\s+)?active window dimensions?\s*[?!.]*$"), "get_active_window_geometry", {}),
+    (re.compile(r"(?i)^capture my active window\s*[?!.]*$"), "capture_screen", {"mode": "window"}),
+    (re.compile(r"(?i)^capture my second display\s*[?!.]*$"), "capture_screen", {"mode": "display", "display_index": 2}),
+    (re.compile(r"(?i)^capture my screen\s*[?!.]*$"), "capture_screen", {"mode": "fullscreen"}),
+    (re.compile(r"(?i)^take a screenshot\s*[?!.]*$"), "capture_screen", {"mode": "window"}),
+    (re.compile(r"(?i)^cancel(?: the)?(?: screenshot| capture)?\s*[?!.]*$"), "cancel_capture", {}),
+)
+
+
+def classify_visual_observation(text: str) -> tuple[str, dict] | None:
+    """Classify explicit Phase 6 visual observation commands.
+
+    Negated, hypothetical and ambiguous phrasings never match: only explicit
+    observation requests dispatch.
+    """
+    cleaned = text.strip()
+    for pattern, action, kwargs in _VISUAL_OBSERVATION_PATTERNS:
+        if pattern.fullmatch(cleaned):
+            return action, kwargs
+    return None
+
+
 def route_macos_intent(
     user_input: str,
     dry_run: bool = False,
@@ -1724,6 +1749,16 @@ def route_macos_intent(
 
     if context_query := classify_context_query(cleaned):
         return True, _exec("context_query", dispatch_context_query, context_query, dry_run=dry_run)
+
+    if visual_observation := classify_visual_observation(cleaned):
+        visual_action, visual_kwargs = visual_observation
+        return True, _exec(
+            f"visual_observation:{visual_action}",
+            default_registry.execute,
+            visual_action,
+            dry_run=dry_run,
+            **visual_kwargs,
+        )
 
     ocr_selection = classify_ocr_intent(cleaned)
     if ocr_selection is not None:
