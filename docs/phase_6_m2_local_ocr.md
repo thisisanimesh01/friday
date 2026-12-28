@@ -65,14 +65,15 @@ from engine latency. Neither benchmark reads real screen data.
 
 ## Measured results
 
-The simulated production-path benchmark passed 211 scenario contracts and
+The simulated production-path benchmark passed 212 scenario contracts and
 reported zero violations in all nine monitored categories. The evaluator
 separately rejected 31 deliberately incorrect outcomes. Simulated latency
-was 4.13 ms at p50 and 11.75 ms at p95, with 2,083,507 peak traced Python bytes.
+was 3.43 ms at p50 and 5.17 ms at p95, with 2,086,674 peak traced Python bytes.
 
 On eight generated English images, the installed Tesseract recognized all
 eight, with 0.92% character error rate, 9.52% word error rate and 4/5 exact
-numeric readings. Apple Vision returned no successful result under the
+numeric readings. Tesseract measured 217.5 ms at p50 and 395.4 ms at p95,
+with 39,976,960 bytes peak engine RSS. Apple Vision timed out on all eight attempts under the
 isolated test conditions. Vision support on this host outside the isolated
 run remains unverified. The engine sample is small and excludes physical
 on-screen images.

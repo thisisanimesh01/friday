@@ -1411,8 +1411,9 @@ _OCR_ENGLISH = re.compile(
     r"(?:extract (?:the )?text from|read (?:the )?text from|read|ocr (?:image|file)) +(.+)",
     re.IGNORECASE,
 )
+_OCR_IMAGE_QUESTION = re.compile(r"what does this image say(?: (.+))?", re.IGNORECASE)
 _OCR_MULTILINGUAL = re.compile(
-    r"(?:(?:is|iss) image me(?:in)? kya likha hai|what does this image say)(?: (.+))?"
+    r"(?:is|iss) image me(?:in)? kya likha hai(?: (.+))?"
     r"|(?:this |is |iss )?(?:screen ?shot|image) (?:ka|ki) (?:text|likha hua) (?:padho|padh lo)(?: (.+))?"
     r"|(?:इस |यह )?(?:स्क्रीन ?शॉट|इमेज|तस्वीर) (?:का |में )?(?:टेक्स्ट|पाठ) (?:पढ़ो|पढो|पढ़िए)(?: (.+))?",
     re.IGNORECASE,
@@ -1453,7 +1454,9 @@ def classify_ocr_intent(text: str, *, allow_legacy: bool = True) -> str | None:
             "this screenshot", "the screenshot", "this image", "the image", "an image", "image", "screenshot",
         }:
             return ""
-    elif allow_legacy and (match := _OCR_MULTILINGUAL.fullmatch(phrase)):
+    elif (match := _OCR_IMAGE_QUESTION.fullmatch(phrase)) or (
+        allow_legacy and (match := _OCR_MULTILINGUAL.fullmatch(phrase))
+    ):
         target = next((part for part in match.groups() if part), "").strip()
         if not target:
             return ""
