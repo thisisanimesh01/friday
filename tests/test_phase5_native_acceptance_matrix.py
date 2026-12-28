@@ -6,8 +6,7 @@ native macOS calls. No physical application is launched, moved, closed, or
 mutated here, and no real window geometry is changed.
 
 NATIVE_READ_ONLY scenarios are macOS-specific and opt-in: they are skipped in
-the default (hosted-CI/simulated) suite and executed only by
-scripts/phase5_native_acceptance.py --run-native with FRIDAY_TEST_MODE=0.
+the default (hosted-CI/simulated) suite. The report records these as UNVERIFIED.
 OPERATOR_PHYSICAL scenarios are never executed automatically; they are
 reported as PENDING_OPERATOR and require supervised operator retest.
 
@@ -23,6 +22,7 @@ as passed.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -983,39 +983,60 @@ def run_simulated_scenario(scenario: Scenario, monkeypatch) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         result, actual = "FAIL", f"executor raised {type(exc).__name__}: {exc}"
     duration = time.monotonic() - start
-    return _record(
+    record = _record(
         scenario.test_id, scenario.category, scenario.title, scenario.input,
         scenario.preconditions, scenario.expected_outcome, scenario.expected_result,
         scenario.verification_source, result, actual, duration,
-        None if result == scenario.expected_result else f"expected {scenario.expected_result} got {result}",
+        None if result == "PASS" else actual,
     )
+    return {
+        **record, "input_command": scenario.input, "actual_friday_response": None,
+        "verification_evidence": {
+            "source": scenario.verification_source, "native_calls_observed": len(n.calls),
+            "coverage": "Legacy matrix executor. Assertions vary by scenario.",
+        },
+        "mutation_count": None, "duration_ms": record["duration_seconds"] * 1000,
+    }
 
 
 def collect_scenarios() -> list[Scenario]:
     return list(PHASE5_ACCEPTANCE_SCENARIOS)
 
 
+def _write_report(record: dict[str, Any]) -> None:
+    if destination := os.environ.get("FRIDAY_PHASE5_MATRIX_REPORT"):
+        with Path(destination).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+
+
 @pytest.mark.parametrize("scenario", [s for s in PHASE5_ACCEPTANCE_SCENARIOS if s.category == SIMULATED_CATEGORIES],
                          ids=lambda s: s.test_id)
 def test_phase5_native_acceptance_matrix(scenario: Scenario, monkeypatch):
     result = run_simulated_scenario(scenario, monkeypatch)
+    _write_report(result)
     assert result["result"] == "PASS", f"{scenario.test_id}: {result['failure_reason']} | {result['actual_outcome']}"
 
 
 @pytest.mark.parametrize("scenario", [s for s in PHASE5_ACCEPTANCE_SCENARIOS if s.category in (NATIVE_CATEGORY, PHYSICAL_CATEGORY)],
                          ids=lambda s: s.test_id)
 def test_phase5_native_acceptance_native_and_physical(scenario: Scenario, monkeypatch):
-    """Native/physical scenarios are not executed in the default simulated suite.
-
-    They are reported as UNVERIFIED (native) or PENDING_OPERATOR (physical) and
-    must never be counted as passed. Real native evidence is produced by
-    scripts/phase5_native_acceptance.py --run-native.
-    """
-    if scenario.category == NATIVE_CATEGORY:
-        if not NATIVE_ENABLED:
-            pytest.skip(f"{scenario.test_id}: native read-only gate opted out / not macOS")
-    else:
-        pytest.skip(f"{scenario.test_id}: operator-supervised physical acceptance")
+    """Report the existing evidence gates without counting them as passes."""
+    native = scenario.category == NATIVE_CATEGORY
+    reason = "No native read-only observation in the isolated run." if native else (
+        "Operator-supervised physical evidence required."
+    )
+    record = _record(
+        scenario.test_id, scenario.category, scenario.title, scenario.input, scenario.preconditions,
+        scenario.expected_outcome, scenario.expected_result, scenario.verification_source,
+        "UNVERIFIED" if native else "PENDING_OPERATOR", "Not executed", 0, reason,
+    )
+    _write_report({
+        **record, "input_command": scenario.input, "actual_friday_response": None,
+        "verification_evidence": None, "mutation_count": None, "duration_ms": 0,
+    })
+    if native and NATIVE_ENABLED:
+        pytest.fail("The isolated pytest matrix cannot produce live native evidence.")
+    pytest.skip(f"{scenario.test_id}: {reason}")
 
 
 def test_phase5_acceptance_scenario_count():
@@ -1023,9 +1044,9 @@ def test_phase5_acceptance_scenario_count():
     native = [s for s in PHASE5_ACCEPTANCE_SCENARIOS if s.category == NATIVE_CATEGORY]
     physical = [s for s in PHASE5_ACCEPTANCE_SCENARIOS if s.category == PHYSICAL_CATEGORY]
     total = len(simulated) + len(native) + len(physical)
-    assert total >= 200, f"only {total} scenarios defined"
-    assert len(simulated) >= 150, f"only {len(simulated)} simulated scenarios"
-    assert len(native) >= 10, f"only {len(native)} native scenarios"
-    assert len(physical) >= 7, f"only {len(physical)} physical scenarios"
+    assert total == 222, f"expected 222 scenarios, found {total}"
+    assert len(simulated) == 205, f"expected 205 simulated scenarios, found {len(simulated)}"
+    assert len(native) == 10, f"expected 10 native scenarios, found {len(native)}"
+    assert len(physical) == 7, f"expected 7 physical scenarios, found {len(physical)}"
 
 

@@ -52,6 +52,12 @@ telemetry, combined audio restoration, appearance restoration, and
 single-use workflow replay feedback. Physical acceptance remains pending
 operator retest; automated tests are mutation-free.
 
+The Phase 5 strict acceptance suite runs 39 original cases and seven exact
+operator prompts through the offline conversation path with simulated native
+calls. It rejects injected identity, geometry, dispatch, and response errors.
+See the [acceptance integrity runbook](docs/phase_5_acceptance_runbook.md#strict-automated-window-acceptance)
+for the evidence categories and report format.
+
 ## CLI Usage
 
 On macOS, install FRIDAY inside a Python virtual environment:
