@@ -1419,7 +1419,7 @@ _OCR_MULTILINGUAL = re.compile(
 )
 
 
-def classify_ocr_intent(text: str) -> str | None:
+def classify_ocr_intent(text: str, *, allow_legacy: bool = True) -> str | None:
     """Return an explicit selection, or an empty clarification request."""
     from friday.authorization_guard import blocks_dispatch
     from friday.macos.ocr import CALCULATOR_CAPTURE
@@ -1431,6 +1431,20 @@ def classify_ocr_intent(text: str) -> str | None:
     if blocks_dispatch(guard_text):
         return None
     phrase = re.sub(r"^(?:please|कृपया)\s+", "", phrase, flags=re.IGNORECASE)
+    normalized = phrase.casefold()
+    if normalized in {"read the calculator display", "read calculator display"}:
+        return CALCULATOR_CAPTURE
+    controls = {
+        "check ocr status": "@status", "show supported production ocr languages": "@languages",
+        "what text did you find": "@recall", "cancel text extraction": "@cancel",
+        "export the extracted text": "@txt", "export the extracted text as txt": "@txt",
+        "export the extracted text as json": "@json",
+    }
+    if normalized in controls:
+        return controls[normalized]
+    recognition = re.fullmatch(r"(?i)(?:read|extract) (?:the )?(code|numbers) from (.+)", phrase)
+    if recognition:
+        phrase = "read text from " + recognition[2]
     if match := _OCR_ENGLISH.fullmatch(phrase):
         target = match[1].strip()
         if target.casefold() in {"calculator screenshot", "the calculator screenshot"}:
@@ -1439,7 +1453,7 @@ def classify_ocr_intent(text: str) -> str | None:
             "this screenshot", "the screenshot", "this image", "the image", "an image", "image", "screenshot",
         }:
             return ""
-    elif match := _OCR_MULTILINGUAL.fullmatch(phrase):
+    elif allow_legacy and (match := _OCR_MULTILINGUAL.fullmatch(phrase)):
         target = next((part for part in match.groups() if part), "").strip()
         if not target:
             return ""
@@ -1449,20 +1463,37 @@ def classify_ocr_intent(text: str) -> str | None:
     if target[:1] in {"'", '"'} and target[-1:] == target[:1]:
         target = target[1:-1]
     if target.casefold().endswith(".png") and not any(c in target for c in ('"', "'", "\n", "\r")):
-        return target
+        return f"@{recognition[1].lower()}:{target}" if recognition else target
     # Keep explicit OCR requests local even when their file type is ineligible.
     if phrase.casefold().startswith(("extract text", "extract the text", "read text", "read the text from", "ocr ")):
         return ""
     return None
 
 
-def dispatch_ocr_intent(selection: str, *, dry_run: bool) -> ActionResult:
+def dispatch_ocr_intent(selection: str, *, dry_run: bool, session_key: str = "",
+                        is_private: bool = False, cancellation=None) -> ActionResult:
+    if selection == "@status":
+        return default_registry.execute("get_ocr_engine_status", dry_run=dry_run)
+    if selection == "@languages":
+        return ActionResult(success=True, action_name="get_ocr_engine_status",
+                            data={"production_languages": ["en-US"]})
+    if selection in {"@recall", "@txt", "@json", "@cancel"}:
+        return ActionResult(success=False, action_name="extract_text",
+                            error="This OCR request needs the current conversation session.")
     if not selection:
         return ActionResult(
             success=False, action_name="extract_text",
             error='Which workspace PNG should I read? Give its exact path, such as images/sample.png.',
         )
-    return default_registry.execute("extract_text", image_path=selection, dry_run=dry_run)
+    options = {"capture_session": session_key} if session_key else {}
+    if selection.startswith(("@numbers:", "@code:")):
+        mode, selection = selection[1:].split(":", 1)
+        options["recognition_mode"] = mode
+    if is_private:
+        options["is_private_session"] = True
+    if cancellation is not None:
+        options["cancellation"] = cancellation
+    return default_registry.execute("extract_text", image_path=selection, dry_run=dry_run, **options)
 
 
 _CONTEXT_QUERIES = (
@@ -1763,9 +1794,9 @@ def route_macos_intent(
             **({"capture_session": session_key} if session_key and visual_action in {"capture_screen", "cancel_capture"} else {}),
         )
 
-    ocr_selection = classify_ocr_intent(cleaned)
+    ocr_selection = classify_ocr_intent(cleaned, allow_legacy=False)
     if ocr_selection is not None:
-        return True, _exec("ocr_intent", dispatch_ocr_intent, ocr_selection, dry_run=dry_run)
+        return True, _exec("ocr_intent", dispatch_ocr_intent, ocr_selection, dry_run=dry_run, session_key=session_key or "")
     if screenshot_intent := classify_screenshot_intent(cleaned):
         return True, _exec("screenshot_intent", review_screenshot_intent, screenshot_intent, dry_run=dry_run, session_key=session_key)
 
@@ -2370,6 +2401,12 @@ def format_action_result(action_result: ActionResult) -> str:
                 return format_desktop_observation(action_result.data)
         if not action_result.success:
             return CONTEXT_ERRORS["provider_failure"]
+
+    if action_result.action_name == "get_ocr_engine_status" and isinstance(action_result.data, dict):
+        if "primary_engine" not in action_result.data:
+            return "Production OCR language: English (en-US)."
+        engine = action_result.data["primary_engine"]
+        return f"Local English OCR is ready via {engine}." if engine != "none" else "Local English OCR is unavailable."
 
     if action_result.action_name in {"extract_text", "ocr_image"} and not action_result.success:
         return action_result.error or "The local OCR request could not be completed."

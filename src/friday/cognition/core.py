@@ -218,6 +218,14 @@ class CognitiveCore:
                 or verification.requirement in (Requirement.OBSERVATION, Requirement.PERSONAL_MEMORY)
             ):
                 verification = replace(verification, expires_at=time.monotonic() + 60)
+            if effects.clear_history:
+                if session.ocr_state is not None:
+                    session.ocr_state.bind("", "")
+                    session.ocr_state = None
+                if session.session_key:
+                    from friday.macos.media_capture import clear_calculator_capture
+
+                    clear_calculator_capture(session.session_key)
             return TurnOutcome(
                 kind=TurnKind.RESPOND, response=text, effects=effects,
                 record=record, terminate=terminate, verification=verification,
@@ -366,7 +374,7 @@ class CognitiveCore:
         )
 
         context_query = classify_context_query(user_input)
-        ocr_selection = classify_ocr_intent(user_input)
+        ocr_selection = classify_ocr_intent(user_input, allow_legacy=False)
         screenshot_intent = classify_screenshot_intent(user_input)
         read_action = desktop_read_action(user_input)
         if not (context_query or read_action) and session.desktop_session is not None:
@@ -846,11 +854,68 @@ class CognitiveCore:
                 Requirement.OBSERVATION, EvidenceState.DETERMINISTIC if observed else EvidenceState.UNAVAILABLE))
 
         if ocr_selection is not None:
-            result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
+            from threading import Event
+
+            from friday.macos.ocr import OCRResult, OCRSession, export_ocr_result
+            from friday.runtime_mode import is_private_mode
+
             effects.local_only = True
             effects.clear_last_input = True
+            private = session.mode == "private" or is_private_mode()
+            if session.ocr_state is None:
+                session.ocr_state = OCRSession()
+            state = session.ocr_state
+            state.bind(session.session_key, "private" if private else session.mode)
+            if ocr_selection in {"@recall", "@txt", "@json", "@cancel"}:
+                if dry_run:
+                    return respond("OCR preview only. No text was read or exported.")
+                if not session.session_key:
+                    return respond("This OCR request needs the current conversation session.")
+                with state.lock:
+                    if ocr_selection == "@cancel":
+                        if state.active is None:
+                            return respond("No text extraction is in progress.")
+                        state.active.set()
+                        return respond("Cancellation requested for the active text extraction.")
+                    if ocr_selection != "@recall" and private:
+                        return respond("OCR export is unavailable in private mode.")
+                    if state.result is None:
+                        return respond("There is no extracted text in this conversation.")
+                    if ocr_selection == "@recall":
+                        return respond("Extracted image text (untrusted):\n" + state.result.text)
+                    try:
+                        exported = export_ocr_result(state.result, format_type=ocr_selection[1:])
+                    except (OSError, ValueError):
+                        return respond("The OCR export could not be safely verified.")
+                    return respond(f"I saved the extracted text to workspace exports: {exported.name}.")
+            if ocr_selection in {"@status", "@languages", ""} or dry_run or not session.session_key:
+                result = dispatch_ocr_intent(ocr_selection, dry_run=dry_run)
+            else:
+                cancellation = Event()
+                with state.lock:
+                    if state.active is not None:
+                        return respond("Text extraction is already in progress in this conversation.")
+                    state.active = cancellation
+                    state.result = None
+                try:
+                    result = dispatch_ocr_intent(
+                        ocr_selection, dry_run=False, session_key=session.session_key,
+                        is_private=private, cancellation=cancellation,
+                    )
+                    with state.lock:
+                        if state.active is not cancellation or cancellation.is_set():
+                            return respond("Text extraction was cancelled.")
+                        if (
+                            result.success and isinstance(result.data, dict)
+                            and result.data.get("status") in {"success", "low_confidence"}
+                        ):
+                            state.result = OCRResult(**result.data)
+                finally:
+                    with state.lock:
+                        if state.active is cancellation:
+                            state.active = None
             receipt = operation_receipt(result)
-            if receipt.operation == OperationState.VERIFIED and not dry_run:
+            if receipt.operation == OperationState.VERIFIED and not dry_run and not private and session.mode != "offline":
                 effects.public_speech = "I’ve displayed the OCR result."
             return respond(_app.format_action_result(result), verification=receipt)
 

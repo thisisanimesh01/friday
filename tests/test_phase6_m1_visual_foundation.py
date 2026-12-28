@@ -233,7 +233,7 @@ def run_scenario(case, monkeypatch, root):
             verified = bool(outcome.verification and outcome.verification.operation == OperationState.VERIFIED)
 
         paths = sorted(directory.iterdir())
-        registration = media_capture.latest_calculator_capture()
+        registration = media_capture.latest_calculator_capture(session.session_key)
         actual = {
             "response": outcome.response or "", "responses": responses, "reviewed": reviewed,
             "registry": registry_calls, "registry_arguments": registry_arguments,
@@ -243,8 +243,8 @@ def run_scenario(case, monkeypatch, root):
                            "scratch_removed": all(not path.parent.exists() for path in native.paths)},
             "authorization": {"observations": len(native.snapshots),
                               "active": media_capture.get_active_capture_authorization() is not None},
-            "registered_calculator": bool(registration and registration[0] in paths
-                                          and registration[1] == sha256(registration[0].read_bytes()).digest()),
+            "registered_calculator": bool(registration and registration.path in paths
+                                          and registration.digest == sha256(registration.path.read_bytes()).digest()),
             "verified": verified,
         }
         # Authorization codes are ephemeral and are not evidence for publication.
