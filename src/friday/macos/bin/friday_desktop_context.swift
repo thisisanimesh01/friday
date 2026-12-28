@@ -243,9 +243,36 @@ struct ScreenInfo: Codable {
     let visible_height: Double
 }
 
+struct CaptureDisplay: Codable, Equatable {
+    let id: UInt32
+    let index: Int
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+    let scale: Double
+}
+
+func captureDisplays() -> [CaptureDisplay]? {
+    let screens = NSScreen.screens
+    let displays = screens.enumerated().compactMap { index, screen -> CaptureDisplay? in
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        else { return nil }
+        let id = number.uint32Value
+        let bounds = CGDisplayBounds(id)
+        guard id > 0, !bounds.isEmpty, screen.backingScaleFactor > 0 else { return nil }
+        return CaptureDisplay(id: id, index: index + 1, x: bounds.minX, y: bounds.minY,
+                              width: bounds.width, height: bounds.height, scale: screen.backingScaleFactor)
+    }
+    guard !displays.isEmpty, displays.count == screens.count,
+          Set(displays.map { $0.id }).count == displays.count else { return nil }
+    return displays
+}
+
 struct DesktopContext: Codable {
     let capture_inspection_version: Int?
     let capture_inspection_nonce: String?
+    let capture_displays: [CaptureDisplay]?
     let status: String
     let frontmost_app_name: String
     let frontmost_bundle_id: String
@@ -275,6 +302,8 @@ if captureInspection && !CGPreflightScreenCaptureAccess() {
     print("{\"status\":\"helper_permission_unavailable\"}")
     exit(0)
 }
+
+let reviewedDisplays = captureDisplays()
 
 // 1. Screens Discovery
 var screensList: [ScreenInfo] = []
@@ -393,9 +422,10 @@ let formatter = ISO8601DateFormatter()
 let timestamp = formatter.string(from: Date())
 
 let ctx = DesktopContext(
-    capture_inspection_version: captureInspection ? 2 : nil,
+    capture_inspection_version: captureInspection ? 3 : nil,
     capture_inspection_nonce: captureNonce,
-    status: captureMetadataComplete ? "success" : "failed",
+    capture_displays: reviewedDisplays,
+    status: captureMetadataComplete && reviewedDisplays != nil && reviewedDisplays == captureDisplays() ? "success" : "failed",
     frontmost_app_name: frontName,
     frontmost_bundle_id: frontBundle,
     frontmost_pid: frontPid,

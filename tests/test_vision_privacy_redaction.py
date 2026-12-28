@@ -73,26 +73,30 @@ def test_sensitive_data_redactor_paths_and_chat_titles():
 
 def test_cryptographic_single_use_capture_token_atomic_lifecycle():
     revoke_capture_authorization()
-    token = issue_single_use_capture_authorization(mode="window", target="Calculator", timeout_s=10.0)
+    bounds = (10, 20, 200, 300)
+    display = (150, 1, 0, 0, 1440, 900, 1)
+    identity = ("com.apple.calculator", 100, 101, "Calculator", bounds, (display, (display,)))
+    binding = {"session": "fixture-session", "geometry": bounds, "window_identity": identity}
+    token = issue_single_use_capture_authorization(mode="window", target="Calculator", timeout_s=10.0, **binding)
 
     # 1. Nonce should be 32-character crypto hex
     assert len(token.nonce) == 32
 
     # 2. Valid check
-    valid, msg = token.is_valid("window", target="Calculator")
+    valid, msg = token.is_valid("window", target="Calculator", **binding)
     assert valid is True
 
     # 3. Mode mismatch fails
-    valid_mismatch, _ = token.is_valid("fullscreen")
+    valid_mismatch, _ = token.is_valid("fullscreen", target="Calculator", **binding)
     assert valid_mismatch is False
 
     # 4. Target mismatch fails
-    valid_target, _ = token.is_valid("window", target="Safari")
+    valid_target, _ = token.is_valid("window", target="Safari", **binding)
     assert valid_target is False
 
     # 5. Atomic consumption prevents replay
     token.consume()
-    valid_replay, err = token.is_valid("window", target="Calculator")
+    valid_replay, err = token.is_valid("window", target="Calculator", **binding)
     assert valid_replay is False
     assert "already been consumed" in err
 

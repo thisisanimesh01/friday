@@ -70,7 +70,7 @@ def test_capture_privacy_reasons_are_fixed_and_redacted(snapshot, reason, monkey
     capture = Mock(side_effect=AssertionError("A privacy refusal reached screen capture"))
     monkeypatch.setattr(media_capture.subprocess, "run", capture)
     assert media_capture.diagnose_screen_capture() == reason
-    result = media_capture.prepare_screen_capture()
+    result = media_capture.prepare_screen_capture(capture_session="fixture-session")
     assert result["status"] == "privacy_blocked" and result["reason"] == reason
     assert "synthetic sensitive fixture" not in str(result)
     assert "auth_token" not in result

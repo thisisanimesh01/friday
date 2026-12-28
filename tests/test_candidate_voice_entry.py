@@ -705,7 +705,6 @@ def _run_synthetic_launcher(main_path):
         sys.argv = [main_path, "--voice-input", "--speak", "--mode", "online", "--no-memory"]
 
     if activation in screen_activations | SCREEN_CLI_ACTIVATIONS:
-        from unittest.mock import Mock
 
         from friday.macos import desktop_context, media_capture
         from friday.security import privacy_guard
@@ -716,8 +715,6 @@ def _run_synthetic_launcher(main_path):
         media_capture.check_screen_recording_permission = lambda: {"granted": True}
         # Exercise the real Python eligibility predicates with a synthetic
         # metadata provider. The process-wide hardware isolation stays enabled.
-        media_capture.os = Mock(wraps=os)
-        media_capture.os.getenv.return_value = None
 
         def synthetic_metadata(*, native_only):
             assert native_only and not captured
@@ -733,16 +730,18 @@ def _run_synthetic_launcher(main_path):
                 frontmost_app_name="Calculator", frontmost_pid=100, is_minimized=False,
                 active_window_title="private fixture title" if refused else "Calculator",
                 visible_windows=[window],
+                capture_displays=[{"id": 150, "index": 1, "x": 0, "y": 0,
+                                   "width": 1440, "height": 900, "scale": 1}],
             )
 
         def simulated_capture(command, *args, **kwargs):
             if command[0] != "/usr/sbin/screencapture":
                 return real_run(command, *args, **kwargs)
             assert not captured and command[-3:-1] == ["-l", "101"]
-            media_capture.create_synthetic_test_png(Path(command[-1]))
+            media_capture.create_synthetic_test_png(Path(command[-1]), width=200, height=300)
             return SimpleNamespace(returncode=0)
 
-        desktop_context.get_desktop_context = synthetic_metadata
+        media_capture._capture_observation = lambda: synthetic_metadata(native_only=True)
         media_capture.subprocess.run = simulated_capture
         if activation == "screen-cli-review":
             sys.argv = [main_path, "--take-screenshot", "window", "--yes"]

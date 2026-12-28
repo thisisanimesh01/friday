@@ -399,13 +399,15 @@ class CognitiveCore:
             effects.clear_last_input = True
             effects.clear_pending = True
             normalized = lower_input.rstrip(".!?।").strip()
-            if normalized in {"cancel", "no", "stop the capture", "cancel screenshot",
+            if pending.get("capture_session") != session.session_key or not session.session_key:
+                return respond("This screenshot request belongs to a different session.")
+            if normalized in {"cancel", "no", "stop the capture", "cancel screenshot", "cancel the capture",
                               "रद्द करो", "नहीं", "cancel karo"}:
-                revoke_capture_authorization()
+                revoke_capture_authorization(session.session_key)
                 return respond("I cancelled the screenshot request. No file was created.", verification=Verification(
                     Requirement.OPERATION, EvidenceState.UNVERIFIED, operation=OperationState.REFUSED, action="capture_screen"))
             if time.monotonic() >= pending["expires"]:
-                revoke_capture_authorization()
+                revoke_capture_authorization(session.session_key)
                 return respond("The screenshot request expired. Please request a new screenshot.", verification=Verification(
                     Requirement.OPERATION, EvidenceState.UNVERIFIED, operation=OperationState.REFUSED, action="capture_screen"))
 
@@ -418,7 +420,7 @@ class CognitiveCore:
                 return respond("I need a clear yes followed by the entire code shown on screen, or you can say cancel.")
 
             result = _app.default_registry.execute(
-                "capture_screen", confirmed=True, dry_run=dry_run, **pending["args"],
+                "capture_screen", confirmed=True, dry_run=dry_run, capture_session=session.session_key, **pending["args"],
             )
             receipt = operation_receipt(result)
             if receipt.operation == OperationState.VERIFIED and not dry_run:
@@ -852,8 +854,7 @@ class CognitiveCore:
                 effects.public_speech = "I’ve displayed the OCR result."
             return respond(_app.format_action_result(result), verification=receipt)
 
-        if screenshot_intent:
-            result = review_screenshot_intent(screenshot_intent, dry_run=dry_run)
+        def handle_screen_review(result):
             effects.local_only = True
             effects.clear_last_input = True
             answer = _app.format_action_result(result)
@@ -862,6 +863,7 @@ class CognitiveCore:
                 code = f"{int(args['auth_token'][-8:], 16) % 100000000:08d}"
                 effects.set_pending = {
                     "type": "screen_capture", "args": args, "code": code, "expires": time.monotonic() + 30,
+                    "capture_session": session.session_key,
                 }
                 if mic_active or session.mic_active:
                     effects.public_speech = "Confirm on screen to save one screenshot."
@@ -869,6 +871,11 @@ class CognitiveCore:
                 else:
                     answer += f" Type yes followed by {code}, or type cancel."
             return respond(answer, verification=operation_receipt(result))
+
+        if screenshot_intent:
+            return handle_screen_review(review_screenshot_intent(
+                screenshot_intent, dry_run=dry_run, session_key=session.session_key,
+            ))
 
         if read_action:
             result = _app.default_registry.execute(read_action, dry_run=dry_run)
@@ -991,6 +998,8 @@ class CognitiveCore:
             return respond("Please give FRIDAY each action separately so it can be checked.")
 
         def _handle_mac_result(mac_result):
+            if mac_result.action_name == "capture_screen":
+                return handle_screen_review(mac_result)
             from friday.macos.registry import (
                 LOCAL_AUTOMATION_ACTIONS,
                 LOCAL_VISUAL_RESULTS,

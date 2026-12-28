@@ -22,7 +22,7 @@ from friday.macos.router import route_macos_intent
 
 def test_screen_capture_dry_run_never_touches_disk(tmp_path):
     target = tmp_path / "test_preview.png"
-    res = capture_screen(mode="fullscreen", output_filename=target.name, dry_run=True)
+    res = capture_screen(mode="window", output_filename=target.name, dry_run=True)
     assert res.get("status") == "dry_run"
     assert not target.exists()
     assert "no file written" in res.get("message", "").lower()
@@ -35,7 +35,14 @@ def test_permission_detection_structure():
     assert isinstance(perm["granted"], bool)
 
 
-def test_discover_displays_structure():
+def test_discover_displays_structure(monkeypatch):
+    from friday.macos import desktop_context
+
+    monkeypatch.setattr(desktop_context, "observe_desktop_context", lambda _: {
+        "status": "success", "displays": [
+            {"number": 1, "primary": True, "pixel_width": 2560, "pixel_height": 1600},
+        ],
+    })
     displays = discover_displays()
     assert len(displays) >= 1
     d0 = displays[0]
@@ -47,18 +54,17 @@ def test_discover_displays_structure():
 
 
 def test_single_use_authorization_lifecycle():
-    token = issue_single_use_capture_authorization(mode="fullscreen", timeout_s=10.0)
-    assert token.nonce is not None
-    assert token.mode == "fullscreen"
-    assert token.consumed is False
-
-    valid, msg = token.is_valid("fullscreen")
-    assert valid is True
-
-    # Mode mismatch check
-    mismatch, m_msg = token.is_valid("window")
-    assert mismatch is False
-    assert "mismatch" in m_msg.lower()
+    display = (150, 1, 0, 0, 1440, 900, 1)
+    identity = ("com.apple.calculator", 100, 101, "Calculator", (1, 2, 200, 300), (display, (display,)))
+    token = issue_single_use_capture_authorization(
+        mode="window", timeout_s=10.0, session="test", window_identity=identity, geometry=identity[4],
+    )
+    assert token.nonce and token.mode == "window" and not token.consumed
+    assert token.is_valid("window", session="test", window_identity=identity, geometry=identity[4])[0] is True
+    assert token.is_valid("window", session="test")[0] is False
+    assert token.is_valid("window", window_identity=identity)[0] is False
+    mismatch, message = token.is_valid("fullscreen", session="test", window_identity=identity, geometry=identity[4])
+    assert not mismatch and "mismatch" in message.lower()
 
     # Revoke
     revoke_capture_authorization()
