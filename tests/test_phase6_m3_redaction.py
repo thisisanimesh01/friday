@@ -105,3 +105,96 @@ def test_registry_refuses_confirmed_export_in_private_session(workspace, monkeyp
     assert not result.success
     assert "private sessions" in result.error
     assert not list((workspace / "screenshots").iterdir())
+
+
+@pytest.mark.parametrize("fault", ["corrupt_output", "replace_source", "replace_directory"])
+def test_publication_fails_closed_after_exclusive_rename(workspace, monkeypatch, fault):
+    import os
+
+    from friday.sandbox import workspace_io
+
+    rename = workspace_io._rename_exclusive
+
+    def change_after_publish(source_dir, temporary, destination_dir, destination):
+        rename(source_dir, temporary, destination_dir, destination)
+        if fault == "corrupt_output":
+            fd = os.open(destination, os.O_WRONLY, dir_fd=destination_dir)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(b"not an image")
+        elif fault == "replace_source":
+            replacement = workspace / "replacement.png"
+            replacement.write_bytes((workspace / "input.png").read_bytes())
+            replacement.replace(workspace / "input.png")
+        else:
+            (workspace / "screenshots").rename(workspace / "displaced")
+            (workspace / "screenshots").mkdir()
+
+    monkeypatch.setattr(workspace_io, "_rename_exclusive", change_after_publish)
+    with pytest.raises(OSError):
+        SensitiveDataRedactor().redact_image_boxes("input.png", [BOX])
+    assert not list((workspace / "screenshots").iterdir())
+    if fault == "replace_directory":
+        assert not list((workspace / "displaced").iterdir())
+
+
+def test_concurrent_redactions_publish_one_artifact(workspace):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def redact():
+        try:
+            return SensitiveDataRedactor().redact_image_boxes("input.png", [BOX])
+        except FileExistsError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(lambda _: redact(), range(2)))
+    assert sum(outcome is not None for outcome in outcomes) == 1
+    assert sorted(path.name for path in (workspace / "screenshots").iterdir()) == ["input_redacted.png"]
+
+
+@pytest.mark.parametrize(("elements", "expected", "uncertain"), [
+    ([{"text": "person@example.test", "x": 20, "y": 10, "width": 50, "height": 20,
+       "confidence": 0.99}], [{"x": 0.2, "y": 0.7, "width": 0.5, "height": 0.2}], False),
+    ([{"text": "Password:", "x": 10, "y": 10, "width": 20, "height": 10, "confidence": 0.99},
+      {"text": "fixture-value", "x": 10, "y": 25, "width": 30, "height": 10, "confidence": 0.45}],
+     [{"x": 0.1, "y": 0.8, "width": 0.2, "height": 0.1},
+      {"x": 0.1, "y": 0.65, "width": 0.3, "height": 0.1}], True),
+    ([{"text": "person@example.test", "x": float("nan"), "y": 10, "width": 50, "height": 20}], [], True),
+    ([{"text": "fixture heading", "x": 10, "y": 10, "width": 20, "height": 10, "confidence": 0.99}], [], False),
+])
+def test_sensitive_regions_propose_grounded_pixel_geometry(elements, expected, uncertain):
+    from friday.macos.redaction import sensitive_ocr_regions
+
+    boxes, observed_uncertainty = sensitive_ocr_regions(elements, 100, 100)
+    assert observed_uncertainty is uncertain
+    assert len(boxes) == len(expected)
+    for actual, reference in zip(boxes, expected):
+        assert actual == pytest.approx(reference)
+
+
+def test_core_region_preview_uses_ocr_and_creates_no_artifact(workspace, monkeypatch):
+    from friday.cognition.contracts import SessionContext
+    from friday.cognition.core import CognitiveCore
+    from friday.macos import ocr
+
+    observed = []
+
+    def synthetic_backend(pixels, languages, engine, mode):
+        observed.append((pixels, languages, engine, mode))
+        return ocr.OCRResult(
+            status="success", engine="apple_vision", text="Password: fixture-value",
+            elements=[ocr.TextElement("Password: fixture-value", 0.99, 2, 1, 4, 2)],
+            languages=["en-US"], image_width=8, image_height=6, latency_seconds=0.1,
+            has_prompt_injection=False, injection_warnings=[],
+        )
+
+    monkeypatch.setattr(ocr, "_extract_pixels", synthetic_backend)
+    outcome = CognitiveCore().process_turn(
+        "Preview sensitive regions in input.png", SessionContext(mode="offline", session_key="preview-fixture"),
+    )
+    assert observed == [((workspace / "input.png").read_bytes(), ["en-US"], "auto", "general")]
+    assert "x=0.250, y=0.500, width=0.500, height=0.333" in outcome.response
+    assert "fixture-value" not in outcome.response
+    assert outcome.effects.local_only
+    assert outcome.effects.set_pending is None
+    assert not list((workspace / "screenshots").iterdir())

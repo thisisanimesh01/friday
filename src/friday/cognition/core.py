@@ -219,6 +219,7 @@ class CognitiveCore:
             ):
                 verification = replace(verification, expires_at=time.monotonic() + 60)
             if effects.clear_history:
+                session.document_reference = None
                 if session.ocr_state is not None:
                     session.ocr_state.bind("", "")
                     session.ocr_state = None
@@ -362,6 +363,7 @@ class CognitiveCore:
             classify_context_query,
             classify_ocr_intent,
             classify_screenshot_intent,
+            classify_sensitive_region_preview,
             desktop_read_action,
             dispatch_context_query,
             dispatch_ocr_intent,
@@ -873,6 +875,7 @@ class CognitiveCore:
                     return respond("This OCR request needs the current conversation session.")
                 with state.lock:
                     if ocr_selection == "@cancel":
+                        session.document_reference = None
                         if state.active is None:
                             return respond("No text extraction is in progress.")
                         state.active.set()
@@ -1078,6 +1081,14 @@ class CognitiveCore:
             )
             if mac_result.action_name in LOCAL_VISUAL_RESULTS:
                 effects.clear_last_input = True
+            if mac_result.action_name in {"inspect_document", "extract_document_tables"} and not dry_run:
+                data = mac_result.data
+                source = data.pop("_source_fingerprint", None) if isinstance(data, dict) else None
+                now = self._clock() if self._clock is not None else time.monotonic()
+                session.document_reference = (
+                    (session.session_key, session.mode, now + 120, source)
+                    if session.session_key and session.mode != "private" and mac_result.success and source else None
+                )
             if mac_result.action_name.startswith("workspace_"):
                 effects.clear_last_input = True
                 if mac_result.success and not mac_result.simulated and isinstance(mac_result.data, dict):
@@ -1138,10 +1149,42 @@ class CognitiveCore:
             receipt = operation_receipt(mac_result) if mac_result.action_name == "launch_app" else None
             return respond(_app.format_action_result(mac_result), verification=receipt)
 
+        document_followup = {
+            "summarize this document": "summary", "what is its deadline": "deadline",
+            "extract its table": "table",
+        }.get(lower_input.rstrip(".?!"))
+        if document_followup is not None:
+            from friday.macos.registry import ActionResult
+            from friday.runtime_mode import is_private_mode
+
+            effects.local_only = effects.clear_last_input = True
+            if dry_run:
+                return respond("Document follow-up preview. No file was read.")
+            now = self._clock() if self._clock is not None else time.monotonic()
+            reference = session.document_reference
+            if (
+                reference is None or not session.session_key or is_private_mode() or session.mode == "private"
+                or reference[:2] != (session.session_key, session.mode) or now >= reference[2]
+            ):
+                session.document_reference = None
+                return respond("Select the exact workspace document to use in this conversation.")
+            result = _app.default_registry.execute(
+                "read_selected_document", source=reference[3], operation=document_followup,
+            )
+            if not result.success:
+                session.document_reference = None
+                return respond(result.error or "The selected document could not be verified.")
+            if document_followup == "table":
+                return respond(_app.format_action_result(ActionResult(
+                    success=True, action_name="extract_document_tables", data=result.data,
+                )))
+            return respond(result.data["response"])
+
         # Deterministic workspace pre-pass: route supported file operations before
         # reasoning or model selection so creation, reading, listing and updates
         # never fall through to Ollama or a language-model guess.
-        if parse_workspace_command(user_input) is not None:
+        if (parse_workspace_command(user_input) is not None
+                or classify_sensitive_region_preview(user_input) is not None):
             matched_ws, ws_result = _app.route_macos_intent(
                 user_input,
                 dry_run=dry_run,

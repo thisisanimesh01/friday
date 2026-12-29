@@ -4,7 +4,9 @@
 
 The development branch hardens source snapshots and native PDF rendering,
 replaces generated Swift in image redaction, and routes selected workspace
-document commands through deterministic local processing. Independent full
+document commands through deterministic local processing. Selected document
+follow-ups verify the source again, and redaction verifies published bytes
+through the destination descriptor. Independent full
 acceptance and hosted gates are pending. [Architecture and measurements](docs/phase_6_m3_visual_intelligence.md)
 
 ## Phase 6 M2 — Local OCR

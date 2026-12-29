@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 from friday.macos.registry import ActionResult, default_registry
@@ -1756,6 +1757,16 @@ _DOCUMENT_INTENTS = (
 )
 
 
+def classify_sensitive_region_preview(text: str) -> str | None:
+    if not text or len(text) > 512:
+        return None
+    preview = re.fullmatch(
+        rf"preview sensitive regions in ({_DOCUMENT_PATH})",
+        strip_friday_address(text).rstrip(".!?").strip(), flags=re.IGNORECASE,
+    )
+    return preview[1].strip("\"'") if preview else None
+
+
 def _classify_document_request(text: str) -> tuple[str, dict[str, str]] | None:
     if len(text) > 1024:
         return None
@@ -1963,6 +1974,15 @@ def route_macos_intent(
         return True, workflow_result
     if blocks_dispatch(cleaned):
         return False, None
+
+    if (image_path := classify_sensitive_region_preview(cleaned)) is not None:
+        if Path(image_path).suffix.casefold() != ".png":
+            return True, ActionResult(
+                success=False, action_name="clarify", error="Specify the exact authorized workspace PNG.",
+            )
+        return True, default_registry.execute(
+            "preview_sensitive_image_regions", image_path=image_path, dry_run=dry_run,
+        )
 
     document = _classify_document_request(cleaned)
     if document is not None:
@@ -2942,6 +2962,17 @@ def format_action_result(action_result: ActionResult) -> str:
         )
 
     # ── Milestone 7.4 Document Intelligence Formatters ───────────────────────
+    if act == "preview_sensitive_image_regions" and isinstance(data, dict):
+        regions = data["regions"]
+        if not regions:
+            return "OCR found no candidate sensitive regions. Sensitive content may still be present."
+        coordinates = "\n".join(
+            f"{index}. x={box['x']:.3f}, y={box['y']:.3f}, width={box['width']:.3f}, height={box['height']:.3f}"
+            for index, box in enumerate(regions, 1)
+        )
+        warning = " OCR confidence or geometry is incomplete." if data["uncertain"] else ""
+        return f"Proposed OCR regions (normalized, bottom-left origin).{warning} Review every region.\n{coordinates}"
+
     if act == "redact_text" and isinstance(data, dict):
         from friday.personality.response_style import sanitize_terminal_text
 

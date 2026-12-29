@@ -58,7 +58,7 @@ recall and explicit workspace exports. See the
 [local OCR architecture and operator runbook](docs/phase_6_m2_local_ocr.md).
 
 Phase 6 M3 development adds bounded workspace document ingestion, cited local
-excerpts, CSV comparison, and confirmed PNG redaction. See the
+excerpts, CSV comparison, confirmed PNG redaction, and read-only OCR region previews. See the
 [M3 implementation status](docs/phase_6_m3_visual_intelligence.md) and
 [Phase 6 operator runbook](docs/phase_6_operator_acceptance.md).
 

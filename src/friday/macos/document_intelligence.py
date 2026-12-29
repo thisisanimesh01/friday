@@ -34,6 +34,7 @@ import zipfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from decimal import Decimal
+from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,7 +45,7 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
 from friday.logger import get_logger
-from friday.sandbox.workspace_io import _directory, _parts, _publish, _read
+from friday.sandbox.workspace_io import _directory, _file, _identity, _parts, _publish, _read
 from friday.security import privacy_guard
 from friday.security.privacy_guard import (
     PrivacyViolationError,
@@ -106,8 +107,11 @@ class DocumentAnalysisResult:
     export_path: str | None = None
     error: str | None = None
 
+    source_fingerprint: tuple | None = None
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        d.pop("source_fingerprint", None)
         d["pages"] = [p.to_dict() if isinstance(p, DocumentPage) else p for p in self.pages]
         return d
 
@@ -403,6 +407,7 @@ def process_document(
     dry_run: bool = False,
     is_private_session: bool = False,
     max_pages: int = MAX_PDF_PAGES,
+    *, expected_source: tuple | None = None,
 ) -> DocumentAnalysisResult:
     """Analyze and extract text, pages, tables, and structure from a document file."""
     start_time = time.perf_counter()
@@ -426,6 +431,7 @@ def process_document(
             latency_seconds=time.perf_counter() - start_time,
         )
 
+    source_fingerprint = None
     try:
         requested = Path(file_path).expanduser()
         ext = requested.suffix.lower()
@@ -434,12 +440,19 @@ def process_document(
             if privacy_guard.references_protected_location(root):
                 raise PrivacyViolationError("The workspace is protected.")
             parts = _parts(str(requested), root)
-            with _directory(root, parts[:-1]) as directory:
-                snapshot = _read(directory, parts[-1], max_bytes=MAX_DOCUMENT_FILE_SIZE)
+            with _directory(root, parts[:-1]) as directory, _file(directory, parts[-1]) as (stream, info):
+                if info.st_size > MAX_DOCUMENT_FILE_SIZE:
+                    raise ValueError("File exceeds the workspace size limit.")
+                snapshot = stream.read(info.st_size + 1)
+                if len(snapshot) != info.st_size:
+                    raise PermissionError("The document changed during selection.")
+                source_fingerprint = (*_identity(info), sha256(snapshot).hexdigest(), str(root.joinpath(*parts)))
+                if expected_source is not None and source_fingerprint != expected_source:
+                    raise PermissionError("The selected document changed.")
             if not snapshot:
                 raise ValueError("The document is empty.")
             valid_path = root.joinpath(*parts)
-        elif ext == ".png":
+        elif ext == ".png" and expected_source is None:
             valid_path = requested
         else:
             raise ValueError("Unsupported document format.")
@@ -564,6 +577,7 @@ def process_document(
         tables=all_tables if all_tables else None,
         has_prompt_injection=has_inj,
         injection_warnings=inj_warns,
+        source_fingerprint=source_fingerprint,
         latency_seconds=time.perf_counter() - start_time,
     )
 

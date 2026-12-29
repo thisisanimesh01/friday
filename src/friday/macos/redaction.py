@@ -23,13 +23,14 @@ Architecture & Privacy Guarantees:
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from friday.sandbox.workspace_io import _directory, _parts, _publish, _read
+from friday.sandbox.workspace_io import _directory, _file, _identity, _parts, _publish
 from friday.security import privacy_guard
 
 _MAX_BOXES = 128
@@ -124,6 +125,70 @@ class RedactionResult:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def sensitive_ocr_regions(
+    elements: list[dict[str, Any]], width: int, height: int,
+) -> tuple[list[dict[str, float]], bool]:
+    """Propose Vision-normalized regions from top-left OCR pixel geometry.
+
+    The boolean marks uncertain detections or incomplete geometry. An empty
+    proposal says nothing about whether the image contains sensitive content.
+    """
+    if type(width) is not int or type(height) is not int or min(width, height) <= 0:
+        raise ValueError("The OCR result has invalid image dimensions.")
+    if len(elements) > 1024:
+        raise ValueError("The OCR result exceeds the region selection limit.")
+
+    redactor = SensitiveDataRedactor()
+    valid = []
+    uncertain = False
+    for element in elements:
+        text = element.get("text")
+        coords = tuple(element.get(key) for key in _BOX_KEYS)
+        if (
+            not isinstance(text, str) or len(text) > 24_000
+            or any(type(value) not in {int, float} for value in coords)
+        ):
+            uncertain = True
+            continue
+        x, y, w, h = coords
+        if not (0 <= x < x + w <= width and 0 <= y < y + h <= height):
+            uncertain = True
+            continue
+        confidence = element.get("confidence")
+        reliable = type(confidence) in {int, float} and 0.8 <= confidence <= 1
+        uncertain |= not reliable
+        valid.append((text, x, y, w, h))
+
+    chosen = set()
+    for index, (text, x, y, w, h) in enumerate(valid):
+        if redactor.redact_text(text).is_modified:
+            chosen.add(index)
+        if index + 1 == len(valid):
+            continue
+        next_text, nx, ny, _, nh = valid[index + 1]
+        same_line = abs(ny - y) <= min(h, nh) / 2 and 0 <= nx - (x + w) <= 2 * h
+        next_line = 0 <= ny - (y + h) <= 2 * h and abs(nx - x) <= 2 * h
+        if same_line or next_line:
+            variants = [f"{text} {next_text}"]
+            if same_line:
+                variants.append(text + next_text)
+            if any(redactor.redact_text(candidate).is_modified for candidate in variants):
+                chosen.update((index, index + 1))
+
+    regions = []
+    for index in sorted(chosen):
+        _, x, y, w, h = valid[index]
+        normalized_x = x / width
+        normalized_y = 1 - (y + h) / height
+        regions.append({
+            "x": normalized_x, "y": normalized_y,
+            "width": min(w / width, 1 - normalized_x), "height": min(h / height, 1 - normalized_y),
+        })
+    if len(regions) > _MAX_BOXES:
+        raise ValueError("Too many candidate sensitive regions for one review.")
+    return regions, uncertain
 
 
 class SensitiveDataRedactor:
@@ -295,8 +360,13 @@ class SensitiveDataRedactor:
                 raise ValueError("A redaction box extends outside the normalized image bounds.")
             normalized.append((x, y, w, h))
 
-        with _directory(root, parts[:-1]) as directory:
-            source = _read(directory, parts[-1])
+        from friday.sandbox.workspace_io import MAX_BYTES
+
+        with _directory(root, parts[:-1]) as directory, _file(directory, parts[-1]) as (stream, info):
+            if info.st_size > MAX_BYTES:
+                raise ValueError("The source PNG exceeds the workspace size limit.")
+            source = stream.read(MAX_BYTES + 1)
+            identity = _identity(info)
 
         clean = _validated_png_bytes(source)
         width, height, rows, info = png.Reader(bytes=clean).read()
@@ -327,16 +397,30 @@ class SensitiveDataRedactor:
             output, pixels.reshape(height, width * 3),
         )
         data = output.getvalue()
-        if _validated_png_bytes(data) != data:
-            raise RuntimeError("The redacted PNG contains unexpected metadata.")
-        rendered_width, rendered_height, rendered_rows, rendered_info = png.Reader(bytes=data).read()
-        if (rendered_width, rendered_height) != (width, height) or rendered_info["planes"] != 3:
-            raise RuntimeError("The redacted PNG could not be verified.")
-        for row_number, row in enumerate(rendered_rows):
-            samples = np.frombuffer(row, dtype=np.uint8).reshape(width, 3)
-            if np.any(samples[mask[row_number]]):
-                raise RuntimeError("The redacted pixels could not be verified.")
+        def verify_pixels(observed: bytes) -> None:
+            if _validated_png_bytes(observed) != observed:
+                raise RuntimeError("The redacted PNG contains unexpected metadata.")
+            rendered_width, rendered_height, rendered_rows, rendered_info = png.Reader(bytes=observed).read()
+            if (rendered_width, rendered_height) != (width, height) or rendered_info["planes"] != 3:
+                raise RuntimeError("The redacted PNG dimensions or format could not be verified.")
+            for row_number, row in enumerate(rendered_rows):
+                samples = np.frombuffer(row, dtype=np.uint8).reshape(width, 3)
+                if not np.array_equal(samples, pixels[row_number]):
+                    raise RuntimeError("The redacted PNG pixels could not be verified.")
 
+        verify_pixels(data)
         with _directory(root, ("screenshots",)) as directory:
-            _publish(directory, name, data)
+            destination = os.fstat(directory)
+
+            def verify_publication(observed: bytes) -> None:
+                verify_pixels(observed)
+                with _directory(root, ("screenshots",)) as current_directory:
+                    current = os.fstat(current_directory)
+                    if (destination.st_dev, destination.st_ino) != (current.st_dev, current.st_ino):
+                        raise PermissionError("The redaction destination changed.")
+                with _directory(root, parts[:-1]) as parent, _file(parent, parts[-1]) as (stream, info):
+                    if _identity(info) != identity or stream.read(MAX_BYTES + 1) != source:
+                        raise PermissionError("The redaction source changed.")
+
+            _publish(directory, name, data, verify=verify_publication)
         return root / "screenshots" / name

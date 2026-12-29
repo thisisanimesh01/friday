@@ -52,3 +52,34 @@ def test_document_routes_require_executable_intent_and_named_target(workspace, m
 
     monkeypatch.setattr(default_registry, "execute", unexpected_action)
     CognitiveCore().process_turn(request_text, SessionContext(mode="offline", session_key="m3"))
+
+
+@pytest.mark.parametrize("change", ["none", "identity", "bytes", "session", "expiry", "cancel"])
+def test_document_followup_requires_current_verified_source(workspace, change):
+    now = [100.0]
+    core = CognitiveCore(clock=lambda: now[0])
+    session = SessionContext(mode="offline", session_key="document-owner")
+    selected = core.process_turn("Inspect document notice.txt", session)
+    assert "notice.txt" in selected.response
+    assert session.document_reference is not None
+
+    source = workspace / "notice.txt"
+    if change == "identity":
+        replacement = workspace / "replacement.txt"
+        replacement.write_bytes(source.read_bytes())
+        replacement.replace(source)
+    elif change == "bytes":
+        source.write_text("Application deadline: 2030-09-01\n")
+    elif change == "session":
+        session.session_key = "another-conversation"
+    elif change == "expiry":
+        now[0] += 121
+    elif change == "cancel":
+        core.process_turn("Cancel visual analysis", session)
+
+    answer = core.process_turn("What is its deadline?", session)
+    assert "2030-09-01" not in answer.response
+    assert ("2027-01-18" in answer.response) is (change == "none")
+    assert answer.effects.local_only
+    if change != "none":
+        assert session.document_reference is None

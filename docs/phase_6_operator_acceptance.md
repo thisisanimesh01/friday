@@ -2,7 +2,10 @@
 
 ## Synthetic document and export checks
 
-Use a synthetic document in the configured Friday workspace. For example,
+Use a synthetic document in the configured Friday workspace. Select it
+in the conversation with `Inspect document sample.txt`, then ask
+`What is its deadline?`. Change the fixture and repeat the question. The
+application should ask you to select it again. For example,
 create a two-row CSV with a header and a quoted field containing a comma.
 
 1. Run `friday --inspect-document sample.csv` and
@@ -16,7 +19,11 @@ create a two-row CSV with a header and a quoted field containing a comma.
    `friday --inspect-document sample.csv --export-doc json`. Verify the file
    in the workspace exports directory. In a private session, no export should
    appear.
-4. Run the redaction regression tests for the registered confirmation path and
+4. In the conversation, use `Preview sensitive regions in input.png` with a
+   synthetic PNG containing fixture text. Inspect the proposed coordinates and
+   check that the preview creates no output. An empty proposal does not establish
+   that the image is safe to distribute.
+5. Run the redaction regression tests for the registered confirmation path and
    for pixel verification. For a supervised artifact check, use a synthetic PNG
    with a known rectangle. Inspect both the untouched source and the black
    rectangle in the exported PNG before distributing any derivative.

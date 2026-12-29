@@ -37,6 +37,18 @@ to 128 normalized boxes with x, y, width, and height. Coordinates use a bottom-l
 origin. The renderer rounds each edge outwards, paints opaque black pixels into a
 fresh RGB image, and checks the re-encoded PNG before exclusive publication.
 
+Use `Preview sensitive regions in input.png` to run OCR on an explicit workspace
+PNG and inspect candidate rectangles. The preview uses a bottom-left normalized
+coordinate system and reports uncertain recognition or geometry. It does not
+include recognized secrets or create an artifact. Session-bound approval of an
+OCR proposal remains pending.
+
+The renderer reopens the published PNG through the destination directory
+descriptor and compares its actual bytes, format, dimensions, and pixels. The
+pixel check covers the entire image. Outside the masks, RGB values are retained
+and RGBA inputs are composited over black. The source path, identity, and bytes
+are checked again before success is returned.
+
 The output directory is the workspace's existing screenshots directory. The name
 must be a simple PNG filename. Private sessions refuse image and document export.
 Workspace screenshot inputs stay behind the session-bound capture rules.
@@ -87,6 +99,11 @@ Examples of supported standalone requests are `Summarize document notice.txt`,
 `Ask document notice.txt: What is the application deadline?`,
 `Extract the table from table.csv`, `Calculate the total from table.csv column Price`,
 and `Compare table.csv and other.csv`.
-Use an explicit workspace path in each document request.
+Select a document explicitly with `Inspect document notice.txt` or
+`Extract the table from table.csv`. For two minutes in the same conversation,
+`Summarize this document`, `What is its deadline?`, and `Extract its table`
+reopen and verify that source before use. Changed or replaced files require
+fresh selection. Cancellation clears the selection. Totals and comparisons
+still require explicit source and column details.
 
 See the [operator runbook](phase_6_operator_acceptance.md) for manual checks.

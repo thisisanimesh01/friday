@@ -626,6 +626,7 @@ LOCAL_OCR_ACTIONS = frozenset({"extract_text", "ocr_image"})
 LOCAL_VISUAL_RESULTS = LOCAL_CONTEXT_ACTIONS | LOCAL_OCR_ACTIONS | frozenset({
     "inspect_document", "summarize_document", "ask_document", "redact_text", "redact_image",
     "compare_documents", "extract_document_tables", "calculate_document_table_total",
+    "preview_sensitive_image_regions", "read_selected_document",
 })
 
 LOCAL_CAPTURE_ACTIONS = frozenset({"capture_screen", "check_screen_recording_permission", "cancel_capture"})
@@ -2229,7 +2230,40 @@ def create_default_registry() -> ActionRegistry:
         from friday.macos.document_intelligence import process_document
 
         res = process_document(file_path=file_path, dry_run=dry_run, is_private_session=is_private_session)
-        return res.to_dict()
+        return {**res.to_dict(), "_source_fingerprint": res.source_fingerprint}
+
+    def _read_selected_document(source: tuple, operation: str) -> dict[str, Any]:
+        from friday.macos.document_intelligence import (
+            answer_document_question,
+            process_document,
+            summarize_document,
+        )
+
+        if len(source) != 7 or not isinstance(source[-1], str):
+            return {"status": "failed", "error": "Select a workspace document first."}
+        analysis = process_document(source[-1], expected_source=source)
+        if analysis.status != "success":
+            return {"status": "failed", "error": "The selected document is unavailable or changed. Select it again."}
+        if operation == "summary":
+            return {"status": "success", "response": summarize_document(analysis)}
+        if operation == "deadline":
+            return {"status": "success", "response": answer_document_question(analysis, "What is the deadline?")}
+        if operation == "table":
+            return {"status": "success", "pages": analysis.to_dict()["pages"]}
+        return {"status": "failed", "error": "Unsupported document follow-up."}
+
+    reg.register(ActionDefinition(
+        name="read_selected_document",
+        description="Read verified evidence from a conversation-selected workspace document.",
+        risk=RiskTier.READ_ONLY,
+        handler=_read_selected_document,
+        required_args=frozenset({"source", "operation"}),
+        arg_schema={"source": tuple, "operation": str},
+        platform_requirements=frozenset({"macos"}),
+        simulation_supported=True,
+        required_permissions=frozenset({"document_read"}),
+        result_schema={"status": str},
+    ))
 
     def _summarize_document_handler(
         file_path: str,
@@ -2288,7 +2322,7 @@ def create_default_registry() -> ActionRegistry:
     reg.register(
         ActionDefinition(
             name="summarize_document",
-            description="Generate a grounded summary of an authorized document using local Ollama model.",
+            description="Generate a grounded extractive summary of an authorized document.",
             risk=RiskTier.READ_ONLY,
             handler=_summarize_document_handler,
             required_args=frozenset({"file_path"}),
@@ -2324,6 +2358,34 @@ def create_default_registry() -> ActionRegistry:
         res = redactor.redact_text(text).to_dict()
         del res["original_text"]
         return res
+
+    def _preview_sensitive_image_regions(image_path: str) -> dict[str, Any]:
+        from friday.macos.redaction import sensitive_ocr_regions
+
+        observation = _extract_text_handler(image_path)
+        if observation.get("status") not in {"success", "low_confidence"}:
+            return {"status": "failed", "error": observation.get("error") or "Local OCR is unavailable."}
+        regions, uncertain = sensitive_ocr_regions(
+            observation["elements"], observation["image_width"], observation["image_height"],
+        )
+        return {
+            "status": "success", "regions": regions, "image_width": observation["image_width"],
+            "image_height": observation["image_height"],
+            "uncertain": uncertain or observation["status"] == "low_confidence",
+        }
+
+    reg.register(ActionDefinition(
+        name="preview_sensitive_image_regions",
+        description="Propose sensitive regions from local OCR of an explicitly selected workspace PNG.",
+        risk=RiskTier.READ_ONLY,
+        handler=_preview_sensitive_image_regions,
+        required_args=frozenset({"image_path"}),
+        arg_schema={"image_path": str},
+        platform_requirements=frozenset({"macos"}),
+        simulation_supported=True,
+        required_permissions=frozenset({"image_processing"}),
+        result_schema={"status": str, "regions": list, "uncertain": bool},
+    ))
 
     def _redact_image_handler(
         image_path: str,
