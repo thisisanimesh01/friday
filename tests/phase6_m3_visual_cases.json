@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "scope": "Phase 6 M3 acceptance contracts (Batch A + Batch B: document ingestion, summaries, tables, calculations and comparisons)",
+  "scope": "Phase 6 M3 acceptance contracts (Batch A + Batch B + Batch C session continuity)",
   "scenarios": [
     {
       "id": "M3-A01",
@@ -895,6 +895,130 @@
         "Choose a CSV file to calculate a verified column total"
       ],
       "reference": false
+    },
+    {
+      "id": "M3-C01",
+      "actions": [
+        "inspect_document",
+        "read_selected_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Matching evidence [Page 1]: Application deadline: 2027-01-18"
+      ],
+      "reference": true,
+      "request": "What is its deadline?",
+      "select_request": "Inspect document notice.txt",
+      "expected_reads": [
+        "notice.txt",
+        "notice.txt"
+      ]
+    },
+    {
+      "id": "M3-C02",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Select the exact workspace document"
+      ],
+      "reference": false,
+      "request": "What is its deadline?",
+      "select_request": "Inspect document notice.txt",
+      "transition": "switch_session"
+    },
+    {
+      "id": "M3-C03",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Select the exact workspace document"
+      ],
+      "reference": false,
+      "request": "What is its deadline?",
+      "select_request": "Inspect document notice.txt",
+      "transition": "expire"
+    },
+    {
+      "id": "M3-C04",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Select the exact workspace document"
+      ],
+      "reference": false,
+      "request": "What is its deadline?",
+      "select_request": "Inspect document notice.txt",
+      "transition": "cancel"
+    },
+    {
+      "id": "M3-C05",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": [
+        "Select the exact workspace document"
+      ],
+      "reference": false,
+      "request": "What is its deadline?"
+    },
+    {
+      "id": "M3-C06",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Select the exact workspace document"
+      ],
+      "reference": false,
+      "request": "Summarize this document",
+      "select_request": "Inspect document notice.txt",
+      "transition": "switch_session"
+    },
+    {
+      "id": "M3-C07",
+      "actions": [
+        "inspect_document",
+        "read_selected_document"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": [
+        "A | 10.11"
+      ],
+      "reference": true,
+      "request": "Extract its table",
+      "select_request": "Inspect document table.csv",
+      "expected_reads": [
+        "table.csv",
+        "table.csv"
+      ]
+    },
+    {
+      "id": "M3-C08",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": [
+        "Select the exact workspace document"
+      ],
+      "reference": false,
+      "request": "Extract its table"
     }
   ]
 }
