@@ -5,6 +5,10 @@ ordered source-read events with identities and digests, responses, session
 transitions, network attempts, model calls and non-recursive filesystem
 changes) and validates them against independently defined synthetic ground
 truth. The same strict evaluator rejects deliberately incorrect outcomes.
+
+Image, OCR and redaction contracts share this evaluator. Synthetic PNG
+fixtures, an injectable OCR simulation and expected published PNG pixels
+are supported through the ``ocr`` and ``expected_pixels`` contract fields.
 """
 
 from __future__ import annotations
@@ -16,11 +20,13 @@ import socket
 from copy import deepcopy
 from pathlib import Path
 
+import png
 import pytest
 
 from friday import runtime_mode
 from friday.cognition.contracts import SessionContext
 from friday.cognition.core import CognitiveCore
+from friday.macos import ocr as ocr_module
 from friday.macos.registry import default_registry
 from friday.security import privacy_guard
 
@@ -41,6 +47,8 @@ FIXTURES = {
     "bad.xyz": b"not a document\n",
     "invoice.txt": b"Subtotal: $10.00\nTax: $2.00\nTotal: $12.00\n",
 }
+IMAGE_FILES = ("input.png", "broken.png", "image.jpg")
+WATCHED_PATHS = set(FIXTURES) | set(IMAGE_FILES)
 
 
 def _workspace_snapshot(root, max_depth=4):
@@ -62,6 +70,44 @@ def _workspace_snapshot(root, max_depth=4):
         for name in filenames:
             record(os.path.join(dirpath, name))
     return snapshot
+
+
+def _ocr_result_from_spec(spec):
+    elements = [
+        ocr_module.TextElement(item["text"], item["confidence"], item["x"], item["y"], item["width"], item["height"])
+        for item in spec.get("elements", [])
+    ]
+    return ocr_module.OCRResult(
+        status=spec.get("status", "success"),
+        engine=spec.get("engine", "apple_vision"),
+        text=spec.get("text", ""),
+        elements=elements,
+        languages=spec.get("languages", ["en-US"]),
+        image_width=spec.get("image_width", 8),
+        image_height=spec.get("image_height", 6),
+        latency_seconds=0.1,
+        has_prompt_injection=spec.get("has_prompt_injection", False),
+        injection_warnings=spec.get("injection_warnings", []),
+    )
+
+
+def _verify_png_pixels(name, spec, data):
+    reader = png.Reader(bytes=data)
+    width, height, rows, info = reader.read()
+    if (width, height) != (spec["width"], spec["height"]):
+        raise AssertionError(f"{name}: decoded size {(width, height)} != {(spec['width'], spec['height'])}")
+    expected_rows = spec["rows"]
+    if len(expected_rows) != height:
+        raise AssertionError(f"{name}: expected {height} rows")
+    for row_number, row in enumerate(rows):
+        samples = list(row)
+        expected_row = expected_rows[row_number]
+        if len(samples) != len(expected_row):
+            raise AssertionError(f"{name}: row {row_number} length mismatch")
+        for column in range(width):
+            observed = tuple(samples[3 * column:3 * column + 3])
+            if observed != tuple(expected_row[column]):
+                raise AssertionError(f"{name}: pixel ({column},{row_number}) {observed} != {tuple(expected_row[column])}")
 
 
 def evaluate(contract, actual, identities):
@@ -109,11 +155,29 @@ def evaluate(contract, actual, identities):
         mismatches.append("unexpected model call")
     if actual["files_changed"]:
         mismatches.append("unexpected artifact or source mutation")
+    if "expected_artifacts" in contract:
+        available = set(actual["files"])
+        for name in contract["expected_artifacts"]:
+            if name not in available:
+                mismatches.append(f"missing expected artifact: {name!r}")
+        for name in contract.get("forbidden_artifacts", []):
+            if name in available:
+                mismatches.append(f"unexpected artifact: {name!r}")
+    for name, spec in contract.get("expected_pixels", {}).items():
+        if name not in actual["artifact_bytes"]:
+            mismatches.append(f"missing expected artifact bytes: {name!r}")
+            continue
+        try:
+            _verify_png_pixels(name, spec, actual["artifact_bytes"][name])
+        except Exception as exc:
+            mismatches.append(f"artifact pixel verification failed: {exc}")
     return mismatches
 
 
 @pytest.fixture
 def observe(tmp_path, monkeypatch):
+    from friday.macos.media_capture import create_synthetic_test_png
+
     root = tmp_path.resolve()
     monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", root)
     identities = {}
@@ -122,6 +186,14 @@ def observe(tmp_path, monkeypatch):
         file.write_bytes(fixture)
         info = file.stat()
         identities[name] = (info.st_dev, info.st_ino, hashlib.sha256(fixture).hexdigest())
+    create_synthetic_test_png(root / "input.png", 8, 6, (255, 255, 255))
+    (root / "broken.png").write_bytes(b"not a png")
+    (root / "image.jpg").write_bytes(b"not a real image")
+    for name in IMAGE_FILES:
+        data = (root / name).read_bytes()
+        info = (root / name).stat()
+        identities[name] = (info.st_dev, info.st_ino, hashlib.sha256(data).hexdigest())
+    (root / "screenshots").mkdir()
     files_before = _workspace_snapshot(root)
     registry_execute = default_registry.execute
     open_file = os.open
@@ -130,6 +202,7 @@ def observe(tmp_path, monkeypatch):
         actual = {
             "actions": [], "reads": [], "sources": {}, "network": [], "model": [],
             "files_changed": [], "response": None, "reference": None,
+            "files": [], "artifact_bytes": {},
         }
 
         def registry(name, *args, **kwargs):
@@ -138,7 +211,7 @@ def observe(tmp_path, monkeypatch):
 
         def open_observed(path, flags, mode=0o777, *, dir_fd=None):
             descriptor = open_file(path, flags, mode, dir_fd=dir_fd)
-            if isinstance(path, str) and path in FIXTURES:
+            if isinstance(path, str) and path in WATCHED_PATHS:
                 info = os.fstat(descriptor)
                 if (info.st_mode & 0o170000) == 0o100000:
                     contents = os.pread(descriptor, info.st_size, 0) if info.st_size else b""
@@ -161,6 +234,13 @@ def observe(tmp_path, monkeypatch):
             scope.setattr(socket.socket, "connect", block_network)
             scope.setattr(socket.socket, "connect_ex", block_network)
             scope.setattr(os, "open", open_observed)
+            if contract.get("ocr") is not None:
+                spec = contract["ocr"]
+
+                def fake_extract(pixels, languages, engine, mode):
+                    return _ocr_result_from_spec(spec)
+
+                scope.setattr(ocr_module, "_extract_pixels", fake_extract)
             core = CognitiveCore(clock=lambda: now[0])
             session = SessionContext(mode="offline", session_key=contract["id"])
             if selection := contract.get("select_request"):
@@ -172,16 +252,30 @@ def observe(tmp_path, monkeypatch):
                 now[0] += 121
             elif transition == "cancel":
                 core.process_turn("Cancel visual analysis", session)
-            output = core.process_turn(contract["request"], session)
-            actual["response"] = output.response or ""
+            if contract.get("requests"):
+                outputs = []
+                for request in contract["requests"]:
+                    output = core.process_turn(request, session)
+                    if output.effects.set_pending is not None:
+                        session.pending_action = output.effects.set_pending
+                    outputs.append(output)
+                actual["response"] = (outputs[-1].response or "") if outputs else None
+            else:
+                output = core.process_turn(contract["request"], session)
+                actual["response"] = output.response or ""
             actual["reference"] = session.document_reference is not None
         for read in actual["reads"]:
             actual["sources"].setdefault(read["path"], read["identity"])
         files_after = _workspace_snapshot(root)
+        actual["files"] = sorted(files_after)
         actual["files_changed"] = sorted(
             name for name in files_before.keys() | files_after.keys()
             if files_before.get(name) != files_after.get(name)
         )
+        for name in contract.get("expected_pixels", {}):
+            path = root / name
+            if path.is_file():
+                actual["artifact_bytes"][name] = path.read_bytes()
         return actual
 
     return run, identities
