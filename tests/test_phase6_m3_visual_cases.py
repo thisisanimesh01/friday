@@ -43,19 +43,24 @@ FIXTURES = {
 }
 
 
-def _top_level_snapshot(root):
+def _workspace_snapshot(root, max_depth=4):
+    """Bounded recursive workspace observation. Never follows symlinks."""
     snapshot = {}
-    for entry in os.scandir(root):
-        try:
-            if entry.is_symlink():
-                snapshot[entry.name] = ("symlink", os.readlink(entry.path))
-            elif entry.is_file(follow_symlinks=False):
-                with open(entry.path, "rb") as stream:
-                    snapshot[entry.name] = ("file", hashlib.sha256(stream.read()).hexdigest())
-            else:
-                snapshot[entry.name] = ("dir",)
-        except OSError:
-            continue
+
+    def record(path):
+        rel = os.path.relpath(path, root)
+        if os.path.islink(path):
+            snapshot[rel] = ("symlink", os.readlink(path))
+            return
+        if os.path.isfile(path):
+            with open(path, "rb") as stream:
+                snapshot[rel] = ("file", hashlib.sha256(stream.read()).hexdigest())
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        if dirpath != str(root) and dirpath[len(str(root)):].count(os.sep) >= max_depth:
+            dirnames[:] = []
+        for name in filenames:
+            record(os.path.join(dirpath, name))
     return snapshot
 
 
@@ -117,7 +122,7 @@ def observe(tmp_path, monkeypatch):
         file.write_bytes(fixture)
         info = file.stat()
         identities[name] = (info.st_dev, info.st_ino, hashlib.sha256(fixture).hexdigest())
-    files_before = _top_level_snapshot(root)
+    files_before = _workspace_snapshot(root)
     registry_execute = default_registry.execute
     open_file = os.open
 
@@ -172,7 +177,7 @@ def observe(tmp_path, monkeypatch):
             actual["reference"] = session.document_reference is not None
         for read in actual["reads"]:
             actual["sources"].setdefault(read["path"], read["identity"])
-        files_after = _top_level_snapshot(root)
+        files_after = _workspace_snapshot(root)
         actual["files_changed"] = sorted(
             name for name in files_before.keys() | files_after.keys()
             if files_before.get(name) != files_after.get(name)
