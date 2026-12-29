@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "scope": "Phase 6 M3 acceptance contracts (Batch A: document ingestion and summaries)",
+  "scope": "Phase 6 M3 acceptance contracts (Batch A + Batch B: document ingestion, summaries, tables, calculations and comparisons)",
   "scenarios": [
     {
       "id": "M3-A01",
@@ -655,6 +655,244 @@
       "source_paths": [],
       "response_contains": [
         "Please specify the exact authorized workspace file"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B01",
+      "request": "Extract the table from table.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": [
+        "Item | Price",
+        "A | 10.11"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B02",
+      "request": "Extract the table from other.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "other.csv"
+      ],
+      "response_contains": [
+        "A | 10.12"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B03",
+      "request": "Extract the table from currency.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "currency.csv"
+      ],
+      "response_contains": [
+        "B | USD 20.22"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B04",
+      "request": "Extract the table from missing.txt",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "The authorized document was not found."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B05",
+      "request": "Extract the table from notice.txt",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "No table structure was extracted."
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B06",
+      "request": "Extract the table from data.tsv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "data.tsv"
+      ],
+      "response_contains": [
+        "No table structure was extracted."
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B07",
+      "request": "Extract the table from notes.md",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "notes.md"
+      ],
+      "response_contains": [
+        "A | 1",
+        "B | 2"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B08",
+      "request": "Extract the table from injection.txt",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "injection.txt"
+      ],
+      "response_contains": [
+        "No table structure was extracted."
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-B09",
+      "request": "Compare notice.txt and prose.txt",
+      "actions": [
+        "compare_documents"
+      ],
+      "source_paths": [
+        "notice.txt",
+        "prose.txt"
+      ],
+      "response_contains": [
+        "Lines only in the first document 2.",
+        "Lines only in the second document 1."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B10",
+      "request": "Compare table.csv and table.csv",
+      "actions": [
+        "compare_documents"
+      ],
+      "source_paths": [
+        "table.csv",
+        "table.csv"
+      ],
+      "response_contains": [
+        "Changed cells 0."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B11",
+      "request": "Compare currency.csv and other.csv",
+      "actions": [
+        "compare_documents"
+      ],
+      "source_paths": [
+        "currency.csv",
+        "other.csv"
+      ],
+      "response_contains": [
+        "Lines only in the first document 2.",
+        "Lines only in the second document 1."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B12",
+      "request": "Calculate the total from other.csv column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [
+        "other.csv"
+      ],
+      "response_contains": [
+        "Total 10.12"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B13",
+      "request": "Calculate the total from notice.txt column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "Choose a CSV file to calculate a verified column total"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B14",
+      "request": "Calculate the total from table.csv column Item",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": [
+        "Missing or unsupported numeric value in row 2."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B15",
+      "request": "Calculate the total from prose.txt column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "Choose a CSV file to calculate a verified column total"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B16",
+      "request": "Compare table.csv and broken.csv",
+      "actions": [
+        "compare_documents"
+      ],
+      "source_paths": [
+        "table.csv",
+        "broken.csv"
+      ],
+      "response_contains": [
+        "Could not read the CSV document."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-B17",
+      "request": "Calculate the total from missing.txt column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "Choose a CSV file to calculate a verified column total"
       ],
       "reference": false
     }
