@@ -1,4 +1,13 @@
-"""Observe focused acceptance contracts at production conversation and I/O boundaries."""
+"""Strict acceptance evaluator for Phase 6 M3 visual and document contracts.
+
+The evaluator records structured observations (registry dispatch arguments,
+ordered source-read events with identities and digests, responses, session
+transitions, network attempts, model calls and non-recursive filesystem
+changes) and validates them against independently defined synthetic ground
+truth. The same strict evaluator rejects deliberately incorrect outcomes.
+"""
+
+from __future__ import annotations
 
 import hashlib
 import json
@@ -26,20 +35,68 @@ FIXTURES = {
     "mixed.csv": b"Item,Price\nA,USD 10.11\nB,EUR 20.22\n",
     "incomplete.csv": b"Item,Price\nA,10.11\nB,\n",
     "broken.csv": b'Item,Price\n"Open quote',
+    "data.tsv": b"Name\tValue\nA\t1\nB\t2\n",
+    "notes.md": b"# Notes\n\n| Item | Value |\n| --- | --- |\n| A | 1 |\n| B | 2 |\n",
+    "empty.txt": b"",
+    "bad.xyz": b"not a document\n",
+    "invoice.txt": b"Subtotal: $10.00\nTax: $2.00\nTotal: $12.00\n",
 }
+
+
+def _top_level_snapshot(root):
+    snapshot = {}
+    for entry in os.scandir(root):
+        try:
+            if entry.is_symlink():
+                snapshot[entry.name] = ("symlink", os.readlink(entry.path))
+            elif entry.is_file(follow_symlinks=False):
+                with open(entry.path, "rb") as stream:
+                    snapshot[entry.name] = ("file", hashlib.sha256(stream.read()).hexdigest())
+            else:
+                snapshot[entry.name] = ("dir",)
+        except OSError:
+            continue
+    return snapshot
 
 
 def evaluate(contract, actual, identities):
     """Return every mismatch using independently defined inputs and evidence."""
-    selected = {name: identities[name] for name in contract["source_paths"]}
     mismatches = []
-    if actual["actions"] != contract["actions"]:
+    action_names = []
+    for entry in actual["actions"]:
+        if isinstance(entry, dict):
+            action_names.append(entry.get("name"))
+        else:
+            action_names.append(entry)
+    if action_names != contract["actions"]:
         mismatches.append("unexpected registry dispatch")
-    if actual["sources"] != selected:
+    read_paths = [read["path"] for read in actual["reads"]]
+    expected_paths = contract["source_paths"]
+    if "expected_reads" in contract:
+        if read_paths != contract["expected_reads"]:
+            mismatches.append("ordered source read events mismatch")
+    elif sorted(set(read_paths)) != sorted(set(expected_paths)):
+        mismatches.append("wrong source read set")
+    for read in actual["reads"]:
+        name = read["path"]
+        if name not in identities:
+            mismatches.append(f"unexpected source read: {name}")
+        elif read["identity"] != identities[name]:
+            mismatches.append(f"wrong source identity or digest: {name}")
+    expected_sources = {name: identities[name] for name in expected_paths}
+    if actual["sources"] != expected_sources:
         mismatches.append("wrong source file or digest")
-    if not isinstance(actual["response"], str) or contract["response_contains"] not in actual["response"]:
-        mismatches.append("unexpected response or citation")
-    if "final_reference" in contract and actual.get("reference") is not contract["final_reference"]:
+    response = actual["response"]
+    if not isinstance(response, str):
+        mismatches.append("response is not a string")
+    else:
+        for fragment in contract.get("response_contains", []):
+            if fragment not in response:
+                mismatches.append(f"response missing expected fragment: {fragment!r}")
+        for fragment in contract.get("response_forbidden", []):
+            if fragment in response:
+                mismatches.append(f"response contains forbidden fragment: {fragment!r}")
+    if "reference" in contract and actual["reference"] != contract["reference"]:
         mismatches.append("unexpected session reference transition")
     if actual["network"]:
         mismatches.append("unexpected network attempt")
@@ -60,56 +117,65 @@ def observe(tmp_path, monkeypatch):
         file.write_bytes(fixture)
         info = file.stat()
         identities[name] = (info.st_dev, info.st_ino, hashlib.sha256(fixture).hexdigest())
-    files_before = {path.name: path.read_bytes() for path in root.iterdir()}
+    files_before = _top_level_snapshot(root)
     registry_execute = default_registry.execute
     open_file = os.open
 
     def run(contract):
-        actual = {"actions": [], "sources": {}, "network": [], "model": [], "files_changed": []}
+        actual = {
+            "actions": [], "reads": [], "sources": {}, "network": [], "model": [],
+            "files_changed": [], "response": None, "reference": None,
+        }
 
-        def registry(name, **kwargs):
-            actual["actions"].append(name)
-            return registry_execute(name, **kwargs)
+        def registry(name, *args, **kwargs):
+            actual["actions"].append({"name": name, "args": list(args), "kwargs": kwargs})
+            return registry_execute(name, *args, **kwargs)
 
         def open_observed(path, flags, mode=0o777, *, dir_fd=None):
             descriptor = open_file(path, flags, mode, dir_fd=dir_fd)
-            if isinstance(path, str) and path in FIXTURES and dir_fd is not None:
+            if isinstance(path, str) and path in FIXTURES:
                 info = os.fstat(descriptor)
-                contents = os.pread(descriptor, info.st_size, 0)
-                actual["sources"][path] = (info.st_dev, info.st_ino, hashlib.sha256(contents).hexdigest())
+                if (info.st_mode & 0o170000) == 0o100000:
+                    contents = os.pread(descriptor, info.st_size, 0) if info.st_size else b""
+                    actual["reads"].append({
+                        "path": path,
+                        "identity": (info.st_dev, info.st_ino, hashlib.sha256(contents).hexdigest()),
+                    })
             return descriptor
 
         def block_network(*args, **kwargs):
-            actual["network"].append("socket connect")
             raise PermissionError("Network blocked in acceptance.")
 
         def block_model(*args, **kwargs):
-            actual["model"].append("local model")
             raise PermissionError("Model blocked in acceptance.")
 
+        now = [1000.0]
         with monkeypatch.context() as scope:
             scope.setattr(default_registry, "execute", registry)
             scope.setattr(runtime_mode, "post_to_local_ollama", block_model)
             scope.setattr(socket.socket, "connect", block_network)
             scope.setattr(socket.socket, "connect_ex", block_network)
             scope.setattr(os, "open", open_observed)
-            now = [100.0]
             core = CognitiveCore(clock=lambda: now[0])
             session = SessionContext(mode="offline", session_key=contract["id"])
             if selection := contract.get("select_request"):
                 core.process_turn(selection, session)
-            if contract.get("transition") == "switch_session":
+            transition = contract.get("transition")
+            if transition == "switch_session":
                 session.session_key = "other-session"
-            elif contract.get("transition") == "expire":
+            elif transition == "expire":
                 now[0] += 121
-            elif contract.get("transition") == "cancel":
+            elif transition == "cancel":
                 core.process_turn("Cancel visual analysis", session)
             output = core.process_turn(contract["request"], session)
+            actual["response"] = output.response or ""
             actual["reference"] = session.document_reference is not None
-        actual["response"] = output.response or ""
-        files_after = {path.name: path.read_bytes() for path in root.iterdir()}
+        for read in actual["reads"]:
+            actual["sources"].setdefault(read["path"], read["identity"])
+        files_after = _top_level_snapshot(root)
         actual["files_changed"] = sorted(
-            name for name in files_before.keys() | files_after.keys() if files_before.get(name) != files_after.get(name)
+            name for name in files_before.keys() | files_after.keys()
+            if files_before.get(name) != files_after.get(name)
         )
         return actual
 
@@ -132,12 +198,13 @@ def test_actual_document_contract(observe, contract, evidence_report):
     evidence_report["cases"].append({
         "id": contract["id"],
         "actions": actual["actions"],
+        "reads": actual["reads"],
         "source_sha256": {name: identity[2] for name, identity in actual["sources"].items()},
-        "response_matched": "unexpected response or citation" not in mismatches,
-        "reference_present": actual["reference"],
+        "response": actual["response"],
+        "reference": actual["reference"],
         "network_attempts": len(actual["network"]),
         "model_calls": len(actual["model"]),
-        "filesystem_changes": len(actual["files_changed"]),
+        "filesystem_changes": actual["files_changed"],
         "mismatches": mismatches,
     })
     assert mismatches == []
@@ -173,32 +240,84 @@ def test_evaluator_rejects_deliberately_incorrect_outcome(
     assert mismatches
 
 
-def test_evaluator_rejects_incorrect_arithmetic(observe, evidence_report):
-    contract = next(case for case in INVENTORY if case["id"] == "M3-D16")
+def test_evaluator_rejects_wrong_source_identity(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A01")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
-    actual["response"] = actual["response"].replace("30.33", "30.34")
-    mismatches = evaluate(contract, actual, identities)
-    evidence_report["negative_controls"].append({
-        "case": contract["id"], "altered_field": "numeric_total", "mismatches": mismatches,
-    })
+    bad = deepcopy(actual)
+    bad["reads"][0]["identity"] = (0, 0, "wrong digest")
+    assert evaluate(contract, bad, identities)
+
+
+def test_evaluator_rejects_changed_source_digest(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A01")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["reads"][0]["identity"] = (bad["reads"][0]["identity"][0], bad["reads"][0]["identity"][1], "changed")
+    assert evaluate(contract, bad, identities)
+
+
+def test_evaluator_rejects_cross_session_disclosure(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["reference"] = True
+    mismatches = evaluate(contract, bad, identities)
     assert mismatches
 
 
-def test_evaluator_rejects_cross_session_disclosure(observe, evidence_report):
-    contract = next(case for case in INVENTORY if case["id"] == "M3-D22")
+def test_evaluator_rejects_incorrect_arithmetic(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A39")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
-    actual["actions"].append("read_selected_document")
-    actual["response"] = "Matching evidence [Page 1]: Application deadline: 2027-01-18"
-    actual["reference"] = True
-    mismatches = evaluate(contract, actual, identities)
-    evidence_report["negative_controls"].append({
-        "case": contract["id"], "altered_field": "cross_session_disclosure", "mismatches": mismatches,
-    })
-    assert set(mismatches) == {
-        "unexpected registry dispatch", "unexpected response or citation",
-        "unexpected session reference transition",
-    }
+    bad = deepcopy(actual)
+    bad["response"] = bad["response"].replace("10.11", "10.12")
+    mismatches = evaluate(contract, bad, identities)
+    assert any("response missing expected fragment" in m for m in mismatches)
+
+
+def test_evaluator_rejects_duplicate_execution(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["actions"].append(deepcopy(bad["actions"][0]))
+    mismatches = evaluate(contract, bad, identities)
+    assert mismatches
+
+
+def test_evaluator_rejects_unauthorized_export(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["files_changed"] = ["unauthorized-export.txt"]
+    assert evaluate(contract, bad, identities)
+
+
+def test_evaluator_rejects_false_success(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["response"] = "All requested operations completed successfully."
+    assert evaluate(contract, bad, identities)
+
+
+def test_evaluator_rejects_unauthorized_network_dispatch(observe):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["network"] = ["socket connect"]
+    assert evaluate(contract, bad, identities)

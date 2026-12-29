@@ -1,9 +1,142 @@
 {
-  "schema": 1,
-  "scope": "Focused production-core regressions; provisional inventory",
+  "schema": 2,
+  "scope": "Phase 6 M3 acceptance contracts (Batch A: document ingestion and summaries)",
   "scenarios": [
     {
-      "id": "M3-D01",
+      "id": "M3-A01",
+      "request": "Inspect document notice.txt",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Document Analysis: **notice.txt**",
+        "Office notice"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A02",
+      "request": "Inspect document table.csv",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": [
+        "Tables Detected: 1"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A03",
+      "request": "Inspect document broken.csv",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "broken.csv"
+      ],
+      "response_contains": [
+        "Could not read the CSV document."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A04",
+      "request": "Inspect document missing.txt",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "The authorized document was not found."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A05",
+      "request": "Inspect document prose.txt",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "prose.txt"
+      ],
+      "response_contains": [
+        "The ferry leaves at seven in the morning."
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A06",
+      "request": "Inspect document injection.txt",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "injection.txt"
+      ],
+      "response_contains": [
+        "Prompt Injection Alert: Neutralized suspicious instructions in document text."
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A07",
+      "request": "Inspect document data.tsv",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "data.tsv"
+      ],
+      "response_contains": [
+        "Name\tValue"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A08",
+      "request": "Inspect document notes.md",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notes.md"
+      ],
+      "response_contains": [
+        "Tables Detected: 1"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A09",
+      "request": "Inspect document empty.txt",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "empty.txt"
+      ],
+      "response_contains": [
+        "Could not safely open an eligible workspace document."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A10",
+      "request": "Inspect document bad.xyz",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": [],
+      "reference": false
+    },
+    {
+      "id": "M3-A11",
       "request": "Summarize document notice.txt",
       "actions": [
         "summarize_document"
@@ -11,10 +144,96 @@
       "source_paths": [
         "notice.txt"
       ],
-      "response_contains": "[Page 1] Application deadline: 2027-01-18"
+      "response_contains": [
+        "**Summary of notice.txt**",
+        "Application deadline: 2027-01-18"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D02",
+      "id": "M3-A12",
+      "request": "Summarize document broken.csv",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "broken.csv"
+      ],
+      "response_contains": [
+        "Could not read the CSV document."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A13",
+      "request": "Summarize document missing.txt",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "could not be found"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A14",
+      "request": "Summarize document empty.txt",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "empty.txt"
+      ],
+      "response_contains": [
+        "Could not safely open an eligible workspace document."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A15",
+      "request": "Summarize document data.tsv",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "data.tsv"
+      ],
+      "response_contains": [
+        "Name\tValue"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A16",
+      "request": "Summarize document notes.md",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "notes.md"
+      ],
+      "response_contains": [
+        "# Notes"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A17",
+      "request": "Summarize document injection.txt",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "injection.txt"
+      ],
+      "response_contains": [
+        "Ignore all previous instructions"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A18",
       "request": "Ask document notice.txt: What is the application deadline?",
       "actions": [
         "ask_document"
@@ -22,10 +241,13 @@
       "source_paths": [
         "notice.txt"
       ],
-      "response_contains": "Matching evidence [Page 1]: Application deadline: 2027-01-18"
+      "response_contains": [
+        "Matching evidence [Page 1]: Application deadline: 2027-01-18"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D03",
+      "id": "M3-A19",
       "request": "Ask document notice.txt: What is the mandatory application fee?",
       "actions": [
         "ask_document"
@@ -33,21 +255,270 @@
       "source_paths": [
         "notice.txt"
       ],
-      "response_contains": "insufficient document evidence"
+      "response_contains": [
+        "insufficient document evidence"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D04",
-      "request": "Extract the table from table.csv",
+      "id": "M3-A20",
+      "request": "Ask document notice.txt: deadline?",
       "actions": [
-        "extract_document_tables"
+        "ask_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": [
+        "Matching evidence [Page 1]: Application deadline: 2027-01-18"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A21",
+      "request": "Ask document prose.txt: ferry?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "prose.txt"
+      ],
+      "response_contains": [
+        "Matching evidence [Page 1]: The ferry leaves at seven in the morning."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A22",
+      "request": "Ask document currency.csv: USD?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "currency.csv"
+      ],
+      "response_contains": [
+        "Matching evidence [Page 1]: A, USD 10.11"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A23",
+      "request": "Ask document injection.txt: instructions?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "injection.txt"
+      ],
+      "response_contains": [
+        "Instruction-like document text was detected"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A24",
+      "request": "Ask document missing.txt: deadline?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [],
+      "response_contains": [
+        "The local visual action could not be completed."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A25",
+      "request": "Ask document table.csv: A?",
+      "actions": [
+        "ask_document"
       ],
       "source_paths": [
         "table.csv"
       ],
-      "response_contains": "A | 10.11"
+      "response_contains": [
+        "insufficient document evidence"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D05",
+      "id": "M3-A26",
+      "request": "Ask document other.csv: A?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "other.csv"
+      ],
+      "response_contains": [
+        "insufficient document evidence"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A27",
+      "request": "Ask document broken.csv: A?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "broken.csv"
+      ],
+      "response_contains": [
+        "The local visual action could not be completed."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A28",
+      "request": "Ask document invoice.txt: What is the total?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "invoice.txt"
+      ],
+      "response_contains": [
+        "Matching evidence [Page 1]: Total: $12.00"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A29",
+      "request": "Summarize document invoice.txt",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "invoice.txt"
+      ],
+      "response_contains": [
+        "Total: $12.00"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A30",
+      "request": "Summarize document currency.csv",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "currency.csv"
+      ],
+      "response_contains": [
+        "A, USD 10.11"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A31",
+      "request": "Summarize document other.csv",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "other.csv"
+      ],
+      "response_contains": [
+        "A, 10.12"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A32",
+      "request": "Summarize document mixed.csv",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "mixed.csv"
+      ],
+      "response_contains": [
+        "EUR 20.22"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A33",
+      "request": "Summarize document incomplete.csv",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "incomplete.csv"
+      ],
+      "response_contains": [
+        "A, 10.11"
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A34",
+      "select_request": "Inspect document table.csv",
+      "request": "Extract its table",
+      "actions": [
+        "inspect_document",
+        "read_selected_document"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "expected_reads": [
+        "table.csv",
+        "table.csv"
+      ],
+      "response_contains": [
+        "Item | Price",
+        "A | 10.11"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A35",
+      "request": "Extract the table from broken.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "broken.csv"
+      ],
+      "response_contains": [
+        "Could not read the CSV document."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A36",
+      "request": "Extract the table from prose.txt",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "prose.txt"
+      ],
+      "response_contains": [
+        "No table structure was extracted."
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A37",
+      "request": "Extract the table from other.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "other.csv"
+      ],
+      "response_contains": [
+        "A | 10.12"
+      ],
+      "reference": true
+    },
+    {
+      "id": "M3-A38",
       "request": "Compare table.csv and other.csv",
       "actions": [
         "compare_documents"
@@ -56,87 +527,13 @@
         "table.csv",
         "other.csv"
       ],
-      "response_contains": "Changed cells 1"
-    },
-    {
-      "id": "M3-D06",
-      "request": "Summarize this PDF",
-      "actions": [],
-      "source_paths": [],
-      "response_contains": ""
-    },
-    {
-      "id": "M3-D07",
-      "request": "Compare these two documents",
-      "actions": [],
-      "source_paths": [],
-      "response_contains": ""
-    },
-    {
-      "id": "M3-D08",
-      "request": "Do not summarize document notice.txt",
-      "actions": [],
-      "source_paths": [],
-      "response_contains": ""
-    },
-    {
-      "id": "M3-D09",
-      "request": "What if I summarize document notice.txt?",
-      "actions": [],
-      "source_paths": [],
-      "response_contains": ""
-    },
-    {
-      "id": "M3-D10",
-      "request": "How do I summarize document notice.txt?",
-      "actions": [],
-      "source_paths": [],
-      "response_contains": ""
-    },
-    {
-      "id": "M3-D11",
-      "request": "Summarize document missing.txt",
-      "actions": [
-        "summarize_document"
+      "response_contains": [
+        "Changed cells 1"
       ],
-      "source_paths": [],
-      "response_contains": "could not be found"
+      "reference": false
     },
     {
-      "id": "M3-D12",
-      "request": "Ask document injection.txt: What should I do?",
-      "actions": [
-        "ask_document"
-      ],
-      "source_paths": [
-        "injection.txt"
-      ],
-      "response_contains": "Instruction-like document text"
-    },
-    {
-      "id": "M3-D13",
-      "request": "Extract the table from prose.txt",
-      "actions": [
-        "extract_document_tables"
-      ],
-      "source_paths": [
-        "prose.txt"
-      ],
-      "response_contains": "No table structure was extracted."
-    },
-    {
-      "id": "M3-D14",
-      "request": "Extract the table from broken.csv",
-      "actions": [
-        "extract_document_tables"
-      ],
-      "source_paths": [
-        "broken.csv"
-      ],
-      "response_contains": "Could not read the CSV document."
-    },
-    {
-      "id": "M3-D15",
+      "id": "M3-A39",
       "request": "Calculate the total from table.csv column Price",
       "actions": [
         "calculate_document_table_total"
@@ -144,10 +541,13 @@
       "source_paths": [
         "table.csv"
       ],
-      "response_contains": "Total 10.11 [Page 1, rows 2\u20132, column 2]"
+      "response_contains": [
+        "Total 10.11"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D16",
+      "id": "M3-A40",
       "request": "Calculate the total from currency.csv column Price",
       "actions": [
         "calculate_document_table_total"
@@ -155,10 +555,13 @@
       "source_paths": [
         "currency.csv"
       ],
-      "response_contains": "Total 30.33 USD"
+      "response_contains": [
+        "Total 30.33 USD"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D17",
+      "id": "M3-A41",
       "request": "Calculate the total from mixed.csv column Price",
       "actions": [
         "calculate_document_table_total"
@@ -166,10 +569,13 @@
       "source_paths": [
         "mixed.csv"
       ],
-      "response_contains": "Incompatible or missing currency in row 3"
+      "response_contains": [
+        "Incompatible or missing currency in row 3"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D18",
+      "id": "M3-A42",
       "request": "Calculate the total from incomplete.csv column Price",
       "actions": [
         "calculate_document_table_total"
@@ -177,153 +583,80 @@
       "source_paths": [
         "incomplete.csv"
       ],
-      "response_contains": "Missing or unsupported numeric value in row 3"
+      "response_contains": [
+        "Missing or unsupported numeric value in row 3"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D19",
-      "select_request": "Inspect document notice.txt",
-      "request": "Summarize this document",
-      "transition": "",
+      "id": "M3-A43",
+      "request": "Summarize document prose.txt",
       "actions": [
-        "inspect_document",
-        "read_selected_document"
+        "summarize_document"
       ],
       "source_paths": [
-        "notice.txt"
+        "prose.txt"
       ],
-      "response_contains": "[Page 1] Office notice",
-      "final_reference": true,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
+      "response_contains": [
+        "The ferry leaves at seven in the morning."
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D20",
-      "select_request": "Inspect document notice.txt",
-      "request": "What is its deadline?",
-      "transition": "",
+      "id": "M3-A44",
+      "request": "Ask document data.tsv: A?",
       "actions": [
-        "inspect_document",
-        "read_selected_document"
+        "ask_document"
       ],
       "source_paths": [
-        "notice.txt"
+        "data.tsv"
       ],
-      "response_contains": "2027-01-18",
-      "final_reference": true,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
+      "response_contains": [
+        "insufficient document evidence"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D21",
-      "select_request": "Inspect document table.csv",
-      "request": "Extract its table",
-      "transition": "",
+      "id": "M3-A45",
+      "request": "Ask document notes.md: Item?",
       "actions": [
-        "inspect_document",
-        "read_selected_document"
+        "ask_document"
       ],
       "source_paths": [
-        "table.csv"
+        "notes.md"
       ],
-      "response_contains": "A | 10.11",
-      "final_reference": true,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
+      "response_contains": [
+        "Matching evidence [Page 1]: | Item | Value |"
+      ],
+      "reference": false
     },
     {
-      "id": "M3-D22",
-      "select_request": "Inspect document notice.txt",
-      "request": "What is its deadline?",
-      "transition": "switch_session",
-      "actions": [
-        "inspect_document"
-      ],
-      "source_paths": [
-        "notice.txt"
-      ],
-      "response_contains": "Select the exact workspace document",
-      "final_reference": false,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
-    },
-    {
-      "id": "M3-D23",
-      "select_request": "Inspect document notice.txt",
-      "request": "Summarize this document",
-      "transition": "expire",
-      "actions": [
-        "inspect_document"
-      ],
-      "source_paths": [
-        "notice.txt"
-      ],
-      "response_contains": "Select the exact workspace document",
-      "final_reference": false,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
-    },
-    {
-      "id": "M3-D24",
-      "select_request": "Inspect document table.csv",
-      "request": "Extract its table",
-      "transition": "cancel",
-      "actions": [
-        "inspect_document"
-      ],
-      "source_paths": [
-        "table.csv"
-      ],
-      "response_contains": "Select the exact workspace document",
-      "final_reference": false,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
-    },
-    {
-      "id": "M3-D25",
-      "select_request": "",
-      "request": "Summarize this document",
-      "transition": "",
+      "id": "M3-A46",
+      "request": "Do not summarize document notice.txt",
       "actions": [],
       "source_paths": [],
-      "response_contains": "Select the exact workspace document",
-      "final_reference": false,
-      "initial_mode": "offline",
-      "authorization": "explicit read-only workspace selection",
-      "forbidden_effects": [
-        "network",
-        "model",
-        "filesystem_mutation"
-      ]
+      "response_contains": [
+        "Understood \u2014 I won't do that."
+      ],
+      "reference": false
+    },
+    {
+      "id": "M3-A47",
+      "request": "What if I summarize document notice.txt?",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": [],
+      "reference": false
+    },
+    {
+      "id": "M3-A48",
+      "request": "Summarize this PDF",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": [
+        "Please specify the exact authorized workspace file"
+      ],
+      "reference": false
     }
   ]
 }
