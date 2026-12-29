@@ -1452,6 +1452,11 @@ def classify_ocr_intent(text: str, *, allow_legacy: bool = True) -> str | None:
     else:
         return None
     # A path can be quoted or contain spaces. Keep its case and spelling.
+    while True:
+        cleaned = re.sub(r"^(?:the|this|an|a)\s+(?:image|screenshot)\s+", "", target, flags=re.IGNORECASE)
+        if cleaned == target:
+            break
+        target = cleaned
     if target[:1] in {"'", '"'} and target[-1:] == target[:1]:
         target = target[1:-1]
     if target.casefold().endswith(".png") and not any(c in target for c in ('"', "'", "\n", "\r")):

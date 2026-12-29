@@ -1161,7 +1161,7 @@
    "actions": [],
    "source_paths": [],
    "response_contains": [
-    "Check the device connection and driver; restart input services."
+    "Semantic interpretation of image inputs is not supported. Use text extraction or OCR region review."
    ],
    "response_forbidden": [],
    "reference": false
@@ -1242,7 +1242,9 @@
    "request": "Redact sensitive information from the image",
    "actions": [],
    "source_paths": [],
-   "response_contains": [],
+   "response_contains": [
+    "Read an exact authorized workspace PNG in this conversation first."
+   ],
    "response_forbidden": [],
    "reference": false
   },
@@ -1289,7 +1291,7 @@
    "actions": [],
    "source_paths": [],
    "response_contains": [
-    "Check the device connection and driver; restart input services."
+    "Semantic interpretation of image inputs is not supported. Use text extraction or OCR region review."
    ],
    "response_forbidden": [],
    "reference": false
@@ -1300,12 +1302,29 @@
    "actions": [
     "extract_text"
    ],
-   "source_paths": [],
+   "source_paths": [
+    "input.png"
+   ],
    "response_contains": [
-    "I couldn't find that workspace image."
+    "Password: fixture-value"
    ],
    "response_forbidden": [],
-   "reference": false
+   "reference": false,
+   "ocr": {
+    "text": "Password: fixture-value",
+    "elements": [
+     {
+      "text": "Password: fixture-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6
+   }
   }
  ]
 }

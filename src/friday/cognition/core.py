@@ -886,7 +886,20 @@ class CognitiveCore:
             return respond(answer, verification=Verification(
                 Requirement.OBSERVATION, EvidenceState.DETERMINISTIC if observed else EvidenceState.UNAVAILABLE))
 
-        if lower_input.rstrip(".?!") == "redact sensitive information from this image":
+        if (
+            re.match(r"\s*(?:summarize|redact|inspect|explain)\b", lower_input)
+            and re.search(r"\.(?:png|jpe?g|gif)", lower_input)
+            and not re.match(r"\s*redact\s+sensitive\b", lower_input)
+        ):
+            return respond(
+                "Semantic interpretation of image inputs is not supported. "
+                "Use text extraction or OCR region review.",
+            )
+        if re.fullmatch(
+            r"redact\s+sensitive\s+information\s+from\s+(?:this|the|a|an)?\s*image",
+            lower_input.rstrip(".?!").strip(),
+            re.IGNORECASE,
+        ):
             import json
             import os
             from pathlib import Path
