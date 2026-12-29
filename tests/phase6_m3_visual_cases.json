@@ -178,6 +178,152 @@
         "incomplete.csv"
       ],
       "response_contains": "Missing or unsupported numeric value in row 3"
+    },
+    {
+      "id": "M3-D19",
+      "select_request": "Inspect document notice.txt",
+      "request": "Summarize this document",
+      "transition": "",
+      "actions": [
+        "inspect_document",
+        "read_selected_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "[Page 1] Office notice",
+      "final_reference": true,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
+    },
+    {
+      "id": "M3-D20",
+      "select_request": "Inspect document notice.txt",
+      "request": "What is its deadline?",
+      "transition": "",
+      "actions": [
+        "inspect_document",
+        "read_selected_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "2027-01-18",
+      "final_reference": true,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
+    },
+    {
+      "id": "M3-D21",
+      "select_request": "Inspect document table.csv",
+      "request": "Extract its table",
+      "transition": "",
+      "actions": [
+        "inspect_document",
+        "read_selected_document"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": "A | 10.11",
+      "final_reference": true,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
+    },
+    {
+      "id": "M3-D22",
+      "select_request": "Inspect document notice.txt",
+      "request": "What is its deadline?",
+      "transition": "switch_session",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "Select the exact workspace document",
+      "final_reference": false,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
+    },
+    {
+      "id": "M3-D23",
+      "select_request": "Inspect document notice.txt",
+      "request": "Summarize this document",
+      "transition": "expire",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "Select the exact workspace document",
+      "final_reference": false,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
+    },
+    {
+      "id": "M3-D24",
+      "select_request": "Inspect document table.csv",
+      "request": "Extract its table",
+      "transition": "cancel",
+      "actions": [
+        "inspect_document"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": "Select the exact workspace document",
+      "final_reference": false,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
+    },
+    {
+      "id": "M3-D25",
+      "select_request": "",
+      "request": "Summarize this document",
+      "transition": "",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": "Select the exact workspace document",
+      "final_reference": false,
+      "initial_mode": "offline",
+      "authorization": "explicit read-only workspace selection",
+      "forbidden_effects": [
+        "network",
+        "model",
+        "filesystem_mutation"
+      ]
     }
   ]
 }

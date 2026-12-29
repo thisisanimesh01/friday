@@ -2086,7 +2086,7 @@ def create_default_registry() -> ActionRegistry:
         languages = ["en-US"]
 
         try:
-            return extract_text_from_image(
+            result = extract_text_from_image(
                 image_path=image_path,
                 languages=languages,
                 preferred_engine=preferred_engine,
@@ -2095,7 +2095,11 @@ def create_default_registry() -> ActionRegistry:
                 capture_session=capture_session,
                 recognition_mode=recognition_mode,
                 cancellation=cancellation,
-            ).to_dict()
+            )
+            data = result.to_dict()
+            if capture_session and result.source_fingerprint:
+                data["_source_fingerprint"] = result.source_fingerprint
+            return data
         except OCRCancelledError:
             return {"status": "cancelled", "error": "Text extraction was cancelled."}
         except PermissionError:
@@ -2391,6 +2395,8 @@ def create_default_registry() -> ActionRegistry:
         image_path: str,
         bounding_boxes_json: str,
         output_filename: str | None = None,
+        expected_source: tuple | None = None,
+        expected_destination: tuple | None = None,
     ) -> dict[str, Any]:
         import json
 
@@ -2404,7 +2410,10 @@ def create_default_registry() -> ActionRegistry:
 
         redactor = SensitiveDataRedactor()
         boxes = json.loads(bounding_boxes_json)
-        out_p = redactor.redact_image_boxes(image_path, boxes, output_filename=output_filename)
+        out_p = redactor.redact_image_boxes(
+            image_path, boxes, output_filename=output_filename,
+            expected_source=expected_source, expected_destination=expected_destination,
+        )
         return {"status": "success", "redacted_image_path": str(out_p)}
 
     reg.register(
@@ -2428,7 +2437,10 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=_redact_image_handler,
             required_args=frozenset({"image_path", "bounding_boxes_json"}),
-            arg_schema={"image_path": str, "bounding_boxes_json": str, "output_filename": str},
+            arg_schema={
+                "image_path": str, "bounding_boxes_json": str, "output_filename": str,
+                "expected_source": tuple, "expected_destination": tuple,
+            },
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"filesystem_write", "image_processing"}),

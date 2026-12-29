@@ -86,9 +86,11 @@ class OCRResult:
     injection_warnings: list[str]
     export_path: str | None = None
     error: str | None = None
+    source_fingerprint: tuple | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        d.pop("source_fingerprint", None)
         d["elements"] = [elem.to_dict() if isinstance(elem, TextElement) else elem for elem in self.elements]
         return d
 
@@ -102,6 +104,8 @@ class OCRSession:
     result: OCRResult | None = field(default=None, repr=False)
     owner: str = field(default="", repr=False)
     mode: str = ""
+    source_expires: float = 0
+    redaction_review: tuple[str, float, dict[str, Any]] | None = field(default=None, repr=False)
 
     def bind(self, owner: str, mode: str) -> None:
         with self.lock:
@@ -110,6 +114,8 @@ class OCRSession:
                     self.active.set()
                 self.active = None
                 self.result = None
+                self.source_expires = 0
+                self.redaction_review = None
                 self.owner, self.mode = owner, mode
 
 
@@ -300,7 +306,7 @@ def parse_image_dimensions(file_path: Path) -> tuple[int, int]:
     return 0, 0
 
 
-def _ocr_input(target_path: str | Path, *, capture_session: str | None = None) -> tuple[Path, bytes]:
+def _ocr_input(target_path: str | Path, *, capture_session: str | None = None) -> tuple[Path, bytes, tuple | None]:
     from friday.macos.media_capture import SCREENSHOTS_SUBDIR, latest_calculator_capture
     from friday.sandbox.workspace_io import MAX_BYTES, _directory, _file, _identity, _parts
 
@@ -337,7 +343,8 @@ def _ocr_input(target_path: str | Path, *, capture_session: str | None = None) -
         raise PrivacyViolationError("I couldn't safely open that workspace image.") from None
     if is_capture and sha256(data).digest() != capture.digest:
         raise PrivacyViolationError("The verified Calculator screenshot has changed.")
-    return path, data
+    source = None if is_capture else (*_identity(info), sha256(data).hexdigest(), str(path))
+    return path, data, source
 
 
 def validate_ocr_input_path(target_path: str | Path) -> Path:
@@ -737,7 +744,7 @@ def extract_text_from_image(
             injection_warnings=[],
         )
 
-    _, pixels = _ocr_input(image_path, capture_session=capture_session)
+    _, pixels, fingerprint = _ocr_input(image_path, capture_session=capture_session)
     if image_path == CALCULATOR_CAPTURE and recognition_mode == "general":
         recognition_mode = "calculator"
     if recognition_mode not in {"general", "code", "numbers", "calculator"}:
@@ -746,6 +753,7 @@ def extract_text_from_image(
     try:
         _remaining(20)
         res = _extract_pixels(pixels, languages, preferred_engine, recognition_mode)
+        res.source_fingerprint = fingerprint
         _remaining(20)
         if export_format and not is_private_session and res.status in {"success", "low_confidence"}:
             res.export_path = str(export_ocr_result(res, format_type=export_format))

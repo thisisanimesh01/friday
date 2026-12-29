@@ -26,6 +26,7 @@ import math
 import os
 import re
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -319,6 +320,9 @@ class SensitiveDataRedactor:
         image_path: str | Path,
         bounding_boxes: list[dict[str, Any]],
         output_filename: str | None = None,
+        *,
+        expected_source: tuple | None = None,
+        expected_destination: tuple | None = None,
     ) -> Path:
         """Publish a fresh PNG in the workspace screenshots directory.
 
@@ -367,6 +371,10 @@ class SensitiveDataRedactor:
                 raise ValueError("The source PNG exceeds the workspace size limit.")
             source = stream.read(MAX_BYTES + 1)
             identity = _identity(info)
+            if expected_source is not None and expected_source != (
+                *identity, sha256(source).hexdigest(), str(root.joinpath(*parts)),
+            ):
+                raise PermissionError("The reviewed image changed.")
 
         clean = _validated_png_bytes(source)
         width, height, rows, info = png.Reader(bytes=clean).read()
@@ -411,6 +419,10 @@ class SensitiveDataRedactor:
         verify_pixels(data)
         with _directory(root, ("screenshots",)) as directory:
             destination = os.fstat(directory)
+            if expected_destination is not None and expected_destination != (
+                destination.st_dev, destination.st_ino,
+            ):
+                raise PermissionError("The reviewed destination changed.")
 
             def verify_publication(observed: bytes) -> None:
                 verify_pixels(observed)

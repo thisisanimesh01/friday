@@ -40,8 +40,12 @@ fresh RGB image, and checks the re-encoded PNG before exclusive publication.
 Use `Preview sensitive regions in input.png` to run OCR on an explicit workspace
 PNG and inspect candidate rectangles. The preview uses a bottom-left normalized
 coordinate system and reports uncertain recognition or geometry. It does not
-include recognized secrets or create an artifact. Session-bound approval of an
-OCR proposal remains pending.
+include recognized secrets or create an artifact. To request a redacted copy, first run `Read text from input.png` in the
+conversation, then say `Redact sensitive information from this image`. Review
+the regions and destination name. Type yes within 30 seconds to approve that
+review or cancel to discard it. The issuer checks the conversation, source file
+identity and digest, destination directory identity, and exact region set. A
+review is single-use. Capture inputs are ineligible for this workflow.
 
 The renderer reopens the published PNG through the destination directory
 descriptor and compares its actual bytes, format, dimensions, and pixels. The
@@ -89,8 +93,8 @@ exact normalized numeric result for 11 of 12 numeric fixtures. The original M2
 run timed out on all eight Apple Vision fixtures. The same fixtures passed on
 retest after the held-out run. The cause and cold-start reliability remain open.
 
-The provisional M3 inventory has 18 production-core scenarios and 37 rejected
-negative controls across seven scenarios. It traces descriptor opens, observes
+The provisional M3 inventory has 25 production-core scenarios and 38 rejected
+negative controls across eight scenarios. It traces descriptor opens, observes
 socket connections and local model calls, and checks workspace file contents.
 The final 180-scenario acceptance inventory and richer artifact tracing remain
 open.

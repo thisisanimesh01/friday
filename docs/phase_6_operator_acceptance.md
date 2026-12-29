@@ -23,7 +23,12 @@ create a two-row CSV with a header and a quoted field containing a comma.
    synthetic PNG containing fixture text. Inspect the proposed coordinates and
    check that the preview creates no output. An empty proposal does not establish
    that the image is safe to distribute.
-5. Run the redaction regression tests for the registered confirmation path and
+5. In a non-private conversation, read the same synthetic PNG with `Read text
+   from input.png` and ask `Redact sensitive information from this image`.
+   Verify the workspace contains no new file at preview. Change the fixture
+   and approve to verify the stale plan fails. Read the fixture again, request
+   a fresh review, and approve only if the coordinates and destination match.
+6. Run the redaction regression tests for the registered confirmation path and
    for pixel verification. For a supervised artifact check, use a synthetic PNG
    with a known rectangle. Inspect both the untouched source and the black
    rectangle in the exported PNG before distributing any derivative.

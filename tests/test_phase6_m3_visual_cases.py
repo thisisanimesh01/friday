@@ -39,6 +39,8 @@ def evaluate(contract, actual, identities):
         mismatches.append("wrong source file or digest")
     if not isinstance(actual["response"], str) or contract["response_contains"] not in actual["response"]:
         mismatches.append("unexpected response or citation")
+    if "final_reference" in contract and actual.get("reference") is not contract["final_reference"]:
+        mismatches.append("unexpected session reference transition")
     if actual["network"]:
         mismatches.append("unexpected network attempt")
     if actual["model"]:
@@ -91,9 +93,19 @@ def observe(tmp_path, monkeypatch):
             scope.setattr(socket.socket, "connect", block_network)
             scope.setattr(socket.socket, "connect_ex", block_network)
             scope.setattr(os, "open", open_observed)
-            output = CognitiveCore().process_turn(
-                contract["request"], SessionContext(mode="offline", session_key=contract["id"]),
-            )
+            now = [100.0]
+            core = CognitiveCore(clock=lambda: now[0])
+            session = SessionContext(mode="offline", session_key=contract["id"])
+            if selection := contract.get("select_request"):
+                core.process_turn(selection, session)
+            if contract.get("transition") == "switch_session":
+                session.session_key = "other-session"
+            elif contract.get("transition") == "expire":
+                now[0] += 121
+            elif contract.get("transition") == "cancel":
+                core.process_turn("Cancel visual analysis", session)
+            output = core.process_turn(contract["request"], session)
+            actual["reference"] = session.document_reference is not None
         actual["response"] = output.response or ""
         files_after = {path.name: path.read_bytes() for path in root.iterdir()}
         actual["files_changed"] = sorted(
@@ -122,6 +134,7 @@ def test_actual_document_contract(observe, contract, evidence_report):
         "actions": actual["actions"],
         "source_sha256": {name: identity[2] for name, identity in actual["sources"].items()},
         "response_matched": "unexpected response or citation" not in mismatches,
+        "reference_present": actual["reference"],
         "network_attempts": len(actual["network"]),
         "model_calls": len(actual["model"]),
         "filesystem_changes": len(actual["files_changed"]),
@@ -171,3 +184,21 @@ def test_evaluator_rejects_incorrect_arithmetic(observe, evidence_report):
         "case": contract["id"], "altered_field": "numeric_total", "mismatches": mismatches,
     })
     assert mismatches
+
+
+def test_evaluator_rejects_cross_session_disclosure(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-D22")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    actual["actions"].append("read_selected_document")
+    actual["response"] = "Matching evidence [Page 1]: Application deadline: 2027-01-18"
+    actual["reference"] = True
+    mismatches = evaluate(contract, actual, identities)
+    evidence_report["negative_controls"].append({
+        "case": contract["id"], "altered_field": "cross_session_disclosure", "mismatches": mismatches,
+    })
+    assert set(mismatches) == {
+        "unexpected registry dispatch", "unexpected response or citation",
+        "unexpected session reference transition",
+    }

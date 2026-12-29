@@ -198,3 +198,56 @@ def test_core_region_preview_uses_ocr_and_creates_no_artifact(workspace, monkeyp
     assert outcome.effects.local_only
     assert outcome.effects.set_pending is None
     assert not list((workspace / "screenshots").iterdir())
+
+
+@pytest.mark.parametrize("change", ["none", "source", "directory", "expiry", "session", "cancel"])
+def test_ocr_redaction_approval_is_single_use_and_bound(workspace, monkeypatch, change):
+    from friday.cognition.contracts import SessionContext
+    from friday.cognition.core import CognitiveCore
+    from friday.macos import ocr
+
+    def synthetic_backend(pixels, languages, engine, mode):
+        return ocr.OCRResult(
+            status="success", engine="apple_vision", text="Password: fixture-value",
+            elements=[ocr.TextElement("Password: fixture-value", 0.99, 2, 1, 4, 2)],
+            languages=["en-US"], image_width=8, image_height=6, latency_seconds=0.1,
+            has_prompt_injection=False, injection_warnings=[],
+        )
+
+    monkeypatch.setattr(ocr, "_extract_pixels", synthetic_backend)
+    now = [100.0]
+    core = CognitiveCore(clock=lambda: now[0])
+    session = SessionContext(mode="offline", session_key="image-owner")
+    core.process_turn("Read text from input.png", session)
+    preview = core.process_turn("Redact sensitive information from this image", session)
+    assert "Proposed regions" in preview.response
+    assert "fixture-value" not in preview.response
+    assert not list((workspace / "screenshots").iterdir())
+    session.pending_action = preview.effects.set_pending
+    if change == "source":
+        original = workspace / "input.png"
+        replacement = workspace / "copy.png"
+        replacement.write_bytes(original.read_bytes())
+        replacement.replace(original)
+    elif change == "directory":
+        (workspace / "screenshots").rename(workspace / "moved")
+        (workspace / "screenshots").mkdir()
+    elif change == "expiry":
+        now[0] += 31
+    elif change == "session":
+        session.session_key = "other-owner"
+    elif change == "cancel":
+        core.process_turn("cancel", session)
+
+    result = core.process_turn("yes", session)
+    assert ("Published and verified" in result.response) is (change == "none")
+    artifacts = list((workspace / "screenshots").iterdir())
+    assert len(artifacts) == (1 if change == "none" else 0)
+    if artifacts:
+        _, _, rows, _ = png.Reader(bytes=artifacts[0].read_bytes()).read()
+        for y, row in enumerate(rows):
+            for x in range(8):
+                expected = (0, 0, 0) if 1 <= y < 3 and 2 <= x < 6 else (255, 255, 255)
+                assert tuple(row[3 * x:3 * x + 3]) == expected
+    retry = core.process_turn("yes", session)
+    assert "Published and verified" not in retry.response

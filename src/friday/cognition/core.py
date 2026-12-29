@@ -207,6 +207,11 @@ class CognitiveCore:
         if session.calculation and session.calculation.mode not in (None, session.mode):
             session.calculation = None
         pending = session.pending_action
+        if session.ocr_state is not None:
+            from friday.runtime_mode import is_private_mode
+
+            mode = "private" if session.mode == "private" or is_private_mode() else session.mode
+            session.ocr_state.bind(session.session_key, mode)
         history = session.conversation_history
         lower_input = user_input.lower().strip()
         intent_category = None
@@ -551,6 +556,32 @@ class CognitiveCore:
         # Confirmation / pending-action resolution.
         if pending:
             effects.clear_pending = True
+            if pending["type"] == "visual_redaction":
+                from friday.runtime_mode import is_private_mode
+
+                effects.local_only = effects.clear_last_input = True
+                state = session.ocr_state
+                now = self._clock() if self._clock is not None else time.monotonic()
+                approved = None
+                if state is not None:
+                    with state.lock:
+                        review = state.redaction_review
+                        if (
+                            review is not None and review[0] == pending.get("token")
+                            and state.owner == session.session_key and state.mode == session.mode
+                        ):
+                            state.redaction_review = None
+                            if now < review[1]:
+                                approved = review[2]
+                if (
+                    approved is None or dry_run or session.mode == "private" or is_private_mode()
+                    or session.input_source != "text" or lower_input != "yes"
+                ):
+                    return respond("Redaction cancelled or its review expired.")
+                result = _app.default_registry.execute("redact_image", confirmed=True, **approved)
+                if not result.success:
+                    return respond(result.error or "The redacted image could not be verified.")
+                return respond("Published and verified the approved redacted PNG in workspace screenshots.")
             if pending["type"] == "workflow_review":
                 from friday.macos.router import route_workflow_intent
 
@@ -855,6 +886,58 @@ class CognitiveCore:
             return respond(answer, verification=Verification(
                 Requirement.OBSERVATION, EvidenceState.DETERMINISTIC if observed else EvidenceState.UNAVAILABLE))
 
+        if lower_input.rstrip(".?!") == "redact sensitive information from this image":
+            import json
+            import os
+            from pathlib import Path
+            from secrets import token_hex
+
+            from friday.macos.redaction import sensitive_ocr_regions
+            from friday.runtime_mode import is_private_mode
+            from friday.sandbox.workspace_io import _directory
+            from friday.security import privacy_guard
+
+            effects.local_only = effects.clear_last_input = True
+            if dry_run or session.mode == "private" or is_private_mode():
+                return respond("No redaction review was issued in this mode.")
+            state = session.ocr_state
+            now = self._clock() if self._clock is not None else time.monotonic()
+            if state is None or not session.session_key:
+                return respond("Read an exact authorized workspace PNG in this conversation first.")
+            with state.lock:
+                image = state.result
+                if (
+                    state.owner != session.session_key or state.mode != session.mode
+                    or now >= state.source_expires or image is None or image.source_fingerprint is None
+                ):
+                    return respond("Read an exact authorized workspace PNG in this conversation first.")
+                source = image.source_fingerprint
+                try:
+                    regions, uncertain = sensitive_ocr_regions(image.elements, image.image_width, image.image_height)
+                    with _directory(privacy_guard.WORKSPACE_ROOT, ("screenshots",)) as directory:
+                        destination = os.fstat(directory)
+                except (OSError, ValueError):
+                    return respond("The redaction review could not be prepared safely.")
+                if not regions:
+                    return respond("OCR found no candidate regions. Sensitive information may still be present.")
+                token = token_hex(16)
+                filename = f"{Path(source[-1]).stem}_redacted.png"
+                state.redaction_review = (token, min(now + 30, state.source_expires), {
+                    "image_path": source[-1], "bounding_boxes_json": json.dumps(regions),
+                    "output_filename": filename, "expected_source": source,
+                    "expected_destination": (destination.st_dev, destination.st_ino),
+                })
+                effects.set_pending = {"type": "visual_redaction", "token": token}
+            positions = "\n".join(
+                f"{index}. x={box['x']:.3f}, y={box['y']:.3f}, w={box['width']:.3f}, h={box['height']:.3f}"
+                for index, box in enumerate(regions, 1)
+            )
+            warning = " OCR confidence or geometry is incomplete." if uncertain else ""
+            return respond(
+                f"Proposed regions for {filename}, normalized from the bottom left.{warning}\n"
+                f"{positions}\nType yes within 30 seconds to publish this PNG, or type cancel."
+            )
+
         if ocr_selection is not None:
             from threading import Event
 
@@ -876,6 +959,8 @@ class CognitiveCore:
                 with state.lock:
                     if ocr_selection == "@cancel":
                         session.document_reference = None
+                        state.redaction_review = None
+                        state.source_expires = 0
                         if state.active is None:
                             return respond("No text extraction is in progress.")
                         state.active.set()
@@ -900,6 +985,8 @@ class CognitiveCore:
                         return respond("Text extraction is already in progress in this conversation.")
                     state.active = cancellation
                     state.result = None
+                    state.source_expires = 0
+                    state.redaction_review = None
                 try:
                     result = dispatch_ocr_intent(
                         ocr_selection, dry_run=False, session_key=session.session_key,
@@ -912,7 +999,10 @@ class CognitiveCore:
                             result.success and isinstance(result.data, dict)
                             and result.data.get("status") in {"success", "low_confidence"}
                         ):
-                            state.result = OCRResult(**result.data)
+                            fingerprint = result.data.pop("_source_fingerprint", None)
+                            state.result = OCRResult(**result.data, source_fingerprint=fingerprint)
+                            now = self._clock() if self._clock is not None else time.monotonic()
+                            state.source_expires = now + 120
                 finally:
                     with state.lock:
                         if state.active is cancellation:
