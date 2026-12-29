@@ -274,21 +274,13 @@ def get_screen_observation() -> dict[str, Any]:
 
 # ── Pure Python PNG Metadata Stripping & Validation ──────────────────────────
 
-def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
-    """Validates PNG signature and strips metadata chunks (tEXt, zTXt, iTXt, pHYs).
-
-    Returns:
-        (success: bool, message: str)
-    """
-    if not png_path.exists():
-        return False, f"File '{png_path}' does not exist."
-
-    if png_path.stat().st_size > 1024 * 1024:
-        return False, "PNG file is too large."
-    data = png_path.read_bytes()
+def _validated_png_bytes(data: bytes) -> bytes:
+    """Return bounded RGB/RGBA PNG bytes with ancillary chunks removed."""
+    if len(data) > 1024 * 1024:
+        raise ValueError("PNG file is too large.")
     png_sig = b"\x89PNG\r\n\x1a\n"
     if not data.startswith(png_sig):
-        return False, "Invalid PNG file signature."
+        raise ValueError("Invalid PNG file signature.")
 
     # Parse and retain only critical image rendering chunks: IHDR, IDAT, PLTE, IEND
     allowed_chunks = {b"IHDR", b"IDAT", b"PLTE", b"IEND"}
@@ -300,66 +292,72 @@ def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
     idat_closed = False
     row_size = height = 0
 
+    while idx < len(data):
+        if idx + 8 > len(data):
+            break
+        length = struct.unpack(">I", data[idx:idx + 4])[0]
+        ctype = data[idx + 4:idx + 8]
+        chunk_total = 12 + length
+        if idx + chunk_total > len(data):
+            break
+
+        chunk_bytes = data[idx:idx + chunk_total]
+        end = idx + chunk_total
+        checksum = int.from_bytes(data[end - 4:end], "big")
+        if zlib.crc32(data[idx + 4:end - 4]) != checksum:
+            raise ValueError("PNG contains an invalid chunk checksum.")
+        if ctype == b"IHDR":
+            if has_ihdr or idx != len(png_sig) or length != 13:
+                raise ValueError("PNG header is invalid.")
+            width, height, depth, color, compression, filtering, interlace = struct.unpack(
+                ">IIBBBBB", data[idx + 8:end - 4],
+            )
+            if not (0 < width <= 8192 and 0 < height <= 8192 and width * height <= 8_000_000):
+                raise ValueError("PNG dimensions are unsupported.")
+            if depth != 8 or color not in {2, 6} or any((compression, filtering, interlace)):
+                raise ValueError("PNG pixel encoding is unsupported.")
+            row_size = 1 + width * (3 if color == 2 else 4)
+            has_ihdr = True
+        elif ctype == b"IDAT":
+            if idat_closed or not has_ihdr:
+                raise ValueError("PNG image chunks are out of order.")
+            compressed.extend(data[idx + 8:end - 4])
+        elif ctype == b"IEND":
+            if length != 0 or end != len(data):
+                raise ValueError("PNG ending is invalid.")
+            has_iend = True
+
+        elif not ctype[0] & 32 and ctype != b"PLTE":
+            raise ValueError("PNG contains an unknown critical chunk.")
+        if ctype != b"IDAT" and compressed:
+            idat_closed = True
+        if ctype in allowed_chunks:
+            clean.extend(chunk_bytes)
+
+        idx += chunk_total
+
+    if not has_ihdr or not compressed or not has_iend:
+        raise ValueError("PNG is missing required image chunks.")
+    decoder = zlib.decompressobj()
+    expected_size = height * row_size
+    pixels = decoder.decompress(compressed, expected_size + 1)
+    if (
+        len(pixels) != expected_size or not decoder.eof or decoder.unused_data
+        or any(value > 4 for value in pixels[::row_size])
+    ):
+        raise ValueError("PNG pixel data is invalid.")
+
+    return bytes(clean)
+
+
+def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
+    """Validate the PNG and atomically remove ancillary chunks."""
     try:
-        while idx < len(data):
-            if idx + 8 > len(data):
-                break
-            length = struct.unpack(">I", data[idx:idx + 4])[0]
-            ctype = data[idx + 4:idx + 8]
-            chunk_total = 12 + length
-            if idx + chunk_total > len(data):
-                break
-
-            chunk_bytes = data[idx:idx + chunk_total]
-            end = idx + chunk_total
-            checksum = int.from_bytes(data[end - 4:end], "big")
-            if zlib.crc32(data[idx + 4:end - 4]) != checksum:
-                return False, "PNG contains an invalid chunk checksum."
-            if ctype == b"IHDR":
-                if has_ihdr or idx != len(png_sig) or length != 13:
-                    return False, "PNG header is invalid."
-                width, height, depth, color, compression, filtering, interlace = struct.unpack(
-                    ">IIBBBBB", data[idx + 8:end - 4],
-                )
-                if not (0 < width <= 8192 and 0 < height <= 8192 and width * height <= 8_000_000):
-                    return False, "PNG dimensions are unsupported."
-                if depth != 8 or color not in {2, 6} or any((compression, filtering, interlace)):
-                    return False, "PNG pixel encoding is unsupported."
-                row_size = 1 + width * (3 if color == 2 else 4)
-                has_ihdr = True
-            elif ctype == b"IDAT":
-                if idat_closed or not has_ihdr:
-                    return False, "PNG image chunks are out of order."
-                compressed.extend(data[idx + 8:end - 4])
-            elif ctype == b"IEND":
-                if length != 0 or end != len(data):
-                    return False, "PNG ending is invalid."
-                has_iend = True
-
-            elif not ctype[0] & 32 and ctype != b"PLTE":
-                return False, "PNG contains an unknown critical chunk."
-            if ctype != b"IDAT" and compressed:
-                idat_closed = True
-            if ctype in allowed_chunks:
-                clean.extend(chunk_bytes)
-
-            idx += chunk_total
-
-        if not has_ihdr or not compressed or not has_iend:
-            return False, "PNG is missing required image chunks."
-        decoder = zlib.decompressobj()
-        expected_size = height * row_size
-        pixels = decoder.decompress(compressed, expected_size + 1)
-        if (
-            len(pixels) != expected_size or not decoder.eof or decoder.unused_data
-            or any(value > 4 for value in pixels[::row_size])
-        ):
-            return False, "PNG pixel data is invalid."
-
-        # Atomically overwrite clean metadata-stripped PNG
+        with png_path.open("rb") as stream:
+            clean = _validated_png_bytes(stream.read(1024 * 1024 + 1))
         temp_clean = png_path.with_suffix(".tmp")
         try:
-            temp_clean.write_bytes(bytes(clean))
+            temp_clean.write_bytes(clean)
             temp_clean.replace(png_path)
         except BaseException:
             try:
@@ -368,7 +366,9 @@ def validate_and_strip_png(png_path: Path) -> tuple[bool, str]:
                 pass
             raise
         return True, "PNG valid and metadata stripped."
-    except (OSError, ValueError, struct.error, zlib.error):
+    except ValueError as error:
+        return False, str(error)
+    except (OSError, struct.error, zlib.error):
         return False, "PNG validation or metadata stripping failed."
 
 

@@ -57,6 +57,11 @@ Calculator captures from the current conversation. It supports session-local
 recall and explicit workspace exports. See the
 [local OCR architecture and operator runbook](docs/phase_6_m2_local_ocr.md).
 
+Phase 6 M3 development adds bounded workspace document ingestion, cited local
+excerpts, CSV comparison, and confirmed PNG redaction. See the
+[M3 implementation status](docs/phase_6_m3_visual_intelligence.md) and
+[Phase 6 operator runbook](docs/phase_6_operator_acceptance.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health

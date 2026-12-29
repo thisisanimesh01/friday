@@ -105,12 +105,12 @@ def _file(directory: int, name: str):
             raise PermissionError("File was replaced during the operation.")
 
 
-def _read(directory: int, name: str) -> bytes:
+def _read(directory: int, name: str, *, max_bytes: int = MAX_BYTES) -> bytes:
     with _file(directory, name) as (stream, info):
-        if info.st_size > MAX_BYTES:
+        if info.st_size > max_bytes:
             raise ValueError("File exceeds the workspace size limit.")
-        data = stream.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
+        data = stream.read(max_bytes + 1)
+        if len(data) > max_bytes:
             raise ValueError("File exceeds the workspace size limit.")
         return data
 

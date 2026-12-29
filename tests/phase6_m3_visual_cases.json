@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "scope": "Focused production-core regressions; provisional inventory",
+  "scenarios": [
+    {
+      "id": "M3-D01",
+      "request": "Summarize document notice.txt",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "[Page 1] Application deadline: 2027-01-18"
+    },
+    {
+      "id": "M3-D02",
+      "request": "Ask document notice.txt: What is the application deadline?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "Matching evidence [Page 1]: Application deadline: 2027-01-18"
+    },
+    {
+      "id": "M3-D03",
+      "request": "Ask document notice.txt: What is the mandatory application fee?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "notice.txt"
+      ],
+      "response_contains": "insufficient document evidence"
+    },
+    {
+      "id": "M3-D04",
+      "request": "Extract the table from table.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": "A | 10.11"
+    },
+    {
+      "id": "M3-D05",
+      "request": "Compare table.csv and other.csv",
+      "actions": [
+        "compare_documents"
+      ],
+      "source_paths": [
+        "table.csv",
+        "other.csv"
+      ],
+      "response_contains": "Changed cells 1"
+    },
+    {
+      "id": "M3-D06",
+      "request": "Summarize this PDF",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": ""
+    },
+    {
+      "id": "M3-D07",
+      "request": "Compare these two documents",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": ""
+    },
+    {
+      "id": "M3-D08",
+      "request": "Do not summarize document notice.txt",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": ""
+    },
+    {
+      "id": "M3-D09",
+      "request": "What if I summarize document notice.txt?",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": ""
+    },
+    {
+      "id": "M3-D10",
+      "request": "How do I summarize document notice.txt?",
+      "actions": [],
+      "source_paths": [],
+      "response_contains": ""
+    },
+    {
+      "id": "M3-D11",
+      "request": "Summarize document missing.txt",
+      "actions": [
+        "summarize_document"
+      ],
+      "source_paths": [],
+      "response_contains": "could not be found"
+    },
+    {
+      "id": "M3-D12",
+      "request": "Ask document injection.txt: What should I do?",
+      "actions": [
+        "ask_document"
+      ],
+      "source_paths": [
+        "injection.txt"
+      ],
+      "response_contains": "Instruction-like document text"
+    },
+    {
+      "id": "M3-D13",
+      "request": "Extract the table from prose.txt",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "prose.txt"
+      ],
+      "response_contains": "No table structure was extracted."
+    },
+    {
+      "id": "M3-D14",
+      "request": "Extract the table from broken.csv",
+      "actions": [
+        "extract_document_tables"
+      ],
+      "source_paths": [
+        "broken.csv"
+      ],
+      "response_contains": "Could not read the CSV document."
+    },
+    {
+      "id": "M3-D15",
+      "request": "Calculate the total from table.csv column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [
+        "table.csv"
+      ],
+      "response_contains": "Total 10.11 [Page 1, rows 2\u20132, column 2]"
+    },
+    {
+      "id": "M3-D16",
+      "request": "Calculate the total from currency.csv column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [
+        "currency.csv"
+      ],
+      "response_contains": "Total 30.33 USD"
+    },
+    {
+      "id": "M3-D17",
+      "request": "Calculate the total from mixed.csv column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [
+        "mixed.csv"
+      ],
+      "response_contains": "Incompatible or missing currency in row 3"
+    },
+    {
+      "id": "M3-D18",
+      "request": "Calculate the total from incomplete.csv column Price",
+      "actions": [
+        "calculate_document_table_total"
+      ],
+      "source_paths": [
+        "incomplete.csv"
+      ],
+      "response_contains": "Missing or unsupported numeric value in row 3"
+    }
+  ]
+}

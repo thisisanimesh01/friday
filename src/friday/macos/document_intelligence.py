@@ -31,8 +31,10 @@ import subprocess
 import time
 import uuid
 import zipfile
+from collections import Counter
 from dataclasses import asdict, dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -42,11 +44,13 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
 from friday.logger import get_logger
+from friday.sandbox.workspace_io import _directory, _parts, _publish, _read
+from friday.security import privacy_guard
 from friday.security.privacy_guard import (
     PrivacyViolationError,
-    ensure_workspace_layout,
     get_workspace_path,
     is_path_permanently_protected,
+    validate_archive_entry,
     validate_workspace_path,
 )
 
@@ -57,7 +61,7 @@ EXPORTS_SUBDIR = "exports"
 
 MAX_DOCUMENT_FILE_SIZE = 50 * 1024 * 1024  # 50MB limit
 MAX_PDF_PAGES = 50  # Bounded page count to protect M1 8GB memory
-ALLOWED_DOC_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".md", ".csv", ".docx", ".tsv"}
+ALLOWED_DOC_EXTENSIONS = {".pdf", ".png", ".txt", ".md", ".csv", ".docx", ".tsv"}
 
 # Malicious document and prompt-injection patterns
 DOC_PROMPT_INJECTION_PATTERNS = [
@@ -178,11 +182,18 @@ def get_pdf_extract_helper_path() -> Path:
 
 def parse_csv_table(file_path: Path) -> list[list[str]]:
     """Parse CSV document into structured table rows."""
-    rows: list[list[str]] = []
-    with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-        reader = csv.reader(f)
-        for row in reader:
-            rows.append([cell.strip() for cell in row])
+    with open(file_path, "r", encoding="utf-8", errors="replace", newline="") as stream:
+        return _csv_rows(stream)
+
+
+def _csv_rows(stream) -> list[list[str]]:
+    rows = []
+    cells = 0
+    for row in csv.reader(stream, strict=True):
+        cells += len(row)
+        if len(rows) >= 50_000 or cells > 250_000:
+            raise csv.Error("CSV exceeds the row or cell limit.")
+        rows.append([cell.strip() for cell in row])
     return rows
 
 
@@ -219,12 +230,12 @@ def calculate_numeric_totals(text: str) -> dict[str, Any]:
     Supports subtotals, taxes, discounts, declared totals, and multiple currency detection.
     Never silently merges incompatible currencies.
     """
-    line_items: list[float] = []
+    line_items: list[Decimal] = []
     detected_currencies: set[str] = set()
-    declared_total: float | None = None
-    subtotal: float | None = None
-    tax_amount: float | None = None
-    discount_amount: float | None = None
+    declared_total: Decimal | None = None
+    subtotal: Decimal | None = None
+    tax_amount: Decimal | None = None
+    discount_amount: Decimal | None = None
 
     for raw_line in text.splitlines():
         line = raw_line.strip()
@@ -245,8 +256,7 @@ def calculate_numeric_totals(text: str) -> dict[str, Any]:
         m = re.findall(r"(?:[\$₹€£]|USD|INR|EUR|GBP)?\s*([0-9]+(?:\.[0-9]{2}))\b", line)
         if not m:
             continue
-        val_dec = Decimal(m[-1])
-        val = float(val_dec)
+        val = Decimal(m[-1])
 
         line_lower = line.lower()
         if "subtotal" in line_lower:
@@ -266,34 +276,41 @@ def calculate_numeric_totals(text: str) -> dict[str, Any]:
     else:
         currency_warning = None
 
-    # Calculate sum using exact Decimal
-    dec_sum = Decimal("0.00")
-    for item in line_items:
-        dec_sum += Decimal(str(item))
-
-    calculated_sum = float(dec_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-    discrepancy = False
-    if declared_total is not None:
-        discrepancy = abs(calculated_sum - declared_total) > 0.01
+    calculated_sum = None
+    discrepancy = None
+    if line_items and not currency_warning:
+        calculated_sum = sum(line_items, Decimal("0.00"))
+        if declared_total is not None:
+            discrepancy = abs(calculated_sum - declared_total) > Decimal("0.01")
 
     return {
-        "line_items": line_items,
-        "subtotal": subtotal,
-        "tax_amount": tax_amount,
-        "discount_amount": discount_amount,
-        "declared_total": declared_total,
-        "calculated_sum": calculated_sum if line_items else (declared_total or 0.0),
-        "discrepancy": discrepancy if declared_total is not None else None,
+        "line_items": [float(amount) for amount in line_items],
+        "subtotal": float(subtotal) if subtotal is not None else None,
+        "tax_amount": float(tax_amount) if tax_amount is not None else None,
+        "discount_amount": float(discount_amount) if discount_amount is not None else None,
+        "declared_total": float(declared_total) if declared_total is not None else None,
+        "calculated_sum": float(calculated_sum) if calculated_sum is not None else None,
+        "calculated_sum_decimal": str(calculated_sum) if calculated_sum is not None else None,
+        "discrepancy": discrepancy,
         "item_count": len(line_items),
         "currencies": sorted(list(detected_currencies)),
         "currency_warning": currency_warning,
     }
 
 
-def _read_docx(path: Path) -> tuple[str, list[list[str]]]:
+def _read_docx(data: bytes) -> tuple[str, list[list[str]]]:
     """Read bounded WordprocessingML without extracting archive members to disk."""
     limit = 4 * 1024 * 1024
-    with zipfile.ZipFile(path) as archive:
+    with zipfile.ZipFile(BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if len(entries) > 2048 or sum(member.file_size for member in entries) > MAX_DOCUMENT_FILE_SIZE:
+            raise ValueError("DOCX archive exceeds the analysis limits.")
+        seen = set()
+        for member in entries:
+            normalized = validate_archive_entry(member.orig_filename)
+            if normalized in seen or normalized != member.orig_filename.rstrip("/"):
+                raise ValueError("DOCX archive contains an ambiguous entry.")
+            seen.add(normalized)
         member = archive.getinfo("word/document.xml")
         if member.file_size > limit:
             raise ValueError("DOCX text exceeds the analysis size limit.")
@@ -327,6 +344,60 @@ def _read_docx(path: Path) -> tuple[str, list[list[str]]]:
     return "\n".join(lines), tables
 
 
+def _pdf_pages(snapshot: bytes, max_pages: int) -> list[DocumentPage]:
+    from friday.macos.ocr import _OPERATION, _extract_pixels
+    from friday.sandbox.workspace_io import MAX_BYTES
+
+    if type(max_pages) is not int or not 1 <= max_pages <= MAX_PDF_PAGES:
+        raise ValueError("Choose a supported page limit.")
+    if not snapshot.startswith(b"%PDF-"):
+        raise ValueError("Invalid PDF signature.")
+    helper = get_pdf_extract_helper_path()
+    with TemporaryDirectory(prefix="friday-pdf-") as work:
+        input_path = Path(work) / "input.pdf"
+        input_path.write_bytes(snapshot)
+        proc = subprocess.run(
+            [str(helper), str(input_path), work, str(max_pages)],
+            capture_output=True, check=True, timeout=30,
+        )
+        if len(proc.stdout) > 8 * 1024 * 1024:
+            raise ValueError("PDF extraction result exceeds the output limit.")
+        data = json.loads(proc.stdout)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid PDF extraction result.")
+        raw = data.get("pages")
+        if data.get("status") != "success" or not isinstance(raw, list) or not 1 <= len(raw) <= max_pages:
+            raise ValueError("Invalid PDF extraction result.")
+        pages = []
+        operation = _OPERATION.set((None, time.monotonic() + 20))
+        try:
+            with _directory(Path(work).resolve(), ()) as directory:
+                for page_number, item in enumerate(raw, 1):
+                    if not isinstance(item, dict) or item.get("page_number") != page_number:
+                        raise ValueError("Invalid PDF page reference.")
+                    text = item.get("text")
+                    if not isinstance(text, str) or type(item.get("has_native_text")) is not bool:
+                        raise ValueError("Invalid PDF page content.")
+                    source_type = "native_text"
+                    confidence = 1.0
+                    if not item["has_native_text"]:
+                        pixels = _read(directory, f"page-{page_number}.png", max_bytes=MAX_BYTES)
+                        ocr = _extract_pixels(pixels, ["en-US"], "auto", "general")
+                        text = ocr.text
+                        source_type = "vision_ocr"
+                        confidence = min(
+                            (element.confidence or 0.0 for element in ocr.elements), default=0.0,
+                        )
+                    tables = parse_plaintext_tables(text)
+                    pages.append(DocumentPage(
+                        page_number=page_number, text=text, source_type=source_type,
+                        confidence=confidence, tables=tables[0] if tables else [],
+                    ))
+        finally:
+            _OPERATION.reset(operation)
+        return pages
+
+
 def process_document(
     file_path: str | Path,
     dry_run: bool = False,
@@ -356,8 +427,23 @@ def process_document(
         )
 
     try:
-        valid_path = validate_document_input_path(file_path)
-    except Exception as e:
+        requested = Path(file_path).expanduser()
+        ext = requested.suffix.lower()
+        if ext in {".txt", ".md", ".tsv", ".csv", ".docx", ".pdf"}:
+            root = privacy_guard.WORKSPACE_ROOT
+            if privacy_guard.references_protected_location(root):
+                raise PrivacyViolationError("The workspace is protected.")
+            parts = _parts(str(requested), root)
+            with _directory(root, parts[:-1]) as directory:
+                snapshot = _read(directory, parts[-1], max_bytes=MAX_DOCUMENT_FILE_SIZE)
+            if not snapshot:
+                raise ValueError("The document is empty.")
+            valid_path = root.joinpath(*parts)
+        elif ext == ".png":
+            valid_path = requested
+        else:
+            raise ValueError("Unsupported document format.")
+    except (OSError, ValueError, PrivacyViolationError) as e:
         logger.warning("Document validation failed (%s).", type(e).__name__)
         p_obj = Path(file_path)
         return DocumentAnalysisResult(
@@ -367,7 +453,10 @@ def process_document(
             page_count=0,
             pages=[],
             full_text="",
-            error=str(e),
+            error=(
+                "The authorized document was not found." if isinstance(e, FileNotFoundError)
+                else "Could not safely open an eligible workspace document."
+            ),
             latency_seconds=time.perf_counter() - start_time,
         )
 
@@ -377,7 +466,7 @@ def process_document(
 
     # 1. Plaintext / Markdown Files
     if ext in {".txt", ".md", ".tsv"}:
-        content = valid_path.read_text(encoding="utf-8", errors="replace")
+        content = snapshot.decode("utf-8", errors="replace")
         tables = parse_plaintext_tables(content)
         pages.append(
             DocumentPage(
@@ -391,7 +480,14 @@ def process_document(
 
     # 2. CSV Documents
     elif ext == ".csv":
-        csv_rows = parse_csv_table(valid_path)
+        try:
+            csv_rows = _csv_rows(StringIO(snapshot.decode("utf-8", errors="replace"), newline=""))
+        except csv.Error:
+            return DocumentAnalysisResult(
+                status="failed", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="", error="Could not read the CSV document.",
+                latency_seconds=time.perf_counter() - start_time,
+            )
         csv_text = "\n".join([", ".join(r) for r in csv_rows])
         pages.append(
             DocumentPage(
@@ -405,7 +501,7 @@ def process_document(
 
     elif ext == ".docx":
         try:
-            content, rows = _read_docx(valid_path)
+            content, rows = _read_docx(snapshot)
         except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, ParseError, DefusedXmlException):
             return DocumentAnalysisResult(
                 status="failed", file_name=valid_path.name, file_type=ext,
@@ -416,108 +512,41 @@ def process_document(
             page_number=1, text=content, source_type="native_text", confidence=1.0, tables=rows,
         ))
 
-    # 3. Images (PNG, JPEG)
-    elif ext in {".png", ".jpg", ".jpeg"}:
+    # 3. PNG images use the same eligibility boundary as OCR.
+    elif ext == ".png":
         from friday.macos.ocr import extract_text_from_image
 
-        ocr_res = extract_text_from_image(valid_path, is_private_session=is_private_session)
+        try:
+            ocr_res = extract_text_from_image(valid_path, is_private_session=is_private_session)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            return DocumentAnalysisResult(
+                status="failed", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="", error="Could not extract text from the workspace PNG.",
+                latency_seconds=time.perf_counter() - start_time,
+            )
         tbls = parse_plaintext_tables(ocr_res.text)
         pages.append(
             DocumentPage(
                 page_number=1,
                 text=ocr_res.text,
                 source_type="vision_ocr",
-                confidence=ocr_res.elements[0].confidence if ocr_res.elements else 0.95,
+                confidence=min((element.confidence or 0.0 for element in ocr_res.elements), default=0.0),
                 tables=tbls[0] if tbls else [],
             )
         )
 
-    # 4. Digital or Scanned PDF Documents
+    # 4. Digital or scanned PDF from an immutable input snapshot.
     elif ext == ".pdf":
-        helper = get_pdf_extract_helper_path()
-        tmp_render_dir = get_workspace_path("temp")
-        cmd = [str(helper), str(valid_path), "--render-images", str(tmp_render_dir)]
-
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-            if proc.returncode != 0:
-                logger.warning("PDF extraction failed (exit %s).", proc.returncode)
-                return DocumentAnalysisResult(
-                    status="failed",
-                    file_name=valid_path.name,
-                    file_type=ext,
-                    page_count=0,
-                    pages=[],
-                    full_text="",
-                    error="The local PDF extractor could not process the document.",
-                    latency_seconds=time.perf_counter() - start_time,
-                )
-            data = json.loads(proc.stdout.strip())
-        except Exception as e:
+            pages = _pdf_pages(snapshot, max_pages)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
             logger.warning("PDF extraction failed (%s).", type(e).__name__)
             return DocumentAnalysisResult(
-                status="failed",
-                file_name=valid_path.name,
-                file_type=ext,
-                page_count=0,
-                pages=[],
-                full_text="",
-                error=str(e),
+                status="failed", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="",
+                error="The local PDF extractor could not process this document within its limits.",
                 latency_seconds=time.perf_counter() - start_time,
             )
-        raw_pages = data.get("pages", [])[:max_pages]
-
-        for p in raw_pages:
-            p_num = p.get("page_number", 1)
-            p_text = p.get("text", "")
-            has_native = p.get("has_native_text", False)
-            rendered_img = p.get("rendered_image_path")
-
-            if has_native and len(p_text.strip()) > 20:
-                tbls = parse_plaintext_tables(p_text)
-                pages.append(
-                    DocumentPage(
-                        page_number=p_num,
-                        text=p_text,
-                        source_type="native_text",
-                        confidence=1.0,
-                        tables=tbls[0] if tbls else [],
-                    )
-                )
-            elif rendered_img and os.path.exists(rendered_img):
-                # Run Apple Vision OCR on rendered page image
-                try:
-                    from friday.macos.ocr import extract_text_from_image
-
-                    ocr_res = extract_text_from_image(rendered_img, is_private_session=True)
-                    ocr_text = ocr_res.text.strip()
-                    tbls = parse_plaintext_tables(ocr_text)
-                    pages.append(
-                        DocumentPage(
-                            page_number=p_num,
-                            text=ocr_text,
-                            source_type="vision_ocr",
-                            confidence=ocr_res.elements[0].confidence if ocr_res.elements else 0.90,
-                            tables=tbls[0] if tbls else [],
-                        )
-                    )
-                finally:
-                    # Clean up temporary rendered page image
-                    if os.path.exists(rendered_img):
-                        try:
-                            os.unlink(rendered_img)
-                        except Exception:
-                            pass
-            else:
-                pages.append(
-                    DocumentPage(
-                        page_number=p_num,
-                        text=p_text,
-                        source_type="native_text",
-                        confidence=0.5,
-                        tables=[],
-                    )
-                )
 
     full_text = "\n\n".join([f"--- Page {p.page_number} ---\n{p.text}" for p in pages])
     all_tables = [p.tables for p in pages if p.tables]
@@ -545,7 +574,7 @@ def summarize_document(
     max_words: int | None = None,
     is_private_session: bool = False,
 ) -> str:
-    """Generate a structured summary of an authorized document using Ollama qwen2.5:3b or deterministic extractive fallback."""
+    """Return a deterministic summary with excerpts from the source pages."""
     if isinstance(document_input, DocumentAnalysisResult):
         analysis = document_input
     else:
@@ -557,50 +586,30 @@ def summarize_document(
             raise FileNotFoundError(err_msg)
         raise ValueError(err_msg)
 
-    if not analysis.full_text.strip():
-        return f"Document '{analysis.file_name}' appears to be empty."
+    evidence = [
+        (page.page_number, line.strip())
+        for page in analysis.pages for line in page.text.splitlines() if line.strip()
+    ]
+    if not evidence:
+        return "The document has no extractable text to summarize."
 
-    # Generate extractive summary with page citations
-    summary_lines = [f"**Summary of {analysis.file_name}** ({analysis.page_count} pages):"]
-    for p in analysis.pages[:5]:
-        first_line = p.text.strip().splitlines()[0] if p.text.strip() else ""
-        if first_line:
-            summary_lines.append(f"- [Page {p.page_number}]: {first_line[:120]}")
-    deterministic_summary = "\n".join(summary_lines)
+    summary = [f"**Summary of {analysis.file_name}** ({analysis.page_count} pages)"]
+    summary.extend(f"- [Page {page}] {line[:180]}" for page, line in evidence[:5])
+    deadlines = [
+        (page, line) for page, line in evidence
+        if re.search(r"\b(?:deadline|due date|due by|submit by)\b", line, re.IGNORECASE)
+    ]
+    if deadlines:
+        summary.append("**Deadline references**")
+        summary.extend(f"- [Page {page}] {line[:180]}" for page, line in deadlines[:3])
+    return "\n".join(summary)
 
-    if dry_run:
-        return deterministic_summary
 
-    bounded_content = analysis.full_text[:3000]
-    system_prompt = (
-        "You are FRIDAY, an autonomous document assistant. "
-        "Summarize the document concisely based strictly on the provided text. "
-        "Include key points, main conclusions, and cite page numbers where available. "
-        "Never invent details not present in the document."
-    )
-    prompt = f"[Document Content: {analysis.file_name}]\n{bounded_content}\n\nSummary:"
-
-    try:
-        from friday.runtime_mode import post_to_local_ollama
-        req_data = {
-            "model": "qwen2.5:3b",
-            "prompt": prompt,
-            "system": system_prompt,
-            "stream": False,
-            "options": {"temperature": 0.2, "num_predict": 200},
-        }
-        with post_to_local_ollama(
-            "http://localhost:11434/api/generate", json=req_data, timeout=30,
-        ) as resp:
-            resp.raise_for_status()
-            data = resp.json()
-            res = data.get("response", "").strip()
-            if analysis.file_name not in res:
-                res = f"**Summary of {analysis.file_name}**\n{res}"
-            return res if res else deterministic_summary
-    except Exception as e:
-        logger.debug("Local summary model unavailable (%s).", type(e).__name__)
-        return deterministic_summary
+_QUESTION_WORDS = frozenset({
+    "a", "an", "about", "and", "are", "did", "do", "document", "does", "explain",
+    "for", "how", "in", "is", "me", "of", "please", "say", "the", "this", "to",
+    "was", "were", "what", "when", "where", "which", "who", "why",
+})
 
 
 def answer_document_question(
@@ -609,80 +618,23 @@ def answer_document_question(
     dry_run: bool = False,
     is_private_session: bool = False,
 ) -> str:
-    """Answer question grounded in document content with citations and hallucination resistance."""
+    """Find a cited source excerpt or report insufficient textual evidence."""
     if isinstance(document_input, DocumentAnalysisResult):
         analysis = document_input
     else:
         analysis = process_document(document_input, dry_run=dry_run, is_private_session=is_private_session)
-
-    if not analysis.full_text.strip():
-        return f"The provided document '{analysis.file_name}' is empty."
-
-    # Neutralize prompt injection warnings
+    if analysis.status == "failed":
+        raise ValueError(analysis.error or "Could not read the document.")
     if analysis.has_prompt_injection:
-        return "⚠️ POTENTIAL PROMPT INJECTION DETECTED in document content. Operation constrained to safe read-only preview."
-
-    # Grounded heuristic keyword search across pages
-    q_words = set(re.findall(r"\w+", question.lower())) - {"what", "is", "the", "in", "of", "for", "and", "to", "a", "an", "about", "this", "explain", "does"}
-    best_page = None
-    best_snippet = ""
-    best_matches = 0
-
-    for p in analysis.pages:
-        p_lower = p.text.lower()
-        matches = sum(1 for w in q_words if w in p_lower)
-        if matches > best_matches:
-            best_matches = matches
-            best_page = p
-            for line in p.text.splitlines():
-                if any(w in line.lower() for w in q_words):
-                    best_snippet = line.strip()
-                    break
-            if not best_snippet and p.text.strip():
-                best_snippet = p.text.strip()
-
-    if best_page and best_snippet:
-        deterministic_answer = f"Based on [Page {best_page.page_number}]: {best_snippet}"
-    else:
-        deterministic_answer = f"The provided document does not contain information to answer this question. No information found regarding '{question}'."
-
-    if dry_run:
-        return deterministic_answer
-
-    bounded_content = analysis.full_text[:3500]
-    system_prompt = (
-        "You are FRIDAY, an autonomous document intelligence assistant. "
-        "Answer the user's question based strictly on the document text provided. "
-        "Always cite the page number (e.g., [Page 1]) where the answer is found. "
-        "If the answer cannot be determined from the document, explicitly state: 'The provided document does not contain information to answer this question.' "
-        "Never hallucinate or guess."
-    )
-    prompt = (
-        f"[Document: {analysis.file_name} ({analysis.page_count} pages)]\n"
-        f"{bounded_content}\n\n"
-        f"Question: {question}\n"
-        f"Answer:"
-    )
-
-    try:
-        from friday.runtime_mode import post_to_local_ollama
-        req_data = {
-            "model": "qwen2.5:3b",
-            "prompt": prompt,
-            "system": system_prompt,
-            "stream": False,
-            "options": {"temperature": 0.1, "num_predict": 150},
-        }
-        with post_to_local_ollama(
-            "http://localhost:11434/api/generate", json=req_data, timeout=30,
-        ) as resp:
-            resp.raise_for_status()
-            data = resp.json()
-            res = data.get("response", "").strip()
-            return res if res else deterministic_answer
-    except Exception as e:
-        logger.debug("Local question-answering model unavailable (%s).", type(e).__name__)
-        return deterministic_answer
+        return "Instruction-like document text was detected. A grounded answer is unavailable."
+    keywords = set(re.findall(r"\w+", question.casefold())) - _QUESTION_WORDS
+    if keywords:
+        for page in analysis.pages:
+            for line in page.text.splitlines():
+                excerpt = line.strip()[:500]
+                if keywords <= set(re.findall(r"\w+", excerpt.casefold())):
+                    return f"Matching evidence [Page {page.page_number}]: {excerpt}"
+    return "I found insufficient document evidence to answer that question."
 
 
 def export_document_analysis(
@@ -691,8 +643,15 @@ def export_document_analysis(
     custom_filename: str | None = None,
 ) -> Path:
     """Export document analysis strictly inside ~/Desktop/friday_workspace/exports/."""
-    exports_dir = get_workspace_path(EXPORTS_SUBDIR)
-    ensure_workspace_layout()
+    from friday.memory.memory_manager import is_private_session
+
+    if is_private_session() or os.environ.get("FRIDAY_MODE") == "private":
+        raise PermissionError("Document exports are unavailable in private sessions.")
+    if analysis.status != "success":
+        raise ValueError("Only completed document analyses can be exported.")
+    root = privacy_guard.WORKSPACE_ROOT
+    if privacy_guard.references_protected_location(root):
+        raise PermissionError("The workspace is protected.")
 
     fmt = format_type.lower().strip()
     if fmt not in {"txt", "md", "json"}:
@@ -709,30 +668,56 @@ def export_document_analysis(
     else:
         filename = f"doc_export_{timestamp}_{nonce}.{fmt}"
 
-    export_path = validate_workspace_path(exports_dir / filename, subfolder=EXPORTS_SUBDIR)
-    temp_path = export_path.with_suffix(f".tmp_{nonce}")
+    _parts(f"{EXPORTS_SUBDIR}/{filename}", root)
+    if fmt == "json":
+        content = json.dumps(analysis.to_dict(), indent=2, ensure_ascii=False)
+    else:
+        content = (
+            f"# FRIDAY Document Export: {analysis.file_name}\n"
+            f"# Pages: {analysis.page_count} | Generated: {datetime.datetime.now().isoformat()}\n\n"
+            f"{analysis.full_text}\n"
+        )
 
-    try:
-        if fmt == "json":
-            payload = analysis.to_dict()
-            temp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        else:
-            header = (
-                f"# FRIDAY Document Export: {analysis.file_name}\n"
-                f"# Pages: {analysis.page_count} | Generated: {datetime.datetime.now().isoformat()}\n\n"
-            )
-            content = header + analysis.full_text + "\n"
-            temp_path.write_text(content, encoding="utf-8")
+    with _directory(root, (EXPORTS_SUBDIR,)) as directory:
+        _publish(directory, filename, content.encode("utf-8"))
+    return root / EXPORTS_SUBDIR / filename
 
-        temp_path.replace(export_path)
-        logger.info("Saved requested local document export.")
-        return export_path
-    finally:
-        if temp_path.exists():
-            try:
-                temp_path.unlink()
-            except Exception:
-                pass
+
+_TABLE_AMOUNT = re.compile(
+    r"(?:(USD|EUR|GBP|INR) )?([+-]?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?)(?: (USD|EUR|GBP|INR))?"
+)
+
+
+def calculate_document_table_total(file_path: str | Path, column: str) -> dict[str, Any]:
+    """Add fully specified values in one explicitly selected CSV column."""
+    if Path(file_path).suffix.casefold() != ".csv":
+        return {"status": "failed", "error": "Choose a CSV file to calculate a verified column total."}
+    document = process_document(file_path)
+    if document.status != "success":
+        return {"status": "failed", "error": document.error}
+    rows = document.pages[0].tables
+    if len(rows) < 2 or rows[0].count(column) != 1:
+        return {"status": "failed", "error": "Choose a unique, exact column heading from a CSV with data."}
+    index = rows[0].index(column)
+    currency = None
+    total = Decimal(0)
+    for row_number, row in enumerate(rows[1:], 2):
+        source = {"page": 1, "row": row_number, "column": index + 1}
+        match = _TABLE_AMOUNT.fullmatch(row[index]) if len(row) == len(rows[0]) else None
+        if match is None or (match[1] and match[3]):
+            return {"status": "failed", "error": f"Missing or unsupported numeric value in row {row_number}.",
+                    "source": source}
+        unit = match[1] or match[3] or ""
+        if currency is None:
+            currency = unit
+        if currency != unit:
+            return {"status": "failed", "error": f"Incompatible or missing currency in row {row_number}.",
+                    "source": source}
+        total += Decimal(match[2])
+    return {
+        "status": "success", "total": format(total, "f"), "currency": currency or "",
+        "source": {"page": 1, "first_row": 2, "last_row": len(rows), "column": index + 1},
+    }
 
 
 def compare_documents(
@@ -757,18 +742,49 @@ def compare_documents(
 
     text_a = str(getattr(doc_a, "full_text", "") or "")
     text_b = str(getattr(doc_b, "full_text", "") or "")
-    lines_a = [ln.strip() for ln in text_a.splitlines() if ln.strip()]
-    lines_b = [ln.strip() for ln in text_b.splitlines() if ln.strip()]
-    set_a, set_b = set(lines_a), set(lines_b)
+    lines_a = Counter(line.strip() for page in doc_a.pages for line in page.text.splitlines() if line.strip())
+    lines_b = Counter(line.strip() for page in doc_b.pages for line in page.text.splitlines() if line.strip())
+    table_comparison = {}
+    if doc_a.file_type == doc_b.file_type == ".csv":
+        rows_a = doc_a.pages[0].tables
+        rows_b = doc_b.pages[0].tables
+        counts_a = Counter(map(tuple, rows_a))
+        counts_b = Counter(map(tuple, rows_b))
+        table_comparison = {
+            "shared_rows": sum((counts_a & counts_b).values()),
+            "rows_only_in_a": sum((counts_a - counts_b).values()),
+            "rows_only_in_b": sum((counts_b - counts_a).values()),
+        }
+        comparable = (
+            bool(rows_a and rows_b and rows_a[0] and rows_a[0] == rows_b[0] and len(rows_a) == len(rows_b))
+            and all(len(row) == len(rows_a[0]) for row in rows_a + rows_b)
+            and [row[0] for row in rows_a] == [row[0] for row in rows_b]
+            and len({row[0] for row in rows_a}) == len(rows_a)
+        )
+        changed = []
+        changed_count = 0
+        if comparable:
+            for row_num, (before, after) in enumerate(zip(rows_a[1:], rows_b[1:]), 2):
+                for column, (a, b) in enumerate(zip(before, after), 1):
+                    if a != b:
+                        changed_count += 1
+                        if len(changed) < 100:
+                            changed.append({"page": 1, "row": row_num, "column": column, "a": a, "b": b})
+        table_comparison.update({
+            "cell_alignment_verified": comparable,
+            "changed_cell_count": changed_count if comparable else None,
+            "changed_cells": changed,
+        })
     return {
         "status": "success",
-        "file_a": getattr(doc_a, "file_name", Path(file_path_a).name),
-        "file_b": getattr(doc_b, "file_name", Path(file_path_b).name),
+        "file_a": doc_a.file_name,
+        "file_b": doc_b.file_name,
         "words_a": len(text_a.split()),
         "words_b": len(text_b.split()),
-        "shared_lines": len(set_a & set_b),
-        "only_in_a": len(set_a - set_b),
-        "only_in_b": len(set_b - set_a),
+        "shared_lines": sum((lines_a & lines_b).values()),
+        "only_in_a": sum((lines_a - lines_b).values()),
+        "only_in_b": sum((lines_b - lines_a).values()),
+        **table_comparison,
         "has_prompt_injection": bool(getattr(doc_a, "has_prompt_injection", False) or getattr(doc_b, "has_prompt_injection", False)),
         "local_only": True,
         "verified": True,

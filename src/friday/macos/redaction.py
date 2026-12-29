@@ -14,26 +14,26 @@ Architecture & Privacy Guarantees:
    - Calculates redaction statistics: entity counts, character reduction, and precision metrics.
 3. BOUNDING-BOX IMAGE REDACTION (Apple Vision OCR Output):
    - Masks sensitive text blocks within recognized image coordinates without overwriting original files.
-   - Renders black or blurred concealment rectangles onto pixel copies strictly inside ~/Desktop/friday_workspace/.
+   - Renders opaque black rectangles in fresh workspace PNG exports.
 4. SAFETY & WORKSPACE CONFINEMENT:
-   - Does not overwrite source files. Redacted outputs are saved exclusively with '_redacted' suffix.
+   - Publishes new artifacts exclusively, with a '_redacted.png' default suffix.
    - Never claims complete image secrecy from OCR alone; operates as a robust multi-layer defense.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import asdict, dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from friday.logger import get_logger
-from friday.security.privacy_guard import (
-    get_workspace_path,
-    validate_workspace_path,
-)
+from friday.sandbox.workspace_io import _directory, _parts, _publish, _read
+from friday.security import privacy_guard
 
-logger = get_logger("MacOSRedactionEngine")
+_MAX_BOXES = 128
+_BOX_KEYS = ("x", "y", "width", "height")
 
 # ── Regex Patterns for Sensitive Entities ─────────────────────────────────────
 
@@ -255,84 +255,88 @@ class SensitiveDataRedactor:
         bounding_boxes: list[dict[str, Any]],
         output_filename: str | None = None,
     ) -> Path:
-        """Create a redacted image copy masking specified bounding boxes.
+        """Publish a fresh PNG in the workspace screenshots directory.
 
-        Parameters:
-            image_path: Path to authorized source image in workspace.
-            bounding_boxes: List of dicts e.g. [{'x': 0.1, 'y': 0.2, 'width': 0.3, 'height': 0.05}].
-            output_filename: Optional custom output name strictly in workspace.
-
-        Returns:
-            Path to new redacted image copy.
+        Coordinates are normalized to [0, 1] with a bottom-left origin (Vision).
+        The caller must authorize the export before invoking this method.
         """
-        src = validate_workspace_path(image_path)
-        out_dir = get_workspace_path("screenshots")
+        import numpy as np
+        import png
 
-        if output_filename:
-            out_name = output_filename
-        else:
-            out_name = f"{src.stem}_redacted{src.suffix}"
+        from friday.macos.media_capture import _validated_png_bytes
 
-        out_path = validate_workspace_path(out_dir / out_name, subfolder="screenshots")
+        root = privacy_guard.WORKSPACE_ROOT
+        if privacy_guard.references_protected_location(root):
+            raise PermissionError("The workspace is protected.")
+        parts = _parts(str(Path(image_path).expanduser()), root)
+        if not parts or Path(parts[-1]).suffix.casefold() != ".png":
+            raise ValueError("Choose a workspace PNG image.")
+        if parts[0].casefold() == "screenshots":
+            raise PermissionError("Screenshot redaction requires a verified session reference.")
 
-        # Swift helper or CoreGraphics script to render opaque black boxes over sensitive regions
-        boxes_arg = []
-        for b in bounding_boxes:
-            boxes_arg.append(f"{b.get('x', 0.0)},{b.get('y', 0.0)},{b.get('width', 0.0)},{b.get('height', 0.0)}")
+        name = output_filename
+        if name is None:
+            name = f"{Path(parts[-1]).stem}_redacted.png"
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}\.png", name):
+            raise ValueError("Choose a simple PNG output filename.")
+        _parts(f"screenshots/{name}", root)
 
-        swift_script = f"""
-import Foundation
-import CoreGraphics
-import ImageIO
+        if not isinstance(bounding_boxes, list) or not 1 <= len(bounding_boxes) <= _MAX_BOXES:
+            raise ValueError("Choose between 1 and 128 redaction boxes.")
+        normalized = []
+        for box in bounding_boxes:
+            if not isinstance(box, dict) or set(box) != set(_BOX_KEYS):
+                raise ValueError("A redaction box must contain x, y, width and height.")
+            x, y, w, h = (box[key] for key in _BOX_KEYS)
+            if (
+                any(type(value) not in {int, float} or not 0 <= value <= 1 for value in (x, y, w, h))
+                or min(w, h) <= 0 or x + w > 1 or y + h > 1
+            ):
+                raise ValueError("A redaction box extends outside the normalized image bounds.")
+            normalized.append((x, y, w, h))
 
-guard let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: "{src}") as CFURL, nil),
-      let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {{
-    exit(1)
-}}
+        with _directory(root, parts[:-1]) as directory:
+            source = _read(directory, parts[-1])
 
-let width = cgImage.width
-let height = cgImage.height
-let colorSpace = CGColorSpaceCreateDeviceRGB()
-guard let context = CGContext(
-    data: nil,
-    width: width,
-    height: height,
-    bitsPerComponent: 8,
-    bytesPerRow: 0,
-    space: colorSpace,
-    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-) else {{
-    exit(2)
-}}
+        clean = _validated_png_bytes(source)
+        width, height, rows, info = png.Reader(bytes=clean).read()
+        channels = 4 if info["alpha"] else 3
+        pixels = np.empty((height, width, 3), dtype=np.uint8)
+        for row_number, row in enumerate(rows):
+            samples = np.frombuffer(row, dtype=np.uint8).reshape(width, channels)
+            if channels == 4:
+                rgb = samples[:, :3].astype(np.uint16)
+                alpha = samples[:, 3:4].astype(np.uint16)
+                pixels[row_number] = (rgb * alpha + 127) // 255
+            else:
+                pixels[row_number] = samples
 
-context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1.0))
+        mask = np.zeros((height, width), dtype=bool)
+        for x, y, w, h in normalized:
+            left, top, right, bottom = (
+                math.floor(x * width), math.floor((1 - (y + h)) * height),
+                math.ceil((x + w) * width), math.ceil((1 - y) * height),
+            )
+            if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+                raise ValueError("A redaction box covers no image pixels or exceeds the image bounds.")
+            mask[top:bottom, left:right] = True
+        pixels[mask] = 0
 
-let boxStrings = "{';'.join(boxes_arg)}".split(separator: ";")
-for bs in boxStrings {{
-    let parts = bs.split(separator: ",").compactMap {{ Double($0) }}
-    if parts.count == 4 {{
-        // Normalized coordinates [x, y, w, h] where y is inverted in Apple Vision vs Quartz
-        let rx = parts[0] * Double(width)
-        let ry = parts[1] * Double(height)
-        let rw = parts[2] * Double(width)
-        let rh = parts[3] * Double(height)
-        context.fill(CGRect(x: rx, y: ry, width: rw, height: rh))
-    }}
-}}
+        output = BytesIO()
+        png.Writer(width, height, greyscale=False, alpha=False).write(
+            output, pixels.reshape(height, width * 3),
+        )
+        data = output.getvalue()
+        if _validated_png_bytes(data) != data:
+            raise RuntimeError("The redacted PNG contains unexpected metadata.")
+        rendered_width, rendered_height, rendered_rows, rendered_info = png.Reader(bytes=data).read()
+        if (rendered_width, rendered_height) != (width, height) or rendered_info["planes"] != 3:
+            raise RuntimeError("The redacted PNG could not be verified.")
+        for row_number, row in enumerate(rendered_rows):
+            samples = np.frombuffer(row, dtype=np.uint8).reshape(width, 3)
+            if np.any(samples[mask[row_number]]):
+                raise RuntimeError("The redacted pixels could not be verified.")
 
-guard let outputImage = context.makeImage(),
-      let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "{out_path}") as CFURL, "public.png" as CFString, 1, nil) else {{
-    exit(3)
-}}
-
-CGImageDestinationAddImage(destination, outputImage, nil)
-CGImageDestinationFinalize(destination)
-"""
-        # Execute in temporary swift process
-        import subprocess
-        res = subprocess.run(["swift", "-"], input=swift_script, text=True, capture_output=True, timeout=15)
-        if res.returncode != 0 or not out_path.exists():
-            raise RuntimeError(f"Image box redaction failed: {res.stderr.strip() or 'Unknown error'}")
-
-        return out_path
+        with _directory(root, ("screenshots",)) as directory:
+            _publish(directory, name, data)
+        return root / "screenshots" / name

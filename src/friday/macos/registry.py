@@ -625,6 +625,7 @@ LOCAL_OCR_ACTIONS = frozenset({"extract_text", "ocr_image"})
 
 LOCAL_VISUAL_RESULTS = LOCAL_CONTEXT_ACTIONS | LOCAL_OCR_ACTIONS | frozenset({
     "inspect_document", "summarize_document", "ask_document", "redact_text", "redact_image",
+    "compare_documents", "extract_document_tables", "calculate_document_table_total",
 })
 
 LOCAL_CAPTURE_ACTIONS = frozenset({"capture_screen", "check_screen_recording_permission", "cancel_capture"})
@@ -2272,6 +2273,20 @@ def create_default_registry() -> ActionRegistry:
     )
     reg.register(
         ActionDefinition(
+            name="extract_document_tables",
+            description="Show bounded table excerpts from a selected workspace document.",
+            risk=RiskTier.READ_ONLY,
+            handler=_inspect_document_handler,
+            required_args=frozenset({"file_path"}),
+            arg_schema={"file_path": str, "dry_run": bool, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "pages": list},
+        )
+    )
+    reg.register(
+        ActionDefinition(
             name="summarize_document",
             description="Generate a grounded summary of an authorized document using local Ollama model.",
             risk=RiskTier.READ_ONLY,
@@ -2318,6 +2333,13 @@ def create_default_registry() -> ActionRegistry:
         import json
 
         from friday.macos.redaction import SensitiveDataRedactor
+        from friday.memory.memory_manager import is_private_session
+
+        if is_private_session():
+            return {"status": "failed", "error": "Image exports are unavailable in private sessions."}
+        if len(bounding_boxes_json) > 32_768:
+            return {"status": "failed", "error": "The redaction box data exceeds the input limit."}
+
         redactor = SensitiveDataRedactor()
         boxes = json.loads(bounding_boxes_json)
         out_p = redactor.redact_image_boxes(image_path, boxes, output_filename=output_filename)
@@ -2348,7 +2370,29 @@ def create_default_registry() -> ActionRegistry:
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"filesystem_write", "image_processing"}),
+            requires_confirmation=True,
+            confirmation_prompt="Create a redacted PNG in the workspace screenshots directory?",
             result_schema={"status": str, "redacted_image_path": str},
+        )
+    )
+
+    def _calculate_document_table_total_handler(file_path: str, column: str) -> dict[str, Any]:
+        from friday.macos.document_intelligence import calculate_document_table_total
+
+        return calculate_document_table_total(file_path, column)
+
+    reg.register(
+        ActionDefinition(
+            name="calculate_document_table_total",
+            description="Add the values in an explicitly selected CSV column using Decimal.",
+            risk=RiskTier.READ_ONLY,
+            handler=_calculate_document_table_total_handler,
+            required_args=frozenset({"file_path", "column"}),
+            arg_schema={"file_path": str, "column": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "total": str},
         )
     )
 

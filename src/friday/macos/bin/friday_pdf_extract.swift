@@ -28,13 +28,14 @@ func emitError(_ msg: String) -> Never {
     exit(1)
 }
 
-guard CommandLine.arguments.count > 1 else {
-    emitError("missing_pdf_path")
+guard CommandLine.arguments.count == 4,
+      let pageLimit = Int(CommandLine.arguments[3]),
+      (1...50).contains(pageLimit) else {
+    emitError("invalid_arguments")
 }
 
 let pdfPath = CommandLine.arguments[1]
-let renderImages = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "--render-images"
-let renderOutDir = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "/tmp"
+let renderOutDir = CommandLine.arguments[2]
 
 let url = URL(fileURLWithPath: pdfPath)
 guard let doc = PDFDocument(url: url) else {
@@ -42,27 +43,33 @@ guard let doc = PDFDocument(url: url) else {
 }
 
 let count = doc.pageCount
-guard count > 0 else {
-    emitError("empty_pdf_document")
+guard count > 0 && count <= pageLimit else {
+    emitError("unsupported_pdf_page_count")
 }
 
 var pages: [PageInfo] = []
 var totalLen = 0
+var renderedCount = 0
 
 for i in 0..<count {
     guard let page = doc.page(at: i) else { continue }
     let bounds = page.bounds(for: .mediaBox)
     let w = Double(bounds.width)
     let h = Double(bounds.height)
+    guard w.isFinite && h.isFinite && w > 0 && h > 0 && w <= 4096 && h <= 4096 else {
+        emitError("unsupported_pdf_page_dimensions")
+    }
     let text = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    let hasText = text.count > 10
-    totalLen += text.count
+    let hasText = !text.isEmpty
+    totalLen += text.utf8.count
+    guard totalLen <= 1_000_000 else { emitError("pdf_text_limit") }
 
     var renderedPath: String? = nil
-    if renderImages || !hasText {
-        // Render page at 2.0x scale for Vision OCR
-        let outImg = "\(renderOutDir)/pdf_page_\(i)_\(UUID().uuidString.prefix(6)).png"
-        let scale = 2.0
+    if !hasText {
+        guard renderedCount < 8 else { emitError("pdf_render_page_limit") }
+        renderedCount += 1
+        let outImg = "\(renderOutDir)/page-\(i + 1).png"
+        let scale = min(2.0, 2000 / max(w, h))
         let pxW = Int(w * scale)
         let pxH = Int(h * scale)
 
@@ -88,6 +95,8 @@ for i in 0..<count {
             }
         }
     }
+
+    if !hasText && renderedPath == nil { emitError("pdf_render_failed") }
 
     pages.append(PageInfo(
         page_number: i + 1,

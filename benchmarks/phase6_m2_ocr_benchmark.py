@@ -125,7 +125,7 @@ def fixture_renderer():
     return ast.literal_eval(assignment.value)
 
 
-def actual():
+def actual(fixtures=ENGLISH, *, held_out=False):
     if sys.platform != "darwin" or os.getenv("FRIDAY_TEST_MODE") != "1":
         print(json.dumps({"evidence": "actual_local_engine", "status": "use_macos_offline_test_wrapper"}))
         return 1
@@ -148,14 +148,34 @@ def actual():
             engines["tesseract"] = lambda path: [tess, str(path), "stdout", "-l", "eng", "--psm", "6"]
 
         results = {name: {"recognized": [], "elapsed": [], "attempted": [], "rss": [], "failure_reasons": {}} for name in engines}
-        for name, reference, numeric in ENGLISH:
+        vision_capabilities = None
+        if held_out and "apple_vision" in engines:
+            try:
+                probe = subprocess.run(
+                    [str(vision), "--list-languages"], capture_output=True, timeout=8,
+                )
+                vision_capabilities = "completed" if probe.returncode == 0 else "failed"
+            except subprocess.TimeoutExpired:
+                vision_capabilities = "timeout"
+        for index, (name, reference, numeric) in enumerate(fixtures):
             image = root / f"{name}.png"
             fixture = {"text": reference, "outputPath": str(image), "fontName": "Menlo", "width": 850,
                        "height": 180, "fontSize": 44, "ink": 0, "blur": False, "calculator": False}
+            if held_out:
+                fixture.update({
+                    "fontName": ("Menlo", "Helvetica", "TimesNewRomanPSMT", "Courier")[index % 4],
+                    "fontSize": (26, 32, 38, 46, 52)[index % 5],
+                    "ink": (0.08, 0.25, 0.47, 0.62, 0.15, 0.35)[index % 6],
+                })
             subprocess.run([str(render)], input=json.dumps(fixture), text=True, capture_output=True,
                            check=True, timeout=8)
             for engine, command in engines.items():
                 stats = results[engine]
+                if (
+                    held_out and engine == "apple_vision" and not stats["elapsed"]
+                    and stats["failure_reasons"].get("TimeoutExpired", 0) >= 3
+                ):
+                    continue
                 started = time.perf_counter()
                 try:
                     outcome = subprocess.run(["/usr/bin/time", "-l", *command(image)], capture_output=True,
@@ -190,13 +210,20 @@ def actual():
             "status": "measured" if stats["elapsed"] else "recognition_failed",
             "successes": len(stats["elapsed"]), "failures": sum(stats["failure_reasons"].values()),
             "failure_reasons": stats["failure_reasons"],
+            "unattempted": len(fixtures) - len(stats["attempted"]),
             **accuracy(stats["recognized"] if stats["elapsed"] else []),
             "latency_ms": latency(stats["elapsed"]), "attempt_latency_ms": latency(stats["attempted"]),
             "median_success_ms": statistics.median(stats["elapsed"]) if stats["elapsed"] else None,
             "peak_engine_rss_bytes": max(stats["rss"], default=None),
         }
-    print(json.dumps({"evidence": "actual_local_engines_synthetic_images", "fixtures": len(ENGLISH),
-                      "engines": summary}, indent=2))
+    report = {
+        "evidence": "actual_local_engines_synthetic_images",
+        "fixtures": len(fixtures),
+        "engines": summary,
+    }
+    if held_out:
+        report["apple_vision_capabilities_probe"] = vision_capabilities
+    print(json.dumps(report, indent=2))
     return int(not any(stats["elapsed"] for stats in results.values()))
 
 

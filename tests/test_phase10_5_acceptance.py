@@ -403,18 +403,14 @@ def test_live_retest_pending_workflow_transitions_to_new_command_and_cancels_cle
 
 def test_live_retest_missing_and_valid_local_document_summarization(monkeypatch: pytest.MonkeyPatch, tmp_path):
     """P1: Missing authorized document gives specific safe error; valid synthetic TXT summarizes locally."""
-    from friday.macos import document_intelligence
+    from friday.security import privacy_guard
 
     workspace_root = tmp_path / "workspace"
     (workspace_root / "test").mkdir(parents=True)
     valid_doc = workspace_root / "test" / "note.txt"
     valid_doc.write_text("Phase 10 local document verification note.", encoding="utf-8")
 
-    monkeypatch.setattr(
-        document_intelligence,
-        "validate_workspace_path",
-        lambda p: (workspace_root / str(p)).resolve(),
-    )
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace_root.resolve())
 
     # Missing file ("Summarize test slash not dot txt.") -> specific missing-file error, not generic visual error
     res_missing = default_registry.execute("summarize_document", dry_run=False, file_path="test/not.txt")
@@ -523,18 +519,14 @@ def test_recovery_ambiguous_clarification_followed_by_yes_preserves_context():
 def test_recovery_local_document_summarization_via_cli(monkeypatch: pytest.MonkeyPatch, tmp_path, capsys):
     """Recovery #4: Verify successful local document summarization via production CLI using synthetic files."""
     from friday import cli, runtime_mode
-    from friday.macos import document_intelligence
+    from friday.security import privacy_guard
 
     workspace_root = tmp_path.resolve() / "workspace"
     (workspace_root / "test").mkdir(parents=True)
     valid_doc = workspace_root / "test" / "note.txt"
     valid_doc.write_text("Synthetic study note for Phase 10.5 CLI summarization.", encoding="utf-8")
 
-    monkeypatch.setattr(
-        document_intelligence,
-        "validate_workspace_path",
-        lambda p: (workspace_root / str(p)).resolve(),
-    )
+    monkeypatch.setattr(privacy_guard, "WORKSPACE_ROOT", workspace_root.resolve())
     monkeypatch.setattr(
         runtime_mode,
         "post_to_local_ollama",

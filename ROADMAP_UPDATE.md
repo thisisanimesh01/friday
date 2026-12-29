@@ -1,5 +1,12 @@
 # FRIDAY Roadmap Update
 
+## Phase 6 M3 — Visual and document intelligence (in progress)
+
+The development branch hardens source snapshots and native PDF rendering,
+replaces generated Swift in image redaction, and routes selected workspace
+document commands through deterministic local processing. Independent full
+acceptance and hosted gates are pending. [Architecture and measurements](docs/phase_6_m3_visual_intelligence.md)
+
 ## Phase 6 M2 — Local OCR
 
 English OCR now checks capture provenance per session, bounds and validates

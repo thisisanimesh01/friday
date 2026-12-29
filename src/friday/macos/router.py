@@ -565,22 +565,6 @@ ROUTING_PATTERNS = [
         "get_ocr_engine_status",
         lambda m, text: {},
     ),
-    # ── Milestone 7.4: Visual Document Understanding Intents ─────────────────
-    (
-        re.compile(r"(?i)\b(?:summarize\s+document|summarize\s+doc|summarize\s+pdf|document\s+summarize\s+karo)\s+([^\s]+)\b"),
-        "summarize_document",
-        lambda m, text: {"file_path": m.group(1).strip()},
-    ),
-    (
-        re.compile(r"(?i)^(?:please\s+|kindly\s+)?summarize\s+(?:the\s+(?:file|document)\s+)?([a-zA-Z0-9_.\-/\\\s]+?\.(?:txt|md|pdf|csv|json|py|log)|[a-zA-Z0-9_.\-\s]+\s+slash\s+[a-zA-Z0-9_.\-\s]+(?:\s+dot\s+[a-zA-Z0-9]+)?)[?!.]*$"),
-        "summarize_document",
-        lambda m, text: {"file_path": _normalize_spoken_workspace_path(m.group(1))},
-    ),
-    (
-        re.compile(r"(?i)\b(?:inspect\s+document|inspect\s+doc|inspect\s+pdf|read\s+document|extract\s+document\s+text)\s+([^\s]+)\b"),
-        "inspect_document",
-        lambda m, text: {"file_path": m.group(1).strip()},
-    ),
     # ── Milestone 7.5: Vision Privacy & Redaction Intents ────────────────────
     (
         re.compile(r"(?i)\b(?:redact\s+text|mask\s+sensitive\s+data|sanitize\s+text)\s+([^\s].*)\b"),
@@ -1438,14 +1422,18 @@ def classify_ocr_intent(text: str, *, allow_legacy: bool = True) -> str | None:
     controls = {
         "check ocr status": "@status", "show supported production ocr languages": "@languages",
         "what text did you find": "@recall", "cancel text extraction": "@cancel",
+        "cancel visual analysis": "@cancel",
         "export the extracted text": "@txt", "export the extracted text as txt": "@txt",
         "export the extracted text as json": "@json",
+        "explain this authorized workspace image": "",
     }
     if normalized in controls:
         return controls[normalized]
     recognition = re.fullmatch(r"(?i)(?:read|extract) (?:the )?(code|numbers) from (.+)", phrase)
     if recognition:
         phrase = "read text from " + recognition[2]
+    if image_request := re.fullmatch(r"explain (?:the )?workspace image (.+)", phrase, re.IGNORECASE):
+        phrase = "read text from " + image_request[1]
     if match := _OCR_ENGLISH.fullmatch(phrase):
         target = match[1].strip()
         if target.casefold() in {"calculator screenshot", "the calculator screenshot"}:
@@ -1604,6 +1592,8 @@ def classify_context_query(text: str) -> tuple[str, str] | None:
     phrase = _visual_phrase(unicodedata.normalize("NFKC", text))
     phrase = re.sub(r"^(?:please|kindly|कृपया) ", "", phrase)
     phrase = re.sub(r" (?:please|kindly)$", "", phrase)
+    if phrase == "show my current application context":
+        return "get_desktop_context", "context"
     for action, scope, patterns in _COMPILED_CONTEXT_QUERIES:
         if any(pattern.fullmatch(phrase) for pattern in patterns):
             return action, scope
@@ -1727,6 +1717,70 @@ def classify_visual_observation(text: str) -> tuple[str, dict] | None:
     for pattern, action, kwargs in _VISUAL_OBSERVATION_PATTERNS:
         if pattern.fullmatch(cleaned):
             return action, kwargs
+    return None
+
+
+_DOCUMENT_PATH = r"""(?:"[^"\r\n]+"|'[^'\r\n]+'|[^"';\r\n]+?)"""
+_DOCUMENT_SUFFIX = re.compile(r"\.(?:pdf|txt|md|csv|tsv|docx|png)$", re.IGNORECASE)
+_DOCUMENT_INTENTS = (
+    (
+        re.compile(rf"calculate\s+(?:the\s+)?total\s+from\s+({_DOCUMENT_PATH})\s+column\s+(.{{1,120}})", re.I),
+        "calculate_document_table_total",
+        ("file_path", "column"),
+    ),
+    (
+        re.compile(rf"summarize\s+(?:(?:the\s+)?(?:file|document|doc|pdf)\s+)?({_DOCUMENT_PATH})", re.I),
+        "summarize_document",
+        ("file_path",),
+    ),
+    (
+        re.compile(rf"(?:(?:inspect|read)\s+(?:the\s+)?(?:document|doc|pdf)|extract\s+document\s+text(?:\s+from)?)\s+({_DOCUMENT_PATH})", re.I),
+        "inspect_document",
+        ("file_path",),
+    ),
+    (
+        re.compile(rf"compare\s+(?:documents\s+)?({_DOCUMENT_PATH})\s+(?:and|with)\s+({_DOCUMENT_PATH})", re.I),
+        "compare_documents",
+        ("file_path_a", "file_path_b"),
+    ),
+    (
+        re.compile(rf"ask\s+(?:a\s+question\s+about\s+)?(?:document\s+)?({_DOCUMENT_PATH})\s*:\s*(.{{1,500}})", re.I),
+        "ask_document",
+        ("file_path", "question"),
+    ),
+    (
+        re.compile(rf"extract\s+(?:the\s+)?tables?\s+from\s+(?:document\s+)?({_DOCUMENT_PATH})", re.I),
+        "extract_document_tables",
+        ("file_path",),
+    ),
+)
+
+
+def _classify_document_request(text: str) -> tuple[str, dict[str, str]] | None:
+    if len(text) > 1024:
+        return None
+    phrase = strip_friday_address(text).rstrip(".!।").strip()
+    phrase = re.sub(r"^(?:please|kindly)\s+", "", phrase, flags=re.IGNORECASE)
+    for pattern, action, names in _DOCUMENT_INTENTS:
+        match = pattern.fullmatch(phrase)
+        if match is None:
+            continue
+        args = dict(zip(names, match.groups()))
+        for name, value in args.items():
+            if name.startswith("file_path"):
+                selected = value.strip().strip("\"'")
+                args[name] = selected if _DOCUMENT_SUFFIX.search(selected) else _normalize_spoken_workspace_path(selected)
+        if all(_DOCUMENT_SUFFIX.search(value) for name, value in args.items() if name.startswith("file_path")):
+            return action, args
+    if re.fullmatch(
+        r"(?:summarize|inspect|read|extract\s+(?:the\s+)?tables?\s+from)\s+"
+        r"(?:this|that|the)\s+(?:authorized\s+)?(?:document|pdf)"
+        r"|calculate\s+(?:the\s+)?total\s+from\s+(?:this|the)\s+table"
+        r"|compare\s+these\s+two\s+documents"
+        r"|ask\s+a\s+question\s+about\s+this\s+document",
+        phrase.rstrip("?"), re.IGNORECASE,
+    ):
+        return "clarify", {}
     return None
 
 
@@ -1909,6 +1963,16 @@ def route_macos_intent(
         return True, workflow_result
     if blocks_dispatch(cleaned):
         return False, None
+
+    document = _classify_document_request(cleaned)
+    if document is not None:
+        action, arguments = document
+        if action == "clarify":
+            return True, ActionResult(
+                success=False, action_name="clarify",
+                error="Please specify the exact authorized workspace file and any column to total.",
+            )
+        return True, default_registry.execute(action, dry_run=dry_run, **arguments)
 
     # Informational/how-to questions must never become desktop actions.
     if re.match(
@@ -2423,7 +2487,7 @@ def format_action_result(action_result: ActionResult) -> str:
     if not action_result.success:
         if action_result.action_name == "clarify":
             return action_result.error or "Could you clarify which target you mean?"
-        if action_result.action_name in {"summarize_document", "inspect_document", "ask_document"}:
+        if action_result.action_name in {"summarize_document", "inspect_document", "ask_document", "extract_document_tables", "compare_documents"}:
             return action_result.error or "I couldn’t process that authorized workspace document."
         if action_result.action_name in DESKTOP_READ_SPEECH:
             return action_result.error or "That system reading is unavailable."
@@ -2900,6 +2964,36 @@ def format_action_result(action_result: ActionResult) -> str:
 
     if act == "ask_document" and isinstance(data, dict):
         return f"Q: {data.get('question')}\nA: {data.get('answer')}"
+
+    if act == "extract_document_tables" and isinstance(data, dict):
+        from friday.personality.response_style import sanitize_terminal_text
+
+        excerpts = []
+        for page in (data.get("pages") or [])[:5]:
+            if rows := page.get("tables"):
+                excerpts.append(f"[Page {page['page_number']}]")
+                excerpts.extend(" | ".join(cell[:120] for cell in row[:12]) for row in rows[:20])
+        return sanitize_terminal_text("\n".join(excerpts)) if excerpts else "No table structure was extracted."
+
+    if act == "calculate_document_table_total" and isinstance(data, dict):
+        source = data["source"]
+        unit = f" {data['currency']}" if data["currency"] else ""
+        return (
+            f"Total {data['total']}{unit} [Page {source['page']}, rows "
+            f"{source['first_row']}–{source['last_row']}, column {source['column']}]."
+        )
+
+    if act == "compare_documents" and isinstance(data, dict):
+        return (
+            f"Matching lines {data['shared_lines']}. "
+            f"Lines only in the first document {data['only_in_a']}. "
+            f"Lines only in the second document {data['only_in_b']}."
+            + (
+                f" Changed cells {data['changed_cell_count']}."
+                if data.get("cell_alignment_verified")
+                else ""
+            )
+        )
 
     # ── Milestone 8.6 Hybrid Intelligence Formatters ─────────────────────────
     if act == "get_weather" and isinstance(data, dict):
