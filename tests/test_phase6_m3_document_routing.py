@@ -83,3 +83,15 @@ def test_document_followup_requires_current_verified_source(workspace, change):
     assert answer.effects.local_only
     if change != "none":
         assert session.document_reference is None
+
+
+def test_interactive_app_retains_verified_document_selection(workspace, monkeypatch, capsys):
+    from friday import app, runtime_mode
+
+    monkeypatch.setenv("FRIDAY_MODE", "offline")
+    monkeypatch.setenv("FRIDAY_MEMORY_ENABLED", "false")
+    monkeypatch.setattr(runtime_mode, "start_connectivity_monitor", lambda: None)
+    turns = iter(("Inspect document notice.txt", "What is its deadline?", "exit"))
+    monkeypatch.setattr("builtins.input", lambda _: next(turns))
+    app.run_friday()
+    assert "Matching evidence [Page 1]: Application deadline: 2027-01-18" in capsys.readouterr().out
