@@ -1735,6 +1735,11 @@ _DOCUMENT_INTENTS = (
         ("file_path", "column"),
     ),
     (
+        re.compile(rf"(?:total|sum)(?:\s+of)?\s+(?:the\s+)?column\s+(.{{1,120}})\s+in\s+({_DOCUMENT_PATH})", re.I),
+        "calculate_document_table_total",
+        ("column", "file_path"),
+    ),
+    (
         re.compile(rf"summarize\s+(?:(?:the\s+)?(?:file|document|doc|pdf)\s+)?({_DOCUMENT_PATH})", re.I),
         "summarize_document",
         ("file_path",),

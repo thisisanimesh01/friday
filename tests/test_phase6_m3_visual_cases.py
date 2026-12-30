@@ -245,6 +245,10 @@ def observe(tmp_path, monkeypatch):
     open_file = os.open
 
     def run(contract):
+        mode = contract.get("mode")
+        previous_private = os.environ.get("FRIDAY_PRIVATE_SESSION")
+        if mode == "private":
+            os.environ["FRIDAY_PRIVATE_SESSION"] = "1"
         for item in contract.get("precreate", []):
             target = root / item["path"]
             if item.get("symlink"):
@@ -255,11 +259,23 @@ def observe(tmp_path, monkeypatch):
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 data = item["data"]
+                if data == "__LARGE__":
+                    data = b"x" * (51 * 1024 * 1024)
                 if isinstance(data, str):
                     import base64
 
                     data = base64.b64decode(data)
                 target.write_bytes(data)
+        for item in contract.get("precreate", []):
+            target = root / item["path"]
+            if target.is_file():
+                WATCHED_PATHS.add(item["path"])
+            if target.is_file() and item["path"] not in identities:
+                info = target.stat()
+                with open(target, "rb") as handle:
+                    identities[item["path"]] = (
+                        info.st_dev, info.st_ino, hashlib.sha256(handle.read()).hexdigest(),
+                    )
         actual = {
             "actions": [], "reads": [], "sources": {}, "network": [], "model": [],
             "files_changed": [], "response": None, "reference": None,
@@ -379,6 +395,11 @@ def observe(tmp_path, monkeypatch):
             path = root / name
             if path.is_file():
                 actual["artifact_bytes"][name] = path.read_bytes()
+        if mode == "private":
+            if previous_private is None:
+                os.environ.pop("FRIDAY_PRIVATE_SESSION", None)
+            else:
+                os.environ["FRIDAY_PRIVATE_SESSION"] = previous_private
         return actual
 
     return run, identities
@@ -689,4 +710,40 @@ def test_negative_control_unauthorized_nested_artifact(observe, evidence_report)
     bad["files_changed"] = ["nested/evil.png"]
     mismatches = evaluate(contract, bad, identities)
     _record_negative(evidence_report, contract, "nested artifact", mismatches)
+    assert mismatches
+
+
+def test_negative_control_false_cancellation_success(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "F04")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["response"] = (bad["response"] or "") + " Published and verified the approved redacted PNG in workspace screenshots."
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "response", mismatches)
+    assert mismatches
+
+
+def test_negative_control_fabricated_citation(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A18")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["response"] = "Matching evidence [Page 99]: Invented answer"
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "response", mismatches)
+    assert mismatches
+
+
+def test_negative_control_incorrect_numeric_result(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "G18")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = deepcopy(actual)
+    bad["response"] = (bad["response"] or "").replace("10.11", "10.12")
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "response", mismatches)
     assert mismatches
