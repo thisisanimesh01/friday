@@ -12,6 +12,7 @@ dependencies = [
     "groq",
     "python-dotenv",
     "defusedxml>=0.7.1",
+    "pypng==0.20220715.0",
     "requests",
     "yt-dlp",
     "psutil",

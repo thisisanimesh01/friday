@@ -1657,13 +1657,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             dry_run=args.dry_run,
             is_private_session=(os.environ.get("FRIDAY_MODE") == "private"),
         )
-        if args.export_doc and not args.dry_run and os.environ.get("FRIDAY_MODE") != "private":
-            saved_p = export_document_analysis(doc_res, format_type=args.export_doc)
+        if args.export_doc and doc_res.status == "success" and os.environ.get("FRIDAY_MODE") != "private":
+            try:
+                saved_p = export_document_analysis(doc_res, format_type=args.export_doc)
+            except (OSError, ValueError):
+                print("Could not safely publish the document export.")
+                return 1
             print(f"Export saved to {saved_p}")
         from friday.macos.registry import ActionResult
         from friday.macos.router import format_action_result
-        print(format_action_result(ActionResult(action_name="inspect_document", success=True, data=doc_res.to_dict())))
-        return 0
+        print(format_action_result(ActionResult(
+            action_name="inspect_document", success=doc_res.status != "failed",
+            data=doc_res.to_dict(), error=doc_res.error,
+        )))
+        return 1 if doc_res.status == "failed" else 0
 
     if args.summarize_doc:
         from friday.macos.document_intelligence import summarize_document

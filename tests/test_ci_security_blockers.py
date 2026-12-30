@@ -36,9 +36,9 @@ def test_docx_reads_bounded_text_and_denies_dtd(tmp_path, encoding, dtd):
         archive.writestr("word/document.xml", document.encode(encoding))
     if dtd:
         with pytest.raises(documents.DefusedXmlException):
-            documents._read_docx(path)
+            documents._read_docx(path.read_bytes())
     else:
-        assert documents._read_docx(path) == ("Sample", [])
+        assert documents._read_docx(path.read_bytes()) == ("Sample", [])
 
 
 def test_docx_member_limit_precedes_parsing(tmp_path):
@@ -46,7 +46,7 @@ def test_docx_member_limit_precedes_parsing(tmp_path):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("word/document.xml", b" " * (4 * 1024 * 1024 + 1))
     with pytest.raises(ValueError, match="size limit"):
-        documents._read_docx(path)
+        documents._read_docx(path.read_bytes())
 
 
 @pytest.mark.parametrize(("module", "helper", "filename"), [

@@ -68,6 +68,7 @@ class SessionContext:
     user_initiated: bool = field(default=False, repr=False)
     session_key: str = ""
     ocr_state: Any = field(default=None, repr=False)
+    document_reference: tuple[str, str, float, tuple] | None = field(default=None, repr=False)
     last_action: Optional[dict[str, Any]] = field(default=None, repr=False)
 
 

@@ -1,5 +1,17 @@
 # FRIDAY Roadmap Update
 
+## Phase 6 M3 — Visual and document intelligence (closed)
+
+The development branch hardens source snapshots and native PDF rendering,
+replaces generated Swift in image redaction, and routes selected workspace
+document commands through deterministic local processing. Selected document
+follow-ups verify the source again, and redaction verifies published bytes
+through the destination descriptor. The 180-contract inventory and 54
+negative controls pass, and the full network-isolated project regression
+reports 5612 collected, 5594 passed, 18 skipped, 0 failed, 0 deselected,
+0 errors. Interactive cancellation during synchronous processing remains
+unavailable in the automated harness. [Architecture and measurements](docs/phase_6_m3_visual_intelligence.md)
+
 ## Phase 6 M2 — Local OCR
 
 English OCR now checks capture provenance per session, bounds and validates

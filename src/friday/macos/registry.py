@@ -625,6 +625,8 @@ LOCAL_OCR_ACTIONS = frozenset({"extract_text", "ocr_image"})
 
 LOCAL_VISUAL_RESULTS = LOCAL_CONTEXT_ACTIONS | LOCAL_OCR_ACTIONS | frozenset({
     "inspect_document", "summarize_document", "ask_document", "redact_text", "redact_image",
+    "compare_documents", "extract_document_tables", "calculate_document_table_total",
+    "preview_sensitive_image_regions", "read_selected_document",
 })
 
 LOCAL_CAPTURE_ACTIONS = frozenset({"capture_screen", "check_screen_recording_permission", "cancel_capture"})
@@ -2084,7 +2086,7 @@ def create_default_registry() -> ActionRegistry:
         languages = ["en-US"]
 
         try:
-            return extract_text_from_image(
+            result = extract_text_from_image(
                 image_path=image_path,
                 languages=languages,
                 preferred_engine=preferred_engine,
@@ -2093,7 +2095,11 @@ def create_default_registry() -> ActionRegistry:
                 capture_session=capture_session,
                 recognition_mode=recognition_mode,
                 cancellation=cancellation,
-            ).to_dict()
+            )
+            data = result.to_dict()
+            if capture_session and result.source_fingerprint:
+                data["_source_fingerprint"] = result.source_fingerprint
+            return data
         except OCRCancelledError:
             return {"status": "cancelled", "error": "Text extraction was cancelled."}
         except PermissionError:
@@ -2228,7 +2234,40 @@ def create_default_registry() -> ActionRegistry:
         from friday.macos.document_intelligence import process_document
 
         res = process_document(file_path=file_path, dry_run=dry_run, is_private_session=is_private_session)
-        return res.to_dict()
+        return {**res.to_dict(), "_source_fingerprint": res.source_fingerprint}
+
+    def _read_selected_document(source: tuple, operation: str) -> dict[str, Any]:
+        from friday.macos.document_intelligence import (
+            answer_document_question,
+            process_document,
+            summarize_document,
+        )
+
+        if len(source) != 7 or not isinstance(source[-1], str):
+            return {"status": "failed", "error": "Select a workspace document first."}
+        analysis = process_document(source[-1], expected_source=source)
+        if analysis.status != "success":
+            return {"status": "failed", "error": "The selected document is unavailable or changed. Select it again."}
+        if operation == "summary":
+            return {"status": "success", "response": summarize_document(analysis)}
+        if operation == "deadline":
+            return {"status": "success", "response": answer_document_question(analysis, "What is the deadline?")}
+        if operation == "table":
+            return {"status": "success", "pages": analysis.to_dict()["pages"]}
+        return {"status": "failed", "error": "Unsupported document follow-up."}
+
+    reg.register(ActionDefinition(
+        name="read_selected_document",
+        description="Read verified evidence from a conversation-selected workspace document.",
+        risk=RiskTier.READ_ONLY,
+        handler=_read_selected_document,
+        required_args=frozenset({"source", "operation"}),
+        arg_schema={"source": tuple, "operation": str},
+        platform_requirements=frozenset({"macos"}),
+        simulation_supported=True,
+        required_permissions=frozenset({"document_read"}),
+        result_schema={"status": str},
+    ))
 
     def _summarize_document_handler(
         file_path: str,
@@ -2272,8 +2311,22 @@ def create_default_registry() -> ActionRegistry:
     )
     reg.register(
         ActionDefinition(
+            name="extract_document_tables",
+            description="Show bounded table excerpts from a selected workspace document.",
+            risk=RiskTier.READ_ONLY,
+            handler=_inspect_document_handler,
+            required_args=frozenset({"file_path"}),
+            arg_schema={"file_path": str, "dry_run": bool, "is_private_session": bool},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "pages": list},
+        )
+    )
+    reg.register(
+        ActionDefinition(
             name="summarize_document",
-            description="Generate a grounded summary of an authorized document using local Ollama model.",
+            description="Generate a grounded extractive summary of an authorized document.",
             risk=RiskTier.READ_ONLY,
             handler=_summarize_document_handler,
             required_args=frozenset({"file_path"}),
@@ -2310,17 +2363,57 @@ def create_default_registry() -> ActionRegistry:
         del res["original_text"]
         return res
 
+    def _preview_sensitive_image_regions(image_path: str) -> dict[str, Any]:
+        from friday.macos.redaction import sensitive_ocr_regions
+
+        observation = _extract_text_handler(image_path)
+        if observation.get("status") not in {"success", "low_confidence"}:
+            return {"status": "failed", "error": observation.get("error") or "Local OCR is unavailable."}
+        regions, uncertain = sensitive_ocr_regions(
+            observation["elements"], observation["image_width"], observation["image_height"],
+        )
+        return {
+            "status": "success", "regions": regions, "image_width": observation["image_width"],
+            "image_height": observation["image_height"],
+            "uncertain": uncertain or observation["status"] == "low_confidence",
+        }
+
+    reg.register(ActionDefinition(
+        name="preview_sensitive_image_regions",
+        description="Propose sensitive regions from local OCR of an explicitly selected workspace PNG.",
+        risk=RiskTier.READ_ONLY,
+        handler=_preview_sensitive_image_regions,
+        required_args=frozenset({"image_path"}),
+        arg_schema={"image_path": str},
+        platform_requirements=frozenset({"macos"}),
+        simulation_supported=True,
+        required_permissions=frozenset({"image_processing"}),
+        result_schema={"status": str, "regions": list, "uncertain": bool},
+    ))
+
     def _redact_image_handler(
         image_path: str,
         bounding_boxes_json: str,
         output_filename: str | None = None,
+        expected_source: tuple | None = None,
+        expected_destination: tuple | None = None,
     ) -> dict[str, Any]:
         import json
 
         from friday.macos.redaction import SensitiveDataRedactor
+        from friday.memory.memory_manager import is_private_session
+
+        if is_private_session():
+            return {"status": "failed", "error": "Image exports are unavailable in private sessions."}
+        if len(bounding_boxes_json) > 32_768:
+            return {"status": "failed", "error": "The redaction box data exceeds the input limit."}
+
         redactor = SensitiveDataRedactor()
         boxes = json.loads(bounding_boxes_json)
-        out_p = redactor.redact_image_boxes(image_path, boxes, output_filename=output_filename)
+        out_p = redactor.redact_image_boxes(
+            image_path, boxes, output_filename=output_filename,
+            expected_source=expected_source, expected_destination=expected_destination,
+        )
         return {"status": "success", "redacted_image_path": str(out_p)}
 
     reg.register(
@@ -2344,11 +2437,36 @@ def create_default_registry() -> ActionRegistry:
             risk=RiskTier.LOW,
             handler=_redact_image_handler,
             required_args=frozenset({"image_path", "bounding_boxes_json"}),
-            arg_schema={"image_path": str, "bounding_boxes_json": str, "output_filename": str},
+            arg_schema={
+                "image_path": str, "bounding_boxes_json": str, "output_filename": str,
+                "expected_source": tuple, "expected_destination": tuple,
+            },
             platform_requirements=frozenset({"macos"}),
             simulation_supported=True,
             required_permissions=frozenset({"filesystem_write", "image_processing"}),
+            requires_confirmation=True,
+            confirmation_prompt="Create a redacted PNG in the workspace screenshots directory?",
             result_schema={"status": str, "redacted_image_path": str},
+        )
+    )
+
+    def _calculate_document_table_total_handler(file_path: str, column: str) -> dict[str, Any]:
+        from friday.macos.document_intelligence import calculate_document_table_total
+
+        return calculate_document_table_total(file_path, column)
+
+    reg.register(
+        ActionDefinition(
+            name="calculate_document_table_total",
+            description="Add the values in an explicitly selected CSV column using Decimal.",
+            risk=RiskTier.READ_ONLY,
+            handler=_calculate_document_table_total_handler,
+            required_args=frozenset({"file_path", "column"}),
+            arg_schema={"file_path": str, "column": str},
+            platform_requirements=frozenset({"macos"}),
+            simulation_supported=True,
+            required_permissions=frozenset({"document_read"}),
+            result_schema={"status": str, "total": str},
         )
     )
 

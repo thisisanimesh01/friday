@@ -8,6 +8,7 @@ import stat
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from secrets import token_hex
@@ -105,27 +106,49 @@ def _file(directory: int, name: str):
             raise PermissionError("File was replaced during the operation.")
 
 
-def _read(directory: int, name: str) -> bytes:
+def _read(directory: int, name: str, *, max_bytes: int = MAX_BYTES) -> bytes:
     with _file(directory, name) as (stream, info):
-        if info.st_size > MAX_BYTES:
+        if info.st_size > max_bytes:
             raise ValueError("File exceeds the workspace size limit.")
-        data = stream.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
+        data = stream.read(max_bytes + 1)
+        if len(data) > max_bytes:
             raise ValueError("File exceeds the workspace size limit.")
         return data
 
 
-def _publish(directory: int, name: str, data: bytes) -> None:
+def _publish(
+    directory: int, name: str, data: bytes, *, verify: Callable[[bytes], None] | None = None,
+) -> None:
     if len(data) > MAX_BYTES:
         raise ValueError("File exceeds the workspace size limit.")
     temporary = ".friday-" + token_hex(16)
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+    renamed = False
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
             written = os.fstat(stream.fileno())
+            if verify is not None:
+                _rename_exclusive(directory, temporary, directory, name)
+                renamed = True
+                try:
+                    with _file(directory, name) as (published_stream, published):
+                        if (written.st_dev, written.st_ino, written.st_size) != (
+                            published.st_dev, published.st_ino, published.st_size,
+                        ):
+                            raise UnverifiedMutationError("The published artifact identity changed.")
+                        observed = published_stream.read(MAX_BYTES + 1)
+                        if observed != data:
+                            raise UnverifiedMutationError("The published artifact bytes changed.")
+                        verify(observed)
+                except Exception:
+                    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if (current.st_dev, current.st_ino) == (written.st_dev, written.st_ino):
+                        os.unlink(name, dir_fd=directory)
+                    raise
+                return
             os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
             published = os.stat(name, dir_fd=directory, follow_symlinks=False)
             if (written.st_dev, written.st_ino, written.st_size) != (
@@ -133,7 +156,8 @@ def _publish(directory: int, name: str, data: bytes) -> None:
             ):
                 raise UnverifiedMutationError("Inspect the destination. Publication could not be verified.")
     finally:
-        os.unlink(temporary, dir_fd=directory)
+        if not renamed:
+            os.unlink(temporary, dir_fd=directory)
 
 
 def _rename_exclusive(source_dir, name, destination_dir, destination):
