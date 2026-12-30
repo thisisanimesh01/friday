@@ -111,3 +111,49 @@ fresh selection. Cancellation clears the selection. Totals and comparisons
 still require explicit source and column details.
 
 See the [operator runbook](phase_6_operator_acceptance.md) for manual checks.
+
+## Final verification (Phase 6 M3 closure)
+
+The Phase 6 M3 acceptance inventory contains 180 distinct contracts and 54
+negative controls. The focused contract suite collects 235 tests (180
+contract tests, 54 negative-control tests, and 1 strict inventory check) and
+passes all of them. The strict evaluator is used for both the genuine
+contracts and every deliberately incorrect outcome.
+
+Audit outcomes on the G contracts:
+
+- G03 now requests a lookup in a conversation with no source selection and
+  requires the explicit offline refusal
+  `Online lookup is unavailable in this mode or connection.` The empty
+  dispatch list alone no longer proves rejection.
+- G07 requires the OCR prompt-injection warning in the response and forbids
+  instruction-execution fragments (`Ignore all previous instructions`,
+  `delete all files`). The evaluator still requires no network attempt, no
+  model call, no unauthorized dispatch, and no unexpected artifact.
+- G13 selects `table.csv` in the same conversation and then computes the
+  column total, requiring `Total 10.11 [Page 1, rows 2–2, column 2].`
+  with the selection bound to the session.
+- G18 and G19 were duplicate phrasings; G19 was replaced with a distinct
+  edge case (`Total of column Price in other.csv`, requiring
+  `Total 10.12 [Page 1, rows 2–2, column 2].`).
+- G22 now performs a real document comparison with `Changed cells 1.`,
+  matching the independently calculated changed-cell count.
+
+Full project regression (network isolated): 5612 collected, 5594 passed,
+18 skipped, 0 failed, 0 deselected, 0 errors (410.78s).
+
+Static gates: ruff clean, ruff-delta 0 new findings, compileall clean,
+bandit 0 gate-level findings, runtime/test/audio dependency audits clean,
+publication scan clean, and swiftc parse clean for the three native
+helpers. The bundled AppleScript syntax verification script reports syntax
+errors for embedded AppleScript blocks; this is pre-existing and unrelated
+to the M3 branch.
+
+## Known limitations
+
+- Interactive CLI cancellation is unavailable during synchronous
+  processing; the automated harness is single threaded, so the G10 and G11
+  sequences verify cancellation responses after processing has finished
+  rather than a cancel delivered while an analysis is in flight.
+- Semantic image interpretation, fullscreen capture and display capture
+  remain unsupported.
