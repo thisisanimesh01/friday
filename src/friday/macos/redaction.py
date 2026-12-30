@@ -29,6 +29,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 from friday.sandbox.workspace_io import _directory, _file, _identity, _parts, _publish
@@ -323,12 +324,19 @@ class SensitiveDataRedactor:
         *,
         expected_source: tuple | None = None,
         expected_destination: tuple | None = None,
+        cancellation: Event | None = None,
     ) -> Path:
         """Publish a fresh PNG in the workspace screenshots directory.
 
         Coordinates are normalized to [0, 1] with a bottom-left origin (Vision).
         The caller must authorize the export before invoking this method.
+
+        ``cancellation`` is an optional threading.Event bound to the owning
+        session.  When it is already set, or becomes set before publication,
+        the redacted PNG is not published.
         """
+        if cancellation is not None and cancellation.is_set():
+            raise PermissionError("The redaction was cancelled before publication.")
         import numpy as np
         import png
 
@@ -434,5 +442,7 @@ class SensitiveDataRedactor:
                     if _identity(info) != identity or stream.read(MAX_BYTES + 1) != source:
                         raise PermissionError("The redaction source changed.")
 
+            if cancellation is not None and cancellation.is_set():
+                raise PermissionError("The redaction was cancelled before publication.")
             _publish(directory, name, data, verify=verify_publication)
         return root / "screenshots" / name

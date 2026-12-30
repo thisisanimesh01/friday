@@ -77,3 +77,36 @@ documents available, run the following supervised checks.
    and confirm no artifact is published. Open a second conversation
    session and confirm it cannot read or publish artifacts from the first
    session.
+
+## Phase 6 final runtime hardening: automated checks
+
+The Phase 6 final runtime hardening (issue #458) added automated checks
+only; no physical macOS mutation was authorized or performed.
+
+Verified automated behavior:
+
+- Document analysis on a PNG forwards the session-bound cancellation event
+  into the OCR extraction; cancellation observed during the in-flight OCR
+  path yields a `"cancelled"` result with no pages and no export.
+- Redaction publication is blocked when the session-bound cancellation event
+  is set; no redacted PNG is published.
+- OCR cancellation raises before extraction or export; a cancelled result is
+  never reported as success (verification layer classifies status
+  `"cancelled"` as `refused`).
+- The AppleScript template verification extracts templates with `ast` and
+  syntax-checks each template without executing the body.
+
+Native measurements (local synthetic fixtures, network disabled):
+
+- Tesseract 5.5.2: 8/8 recognized, CER 0.92%, WER 9.52%, exact numeric
+  4/5, p50 202.7 ms, p95 532.0 ms, max 532.0 ms, peak engine RSS about
+  37.9 MiB, timeout frequency 0/8.
+- Apple Vision: the helper binary builds, but all 8 recognition attempts
+  timed out (15 s each), so recognition is unavailable in this environment.
+
+Unsupported functionality (not claimed): fullscreen capture, display
+capture, semantic image understanding, concurrent interactive cancellation,
+and AppleScript template syntax validation for the browser/Spotify template
+families (those require target application dictionaries).
+
+Physical acceptance still requires the operator per the procedure above.

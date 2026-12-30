@@ -38,6 +38,7 @@ from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
@@ -407,10 +408,27 @@ def process_document(
     dry_run: bool = False,
     is_private_session: bool = False,
     max_pages: int = MAX_PDF_PAGES,
-    *, expected_source: tuple | None = None,
+    *, expected_source: tuple | None = None, cancellation: Event | None = None,
 ) -> DocumentAnalysisResult:
-    """Analyze and extract text, pages, tables, and structure from a document file."""
+    """Analyze and extract text, pages, tables, and structure from a document file.
+
+    ``cancellation`` is an optional threading.Event bound to the owning
+    session.  When it is already set, or becomes set while a PNG OCR
+    extraction is in flight, the analysis reports status "cancelled",
+    produces no pages, and never publishes an export.
+    """
     start_time = time.perf_counter()
+
+    if cancellation is not None and cancellation.is_set():
+        return DocumentAnalysisResult(
+            status="cancelled",
+            file_name=Path(file_path).name,
+            file_type=Path(file_path).suffix.lower(),
+            page_count=0,
+            pages=[],
+            full_text="",
+            latency_seconds=time.perf_counter() - start_time,
+        )
 
     if dry_run:
         return DocumentAnalysisResult(
@@ -527,15 +545,27 @@ def process_document(
 
     # 3. PNG images use the same eligibility boundary as OCR.
     elif ext == ".png":
-        from friday.macos.ocr import extract_text_from_image
+        from friday.macos.ocr import OCRCancelledError, extract_text_from_image
 
         try:
-            ocr_res = extract_text_from_image(valid_path, is_private_session=is_private_session)
+            ocr_res = extract_text_from_image(
+                valid_path, is_private_session=is_private_session, cancellation=cancellation,
+            )
+        except OCRCancelledError:
+            return DocumentAnalysisResult(
+                status="cancelled", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="", latency_seconds=time.perf_counter() - start_time,
+            )
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             return DocumentAnalysisResult(
                 status="failed", file_name=valid_path.name, file_type=ext,
                 page_count=0, pages=[], full_text="", error="Could not extract text from the workspace PNG.",
                 latency_seconds=time.perf_counter() - start_time,
+            )
+        if cancellation is not None and cancellation.is_set():
+            return DocumentAnalysisResult(
+                status="cancelled", file_name=valid_path.name, file_type=ext,
+                page_count=0, pages=[], full_text="", latency_seconds=time.perf_counter() - start_time,
             )
         tbls = parse_plaintext_tables(ocr_res.text)
         pages.append(

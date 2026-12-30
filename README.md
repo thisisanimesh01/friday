@@ -66,6 +66,16 @@ deselected, 0 errors). See the
 [M3 implementation status](docs/phase_6_m3_visual_intelligence.md) and
 [Phase 6 operator runbook](docs/phase_6_operator_acceptance.md).
 
+Phase 6 final runtime hardening adds bounded cooperative cancellation for
+document analysis (PNG OCR path) and redaction publication, rewrites the
+AppleScript template verification to extract and compile templates
+correctly, and adds focused regression tests for in-flight cancellation and
+deliberately incorrect cancellation outcomes. Native OCR was re-measured on
+local synthetic fixtures: Tesseract recognized all 8 fixtures (CER 0.92%,
+WER 9.52%, exact numeric 4/5, p50 202.7 ms, p95 532.0 ms, max 532.0 ms,
+peak engine RSS about 37.9 MiB); Apple Vision timed out on all 8 fixtures.
+See [Phase 6 final runtime hardening](docs/phase6_final_runtime_hardening.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health

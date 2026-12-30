@@ -1791,3 +1791,33 @@ Explicit visual observation phrases map to: "Which displays are connected?" → 
 ### References
 
 - Doc: `docs/phase_6_m1_visual_foundation.md`
+
+## Phase 6 Final Runtime Hardening
+
+**Status:** IN PROGRESS on branch `fix/phase6-final-runtime-hardening` (worktree `~/Desktop/project/friday-phase6-hardening`).
+
+### Scope & Requirements
+
+1. Actual in-flight cancellation for document analysis (PNG OCR path), OCR, redaction and artifact publication.
+2. Native OCR reliability measurement on locally generated, non-sensitive synthetic fixtures.
+3. AppleScript syntax correction without weakening native application identity validation, window targeting, authorization requirements, or protected filesystem boundaries.
+4. Regression and acceptance integrity: preserve the 180 Phase 6 M3 acceptance contracts and all 54 negative controls; add focused regression tests for in-flight cancellation and deliberately incorrect cancellation outcomes.
+5. Release documentation (README, roadmap, operator acceptance runbook).
+
+### Implementation Summary
+
+- `process_document` accepts a session-bound `cancellation` event; a set event, or cancellation observed during the in-flight PNG OCR path, yields a `"cancelled"` result with no pages and no export.
+- `redact_image_boxes` accepts a session-bound cancellation event and raises before publication when cancellation is set.
+- `scripts/verify_applescript_syntax.py` now extracts `_script(...)` templates with the `ast` module and syntax-checks each template without executing its body.
+- New focused regression tests: `tests/test_phase6_final_runtime_hardening.py`.
+
+### Remaining Limitations
+
+- Interactive CLI cannot accept another command while a synchronous command is being processed.
+- Apple Vision recognition timed out on all measured synthetic fixtures in the verification environment.
+- `src/friday/browser_manager.py` and the Spotify templates still require target application dictionaries for full syntax validation.
+
+### References
+
+- Record: `docs/phase6_final_runtime_hardening.md`
+- Tracking issue: #458
