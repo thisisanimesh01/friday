@@ -1794,7 +1794,7 @@ Explicit visual observation phrases map to: "Which displays are connected?" → 
 
 ## Phase 6 Final Runtime Hardening
 
-**Status:** IN PROGRESS on branch `fix/phase6-final-runtime-hardening` (worktree `~/Desktop/project/friday-phase6-hardening`).
+**Status:** MERGED via PR #459; merge commit `023fee46a718c824a9cea0baa3494263c9155ef9` (origin/main head). Branch `fix/phase6-final-runtime-hardening` (worktree `~/Desktop/project/friday-phase6-hardening`).
 
 ### Scope & Requirements
 
