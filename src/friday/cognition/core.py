@@ -895,11 +895,7 @@ class CognitiveCore:
                 "Semantic interpretation of image inputs is not supported. "
                 "Use text extraction or OCR region review.",
             )
-        if re.fullmatch(
-            r"redact\s+sensitive\s+information\s+from\s+(?:this|the|a|an)?\s*image",
-            lower_input.rstrip(".?!").strip(),
-            re.IGNORECASE,
-        ):
+        if re.match(r"\s*redact\s+sensitive\s+information\s+from\s+", lower_input):
             import json
             import os
             from pathlib import Path

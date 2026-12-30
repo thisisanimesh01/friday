@@ -73,10 +73,17 @@ def _workspace_snapshot(root, max_depth=4):
 
 
 def _ocr_result_from_spec(spec):
-    elements = [
-        ocr_module.TextElement(item["text"], item["confidence"], item["x"], item["y"], item["width"], item["height"])
-        for item in spec.get("elements", [])
-    ]
+    elements = []
+    for item in spec.get("elements", []):
+        def _coord(key):
+            value = item.get(key)
+            if value == "NaN":
+                return float("nan")
+            return value
+        elements.append(ocr_module.TextElement(
+            item["text"], item.get("confidence"), _coord("x"), _coord("y"),
+            _coord("width"), _coord("height"),
+        ))
     return ocr_module.OCRResult(
         status=spec.get("status", "success"),
         engine=spec.get("engine", "apple_vision"),
