@@ -187,7 +187,7 @@ Phase 5 and Phase 6 benchmark runs:
 - Pull request: #459 (merged).
 - Merge commit (PR #459): `023fee46a718c824a9cea0baa3494263c9155ef9`.
 - Follow-up documentation PR: #460 (merged).
-- Final origin/main head: `5d647d02f03e30891b6132a6de142e6d1a49be89`.
+- Final origin/main head: `ddce0f2b2f2aed3c60bb8d34746f78ae89023fc1`.
 - The PR #459 merge parents are the verified baseline `00af838c96003fc09fbf1b9ec290c01a6b1631a9` and branch head `c2f04692b38b58c3fa4a3bbd4118c8658ea23da4`.
 - Post-merge CI: all 10 hosted checks passed on both merge commits.
 
