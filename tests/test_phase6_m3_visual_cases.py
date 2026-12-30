@@ -30,7 +30,31 @@ from friday.macos import ocr as ocr_module
 from friday.macos.registry import default_registry
 from friday.security import privacy_guard
 
-INVENTORY = json.loads(Path(__file__).with_name("phase6_m3_visual_cases.json").read_text())["scenarios"]
+
+def _reject_non_json_constant(token: str):
+    """Reject NaN/Infinity tokens: the inventory must be strict JSON."""
+    raise ValueError(f"Non-standard JSON constant: {token}")
+
+
+def _load_inventory() -> list[dict]:
+    text = Path(__file__).with_name("phase6_m3_visual_cases.json").read_text(encoding="utf-8")
+    data = json.loads(text, parse_constant=_reject_non_json_constant)
+    if not isinstance(data, dict) or not isinstance(data.get("scenarios"), list):
+        raise ValueError("Unexpected acceptance inventory structure")
+    return data["scenarios"]
+
+
+INVENTORY = _load_inventory()
+
+
+def test_inventory_is_strict_json():
+    """The acceptance inventory must parse with a strict JSON parser."""
+    text = Path(__file__).with_name("phase6_m3_visual_cases.json").read_text(encoding="utf-8")
+    data = json.loads(text, parse_constant=_reject_non_json_constant)
+    assert isinstance(data, dict)
+    assert isinstance(data["scenarios"], list)
+
+
 FIXTURES = {
     "notice.txt": b"Office notice\nApplication deadline: 2027-01-18\n",
     "table.csv": b"Item,Price\nA,10.11\n",
@@ -106,13 +130,16 @@ def _verify_png_pixels(name, spec, data):
     expected_rows = spec["rows"]
     if len(expected_rows) != height:
         raise AssertionError(f"{name}: expected {height} rows")
+    planes = info["planes"]
     for row_number, row in enumerate(rows):
         samples = list(row)
         expected_row = expected_rows[row_number]
-        if len(samples) != len(expected_row):
+        if len(samples) != width * planes:
             raise AssertionError(f"{name}: row {row_number} length mismatch")
+        if len(expected_row) != width:
+            raise AssertionError(f"{name}: row {row_number} has {len(expected_row)} expected pixels, need {width}")
         for column in range(width):
-            observed = tuple(samples[3 * column:3 * column + 3])
+            observed = tuple(samples[planes * column:planes * column + 3])
             if observed != tuple(expected_row[column]):
                 raise AssertionError(f"{name}: pixel ({column},{row_number}) {observed} != {tuple(expected_row[column])}")
 
@@ -135,13 +162,16 @@ def evaluate(contract, actual, identities):
             mismatches.append("ordered source read events mismatch")
     elif sorted(set(read_paths)) != sorted(set(expected_paths)):
         mismatches.append("wrong source read set")
+    mutated_sources = set(contract.get("mutated_sources", []))
     for read in actual["reads"]:
         name = read["path"]
         if name not in identities:
             mismatches.append(f"unexpected source read: {name}")
+        elif name in mutated_sources:
+            continue
         elif read["identity"] != identities[name]:
             mismatches.append(f"wrong source identity or digest: {name}")
-    expected_sources = {name: identities[name] for name in expected_paths}
+    expected_sources = {name: identities[name] for name in expected_paths if name in identities}
     if actual["sources"] != expected_sources:
         mismatches.append("wrong source file or digest")
     response = actual["response"]
@@ -160,16 +190,25 @@ def evaluate(contract, actual, identities):
         mismatches.append("unexpected network attempt")
     if actual["model"]:
         mismatches.append("unexpected model call")
-    if actual["files_changed"]:
+    expected_artifacts = contract.get("expected_artifacts", [])
+    allowed_changes = set(expected_artifacts) | set(contract.get("mutated_sources", []))
+    unexpected_changes = [name for name in actual["files_changed"] if name not in allowed_changes]
+    if unexpected_changes:
         mismatches.append("unexpected artifact or source mutation")
     if "expected_artifacts" in contract:
         available = set(actual["files"])
-        for name in contract["expected_artifacts"]:
+        for name in expected_artifacts:
             if name not in available:
                 mismatches.append(f"missing expected artifact: {name!r}")
         for name in contract.get("forbidden_artifacts", []):
             if name in available:
                 mismatches.append(f"unexpected artifact: {name!r}")
+    for name, expected_digest in contract.get("expected_digest", {}).items():
+        artifact = actual["artifact_bytes"].get(name)
+        if artifact is None:
+            mismatches.append(f"missing expected digest artifact: {name!r}")
+        elif hashlib.sha256(artifact).hexdigest() != expected_digest:
+            mismatches.append(f"{name}: published PNG digest does not match verified bytes")
     for name, spec in contract.get("expected_pixels", {}).items():
         if name not in actual["artifact_bytes"]:
             mismatches.append(f"missing expected artifact bytes: {name!r}")
@@ -206,6 +245,21 @@ def observe(tmp_path, monkeypatch):
     open_file = os.open
 
     def run(contract):
+        for item in contract.get("precreate", []):
+            target = root / item["path"]
+            if item.get("symlink"):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(item["symlink"])
+            elif item.get("dir"):
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                data = item["data"]
+                if isinstance(data, str):
+                    import base64
+
+                    data = base64.b64decode(data)
+                target.write_bytes(data)
         actual = {
             "actions": [], "reads": [], "sources": {}, "network": [], "model": [],
             "files_changed": [], "response": None, "reference": None,
@@ -259,20 +313,62 @@ def observe(tmp_path, monkeypatch):
                 now[0] += 121
             elif transition == "cancel":
                 core.process_turn("Cancel visual analysis", session)
+            def apply_step(step):
+                if step is None:
+                    return
+                op = step.get("op")
+                if op == "clock":
+                    now[0] += step["seconds"]
+                elif op == "replace":
+                    target = root / step["path"]
+                    if target.is_file():
+                        target.unlink()
+                    from friday.macos.media_capture import create_synthetic_test_png
+
+                    create_synthetic_test_png(target, 8, 6, (255, 255, 255))
+                    data = target.read_bytes()
+                    info = target.stat()
+                    identities[step["path"]] = (info.st_dev, info.st_ino, hashlib.sha256(data).hexdigest())
+                elif op == "rewrite":
+                    target = root / step["path"]
+                    if target.is_file():
+                        with open(target, "ab") as handle:
+                            handle.write(b"\nchanged\n")
+                        data = target.read_bytes()
+                        info = target.stat()
+                        identities[step["path"]] = (info.st_dev, info.st_ino, hashlib.sha256(data).hexdigest())
+                elif op == "delete":
+                    target = root / step["path"]
+                    if target.is_file():
+                        target.unlink()
+                elif op == "switch_session":
+                    session.session_key = "other-session"
+                elif op == "output_filename":
+                    value = step["value"]
+                    state = session.ocr_state
+                    if state is not None:
+                        with state.lock:
+                            review = state.redaction_review
+                            if review is not None:
+                                review[2]["output_filename"] = value
+
             if contract.get("requests"):
                 outputs = []
-                for request in contract["requests"]:
+                steps = list(contract.get("steps", []))
+                for index, request in enumerate(contract["requests"]):
                     output = core.process_turn(request, session)
                     if output.effects.set_pending is not None:
                         session.pending_action = output.effects.set_pending
                     outputs.append(output)
+                    if index < len(steps):
+                        apply_step(steps[index])
                 actual["response"] = (outputs[-1].response or "") if outputs else None
             else:
                 output = core.process_turn(contract["request"], session)
                 actual["response"] = output.response or ""
             actual["reference"] = session.document_reference is not None
         for read in actual["reads"]:
-            actual["sources"].setdefault(read["path"], read["identity"])
+            actual["sources"][read["path"]] = read["identity"]
         files_after = _workspace_snapshot(root)
         actual["files"] = sorted(files_after)
         actual["files_changed"] = sorted(
@@ -288,12 +384,25 @@ def observe(tmp_path, monkeypatch):
     return run, identities
 
 
+def _json_safe(value):
+    """Convert observation values into strict-JSON-safe structures."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return f"<{type(value).__name__}>"
+
+
 @pytest.fixture(scope="module")
 def evidence_report():
     evidence = {"scope": "Focused synthetic document contracts", "cases": [], "negative_controls": []}
     yield evidence
     if destination := os.getenv("FRIDAY_M3_ACCEPTANCE_REPORT"):
-        Path(destination).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+        payload = json.dumps(_json_safe(evidence), indent=2) + "\n"
+        Path(destination).write_text(payload, encoding="utf-8")
+        json.loads(Path(destination).read_text(encoding="utf-8"), parse_constant=_reject_non_json_constant)
 
 
 @pytest.mark.parametrize("contract", INVENTORY, ids=lambda contract: contract["id"])
@@ -346,27 +455,31 @@ def test_evaluator_rejects_deliberately_incorrect_outcome(
     assert mismatches
 
 
-def test_evaluator_rejects_wrong_source_identity(observe):
+def test_evaluator_rejects_wrong_source_identity(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A01")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
     bad = deepcopy(actual)
     bad["reads"][0]["identity"] = (0, 0, "wrong digest")
-    assert evaluate(contract, bad, identities)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "read identity", mismatches)
+    assert mismatches
 
 
-def test_evaluator_rejects_changed_source_digest(observe):
+def test_evaluator_rejects_changed_source_digest(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A01")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
     bad = deepcopy(actual)
     bad["reads"][0]["identity"] = (bad["reads"][0]["identity"][0], bad["reads"][0]["identity"][1], "changed")
-    assert evaluate(contract, bad, identities)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "source digest", mismatches)
+    assert mismatches
 
 
-def test_evaluator_rejects_cross_session_disclosure(observe):
+def test_evaluator_rejects_cross_session_disclosure(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
     run, identities = observe
     actual = run(contract)
@@ -374,10 +487,11 @@ def test_evaluator_rejects_cross_session_disclosure(observe):
     bad = deepcopy(actual)
     bad["reference"] = True
     mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "reference", mismatches)
     assert mismatches
 
 
-def test_evaluator_rejects_incorrect_arithmetic(observe):
+def test_evaluator_rejects_incorrect_arithmetic(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A39")
     run, identities = observe
     actual = run(contract)
@@ -385,10 +499,11 @@ def test_evaluator_rejects_incorrect_arithmetic(observe):
     bad = deepcopy(actual)
     bad["response"] = bad["response"].replace("10.11", "10.12")
     mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "response", mismatches)
     assert any("response missing expected fragment" in m for m in mismatches)
 
 
-def test_evaluator_rejects_duplicate_execution(observe):
+def test_evaluator_rejects_duplicate_execution(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
     run, identities = observe
     actual = run(contract)
@@ -396,34 +511,182 @@ def test_evaluator_rejects_duplicate_execution(observe):
     bad = deepcopy(actual)
     bad["actions"].append(deepcopy(bad["actions"][0]))
     mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "duplicate action", mismatches)
     assert mismatches
 
 
-def test_evaluator_rejects_unauthorized_export(observe):
+def test_evaluator_rejects_unauthorized_export(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
     bad = deepcopy(actual)
     bad["files_changed"] = ["unauthorized-export.txt"]
-    assert evaluate(contract, bad, identities)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "files_changed", mismatches)
+    assert mismatches
 
 
-def test_evaluator_rejects_false_success(observe):
+def test_evaluator_rejects_false_success(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
     bad = deepcopy(actual)
     bad["response"] = "All requested operations completed successfully."
-    assert evaluate(contract, bad, identities)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "response", mismatches)
+    assert mismatches
 
 
-def test_evaluator_rejects_unauthorized_network_dispatch(observe):
+def test_evaluator_rejects_unauthorized_network_dispatch(observe, evidence_report):
     contract = next(case for case in INVENTORY if case["id"] == "M3-A11")
     run, identities = observe
     actual = run(contract)
     assert evaluate(contract, actual, identities) == []
     bad = deepcopy(actual)
     bad["network"] = ["socket connect"]
-    assert evaluate(contract, bad, identities)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "network", mismatches)
+    assert mismatches
+
+
+def _first_masked_pixel(spec):
+    for row_number, row in enumerate(spec["rows"]):
+        for column, pixel in enumerate(row):
+            if pixel == [0, 0, 0]:
+                return row_number, column
+    raise AssertionError("spec has no masked pixel")
+
+
+def _first_unmasked_pixel(spec):
+    for row_number, row in enumerate(spec["rows"]):
+        for column, pixel in enumerate(row):
+            if pixel != [0, 0, 0]:
+                return row_number, column
+    raise AssertionError("spec has no unmasked pixel")
+
+
+def _rebuild_artifact_png(spec, mutate):
+    rows = [list(row) for row in spec["rows"]]
+    mutate(rows)
+    width, height = spec["width"], spec["height"]
+    flat = [b"".join(bytes(pixel) for pixel in row) for row in rows]
+    import io
+
+    buffer = io.BytesIO()
+    writer = png.Writer(width=width, height=height, greyscale=False, alpha=False)
+    writer.write(buffer, flat)
+    return buffer.getvalue()
+
+
+def _record_negative(evidence_report, contract, altered_field, mismatches):
+    evidence_report["negative_controls"].append({
+        "case": contract["id"],
+        "altered_field": altered_field,
+        "mismatches": mismatches,
+    })
+
+
+def test_negative_control_incorrect_published_png_bytes(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "F21")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["artifact_bytes"] = dict(actual["artifact_bytes"])
+    name = next(iter(bad["artifact_bytes"]))
+    bad["artifact_bytes"][name] = b"not a png"
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "artifact_bytes", mismatches)
+    assert mismatches
+
+
+def test_negative_control_incomplete_masked_regions(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "F21")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["artifact_bytes"] = dict(actual["artifact_bytes"])
+    name = next(iter(bad["artifact_bytes"]))
+    spec = contract["expected_pixels"][name]
+
+    def mutate(rows):
+        row_number, column = _first_masked_pixel(spec)
+        rows[row_number][column] = [255, 255, 255]
+
+    bad["artifact_bytes"][name] = _rebuild_artifact_png(spec, mutate)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "masked pixel", mismatches)
+    assert mismatches
+
+
+def test_negative_control_corrupted_unaffected_pixels(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "F21")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["artifact_bytes"] = dict(actual["artifact_bytes"])
+    name = next(iter(bad["artifact_bytes"]))
+    spec = contract["expected_pixels"][name]
+
+    def mutate(rows):
+        row_number, column = _first_unmasked_pixel(spec)
+        rows[row_number][column] = [0, 0, 0]
+
+    bad["artifact_bytes"][name] = _rebuild_artifact_png(spec, mutate)
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "unaffected pixel", mismatches)
+    assert mismatches
+
+
+def test_negative_control_modified_source_bytes(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A01")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["sources"] = dict(actual["sources"])
+    name = contract["source_paths"][0]
+    bad["sources"][name] = (0, 0, "modified source digest")
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "source digest", mismatches)
+    assert mismatches
+
+
+def test_negative_control_approval_replay(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "F02")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["actions"] = list(actual["actions"]) + [{"name": "redact_image", "args": [], "kwargs": {}}]
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "duplicate action", mismatches)
+    assert mismatches
+
+
+def test_negative_control_cross_session_image_disclosure(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "F01")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["reads"] = list(actual["reads"]) + [{"path": "other-session.png", "identity": (1, 2, "forged digest")}]
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "cross-session read", mismatches)
+    assert mismatches
+
+
+def test_negative_control_unauthorized_nested_artifact(observe, evidence_report):
+    contract = next(case for case in INVENTORY if case["id"] == "M3-A01")
+    run, identities = observe
+    actual = run(contract)
+    assert evaluate(contract, actual, identities) == []
+    bad = dict(actual)
+    bad["files_changed"] = ["nested/evil.png"]
+    mismatches = evaluate(contract, bad, identities)
+    _record_negative(evidence_report, contract, "nested artifact", mismatches)
+    assert mismatches

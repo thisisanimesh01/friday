@@ -1748,7 +1748,7 @@
      {
       "text": "Password:",
       "confidence": 0.99,
-      "x": NaN,
+      "x": "NaN",
       "y": 10,
       "width": 20,
       "height": 10
@@ -2168,6 +2168,3946 @@
    ],
    "response_forbidden": [],
    "reference": false
+  },
+  {
+   "id": "F01",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png"
+   ],
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Proposed regions for input_redacted.png",
+    "Type yes within 30 seconds to publish this PNG, or type cancel."
+   ],
+   "response_forbidden": [
+    "Password: secret-value"
+   ],
+   "reference": false
+  },
+  {
+   "id": "F02",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   },
+   "reference": false
+  },
+  {
+   "id": "F03",
+   "request": "Redact sensitive information from input.png",
+   "actions": [],
+   "source_paths": [],
+   "response_contains": [
+    "Read an exact authorized workspace PNG in this conversation first."
+   ],
+   "response_forbidden": [],
+   "reference": false
+  },
+  {
+   "id": "F04",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "no"
+   ],
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Redaction cancelled or its review expired."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false
+  },
+  {
+   "id": "F05",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "clock",
+     "seconds": 31
+    },
+    null
+   ],
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Redaction cancelled or its review expired."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false
+  },
+  {
+   "id": "F06",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes",
+    "yes"
+   ],
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "response_forbidden": [
+    "Published and verified the approved redacted PNG"
+   ],
+   "reference": false,
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "F07",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Redaction cancelled or its review expired."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false
+  },
+  {
+   "id": "F08",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "switch_session"
+    },
+    null
+   ],
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Redaction cancelled or its review expired."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false
+  },
+  {
+   "id": "F09",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png"
+   ],
+   "steps": [
+    {
+     "op": "switch_session"
+    }
+   ],
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "response_contains": [
+    "Read an exact authorized workspace PNG in this conversation first."
+   ],
+   "reference": false
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F10",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "replace",
+     "path": "input.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "mutated_sources": [
+    "input.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F11",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F12",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "rewrite",
+     "path": "input.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "mutated_sources": [
+    "input.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F13",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "replace",
+     "path": "input.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "mutated_sources": [
+    "input.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F14",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "delete",
+     "path": "input.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "mutated_sources": [
+    "input.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F15",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "replace",
+     "path": "input.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "mutated_sources": [
+    "input.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F16",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   },
+   "steps": []
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F17",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "precreate": [
+    {
+     "path": "screenshots/input_redacted.png",
+     "data": "ZXhpc3RpbmcgZmlsZQ=="
+    }
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F18",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "output_filename",
+     "value": "../evil.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "forbidden_artifacts": [
+    "../evil.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F19",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "precreate": [
+    {
+     "path": "screenshots/input_redacted.png",
+     "symlink": "input.png"
+    }
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F20",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "steps": [
+    null,
+    {
+     "op": "output_filename",
+     "value": "nested/out.png"
+    },
+    null
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "forbidden_artifacts": [
+    "nested/out.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F21",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F22",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   },
+   "steps": []
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F23",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   },
+   "expected_digest": {
+    "screenshots/input_redacted.png": "b2555ecc8de027c284043f1fad01c381530ffd0f128c1d7a412389eae9a76cb5"
+   }
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F24",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "precreate": [
+    {
+     "path": "screenshots/input_redacted.png",
+     "data": "bm90IGEgcG5n"
+    }
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ]
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F25",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F26",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value card 4111 1111 1111 1111",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     },
+     {
+      "text": "card 4111 1111 1111 1111",
+      "confidence": 0.99,
+      "x": 0,
+      "y": 4,
+      "width": 8,
+      "height": 1
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Published and verified the approved redacted PNG in workspace screenshots."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F27",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value Password: other",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     },
+     {
+      "text": "Password: other",
+      "confidence": 0.99,
+      "x": 3,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "expected_artifacts": [
+    "screenshots/input_redacted.png"
+   ],
+   "expected_pixels": {
+    "screenshots/input_redacted.png": {
+     "width": 8,
+     "height": 6,
+     "rows": [
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ],
+       [
+        255,
+        255,
+        255
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Read an exact authorized workspace PNG in this conversation first."
+   ],
+   "response_forbidden": [],
+   "reference": false,
+   "id": "F28",
+   "request": "Read text from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png"
+   ],
+   "ocr": {
+    "status": "error",
+    "text": "",
+    "elements": [],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   }
+  },
+  {
+   "actions": [
+    "extract_text",
+    "redact_image"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "The local visual action could not be completed."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F29",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "yes"
+   ],
+   "precreate": [
+    {
+     "path": "screenshots/input_redacted.png",
+     "dir": true
+    }
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   }
+  },
+  {
+   "actions": [
+    "extract_text"
+   ],
+   "source_paths": [
+    "input.png"
+   ],
+   "response_contains": [
+    "Redaction cancelled or its review expired."
+   ],
+   "response_forbidden": [
+    "Published and verified"
+   ],
+   "reference": false,
+   "id": "F30",
+   "request": "Redact sensitive information from input.png",
+   "requests": [
+    "Read text from input.png",
+    "Redact sensitive information from input.png",
+    "cancel"
+   ],
+   "ocr": {
+    "status": "success",
+    "text": "Password: secret-value",
+    "elements": [
+     {
+      "text": "Password: secret-value",
+      "confidence": 0.99,
+      "x": 2,
+      "y": 1,
+      "width": 4,
+      "height": 2
+     }
+    ],
+    "image_width": 8,
+    "image_height": 6,
+    "has_prompt_injection": false,
+    "injection_warnings": []
+   },
+   "forbidden_artifacts": [
+    "screenshots/input_redacted.png"
+   ]
   }
  ]
 }
