@@ -185,10 +185,11 @@ Phase 5 and Phase 6 benchmark runs:
 
 - Tracking issue: #458 (closed by PR #459).
 - Pull request: #459 (merged).
-- Merge commit: `023fee46a718c824a9cea0baa3494263c9155ef9`.
-- Merge parents: `00af838c96003fc09fbf1b9ec290c01a6b1631a9` (verified baseline) and `c2f04692b38b58c3fa4a3bbd4118c8658ea23da4`.
-- `origin/main` head is the merge commit; the merge commit is an ancestor of `origin/main`.
-- Post-merge CI: all 10 hosted checks passed on the merge commit.
+- Merge commit (PR #459): `023fee46a718c824a9cea0baa3494263c9155ef9`.
+- Follow-up documentation PR: #460 (merged).
+- Final origin/main head: `5d647d02f03e30891b6132a6de142e6d1a49be89`.
+- The PR #459 merge parents are the verified baseline `00af838c96003fc09fbf1b9ec290c01a6b1631a9` and branch head `c2f04692b38b58c3fa4a3bbd4118c8658ea23da4`.
+- Post-merge CI: all 10 hosted checks passed on both merge commits.
 
 ## Unsupported functionality and limitations
 
