@@ -181,6 +181,15 @@ Phase 5 and Phase 6 benchmark runs:
 - Connectivity state benchmark: completed with the recorded expected
   behaviors.
 
+## GitHub and merge record
+
+- Tracking issue: #458 (closed by PR #459).
+- Pull request: #459 (merged).
+- Merge commit: `023fee46a718c824a9cea0baa3494263c9155ef9`.
+- Merge parents: `00af838c96003fc09fbf1b9ec290c01a6b1631a9` (verified baseline) and `c2f04692b38b58c3fa4a3bbd4118c8658ea23da4`.
+- `origin/main` head is the merge commit; the merge commit is an ancestor of `origin/main`.
+- Post-merge CI: all 10 hosted checks passed on the merge commit.
+
 ## Unsupported functionality and limitations
 
 - The synchronous interactive CLI cannot accept another command while a
