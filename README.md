@@ -76,6 +76,17 @@ WER 9.52%, exact numeric 4/5, p50 202.7 ms, p95 532.0 ms, max 532.0 ms,
 peak engine RSS about 37.9 MiB); Apple Vision timed out on all 8 fixtures.
 See [Phase 6 final runtime hardening](docs/phase6_final_runtime_hardening.md).
 
+Phase 7 M1 (revised roadmap) — Intelligent Goal Decomposition and Safe
+Autonomous Planning — is implemented on branch
+`intelligence/autonomous-goal-planning`. It reuses the ActionRegistry,
+WorkflowEngine approval pattern and protected-path checks; it adds
+typed goal/plan structures, deterministic decomposition, dependency
+validation, risk classification, session-bound single-use approval,
+conversational plan management, offline-only planning, 151 planning
+contracts and 27 negative controls. See
+[Phase 7 M1 planning architecture](docs/phase_7_m1_planning.md) and
+[Phase 7 M1 operator runbook](docs/phase_7_m1_operator_runbook.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health

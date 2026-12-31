@@ -187,3 +187,36 @@ security violations. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_sy
 - Publication: dedicated issue/PR on `fix/phase5-preview-workflow-alias`; verify 10/10
   hosted checks on the exact final SHA, then stop for explicit operator review. Do not
   merge, close Phase 5, or start Phase 6 without approval.
+
+## Phase 7 M1 (revised roadmap) — Intelligent Goal Decomposition and Safe Autonomous Planning
+
+- This is the revised-roadmap Phase 7 M1. It is distinct from the historical
+  Phase 7 visual-intelligence milestones recorded in ROADMAP.md.
+- Branch: `intelligence/autonomous-goal-planning` (worktree
+  `~/Desktop/project/friday-autonomous-planning`).
+- Scope: typed goal/plan structures (objective, capabilities, constraints,
+  session identity, ordered steps, dependencies, risk classifications,
+  expected results, verification requirements, resource/execution limits,
+  authorization requirements, unsupported capabilities), deterministic
+  decomposition into existing registered actions, dependency validation
+  (unique ids, dependency existence, ordering, cycle prevention, required
+  predecessor outcomes, max plan length/nesting, time and resource budgets),
+  risk-aware authorization planning (registry risk tiers and confirmation
+  policy; single-use, digest-bound, session-bound approval; editing
+  invalidates the approval), conversational plan management (create, show,
+  explain, remove, replace, why-approval-required, cancel), offline-only
+  planning (network-dependent actions rejected), 151 planning contracts
+  (goal decomposition 30, dependency validation 25, plan safety and risk
+  classification 31, session and approval integrity 25, conversational
+  editing and clarification 20, offline/provider/privacy restrictions 20)
+  and 27 negative controls.
+- Architecture: `src/friday/planning/` (`models.py`, `decompose.py`,
+  `engine.py`), reusing `ActionRegistry`, `WorkflowEngine` approval
+  pattern and protected-location checks.
+- Docs: `docs/phase_7_m1_planning.md` (planning architecture) and
+  `docs/phase_7_m1_operator_runbook.md` (operator runbook).
+- Benchmark: `benchmarks/phase7_m1_planning_benchmark.py` (p50/p95/p99/max
+  latency, peak traced memory, peak process RSS; synthetic and native
+  labels; zero dispatches during planning).
+- Status: implemented on the dedicated branch; publication through a
+  tracking issue and linked PR is pending.

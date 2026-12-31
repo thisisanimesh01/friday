@@ -1,0 +1,63 @@
+# Phase 7 M1 Operator Acceptance Runbook
+
+## Purpose
+
+Operator runbook for Phase 7 M1 (revised roadmap):
+Intelligent Goal Decomposition and Safe Autonomous Planning.
+
+## Prerequisites
+
+- macOS with the FRIDAY virtual environment installed.
+- Python 3.10+ with pytest, ruff, and bandit available.
+- The isolated worktree `~/Desktop/project/friday-autonomous-planning`
+  with branch `intelligence/autonomous-goal-planning`.
+
+## Automated acceptance (no physical mutation)
+
+Run from the worktree root:
+
+```bash
+python -m pytest tests/test_phase7_m1_planning_contracts.py tests/test_phase7_m1_planning_negative_controls.py -q
+python -m compileall -q src/friday/planning tests/test_phase7_m1_planning_contracts.py tests/test_phase7_m1_planning_negative_controls.py
+ruff check src/friday/planning tests/test_phase7_m1_planning_contracts.py tests/test_phase7_m1_planning_negative_controls.py benchmarks/phase7_m1_planning_benchmark.py
+bandit -r src/friday/planning -q
+python benchmarks/phase7_m1_planning_benchmark.py
+```
+
+Expected results:
+
+- 151 planning contract scenarios pass (152 collected with the inventory
+  count check).
+- 27 negative controls pass.
+- Compileall succeeds.
+- Ruff reports no new findings for the changed files.
+- Bandit reports no issues in the planning package.
+- Benchmark reports p50/p95/p99/max latency, peak traced memory, and
+  peak process RSS for synthetic and native runs, with zero action
+  dispatches during planning.
+
+## Conversational commands (deterministic)
+
+With a session active:
+
+- `create a plan for this task <objective>` — decompose and store a plan.
+- `show my current plan` — show the session's current plan.
+- `explain the second step` — explain step N.
+- `remove the second step` — edit the plan (dependency-invalid edits
+  are rejected).
+- `replace the second step with <action>` — replace a step.
+- `why is approval required?` — explain the approval requirement.
+- `cancel this plan` — cancel the session's current plan.
+
+Cross-session access is denied: a plan token is only visible in its
+own session.
+
+## Safety gates for the operator
+
+- Planning is mutation-free: no registry dispatch, no network call,
+  no provider call.
+- Execution requires a prior single-use approval; the approval digest
+  must still match the current plan digest.
+- Editing a plan invalidates the previous approval.
+- Network-dependent actions are rejected during offline planning.
+- Protected paths (for example `~/.ssh`) are rejected in step args.

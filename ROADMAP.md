@@ -1821,3 +1821,20 @@ Explicit visual observation phrases map to: "Which displays are connected?" → 
 
 - Record: `docs/phase6_final_runtime_hardening.md`
 - Tracking issue: #458
+
+## Phase 7 M1 (revised roadmap) — Intelligent Goal Decomposition and Safe Autonomous Planning
+
+- Branch `intelligence/autonomous-goal-planning` (worktree
+  `~/Desktop/project/friday-autonomous-planning`); baseline
+  `ddce0f2b2f2aed3c60bb8d34746f78ae89023fc1`.
+- Implements typed goal/plan structures, deterministic decomposition into
+  existing registered actions, dependency validation (ordering, cycle
+  prevention, required predecessor outcomes, length/nesting/time budgets),
+  risk classification from the registry policy, session-bound single-use
+  digest-bound approval, conversational plan management, offline-only
+  planning, 151 planning contracts and 27 negative controls.
+- Architecture: `src/friday/planning/`; docs `docs/phase_7_m1_planning.md`
+  and `docs/phase_7_m1_operator_runbook.md`; benchmark
+  `benchmarks/phase7_m1_planning_benchmark.py`.
+- This record is for the revised roadmap only; the historical Phase 7
+  visual-intelligence milestones above are unchanged.

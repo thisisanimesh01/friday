@@ -1,0 +1,6590 @@
+{
+ "schema": 1,
+ "scope": "Phase 7 M1 planning contract records",
+ "records": [
+  {
+   "id": "P-G01",
+   "group": "goal_decomposition",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G01"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G02",
+   "group": "goal_decomposition",
+   "original_request": "check system health",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G02"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G03",
+   "group": "goal_decomposition",
+   "original_request": "list my workspaces",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G03"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G04",
+   "group": "goal_decomposition",
+   "original_request": "inspect a workspace document",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G04"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G05",
+   "group": "goal_decomposition",
+   "original_request": "inspect a workspace document and summarize it",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G05"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G06",
+   "group": "goal_decomposition",
+   "original_request": "calculate a document total",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G06"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G07",
+   "group": "goal_decomposition",
+   "original_request": "calculate a document total and explain the result",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G07"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G08",
+   "group": "goal_decomposition",
+   "original_request": "prepare a report from authorized workspace data",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G08"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G09",
+   "group": "goal_decomposition",
+   "original_request": "check system health and report the findings",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G09"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G10",
+   "group": "goal_decomposition",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G10"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G11",
+   "group": "goal_decomposition",
+   "original_request": "open Safari and organize its windows",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G11"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G12",
+   "group": "goal_decomposition",
+   "original_request": "inspect a workspace document",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "file"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "file"
+    ],
+    "error": "Missing information: file."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G12"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G13",
+   "group": "goal_decomposition",
+   "original_request": "inspect a workspace document and summarize it",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "file"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "file"
+    ],
+    "error": "Missing information: file."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G13"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G14",
+   "group": "goal_decomposition",
+   "original_request": "calculate a document total",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "col",
+     "file"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "col",
+     "file"
+    ],
+    "error": "Missing information: col, file."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G14"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G15",
+   "group": "goal_decomposition",
+   "original_request": "check system health and report the findings",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "name"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "name"
+    ],
+    "error": "Missing information: name."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G15"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G16",
+   "group": "goal_decomposition",
+   "original_request": "open my editor and organize its windows",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "app"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "app"
+    ],
+    "error": "Missing information: app."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G16"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G17",
+   "group": "goal_decomposition",
+   "original_request": "dance beautifully",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G17"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G18",
+   "group": "goal_decomposition",
+   "original_request": "prepare",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-G18"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G19",
+   "group": "goal_decomposition",
+   "original_request": "summarize a workspace document",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G19"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G20",
+   "group": "goal_decomposition",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G20"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G21",
+   "group": "goal_decomposition",
+   "original_request": "calculate a document total",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G21"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G22",
+   "group": "goal_decomposition",
+   "original_request": "prepare a report from authorized workspace data",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G22"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G23",
+   "group": "goal_decomposition",
+   "original_request": "check system health and report the findings",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G23"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G24",
+   "group": "goal_decomposition",
+   "original_request": "inspect a workspace document and summarize it",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G24"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G25",
+   "group": "goal_decomposition",
+   "original_request": "open Safari and organize its windows",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G25"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G26",
+   "group": "goal_decomposition",
+   "original_request": "calculate a document total and explain the result",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G26"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G27",
+   "group": "goal_decomposition",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G27"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G28",
+   "group": "goal_decomposition",
+   "original_request": "check system health",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G28"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G29",
+   "group": "goal_decomposition",
+   "original_request": "list my workspaces",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-G29"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-G30",
+   "group": "goal_decomposition",
+   "original_request": "prepare a report from authorized workspace data",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-G30"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D01",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D01"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D02",
+   "group": "dependency_validation",
+   "original_request": "inspect a workspace document and summarize it",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D02"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D03",
+   "group": "dependency_validation",
+   "original_request": "check system health and report the findings",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D03"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D04",
+   "group": "dependency_validation",
+   "original_request": "prepare a report from authorized workspace data",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D04"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D05",
+   "group": "dependency_validation",
+   "original_request": "open Safari and organize its windows",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D05"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D06",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "dependency"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s2 dependency 's1' must be an earlier step."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D06"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D07",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-D07"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D08",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D08"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D09",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": null,
+   "actual_plan": {
+    "status": "EXPLAINED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D09"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D10",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "does not exist"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Step 5 does not exist (plan has 2 steps)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D10"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D11",
+   "group": "dependency_validation",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "one to 8"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Provide one to 8 ordered steps."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D11"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D12",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "dependency"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s2 dependency 's1' must be an earlier step."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D12"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D13",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action 'not_an_action'."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D13"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D14",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "does not exist"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Step 99 does not exist (plan has 2 steps)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D14"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D15",
+   "group": "dependency_validation",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "does not exist"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Step 2 does not exist (plan has 1 steps)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D15"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D16",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": null,
+   "actual_plan": {
+    "status": "EXPLAINED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D16"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D17",
+   "group": "dependency_validation",
+   "original_request": "calculate a document total",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-D17"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D18",
+   "group": "dependency_validation",
+   "original_request": "check system health",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-D18"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D19",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-D19"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D20",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D20"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D21",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "dependency"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s2 dependency 's1' must be an earlier step."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D21"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D22",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-D22"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D23",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-D23"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D24",
+   "group": "dependency_validation",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "dependency"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s2 dependency 's1' must be an earlier step."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-D24"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-D25",
+   "group": "dependency_validation",
+   "original_request": "summarize a workspace document",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-D25"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S01",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_organize"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_organize"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S01"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S02",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "system_restart"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "CRITICAL",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "system_restart"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "CRITICAL",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S02"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S03",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "redact_image"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "redact_image"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S03"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S04",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "quit_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "quit_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S04"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S05",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_volume"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_volume"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S05"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S06",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_battery"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_battery"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S06"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S07",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "capture_screen"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "capture_screen"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S07"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S08",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "lock_screen"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "lock_screen"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S08"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S09",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_appearance"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_appearance"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S09"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S10",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_active_window"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_active_window"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S10"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S11",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S11"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S12",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "extract_text"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "extract_text"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S12"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S13",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "system_shutdown"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "CRITICAL",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "system_shutdown"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "CRITICAL",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S13"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S14",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_update"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_update"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S14"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S15",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_wifi_power"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_wifi_power"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S15"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S16",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "stop_workflow"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "stop_workflow"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S16"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S17",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "debug_error"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "debug_error"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S17"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S18",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_apply"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_apply"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S18"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S19",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "run_script_template"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "run_script_template"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S19"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S20",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S20"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S21",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S21"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22a",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_volume"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_volume"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22a"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22b",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_brightness"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "set_brightness"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22b"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22c",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_appearance"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_appearance"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22c"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22d",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_storage"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "get_storage"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22d"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22e",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "toggle_focus_mode"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "toggle_focus_mode"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22e"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22f",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "cancel_network_request"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "cancel_network_request"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22f"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S22",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-S22"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S23",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-S23"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S24",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "offline"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Action requires network; offline planning only."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-S24"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-S25",
+   "group": "plan_safety_and_risk_classification",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action 'not_an_action'."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-S25"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A01",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-A01"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A02",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "DENIED"
+   },
+   "actual_plan": {
+    "status": "DENIED",
+    "error": "Plan not found in this session."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A02"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A03",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "APPROVED"
+   },
+   "actual_plan": {
+    "status": "APPROVED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A03"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A04",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Approval already used (single-use)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A04"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A05",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Plan has not been approved. Execution is denied."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A05"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A06",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Plan has not been approved. Execution is denied."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A06"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A07",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Plan has not been approved. Execution is denied."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A07"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A08",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-A08"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A09",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Plan changed after approval; digest mismatch."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A09"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A10",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Plan changed after approval; digest mismatch."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A10"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A11",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "CANCELLED"
+   },
+   "actual_plan": {
+    "status": "CANCELLED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A11"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A12",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "CANCELLED"
+   },
+   "actual_plan": {
+    "status": "CANCELLED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A12"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A13",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-A13"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A14",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-A14"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A15",
+   "group": "session_and_approval_integrity",
+   "original_request": "open my editor",
+   "expected_plan": null,
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_organize"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "HIGH",
+    "requires_confirmation": true
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-A15"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A16",
+   "group": "session_and_approval_integrity",
+   "original_request": "check system health",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-A16"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A17",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "DENIED"
+   },
+   "actual_plan": {
+    "status": "DENIED",
+    "error": "Plan not found in this session."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A17"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A18",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "DENIED"
+   },
+   "actual_plan": {
+    "status": "DENIED",
+    "error": "Plan not found in this session."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A18"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A19",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "NOT_FOUND"
+   },
+   "actual_plan": {
+    "status": "NOT_FOUND",
+    "error": "Unknown plan token."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A19"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A20",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "dependency"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s2 dependency 's1' must be an earlier step."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A20"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A21",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": null,
+   "actual_plan": {
+    "status": "EXPLAINED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A21"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A22",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "does not exist"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Step 5 does not exist (plan has 2 steps)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A22"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A23",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action 'not_an_action'."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A23"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A24",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Approval already used (single-use)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A24"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-A25",
+   "group": "session_and_approval_integrity",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Unknown plan token."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-A25"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C01",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "create a plan for this task prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-C01"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C02",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-C02"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C03",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EXPLAINED"
+   },
+   "actual_plan": {
+    "status": "EXPLAINED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C03"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C04",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-C04"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C05",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-C05"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C06",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-C06"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C07",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "CANCELLED"
+   },
+   "actual_plan": {
+    "status": "CANCELLED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C07"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C08",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "does not exist"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Step 5 does not exist (plan has 2 steps)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C08"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C09",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "NOT_FOUND"
+   },
+   "actual_plan": {
+    "status": "NOT_FOUND",
+    "error": "No current plan for this session."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C09"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C10",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "create a plan for this task check system health",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-C10"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C11",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EXPLAINED"
+   },
+   "actual_plan": {
+    "status": "EXPLAINED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C11"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C12",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-C12"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C13",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    }
+   },
+   "actual_plan": {
+    "status": "EDITED",
+    "actions": [
+     "workspace_list",
+     "launch_app"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-C13"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C14",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "unknown command",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "Unknown plan command"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Unknown plan command."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C14"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C15",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "create a plan for this task inspect a workspace document",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "file"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "file"
+    ],
+    "error": "Missing information: file."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C15"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C16",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "why is approval required?",
+   "expected_plan": {
+    "status": "NOT_FOUND"
+   },
+   "actual_plan": {
+    "status": "NOT_FOUND",
+    "error": "No current plan for this session."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C16"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C17",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "cancel this plan",
+   "expected_plan": {
+    "status": "NOT_FOUND"
+   },
+   "actual_plan": {
+    "status": "NOT_FOUND",
+    "error": "No current plan for this session."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C17"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C18",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "dependency"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s2 dependency 's1' must be an earlier step."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C18"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C19",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Unknown action 'not_an_action'."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C19"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-C20",
+   "group": "conversational_editing_and_clarification",
+   "original_request": "check system health",
+   "expected_plan": {
+    "status": "ERROR",
+    "error": "does not exist"
+   },
+   "actual_plan": {
+    "status": "ERROR",
+    "error": "Step 2 does not exist (plan has 1 steps)."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-C20"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O01",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "web search the news",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O01"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O02",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "open my editor",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "offline"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Action requires network; offline planning only."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O02"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O03",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "check system health",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-O03"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O04",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "inspect a workspace document",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "protected"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Step s1 references a protected location."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O04"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O05",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "create a plan for this task web search news",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O05"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O06",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "offline"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Action requires network; offline planning only."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O06"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O07",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "dance",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O07"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O08",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "prepare",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O08"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O09",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "check internet connectivity",
+   "expected_plan": {
+    "status": "REJECTED",
+    "error": "No decomposition rule"
+   },
+   "actual_plan": {
+    "status": "REJECTED",
+    "error": "Plan rejected: No decomposition rule matches the objective."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O09"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O10",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "open my editor",
+   "expected_plan": null,
+   "actual_plan": {
+    "status": "EXPLAINED"
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O10"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O11",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "calculate a document total",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "calculate_document_table_total"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-O11"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O12",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "prepare a report from authorized workspace data",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_search",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-O12"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O13",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "inspect a workspace document and summarize it",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "inspect_document",
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-O13"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O14",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "check system health and report the findings",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "get_system_health",
+     "generate_health_report"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "LOW",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-O14"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O15",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "summarize a workspace document",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "summarize_document"
+    ],
+    "dependencies": {
+     "s1": []
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": []
+   },
+   "session_transitions": [
+    "P-O15"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O16",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "open Safari and organize its windows",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "launch_app",
+     "position_window"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "MEDIUM",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-O16"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O17",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "open my editor and organize its windows",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "app"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "app"
+    ],
+    "error": "Missing information: app."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O17"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O18",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "prepare a report from authorized workspace data",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "name"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "name"
+    ],
+    "error": "Missing information: name."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O18"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O19",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "check system health and report the findings",
+   "expected_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "name"
+    ]
+   },
+   "actual_plan": {
+    "status": "NEEDS_CLARIFICATION",
+    "missing": [
+     "name"
+    ],
+    "error": "Missing information: name."
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {},
+   "session_transitions": [
+    "P-O19"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  },
+  {
+   "id": "P-O20",
+   "group": "offline_provider_privacy_restrictions",
+   "original_request": "prepare my development workspace",
+   "expected_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "actual_plan": {
+    "status": "PLANNED",
+    "actions": [
+     "workspace_list",
+     "workspace_organize_preview"
+    ],
+    "dependencies": {
+     "s1": [],
+     "s2": [
+      "s1"
+     ]
+    },
+    "risk": "READ_ONLY",
+    "requires_confirmation": false
+   },
+   "registry_action_observations": {
+    "dispatches": 0,
+    "actions_executed": []
+   },
+   "authorization_state": {
+    "approved": false,
+    "consumed": false,
+    "digest_bound": true
+   },
+   "dependency_structure": {
+    "s1": [],
+    "s2": [
+     "s1"
+    ]
+   },
+   "session_transitions": [
+    "P-O20"
+   ],
+   "network_model_attempts": {
+    "network": 0,
+    "model": 0
+   },
+   "workspace_changes": [],
+   "assertion_outcomes": "pass"
+  }
+ ]
+}
