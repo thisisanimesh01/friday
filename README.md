@@ -111,6 +111,21 @@ concurrent plans, bounded execution deadlines and current-policy revalidation
 behavior and protected paths. See
 [Phase 7 M3 orchestration architecture](docs/phase_7_m3_orchestration.md).
 
+Phase 8 M1 (Advanced Memory Intelligence) is implemented on branch
+`intelligence/advanced-memory`. It adds a MemoryIntelligence layer that
+coordinates memory_manager, records, retrieval, consolidate, intelligence and
+normalize into a single context-aware memory API: short-term and persistent
+conversational memory, context-aware recall across authorized conversations,
+user preferences and explicit fact storage, relevant memory retrieval and
+context prioritization, correction/forgetting/expiry/duplicate prevention,
+contradictory-memory resolution, bounded storage and resource-efficient
+retrieval, and clear user controls for viewing and deleting memories. Prompt
+injection is prevented (stored text is sanitized; memory blocks are framed as
+untrusted reference data). Remembered preferences are never treated as
+authorization. Session isolation, offline/private behavior and protected paths
+are preserved. See
+[Phase 8 M1 memory intelligence architecture](docs/phase_8_m1_memory_intelligence.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health

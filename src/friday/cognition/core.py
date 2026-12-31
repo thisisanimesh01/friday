@@ -355,9 +355,23 @@ class CognitiveCore:
                 elif assessment.requirement == Requirement.CURRENT_EVIDENCE:
                     return offer_lookup(user_input, assessment)
                 else:
-                    english = "I don’t have enough verified information to confirm that."
+                    english = "I don't have enough verified information to confirm that."
                     hindi = "इसकी पुष्टि करने के लिए मेरे पास पर्याप्त सत्यापित जानकारी नहीं है।"
                 return respond(_app.localized_ack(user_input, english, hindi), verification=assessment)
+
+            # ── Memory-aware context (Phase 8 M1) ────────────────────────
+            # Recall relevant memories before model invocation and inject them
+            # as bounded, untrusted reference context. Never treats preferences
+            # as authorization; sanitized for prompt injection.
+            from friday.memory.intelligence_orchestrator import get_memory_intelligence
+            mem = get_memory_intelligence(session.session_key)
+            recent_ctx = "\n".join(
+                f"User: {u}\nFriday: {b}" for u, b in context_history[-6:]
+            )
+            mem_ctx = mem.context_block(user_input, recent_context=recent_ctx)
+            if mem_ctx:
+                context_history = [("__memory_recall__", mem_ctx)] + list(context_history)
+
             return TurnOutcome(
                 kind=TurnKind.MODEL, model_request=prepared or self._model_request(user_input, context_history),
                 effects=effects, record=True,

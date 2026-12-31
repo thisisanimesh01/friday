@@ -37,6 +37,7 @@ from typing import Any
 
 from friday.macos.registry import ActionRegistry, default_registry
 from friday.macos.workflows import WorkflowEngine
+from friday.memory.intelligence_orchestrator import get_memory_intelligence
 from friday.planning.engine import MAX_REVIEW_SECONDS, PlanningEngine
 from friday.planning.models import (
     ExecutionState,
@@ -120,8 +121,22 @@ class Orchestrator:
                     "status": "ERROR",
                     "error": "An execution is already active for this session. Cancel or wait for it to finish.",
                 }
+            # Merge user preferences from memory into plan params so preferences
+            # (e.g. editor, language) inform decomposition. Preferences are
+            # context only -- never authorization.
+            mem_params: dict[str, str] = {}
+            if params:
+                mem_params.update(params)
+            try:
+                mem = get_memory_intelligence(session_key)
+                prefs = mem.recall(objective, limit=3, include_preferences=True).get("preferences", {})
+                for label, value in prefs.items():
+                    mem_params.setdefault(f"pref:{label}", value)
+            except Exception:
+                # Memory is best-effort; never block planning on memory lookup.
+                pass
             # Decompose into a plan via the planning engine (bounded decomposition).
-            planned = self._planner.plan(objective, params=params, session_key=session_key)
+            planned = self._planner.plan(objective, params=mem_params, session_key=session_key)
             status = planned.get("status")
             if status == "NEEDS_CLARIFICATION":
                 return {
@@ -137,12 +152,15 @@ class Orchestrator:
             if token in self._claimed:
                 return {"status": "ERROR", "error": "This plan is already being coordinated."}
             self._claimed.add(token)
-        if confirm:
-            return self._approve_and_execute(session_key)
+            digest = self._planner._plans[token]["digest"]
+        # Separate reviewed-plan approval: orchestrate() always returns PLANNED.
+        # Approval (approve_plan) and execution (execute_plan) are always
+        # distinct, explicit steps -- confirm never auto-executes here.
         return {
             "status": "PLANNED",
             "token": token,
             "session_key": session_key,
+            "digest": digest,
             "objective": planned.get("goal", {}).get("objective", objective) if isinstance(planned.get("goal"), dict) else objective,
             "state": planned.get("state", "AWAITING_APPROVAL"),
             "requires_approval": True,
@@ -197,17 +215,16 @@ class Orchestrator:
         return self._normalize_execution(session_key, result)
 
     def _approve_and_execute(self, session_key: str) -> dict[str, Any]:
-        """Approve the current plan (digest-bound) then execute it."""
-        with self._lock:
-            plan = self._planner.current_plan(session_key)
-            if plan.get("status") != "PLANNED":
-                return plan
-            token = plan["token"]
-            digest = plan["digest"]
-        approval = self._planner.approve(token, session_key=session_key, expected_digest=digest)
-        if approval.get("status") != "APPROVED":
-            return approval
-        return self.execute_plan(session_key, confirm=True)
+        """Not used: approval and execution are always separate steps.
+
+        Kept as a private helper so callers that previously relied on
+        orchestrate(confirm=True) can be migrated to approve_plan() +
+        execute_plan() without breaking imports.
+        """
+        raise NotImplementedError(
+            "orchestrate() no longer auto-approves or auto-executes. "
+            "Call approve_plan() then execute_plan(confirm=True) separately."
+        )
 
     # ---------------------------------------------------------------- progress
     def progress(self, session_key: str = "default") -> dict[str, Any]:
@@ -279,6 +296,37 @@ class Orchestrator:
             return {
                 "status": "ERROR",
                 "error": "No safe steps remain to replan. Mutations are not automatically retried.",
+                "session_key": session_key,
+            }
+        # Never drop a failed prerequisite: iteratively exclude any remaining
+        # step whose dependency is not itself being replanned AND is not already
+        # verified-success (a failed prerequisite that is not retried blocks its
+        # dependents; a satisfied prerequisite does not).
+        safe_ids = {step.step_id for step in safe_remaining}
+        verified_ids = {
+            sid for sid, receipt in step_results.items()
+            if receipt.get("status") == ExecutionState.VERIFIED_SUCCESS.value
+        }
+        changed = True
+        while changed:
+            changed = False
+            pruned = []
+            for step in safe_remaining:
+                deps_ok = all(
+                    dep in safe_ids or dep in verified_ids
+                    for dep in step.depends_on
+                )
+                if deps_ok:
+                    pruned.append(step)
+                else:
+                    safe_ids.discard(step.step_id)
+                    changed = True
+            safe_remaining = pruned
+        if not safe_remaining:
+            self._last_failure[session_key] = now
+            return {
+                "status": "ERROR",
+                "error": "No safe steps remain to replan: a required prerequisite failed and is not retried.",
                 "session_key": session_key,
             }
         # Build a fresh plan for the remaining safe steps (fresh approval required).
