@@ -68,7 +68,17 @@ def orch(monkeypatch):
     yield Orchestrator(registry=registry, planner=planner, workflows=workflows), calls, register
 
 
-# --------------------------------------------------------------- coordinate
+# Separate reviewed-plan approval: approve_plan then execute_plan are always
+# distinct explicit steps.  Helper runs both for tests that need execution.
+def approve_and_execute(orchestrator, session_key: str, objective: str = "x"):
+    planned = orchestrator.orchestrate(objective, session_key=session_key)
+    assert planned["status"] == "PLANNED", planned
+    approved = orchestrator.approve_plan(session_key, expected_digest=planned["digest"])
+    assert approved["status"] == "APPROVED", approved
+    return orchestrator.execute_plan(session_key, confirm=True)
+
+
+# ------------------------------------------------------------------ coordinate
 def test_orchestrate_returns_planned_requiring_approval(orch):
     orch, calls, _ = orch
     result = orch.orchestrate("prepare my development workspace", session_key="s1")
@@ -108,7 +118,7 @@ def test_dependency_blocks_dependent_step(orch, monkeypatch):
         (HEALTH, {}, ["s2"]),
     ]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    result = orch.orchestrate("x", session_key="s1", confirm=True)
+    result = approve_and_execute(orch, "s1", objective="x")
     states = {sid: r["status"] for sid, r in result["step_results"].items()}
     assert states["s1"] == ExecutionState.FAILED.value
     assert states["s2"] == ExecutionState.BLOCKED.value
@@ -131,7 +141,7 @@ def test_progress_reports_state_and_steps(orch):
     orch, calls, register = orch
     register(LIST, VERIFIED)
     register(PREVIEW, VERIFIED)
-    orch.orchestrate("prepare my development workspace", session_key="s1", confirm=True)
+    approve_and_execute(orch, "s1", objective="prepare my development workspace")
     progress = orch.progress("s1")
     assert progress["status"] in {"VERIFIED_SUCCESS", "PARTIAL_SUCCESS"}
     assert "s1" in progress["step_results"]
@@ -144,7 +154,7 @@ def test_all_verified_reports_completed(orch):
     orch, calls, register = orch
     register(LIST, VERIFIED)
     register(PREVIEW, VERIFIED)
-    result = orch.orchestrate("prepare my development workspace", session_key="s1", confirm=True)
+    result = approve_and_execute(orch, "s1", objective="prepare my development workspace")
     assert result["completion"] == "COMPLETED"
     assert result["verified_steps"] == ["s1", "s2"]
     assert result["failed_steps"] == []
@@ -165,14 +175,14 @@ def test_mixed_outcome_reports_partial(orch, monkeypatch):
         (HEALTH, {}, ["s2"]),
     ]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    result = orch.orchestrate("x", session_key="s1", confirm=True)
+    result = approve_and_execute(orch, "s1", objective="x")
     assert result["completion"] == "PARTIAL"
     assert "s1" in result["verified_steps"]
     assert "s2" in result["failed_steps"]
 
 
 # ----------------------------------------------------------------- cancellation
-def test_cooperative_cancellation(orch, monkeypatch):
+def test_cooperative_cancellation(orch):
     orch, calls, register = orch
     entered, release = Event(), Event()
 
@@ -184,13 +194,17 @@ def test_cooperative_cancellation(orch, monkeypatch):
     register(LIST, hold)
     register(PREVIEW, VERIFIED)
     resolved = [(LIST, {}, []), (PREVIEW, {}, ["s1"])]
+    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    planner = orch._planner
-    planned = planner.plan("x", session_key="s1")
-    token = planned["token"]
-    planner.approve(token, session_key="s1",
-                    expected_digest=planner.current_plan("s1")["digest"])
-    planner.execute_plan(token, confirmed=True, background=True, session_key="s1")
+    try:
+        planner = orch._planner
+        planned = planner.plan("x", session_key="s1")
+        token = planned["token"]
+        planner.approve(token, session_key="s1",
+                        expected_digest=planner.current_plan("s1")["digest"])
+        planner.execute_plan(token, confirmed=True, background=True, session_key="s1")
+    finally:
+        monkeypatch.undo()
     assert entered.wait(2)  # LIST admitted and running
     result = orch.cancel("s1")
     assert result["status"] == "CANCEL_REQUESTED"
@@ -216,8 +230,10 @@ def test_followup_requires_fresh_approval_and_does_not_auto_retry(orch, monkeypa
         (HEALTH, {}, ["s1"]),
     ]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    result = orch.orchestrate("x", session_key="s1", confirm=True)
+    result = approve_and_execute(orch, "s1", objective="x")
     assert result["completion"] == "PARTIAL"
+    # Follow-up: no automatic retry of the mutation; replan offers only safe
+    # remaining steps and still requires approval before execution.
     follow = orch.followup("s1")
     assert follow["status"] == "REPLANNED"
     assert follow["token"]
@@ -232,10 +248,10 @@ def test_followup_no_safe_steps_for_mutation(orch, monkeypatch):
     def fail():
         raise RuntimeError("boom")
 
-    register(LAUNCH, fail, risk=RiskTier.MEDIUM)
+    register(LAUNCH, fail, risk=RiskTier.MEDIUM, arg_schema={"app_name": str})
     resolved = [(LAUNCH, {"app_name": "App"}, [])]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    orch.orchestrate("x", session_key="s1", confirm=True)
+    approve_and_execute(orch, "s1", objective="x")
     follow = orch.followup("s1")
     assert follow["status"] == "ERROR"
     assert "not automatically retried" in follow["error"]
@@ -259,13 +275,13 @@ def test_atomic_duplicate_prevention_concurrent_plans(orch, monkeypatch):
     holder = {}
 
     def run():
-        holder["res"] = orch.orchestrate("x", session_key="s1", confirm=True)
+        holder["res"] = approve_and_execute(orch, "conc", objective="x")
 
     t = threading.Thread(target=run)
     t.start()
     assert entered.wait(2)  # first execution admitted LIST and holds the session
     # A concurrent coordination for the same session is atomically rejected.
-    second = orch.orchestrate("x", session_key="s1")
+    second = orch.orchestrate("x", session_key="conc")
     assert second["status"] == "ERROR"
     assert "already active" in second["error"]
     release.set()
@@ -284,7 +300,7 @@ def test_bounded_deadline_marks_uncertain(orch, monkeypatch):
     register(LIST, slow, timeout_s=0.2)
     resolved = [(LIST, {}, [])]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    result = orch.orchestrate("x", session_key="s1", confirm=True)
+    result = approve_and_execute(orch, "s1", objective="x")
     states = {sid: r["status"] for sid, r in result["step_results"].items()}
     assert states["s1"] == ExecutionState.UNCERTAIN.value
 
@@ -301,7 +317,7 @@ def test_action_specific_postcondition_not_generic_verified(orch, monkeypatch):
     register(LAUNCH, launch_handler, risk=RiskTier.MEDIUM, arg_schema={"app_name": str})
     resolved = [(LAUNCH, {"app_name": "TestEditor"}, [])]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    result = orch.orchestrate("x", session_key="s1", confirm=True)
+    result = approve_and_execute(orch, "s1", objective="x")
     assert result["step_results"]["s1"]["status"] == ExecutionState.UNVERIFIED.value
 
 
@@ -311,7 +327,7 @@ def test_session_isolation(orch, monkeypatch):
     register(LIST, VERIFIED)
     resolved = [(LIST, {}, [])]
     monkeypatch.setattr(planning, "decompose", lambda *a: (resolved, []))
-    orch.orchestrate("x", session_key="s1", confirm=True)
+    approve_and_execute(orch, "s1", objective="x")
     a = orch.progress("s1")
     b = orch.progress("s2")
     assert a["session_key"] == "s1"
@@ -331,5 +347,5 @@ def test_execute_with_confirm_runs_plan(orch):
     orch, calls, register = orch
     register(LIST, VERIFIED)
     register(PREVIEW, VERIFIED)
-    orch.orchestrate("prepare my development workspace", session_key="s1", confirm=True)
+    approve_and_execute(orch, "s1", objective="prepare my development workspace")
     assert calls == [LIST, PREVIEW]
