@@ -95,6 +95,22 @@ verification, bounded-deadline cancellation and recovery, and privacy-safe
 execution receipts, routed through CognitiveCore and ActionRegistry in the
 text and voice conversation paths. Tracking issue #468, PR #469.
 
+Phase 7 M3 (Intelligent Agent Orchestration) is implemented on branch
+`intelligence/agent-orchestration`. It adds an Orchestrator layer that
+coordinates PlanningEngine, WorkflowEngine, CognitiveCore and ActionRegistry:
+context-aware coordination of multiple actions and workflows, dependency-aware
+execution with bounded task decomposition, intelligent clarification, progress
+reporting and follow-ups, safe recovery and replanning after failures with
+fresh approval when required, accurate partial-success and completion
+reporting, and cooperative cancellation with resource limits. It closes the
+remaining M2 gaps — action-specific postcondition verification (never trusting
+generic verified=True), verified recovery with idempotent-retry safety (no
+automatic retry of uncertain mutations), atomic duplicate prevention across
+concurrent plans, bounded execution deadlines and current-policy revalidation
+— while preserving session isolation, authorization boundaries, offline/private
+behavior and protected paths. See
+[Phase 7 M3 orchestration architecture](docs/phase_7_m3_orchestration.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health
