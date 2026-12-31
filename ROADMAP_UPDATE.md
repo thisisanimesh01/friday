@@ -218,5 +218,6 @@ security violations. See the [Phase 5 M2 audit and benchmark](docs/phase_5_m2_sy
 - Benchmark: `benchmarks/phase7_m1_planning_benchmark.py` (p50/p95/p99/max
   latency, peak traced memory, peak process RSS; synthetic and native
   labels; zero dispatches during planning).
-- Status: implemented on the dedicated branch; publication through a
-  tracking issue and linked PR is pending.
+- Status: implemented on the dedicated branch; tracking issue #463, PR #464,
+  merge commit `4d0326b21d248e3f80116125ce564ac24e27e433`; post-merge CI 10/10
+  SUCCESS.
