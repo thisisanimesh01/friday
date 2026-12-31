@@ -1838,3 +1838,40 @@ Explicit visual observation phrases map to: "Which displays are connected?" → 
   `benchmarks/phase7_m1_planning_benchmark.py`.
 - This record is for the revised roadmap only; the historical Phase 7
   visual-intelligence milestones above are unchanged.
+
+## Phase 7 M2 — Authorized Autonomous Execution and Recovery
+
+- Branch `intelligence/authorized-autonomous-execution`; baseline
+  `e5a8ffa91904cf4fba0a1ce3009575e28915a5ab`.
+- Completes authorized autonomous execution on top of Phase 7 M1 planning:
+  - Session ownership and canonical plan binding; single-use, digest-bound
+    approvals with replay prevention.
+  - Runtime registry with argument and target validation; action-specific
+    confirmation and permission policies from ActionRegistry risk tiers.
+  - Atomic duplicate prevention across concurrent plans; protected-path,
+    privacy and workspace confinement.
+  - Action-specific outcome verification (launch identity and status, window
+    position and focus, system settings readback, workspace and document
+    operations) returning verified, failed, blocked, uncertain or partial
+    results — never generic success or `verified=True` alone.
+  - Execution recovery and cancellation: bounded deadlines and dependency-aware
+    dispatch, no new dispatches after cancellation, completed verified
+    operations preserved, retry only for explicitly safe idempotent outcomes
+    with fresh re-authorization, never automatic repetition of uncertain
+    mutations.
+  - Accurate, privacy-safe execution receipts; session continuity across
+    planning, approval, execution, progress, cancellation and results in the
+    text and voice conversation paths via CognitiveCore and ActionRegistry.
+- Tests: execution contracts and negative controls in
+  `tests/test_phase7_m2_batch_b.py`; Phase 7 M1 contracts and negative
+  controls preserved.
+- Architecture: `src/friday/planning/` (engine), `src/friday/macos/registry.py`
+  (ActionRegistry and duplicate prevention), `src/friday/cognition/verification.py`
+  (operation receipts), `src/friday/runtime_mode.py` (verified execution
+  receipts and safe retry), `src/friday/cognition/core.py` (conversation
+  routing).
+- Docs: this record and the Phase 7 M1 operator runbook
+  (`docs/phase_7_m1_operator_runbook.md`), extended below for M2 execution
+  and recovery.
+- Tracking issue: #468. Pull request: #469 (draft; mark ready after
+  verification passes).

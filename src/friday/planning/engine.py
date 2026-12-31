@@ -3,6 +3,11 @@
 The planning stage never executes system mutations.  Execution is only
 possible after a single-use, digest-bound approval, following the same
 pattern as WorkflowEngine.execute_reviewed.
+
+Single-process limitation: all coordination in this engine (plan storage,
+approval consumption, dispatch claiming and cancellation) uses
+in-process threading locks only.  Cross-process execution authorization
+is not implemented or verified.
 """
 
 from __future__ import annotations
@@ -11,12 +16,17 @@ import hashlib
 import re
 import threading
 import time
+from contextvars import copy_context
+from copy import deepcopy
 from typing import Any
+from uuid import uuid4
 
 from friday.planning.decompose import decompose
 from friday.planning.models import (
     MAX_PLAN_SECONDS,
     MAX_PLAN_STEPS,
+    ExecutionState,
+    PlanExecution,
     PlannedGoal,
     PlanStep,
     PlanValidationError,
@@ -26,6 +36,16 @@ from friday.planning.models import (
 
 MAX_PLANS = 20
 MAX_REVIEW_SECONDS = 45.0
+MAX_RUNNING_PLANS = 2
+RECEIPT_RETENTION_SECONDS = 600.0
+
+# Execution is limited to local actions reviewed for the planning entry point.
+# Registry confirmation gates remain authoritative.
+PLAN_ACTIONS = frozenset({
+    "workspace_list", "workspace_organize_preview", "workspace_search",
+    "launch_app", "position_window", "get_system_health", "generate_health_report",
+    "inspect_document", "summarize_document", "calculate_document_table_total",
+})
 
 _STEP_ID_RE = re.compile(r"s[0-9]+")
 _ORDINAL_RE = re.compile(r"(?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b", re.I)
@@ -59,6 +79,7 @@ class PlanningEngine:
         self._plans: dict[str, dict[str, Any]] = {}
         self._current: dict[str, str] = {}
         self._lock = threading.RLock()
+        self._executing: set[str] = set()
 
     # ------------------------------------------------------------------ registry
     @property
@@ -73,11 +94,14 @@ class PlanningEngine:
         return set(self.registry.list_actions() and [entry["name"] if isinstance(entry, dict) else entry.name for entry in self.registry.list_actions()])
 
     # -------------------------------------------------------------------- plan
-    def plan(self, objective: str, *, session_key: str = "", params: dict[str, str] | None = None) -> dict[str, Any]:
+    def plan(self, objective: str, *, session_key: str | None = None, params: dict[str, str] | None = None) -> dict[str, Any]:
         """Decompose an objective into a validated plan for the session."""
         if type(objective) is not str or not objective.strip():
             return {"status": "REJECTED", "error": "Supply a non-empty objective."}
-        session_key = session_key or "default"
+        if session_key is None:
+            session_key = "default"
+        if type(session_key) is not str or not session_key.strip():
+            return {"status": "REJECTED", "error": "Session key is required."}
         try:
             resolved, missing = decompose(objective, params)
             if missing:
@@ -90,9 +114,17 @@ class PlanningEngine:
             goal = self._build_goal(objective, session_key, steps)
             validate_plan(goal, self.registry)
             token = hashlib.sha256(f"{session_key}:{objective}:{time.time_ns()}".encode("utf-8")).hexdigest()[:24]
+            execution = PlanExecution()
+            execution.transition(ExecutionState.AWAITING_APPROVAL)
             with self._lock:
-                if len(self._plans) >= MAX_PLANS:
+                self._prune_plans()
+                previous = self._current.get(session_key)
+                if previous in self._executing:
+                    return {"status": "ERROR", "error": "Cancel or finish the current execution first."}
+                if previous is None and len(self._plans) >= MAX_PLANS:
                     return {"status": "REJECTED", "error": "Too many plans are awaiting review."}
+                if previous is not None:
+                    self._plans.pop(previous)
                 self._current[session_key] = token
                 record = {
                     "token": token,
@@ -101,7 +133,9 @@ class PlanningEngine:
                     "created_at": time.monotonic(),
                     "expires_at": time.monotonic() + MAX_REVIEW_SECONDS,
                     "consumed": False,
+                    "execution_consumed": False,
                     "approval_digest": None,
+                    "execution": execution,
                     "session_key": session_key,
                 }
                 self._plans[token] = record
@@ -111,11 +145,22 @@ class PlanningEngine:
                 "plan_id": token,
                 "session_key": session_key,
                 "goal": goal.to_dict(),
+                "state": execution.state.value,
             }
         except PlanValidationError as exc:
             return {"status": "REJECTED", "error": str(exc)}
         except (ValueError, TypeError, KeyError) as exc:
             return {"status": "REJECTED", "error": f"Plan rejected: {exc}"}
+
+    def _prune_plans(self) -> None:
+        now = time.monotonic()
+        for token, record in list(self._plans.items()):
+            retain_until = record.get("receipt_expires_at", record["expires_at"])
+            if token in self._executing or now < retain_until:
+                continue
+            if self._current.get(record["session_key"]) == token:
+                del self._current[record["session_key"]]
+            del self._plans[token]
 
     def _steps_from_resolution(self, resolved: list[tuple[str, dict[str, Any], list[str]]]) -> list[PlanStep]:
         steps: list[PlanStep] = []
@@ -192,19 +237,22 @@ class PlanningEngine:
         )
 
     # ---------------------------------------------------------------- accessors
-    def current_plan(self, session_key: str = "") -> dict[str, Any]:
+    def current_plan(self, session_key: str = "default") -> dict[str, Any]:
+        if type(session_key) is not str or not session_key.strip():
+            return {"status": "DENIED", "error": "Session key is required."}
         with self._lock:
-            token = self._current.get(session_key or "default")
-            if not token or token not in self._plans:
+            token = self._current.get(session_key)
+            record = self._plans.get(token)
+            if record is None or record["execution"].state is ExecutionState.CANCELLED:
                 return {"status": "NOT_FOUND", "error": "No current plan for this session."}
-            return self.plan_summary(self._plans[token])
+            return self.plan_summary(record)
 
-    def get_plan(self, token: str, session_key: str = "") -> dict[str, Any]:
+    def get_plan(self, token: str, session_key: str = "default") -> dict[str, Any]:
         with self._lock:
             record = self._plans.get(token)
             if record is None:
                 return {"status": "NOT_FOUND", "error": "Unknown plan token."}
-            if record["session_key"] != (session_key or record["session_key"]):
+            if type(session_key) is not str or record["session_key"] != session_key:
                 return {"status": "DENIED", "error": "Plan not found in this session."}
             return self.plan_summary(record)
 
@@ -221,11 +269,12 @@ class PlanningEngine:
             "expires_in_seconds": max(0.0, record["expires_at"] - time.monotonic()),
             "requires_confirmation": goal.risk.requires_confirmation,
             "approval_required": True,
+            "state": record["execution"].state.value,
             "dependencies": {step.step_id: list(step.depends_on) for step in goal.steps},
         }
 
     # --------------------------------------------------------------- commands
-    def handle_command(self, text: str, session_key: str = "") -> dict[str, Any]:
+    def handle_command(self, text: str, session_key: str = "default") -> dict[str, Any]:
         text = text.strip()
         lowered = text.lower()
         if lowered.startswith("create a plan") or lowered.startswith("make a plan"):
@@ -313,7 +362,7 @@ class PlanningEngine:
         if index < 1 or index > len(steps):
             return {"status": "ERROR", "error": f"Step {index} does not exist (plan has {len(steps)} steps)."}
         new_steps = [step for i, step in enumerate(steps, start=1) if i != index]
-        return self._edit_plan(session_key, new_steps)
+        return self._edit_plan(session_key, plan["token"], plan["digest"], new_steps)
 
     def replace_step(self, session_key: str, index: int, *, action: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         plan = self.current_plan(session_key)
@@ -344,14 +393,17 @@ class PlanningEngine:
                 new_steps.append(new_step)
             else:
                 new_steps.append(step)
-        return self._edit_plan(session_key, new_steps)
+        return self._edit_plan(session_key, plan["token"], plan["digest"], new_steps)
 
-    def _edit_plan(self, session_key: str, new_steps: list[PlanStep]) -> dict[str, Any]:
-        plan = self.current_plan(session_key)
-        if plan.get("status") != "PLANNED":
-            return plan
+    def _edit_plan(
+        self, session_key: str, token: str, digest: str, new_steps: list[PlanStep],
+    ) -> dict[str, Any]:
         with self._lock:
-            record = self._plans[plan["token"]]
+            record = self._plans.get(token)
+            if self._current.get(session_key) != token or record is None or record["digest"] != digest:
+                return {"status": "ERROR", "error": "Current plan changed during editing."}
+            if record["execution_consumed"] or record["execution"].state is ExecutionState.CANCELLED:
+                return {"status": "ERROR", "error": "Create a fresh plan before editing."}
             old_goal: PlannedGoal = record["goal"]
             normalized = []
             for step in new_steps:
@@ -382,9 +434,11 @@ class PlanningEngine:
             record["goal"] = edited
             record["digest"] = edited.digest()
             record["approval_digest"] = None
+            if record["execution"].state is ExecutionState.AUTHORIZED:
+                record["execution"].transition(ExecutionState.AWAITING_APPROVAL)
             return {
                 "status": "EDITED",
-                "plan_id": plan["token"],
+                "plan_id": token,
                 "session_key": session_key,
                 "steps": [step.to_dict() for step in edited.steps],
                 "digest": edited.digest(),
@@ -394,76 +448,230 @@ class PlanningEngine:
             }
 
     # ------------------------------------------------------------- approval flow
-    def approve(self, token: str, session_key: str = "") -> dict[str, Any]:
+    def approve(
+        self, token: str, session_key: str = "default", *, expected_digest: str | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             record = self._plans.get(token)
             if record is None:
                 return {"status": "ERROR", "error": "Unknown plan token."}
-            if session_key and record["session_key"] != session_key:
+            if type(session_key) is not str or record["session_key"] != session_key:
                 return {"status": "DENIED", "error": "Plan not found in this session."}
+            if expected_digest is not None and record["digest"] != expected_digest:
+                return {"status": "ERROR", "error": "Plan changed before approval. Review it again."}
             if record["consumed"]:
                 return {"status": "ERROR", "error": "Approval already used (single-use)."}
-            if time.monotonic() > record["expires_at"]:
+            if time.monotonic() >= record["expires_at"]:
                 return {"status": "ERROR", "error": "Plan review expired."}
+            execution = record["execution"]
+            if execution.state is not ExecutionState.AWAITING_APPROVAL:
+                return {"status": "ERROR", "error": "Plan is not awaiting approval."}
+            execution.transition(ExecutionState.AUTHORIZED)
             record["consumed"] = True
             record["approval_digest"] = record["digest"]
-            return {"status": "APPROVED", "token": token, "digest": record["digest"]}
+            return {"status": "APPROVED", "state": execution.state.value, "token": token, "digest": record["digest"]}
 
-    def execute_plan(self, token: str, *, confirmed: bool = False, session_key: str = "") -> dict[str, Any]:
+    def execute_plan(
+        self, token: str, *, confirmed: bool = False, session_key: str = "default", background: bool = False,
+    ) -> dict[str, Any]:
         with self._lock:
             record = self._plans.get(token)
             if record is None:
                 return {"status": "ERROR", "error": "Unknown plan token."}
-            if session_key and record["session_key"] != session_key:
+            if type(session_key) is not str or record["session_key"] != session_key:
                 return {"status": "DENIED", "error": "Plan not found in this session."}
+            if token in self._executing:
+                return {"status": "ERROR", "error": "Concurrent execution detected; only one execution at a time per plan."}
+            if record["execution_consumed"]:
+                return {"status": "ERROR", "error": "Execution authorization already used (single-use)."}
             if not record["consumed"]:
                 return {"status": "ERROR", "error": "Plan has not been approved. Execution is denied."}
-            if record["approval_digest"] != record["digest"]:
+            if time.monotonic() >= record["expires_at"]:
+                return {"status": "ERROR", "error": "Plan review expired."}
+            goal = deepcopy(record["goal"])
+            if record["approval_digest"] != goal.digest():
                 return {"status": "ERROR", "error": "Plan changed after approval; digest mismatch."}
-            if not confirmed:
+            if confirmed is not True:
                 return {"status": "ERROR", "error": "Explicit confirmation is required to execute the plan."}
-            step_results: dict[str, dict[str, Any]] = {}
-            blocked: set[str] = set()
-            executed: set[str] = set()
-            failed: set[str] = set()
-            succeeded: set[str] = set()
-            for step in record["goal"].steps:
-                if any(dep not in succeeded for dep in step.depends_on):
-                    blocked.add(step.step_id)
-                    step_results[step.step_id] = {"status": "BLOCKED", "action": step.action}
-                    continue
-                definition = self.registry.get(step.action)
-                if definition is None:
-                    failed.add(step.step_id)
-                    step_results[step.step_id] = {"status": "FAILED", "action": step.action}
-                    continue
-                result = self.registry.execute(step.action, dry_run=False, confirmed=confirmed, **step.args)
-                if getattr(result, "success", False):
-                    succeeded.add(step.step_id)
-                    executed.add(step.step_id)
-                    step_results[step.step_id] = {"status": "SUCCESS", "action": step.action}
-                else:
-                    failed.add(step.step_id)
-                    step_results[step.step_id] = {"status": "FAILED", "action": step.action, "error": getattr(result, "error", None)}
-            status = "COMPLETED" if executed and not failed and not blocked else ("FAILED" if failed else "BLOCKED")
-            return {"status": status, "executed": sorted(executed), "failed": sorted(failed), "blocked": sorted(blocked), "step_results": step_results}
+            execution = record["execution"]
+            if execution.state is not ExecutionState.AUTHORIZED:
+                return {"status": "ERROR", "error": "Plan is not authorized to run."}
+            if len(self._executing) >= MAX_RUNNING_PLANS:
+                return {"status": "ERROR", "error": "Execution capacity reached. Try again before approval expires."}
+            execution.transition(ExecutionState.RUNNING)
+            execution.execution_id = uuid4().hex
+            record["execution_consumed"] = True
+            self._executing.add(token)
+            deadline = time.monotonic() + MAX_PLAN_SECONDS
+            if background:
+                context = copy_context()
+                worker = threading.Thread(
+                    target=context.run, args=(self._run_execution, token, goal, execution, deadline),
+                    name="friday-plan",
+                )
+                try:
+                    worker.start()
+                except RuntimeError:
+                    execution.transition(ExecutionState.FAILED)
+                    record["receipt_expires_at"] = time.monotonic() + RECEIPT_RETENTION_SECONDS
+                    self._executing.discard(token)
+                return execution.snapshot()
+        return self._run_execution(token, goal, execution, deadline)
 
-    def cancel_plan(self, session_key: str = "") -> dict[str, Any]:
+    def _run_execution(
+        self, token: str, goal: PlannedGoal, execution: PlanExecution, deadline: float,
+    ) -> dict[str, Any]:
+        try:
+            self._dispatch(goal, execution, deadline)
+        finally:
+            with self._lock:
+                if execution.active_step is not None:
+                    receipt = execution.step_results[execution.active_step]
+                    receipt["status"] = ExecutionState.UNCERTAIN.value
+                    execution.active_step = None
+                self._finish_execution(goal, execution)
+                self._plans[token]["receipt_expires_at"] = time.monotonic() + RECEIPT_RETENTION_SECONDS
+                self._executing.discard(token)
+        snapshot = execution.snapshot()
+        # Preserve the structured synchronous API used by M1 and Batch A.
+        by_state = {
+            "executed": ExecutionState.VERIFIED_SUCCESS, "failed": ExecutionState.FAILED,
+            "blocked": ExecutionState.BLOCKED, "unverified": ExecutionState.UNVERIFIED,
+        }
+        return {
+            **snapshot,
+            "status": "COMPLETED" if execution.state is ExecutionState.VERIFIED_SUCCESS else execution.state.value,
+            **{
+                key: sorted(step_id for step_id, result in execution.step_results.items() if result["status"] == state)
+                for key, state in by_state.items()
+            },
+        }
+
+    @staticmethod
+    def _finish_execution(goal: PlannedGoal, execution: PlanExecution) -> None:
+        statuses = {item["status"] for item in execution.step_results.values()}
+        if ExecutionState.UNCERTAIN in statuses:
+            state = ExecutionState.UNCERTAIN
+        elif execution.state is ExecutionState.CANCEL_REQUESTED:
+            state = ExecutionState.CANCELLED
+        elif all(
+            execution.step_results.get(step.step_id, {}).get("status") == ExecutionState.VERIFIED_SUCCESS
+            for step in goal.steps if step.required
+        ) and ExecutionState.VERIFIED_SUCCESS in statuses:
+            state = ExecutionState.VERIFIED_SUCCESS
+        elif ExecutionState.VERIFIED_SUCCESS in statuses:
+            state = ExecutionState.PARTIAL_SUCCESS
+        elif ExecutionState.FAILED in statuses:
+            state = ExecutionState.FAILED
+        elif ExecutionState.UNVERIFIED in statuses:
+            state = ExecutionState.UNVERIFIED
+        else:
+            state = ExecutionState.BLOCKED
+        execution.transition(state)
+
+    def _dispatch(self, goal: PlannedGoal, execution: PlanExecution, deadline: float) -> None:
+        from friday.runtime_mode import is_private_mode
+
+        steps_by_id = {step.step_id: step for step in goal.steps}
+        for step_id in goal.order:
+            step = steps_by_id[step_id]
+            with self._lock:
+                if execution.state is ExecutionState.CANCEL_REQUESTED:
+                    break
+                receipt = {
+                    "action": step.action, "step_execution_id": f"{execution.execution_id}:{step_id}",
+                    "status": ExecutionState.BLOCKED.value,
+                }
+                execution.step_results[step_id] = receipt
+                if (
+                    time.monotonic() + step.timeout_s > deadline or is_private_mode()
+                    or any(execution.step_results[dep]["status"] != ExecutionState.VERIFIED_SUCCESS
+                           for dep in step.depends_on)
+                ):
+                    continue
+                # A step is admitted here. Cancellation never claims to stop
+                # a step once it has been admitted to the registry.
+                execution.active_step = step_id
+                receipt["status"] = ExecutionState.RUNNING.value
+                step_deadline = min(deadline, time.monotonic() + step.timeout_s)
+            state = self._execute_step(step)
+            with self._lock:
+                if time.monotonic() >= step_deadline:
+                    state = ExecutionState.UNCERTAIN
+                receipt["status"] = state.value
+                execution.active_step = None
+
+    def _execute_step(self, step: PlanStep) -> ExecutionState:
+        from subprocess import TimeoutExpired
+
+        try:
+            definition = self.registry.get(step.action)
+            if (
+                step.action not in PLAN_ACTIONS or definition is None
+                or getattr(definition, "requires_network", False)
+                or getattr(definition, "requires_confirmation", False)
+                or getattr(definition, "forward_confirmation", False)
+                or definition.risk in {"HIGH", "CRITICAL"}
+                or {"confirmed", "dry_run", "cancellation_token", "name"} & step.args.keys()
+            ):
+                return ExecutionState.BLOCKED
+            result = self.registry.execute(step.action, dry_run=False, confirmed=False, **step.args)
+        except TimeoutExpired:
+            return ExecutionState.UNCERTAIN
+        except Exception:
+            return ExecutionState.FAILED
+        if getattr(result, "requires_confirmation", False):
+            return ExecutionState.BLOCKED
+        if getattr(result, "metadata", {}).get("timed_out") is True:
+            return ExecutionState.UNCERTAIN
+        data = getattr(result, "data", None)
+        evidence = data if isinstance(data, dict) else {}
+        if evidence.get("status") == "unverified":
+            return ExecutionState.UNVERIFIED
+        if getattr(result, "success", False) is not True or evidence.get("error"):
+            return ExecutionState.FAILED
+        if (
+            getattr(result, "dry_run", False) or getattr(result, "simulated", False)
+            or evidence.get("verified") is not True
+            or evidence.get("status") in {"error", "failed", "unsupported", "simulated", "uncertain"}
+        ):
+            return ExecutionState.UNVERIFIED
+        return ExecutionState.VERIFIED_SUCCESS
+
+    def execution_status(self, session_key: str) -> dict[str, Any]:
+        if type(session_key) is not str or not session_key.strip():
+            return {"status": "DENIED", "error": "Session key is required."}
         with self._lock:
-            token = self._current.get(session_key or "default")
-            if token and token in self._plans:
-                del self._plans[token]
-                if self._current.get(session_key or "default") == token:
-                    del self._current[session_key or "default"]
-                return {"status": "CANCELLED", "plan_id": token}
-            return {"status": "NOT_FOUND", "error": "No current plan for this session."}
+            record = self._plans.get(self._current.get(session_key))
+            if record is None:
+                return {"status": "NOT_FOUND", "error": "No current plan for this session."}
+            return record["execution"].snapshot()
+
+    def cancel_plan(self, session_key: str = "default") -> dict[str, Any]:
+        if type(session_key) is not str or not session_key.strip():
+            return {"status": "DENIED", "error": "Session key is required."}
+        with self._lock:
+            token = self._current.get(session_key)
+            record = self._plans.get(token)
+            if record is None:
+                return {"status": "NOT_FOUND", "error": "No current plan for this session."}
+            execution = record["execution"]
+            if execution.state is ExecutionState.RUNNING:
+                execution.transition(ExecutionState.CANCEL_REQUESTED)
+            elif execution.state in {ExecutionState.AWAITING_APPROVAL, ExecutionState.AUTHORIZED}:
+                execution.transition(ExecutionState.CANCELLED)
+            elif execution.state not in {ExecutionState.CANCEL_REQUESTED, ExecutionState.CANCELLED}:
+                return {"status": "ERROR", "error": "Execution has already ended."}
+            return {"status": execution.state.value, "plan_id": token}
 
 
 _ENGINE: PlanningEngine | None = None
+_ENGINE_LOCK = threading.Lock()
 
 
 def get_planning_engine() -> PlanningEngine:
     global _ENGINE
-    if _ENGINE is None:
-        _ENGINE = PlanningEngine()
-    return _ENGINE
+    with _ENGINE_LOCK:
+        if _ENGINE is None:
+            _ENGINE = PlanningEngine()
+        return _ENGINE

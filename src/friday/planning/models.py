@@ -6,6 +6,8 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
+from enum import Enum
+from pathlib import Path
 from typing import Any
 
 MAX_PLAN_STEPS = 8
@@ -16,6 +18,58 @@ STEP_ID_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 
 RISK_TIERS = ("READ_ONLY", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 RISK_RANK = {name: index for index, name in enumerate(RISK_TIERS)}
+
+
+class ExecutionState(str, Enum):
+    PLANNED = "PLANNED"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    AUTHORIZED = "AUTHORIZED"
+    RUNNING = "RUNNING"
+    VERIFIED_SUCCESS = "VERIFIED_SUCCESS"
+    PARTIAL_SUCCESS = "PARTIAL_SUCCESS"
+    FAILED = "FAILED"
+    BLOCKED = "BLOCKED"
+    UNVERIFIED = "UNVERIFIED"
+    CANCEL_REQUESTED = "CANCEL_REQUESTED"
+    CANCELLED = "CANCELLED"
+    UNCERTAIN = "UNCERTAIN"
+
+
+_RUN_RESULTS = frozenset({
+    ExecutionState.VERIFIED_SUCCESS, ExecutionState.PARTIAL_SUCCESS,
+    ExecutionState.FAILED, ExecutionState.BLOCKED, ExecutionState.UNVERIFIED,
+    ExecutionState.UNCERTAIN,
+})
+_TRANSITIONS = {
+    ExecutionState.PLANNED: {ExecutionState.AWAITING_APPROVAL},
+    ExecutionState.AWAITING_APPROVAL: {ExecutionState.AUTHORIZED, ExecutionState.CANCELLED},
+    ExecutionState.AUTHORIZED: {
+        ExecutionState.AWAITING_APPROVAL, ExecutionState.RUNNING, ExecutionState.CANCELLED,
+    },
+    ExecutionState.RUNNING: _RUN_RESULTS | {ExecutionState.CANCEL_REQUESTED},
+    ExecutionState.CANCEL_REQUESTED: {ExecutionState.CANCELLED, ExecutionState.UNCERTAIN},
+}
+
+
+@dataclass
+class PlanExecution:
+    state: ExecutionState = ExecutionState.PLANNED
+    execution_id: str | None = None
+    active_step: str | None = None
+    step_results: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    def transition(self, state: ExecutionState) -> None:
+        if state not in _TRANSITIONS.get(self.state, ()):
+            raise ValueError(f"Invalid transition from {self.state} to {state}.")
+        self.state = state
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "state": self.state.value,
+            "execution_id": self.execution_id,
+            "active_step": self.active_step,
+            "step_results": {key: value.copy() for key, value in self.step_results.items()},
+        }
 
 
 class PlanValidationError(ValueError):
@@ -119,6 +173,22 @@ def action_names(registry: Any) -> set[str]:
     return names
 
 
+def _args_reference_protected_location(args: dict[str, Any]) -> bool:
+    """Recursively inspect action arguments (keys and nested values)."""
+    from friday.security.privacy_guard import references_protected_location
+
+    def scan(value: Any) -> bool:
+        if isinstance(value, (str, Path)):
+            return references_protected_location(value)
+        if isinstance(value, dict):
+            return any(scan(k) or scan(v) for k, v in value.items())
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return any(scan(item) for item in value)
+        return False
+
+    return any(scan(key) or scan(item) for key, item in args.items())
+
+
 def validate_plan(goal: PlannedGoal, registry: Any) -> None:
     """Validate every field of a planned goal before it is accepted."""
     if type(goal.objective) is not str or not 1 <= len(goal.objective) <= 400 or not goal.objective.isprintable():
@@ -156,10 +226,8 @@ def validate_plan(goal: PlannedGoal, registry: Any) -> None:
             raise PlanValidationError(f"Unknown action {step.action!r}.")
         if type(step.args) is not dict:
             raise PlanValidationError(f"Step {step.step_id}: args must be a dict.")
-        from friday.security.privacy_guard import references_protected_location
-        for value in step.args.values():
-            if type(value) is str and references_protected_location(value):
-                raise PlanValidationError(f"Step {step.step_id} references a protected location.")
+        if _args_reference_protected_location(step.args):
+            raise PlanValidationError(f"Step {step.step_id} references a protected location.")
         if type(step.depends_on) is not list or any(type(dep) is not str for dep in step.depends_on):
             raise PlanValidationError(f"Step {step.step_id}: dependencies must be a list of strings.")
         if len(set(step.depends_on)) != len(step.depends_on):
@@ -182,20 +250,30 @@ def validate_plan(goal: PlannedGoal, registry: Any) -> None:
     for step in goal.steps:
         if step.step_id in step.depends_on:
             raise PlanValidationError(f"Step {step.step_id} depends on itself.")
-    # Maximum nesting depth.
-    for step in goal.steps:
+    # Maximum nesting depth: follow every predecessor, not only the first.
+    step_by_id = {step.step_id: step for step in goal.steps}
+
+    def _chain_depth(step_id: str, seen: set[str]) -> int:
+        if step_id in seen:
+            raise PlanValidationError(f"Dependency cycle detected at step {step_id!r}.")
+        seen.add(step_id)
         depth = 0
-        current = step
-        while current.depends_on:
-            current = next(s for s in goal.steps if s.step_id == current.depends_on[0])
-            depth += 1
-            if depth > MAX_STEP_DEPTH:
-                raise PlanValidationError(f"Step {step.step_id} exceeds maximum nesting depth {MAX_STEP_DEPTH}.")
+        for dep in step_by_id[step_id].depends_on:
+            depth = max(depth, _chain_depth(dep, seen) + 1)
+        seen.discard(step_id)
+        return depth
+
+    for step in goal.steps:
+        if _chain_depth(step.step_id, set()) > MAX_STEP_DEPTH:
+            raise PlanValidationError(f"Step {step.step_id} exceeds maximum nesting depth {MAX_STEP_DEPTH}.")
     if not goal.order:
         raise PlanValidationError("Plan has no execution order.")
     if sorted(goal.order) != sorted(seen_ids):
         raise PlanValidationError("Execution order must contain every step id exactly once.")
+    execution_position = {step_id: index for index, step_id in enumerate(goal.order)}
     for step in goal.steps:
+        if any(execution_position[dep] >= execution_position[step.step_id] for dep in step.depends_on):
+            raise PlanValidationError("Execution order must place prerequisites before dependent steps.")
         if step.action not in goal.risk.step_risks:
             raise PlanValidationError(f"Step {step.step_id} has no risk classification.")
     for capability in goal.unsupported:
