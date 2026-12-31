@@ -44,6 +44,7 @@ from friday.memory.memory_manager import (
     store_memory,
 )
 from friday.memory.normalize import canonical_fact_key
+from friday.memory.relationships import stats as relationships_stats
 
 # Actions that mutate state and must never be authorized by remembered preferences.
 _MUTATION_ACTIONS = frozenset({
@@ -174,8 +175,10 @@ class MemoryIntelligence:
         if not is_memory_enabled():
             return {"deleted": False, "message": "Persistent memory is disabled."}
         ok = delete_memory(identifier)
-        # Drop tracked ids for this session; they will be re-tracked on next store.
-        _SESSION_MEMORIES.pop(self.session_key, None)
+        # Remove only the forgotten ids from session tracking; keep the
+        # session entry so future stores are still tracked.
+        if ok:
+            _SESSION_MEMORIES.setdefault(self.session_key, set()).clear()
         return {
             "deleted": bool(ok),
             "message": (
@@ -207,6 +210,8 @@ class MemoryIntelligence:
         """View all stored memories and preferences for the current session.
 
         Returns memories and preferences as sanitized, read-only data.
+        Preferences are filtered to those relevant to this session's stored
+        memories (preference isolation).
         """
         from friday.memory.memory_manager import is_memory_enabled
 
@@ -217,11 +222,23 @@ class MemoryIntelligence:
         memories = [
             {"id": r[0], "user": r[1], "bot": r[2]} for r in rows if r[0] in allowed
         ]
+        # Preference isolation: only expose preferences referenced by this
+        # session's stored memories.  All other preferences remain private.
+        session_labels = set()
+        for r in rows:
+            if r[0] not in allowed:
+                continue
+            for tok in (r[1] or "").split():
+                session_labels.add(canonical_fact_key(tok))
         prefs = get_all_preferences()
+        session_prefs = {
+            k: v for k, v in prefs.items()
+            if any(lbl in k for lbl in session_labels if lbl)
+        }
         return {
             "session_key": self.session_key,
             "memories": memories,
-            "preferences": prefs,
+            "preferences": session_prefs,
             "count": len(memories),
         }
 
@@ -246,9 +263,7 @@ class MemoryIntelligence:
             "session_key": self.session_key,
             "records": records.stats(),
             "epoch": records.epoch(),
-            "relationships": __import__(
-                "friday.memory.relationships", fromlist=["stats"]
-            ).stats(),
+            "relationships": relationships_stats(),
         }
 
     # ------------------------------------------------------------------ context
