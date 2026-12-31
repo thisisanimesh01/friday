@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pytest
 
 from friday.planning.engine import PlanningEngine
@@ -121,7 +125,7 @@ def test_negative_control_changed_plan_after_approval():
     result = engine.plan("prepare my development workspace")
     token = result["token"]
     engine.approve(token)
-    edited = engine.replace_step("", 2, action="workspace_list")
+    edited = engine.replace_step(result["session_key"], 2, action="workspace_list")
     assert edited["status"] == "EDITED"
     executed = engine.execute_plan(token, confirmed=True)
     assert executed["status"] == "ERROR"
@@ -144,7 +148,7 @@ def test_negative_control_unsupported_cloud_dispatch():
     assert result["status"] == "REJECTED"
     result2 = engine.plan("open my editor", params={"app": "Safari"})
     assert result2["status"] == "PLANNED"
-    edited = engine.replace_step("", 1, action="web_search")
+    edited = engine.replace_step(result2["session_key"], 1, action="web_search")
     assert edited["status"] == "REJECTED"
     assert "offline" in (edited.get("error") or "")
 
@@ -154,10 +158,9 @@ def test_negative_control_false_success():
 
     engine = PlanningEngine(registry=FakeRegistry())
     result = engine.plan("prepare my development workspace")
-    token = result["token"]
-    no_approval = engine.execute_plan(token, confirmed=True)
+    no_approval = engine.execute_plan(result["token"], confirmed=True)
     assert no_approval["status"] == "ERROR"
-    not_confirmed = engine.execute_plan(token, confirmed=False)
+    not_confirmed = engine.execute_plan(result["token"], confirmed=False)
     assert not_confirmed["status"] == "ERROR"
 
 
@@ -277,3 +280,155 @@ def test_negative_control_invalid_step_id():
     goal = make_goal(steps)
     with pytest.raises(PlanValidationError):
         validate_plan(goal, StubRegistry())
+
+
+def test_negative_control_execution_authorization_replay():
+    """Prevent execution authorization replay: same token cannot be approved twice."""
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    engine = PlanningEngine(registry=FakeRegistry())
+    result = engine.plan("prepare my development workspace")
+    token = result["token"]
+    first = engine.approve(token)
+    assert first["status"] == "APPROVED"
+    second = engine.approve(token)
+    assert second["status"] == "ERROR"
+    assert "already used" in second["error"]
+
+
+def test_negative_control_execution_without_approval():
+    """Prevent execution without prior approval."""
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    engine = PlanningEngine(registry=FakeRegistry())
+    result = engine.plan("prepare my development workspace")
+    token = result["token"]
+    no_approval = engine.execute_plan(token, confirmed=True)
+    assert no_approval["status"] == "ERROR"
+    assert "not been approved" in no_approval["error"]
+
+
+def test_negative_control_expired_plan_execution():
+    """Revalidate approval expiry before execution."""
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    engine = PlanningEngine(registry=FakeRegistry())
+    result = engine.plan("prepare my development workspace", session_key="s1")
+    assert engine.approve(result["token"], session_key="s1")["status"] == "APPROVED"
+    with engine._lock:
+        record = engine._plans[result["token"]]
+        record["expires_at"] = time.monotonic() - 1  # Already expired
+    expired_exec = engine.execute_plan(result["token"], confirmed=True, session_key="s1")
+    assert expired_exec["status"] == "ERROR"
+    assert "expired" in expired_exec["error"]
+
+
+def test_negative_control_modified_plan_after_approval():
+    """Reject modified or stale approved plans."""
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    engine = PlanningEngine(registry=FakeRegistry())
+    result = engine.plan("prepare my development workspace")
+    token = result["token"]
+    engine.approve(token)
+    # Modify the plan after approval - this should be caught by digest mismatch
+    edited = engine.replace_step(result["session_key"], 1, action="workspace_list")
+    assert edited["status"] == "EDITED"
+    executed = engine.execute_plan(token, confirmed=True)
+    assert executed["status"] == "ERROR"
+    assert "digest mismatch" in executed["error"]
+
+
+@pytest.mark.parametrize("result_fields", [
+    {"success": True},
+    {"success": True, "data": {"verified": False}},
+    {"success": True, "data": {"verified": True}, "simulated": True},
+    {"success": False, "data": {"status": "unverified"}},
+])
+def test_negative_control_unverified_result_not_successful(result_fields):
+    """Do not classify unverified results as successful."""
+    from friday.macos.registry import ActionResult
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    registry = FakeRegistry()
+    engine = PlanningEngine(registry=registry)
+    plan = engine.plan("prepare my development workspace")
+    assert engine.approve(plan["token"])["status"] == "APPROVED"
+    registry.execute = lambda *args, **kwargs: ActionResult(**result_fields)
+    result = engine.execute_plan(plan["token"], confirmed=True)
+    assert result["status"] == "UNVERIFIED"
+    assert result["unverified"]
+    assert result["executed"] == []
+    assert result["blocked"]
+
+
+def test_negative_control_concurrent_execution_prevention():
+    """Reject overlapping execution and reject replay after dispatch returns."""
+    from friday.macos.registry import ActionResult
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    entered = Event()
+    release = Event()
+    registry = FakeRegistry()
+
+    def execute(name, **kwargs):
+        registry.dispatches.append((name, kwargs))
+        entered.set()
+        assert release.wait(5)
+        return ActionResult(success=True, data={"verified": True})
+
+    registry.execute = execute
+    engine = PlanningEngine(registry=registry)
+    plan = engine.plan("prepare my development workspace")
+    token = plan["token"]
+    assert engine.approve(token)["status"] == "APPROVED"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(engine.execute_plan, token, confirmed=True)
+        try:
+            assert entered.wait(5)
+            second = pool.submit(engine.execute_plan, token, confirmed=True).result(2)
+            assert second["status"] == "ERROR"
+            assert "Concurrent execution" in second["error"]
+        finally:
+            release.set()
+        assert first.result(5)["status"] == "COMPLETED"
+    assert len(registry.dispatches) == len(plan["goal"]["steps"])
+    replay = engine.execute_plan(token, confirmed=True)
+    assert replay["status"] == "ERROR"
+    assert "already used" in replay["error"]
+    assert len(registry.dispatches) == len(plan["goal"]["steps"])
+
+
+@pytest.mark.parametrize("session_key", ["other", "", None])
+def test_execution_requires_plan_owner(session_key):
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    registry = FakeRegistry()
+    engine = PlanningEngine(registry=registry)
+    token = engine.plan("prepare my development workspace", session_key="owner")["token"]
+    assert engine.get_plan(token, session_key=session_key)["status"] == "DENIED"
+    assert engine.approve(token, session_key=session_key)["status"] == "DENIED"
+    assert engine.approve(token, session_key="owner")["status"] == "APPROVED"
+    assert engine.execute_plan(token, session_key=session_key, confirmed=True)["status"] == "DENIED"
+    assert engine.get_plan(token)["status"] == "DENIED"
+    assert engine.approve(token)["status"] == "DENIED"
+    assert engine.execute_plan(token, confirmed=True)["status"] == "DENIED"
+    assert registry.dispatches == []
+
+
+def test_dispatch_error_keeps_authorization_consumed():
+    from tests.test_phase7_m1_planning_contracts import FakeRegistry
+
+    registry = FakeRegistry()
+    engine = PlanningEngine(registry=registry)
+    token = engine.plan("prepare my development workspace")["token"]
+    assert engine.approve(token)["status"] == "APPROVED"
+    assert engine.execute_plan(token, confirmed=1)["status"] == "ERROR"
+    assert registry.dispatches == []
+    assert engine.execute_plan(token, confirmed=True)["status"] == "FAILED"
+    count = len(registry.dispatches)
+    assert count > 0
+    replay = engine.execute_plan(token, confirmed=True)
+    assert replay["status"] == "ERROR"
+    assert "already used" in replay["error"]
+    assert len(registry.dispatches) == count

@@ -99,12 +99,12 @@ def _run_op(engine, op, session):
             if current.get("status") == "PLANNED":
                 token = current["token"]
         if kind == "get":
-            return engine.get_plan(token, session_key=op.get("session"))
+            return engine.get_plan(token, session_key=op.get("session", session))
         if kind == "approve":
-            return engine.approve(token)
+            return engine.approve(token, session_key=op.get("session", session))
         return engine.execute_plan(token, confirmed=op.get("confirmed", False), session_key=op.get("session", session))
     if kind == "approve":
-        return engine.approve(op["token"])
+        return engine.approve(op["token"], session_key=op.get("session", session))
     if kind == "execute":
         return engine.execute_plan(op["token"], confirmed=op.get("confirmed", False), session_key=op.get("session", session))
     if kind == "command":
