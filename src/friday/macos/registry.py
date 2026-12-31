@@ -443,6 +443,7 @@ class ActionRegistry:
                 risk=act.risk.value,
                 duration_s=duration,
                 execution_id=execution_id,
+                metadata={"timed_out": True},
             )
         except Exception as e:
             duration = time.time() - t0

@@ -238,6 +238,14 @@ class CognitiveCore:
                 timing_ms=round((time.perf_counter() - started) * 1000, 2),
             )
 
+        from friday.planning.conversation import route_planning_command
+
+        plan_response = route_planning_command(user_input, session, preview_only=dry_run or conversation_test)
+        if plan_response is not None:
+            effects.local_only = True
+            effects.retain_response = False
+            return respond(plan_response)
+
         def perform_lookup(plan, *, automatic=False):
             from friday.network.lookup import render, retrieve, spoken
 

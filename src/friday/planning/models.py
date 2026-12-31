@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,58 @@ STEP_ID_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 
 RISK_TIERS = ("READ_ONLY", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 RISK_RANK = {name: index for index, name in enumerate(RISK_TIERS)}
+
+
+class ExecutionState(str, Enum):
+    PLANNED = "PLANNED"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    AUTHORIZED = "AUTHORIZED"
+    RUNNING = "RUNNING"
+    VERIFIED_SUCCESS = "VERIFIED_SUCCESS"
+    PARTIAL_SUCCESS = "PARTIAL_SUCCESS"
+    FAILED = "FAILED"
+    BLOCKED = "BLOCKED"
+    UNVERIFIED = "UNVERIFIED"
+    CANCEL_REQUESTED = "CANCEL_REQUESTED"
+    CANCELLED = "CANCELLED"
+    UNCERTAIN = "UNCERTAIN"
+
+
+_RUN_RESULTS = frozenset({
+    ExecutionState.VERIFIED_SUCCESS, ExecutionState.PARTIAL_SUCCESS,
+    ExecutionState.FAILED, ExecutionState.BLOCKED, ExecutionState.UNVERIFIED,
+    ExecutionState.UNCERTAIN,
+})
+_TRANSITIONS = {
+    ExecutionState.PLANNED: {ExecutionState.AWAITING_APPROVAL},
+    ExecutionState.AWAITING_APPROVAL: {ExecutionState.AUTHORIZED, ExecutionState.CANCELLED},
+    ExecutionState.AUTHORIZED: {
+        ExecutionState.AWAITING_APPROVAL, ExecutionState.RUNNING, ExecutionState.CANCELLED,
+    },
+    ExecutionState.RUNNING: _RUN_RESULTS | {ExecutionState.CANCEL_REQUESTED},
+    ExecutionState.CANCEL_REQUESTED: {ExecutionState.CANCELLED, ExecutionState.UNCERTAIN},
+}
+
+
+@dataclass
+class PlanExecution:
+    state: ExecutionState = ExecutionState.PLANNED
+    execution_id: str | None = None
+    active_step: str | None = None
+    step_results: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    def transition(self, state: ExecutionState) -> None:
+        if state not in _TRANSITIONS.get(self.state, ()):
+            raise ValueError(f"Invalid transition from {self.state} to {state}.")
+        self.state = state
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "state": self.state.value,
+            "execution_id": self.execution_id,
+            "active_step": self.active_step,
+            "step_results": {key: value.copy() for key, value in self.step_results.items()},
+        }
 
 
 class PlanValidationError(ValueError):
@@ -217,7 +270,10 @@ def validate_plan(goal: PlannedGoal, registry: Any) -> None:
         raise PlanValidationError("Plan has no execution order.")
     if sorted(goal.order) != sorted(seen_ids):
         raise PlanValidationError("Execution order must contain every step id exactly once.")
+    execution_position = {step_id: index for index, step_id in enumerate(goal.order)}
     for step in goal.steps:
+        if any(execution_position[dep] >= execution_position[step.step_id] for dep in step.depends_on):
+            raise PlanValidationError("Execution order must place prerequisites before dependent steps.")
         if step.action not in goal.risk.step_risks:
             raise PlanValidationError(f"Step {step.step_id} has no risk classification.")
     for capability in goal.unsupported:

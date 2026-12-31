@@ -140,6 +140,7 @@ class MultilingualSpeechPipeline:
             classify_screenshot_intent,
             is_screenshot_confirmation_attempt,
         )
+        from friday.planning.conversation import planning_command
 
         own_session = session is None
         session = session or SessionContext(conversation_history=[])
@@ -183,12 +184,17 @@ class MultilingualSpeechPipeline:
             screenshot = classify_screenshot_intent(raw)
             ocr_request = classify_ocr_intent(raw) is not None
         needs_capture_score = capture_code or screenshot == "review"
+        raw_plan = planning_command(raw)
+        normalized_plan = planning_command(transcript)
+        needs_plan_score = raw_plan is not None and raw_plan[0] in {"approve", "execute"}
         if (
             not getattr(tr, "is_final", True)
             or getattr(tr, "needs_clarification", False)
             or getattr(tr, "error", None)
             or is_incomplete_transcription(transcript)
             or is_unsupported_transcription(transcript, tr.language)
+            or (normalized_plan is not None and raw_plan is None)
+            or (needs_plan_score and (confidence is None or confidence < self.uncertain_threshold))
             or (needs_capture_score and confidence is None)
             or (confidence is not None and confidence < self.uncertain_threshold
                 and (desktop_query or screenshot or ocr_request or capture_code or mentions_action(raw)))
@@ -218,7 +224,7 @@ class MultilingualSpeechPipeline:
             confidence is None or confidence >= self.uncertain_threshold
         )
         try:
-            outcome = self.core.process_turn(raw if visual_request or capture_code else transcript, session)
+            outcome = self.core.process_turn(raw if visual_request or capture_code or raw_plan else transcript, session)
         finally:
             session.user_initiated = prior_origin
             if own_session and session.desktop_session is not None:

@@ -1636,7 +1636,19 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         continue
                     from friday.audio.stt import is_safe_to_execute
                     from friday.authorization_guard import mentions_action
+                    from friday.planning.conversation import planning_command
 
+                    raw_plan = planning_command(raw_transcript)
+                    normalized_plan = planning_command(transcribed)
+                    if raw_plan or normalized_plan:
+                        if (
+                            not raw_plan or not is_safe_to_execute(res)
+                            or (raw_plan[0] in {"approve", "execute"} and (
+                                res.confidence is None or res.confidence < 0.7
+                            ))
+                        ):
+                            show_retry("Please repeat the full planning request or type it.")
+                            continue
                     screenshot_request = classify_screenshot_intent(raw_transcript)
                     raw_context = classify_context_query(raw_transcript)
                     raw_ocr = classify_ocr_intent(raw_transcript)
@@ -1660,6 +1672,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     lifecycle.transition(AudioState.THINKING)
                     lifecycle.reset_recovery()
                     input_source = "voice"
+                    if raw_plan:
+                        return raw_transcript
                     if pending_action is not None or capture_confirmation or ocr_request:
                         return raw_transcript
                     if transcribed != raw_transcript and classify_ocr_intent(transcribed) is not None:
@@ -1680,6 +1694,9 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                     interpreted = repair_spoken_conversation(transcribed)
                     if interpreted == transcribed:
                         return interpreted
+                    if planning_command(interpreted):
+                        show_retry("Please repeat the full planning request or type it.")
+                        continue
                     if classify_context_query(interpreted):
                         print("[Please repeat the full desktop context request or type it.]", flush=True)
                         continue
