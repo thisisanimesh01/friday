@@ -87,6 +87,14 @@ contracts and 27 negative controls. See
 [Phase 7 M1 planning architecture](docs/phase_7_m1_planning.md) and
 [Phase 7 M1 operator runbook](docs/phase_7_m1_operator_runbook.md).
 
+Phase 7 M2 (Authorized Autonomous Execution and Recovery) is implemented on
+branch `intelligence/authorized-autonomous-execution`. It adds session-bound
+single-use approvals with replay prevention, runtime registry argument and
+target validation, atomic duplicate prevention, action-specific outcome
+verification, bounded-deadline cancellation and recovery, and privacy-safe
+execution receipts, routed through CognitiveCore and ActionRegistry in the
+text and voice conversation paths. Tracking issue #468, PR #469.
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health
