@@ -87,3 +87,16 @@ action dispatches occur during planning.
 - Execution is only reachable through explicit approval; the
   automated suites use a stub registry and never perform physical
   mutations.
+
+## GitHub and merge record
+
+- Tracking issue: #463 (closed by PR #464).
+- Pull request: #464 (merged).
+- Merge commit (PR #464): `4d0326b21d248e3f80116125ce564ac24e27e433`.
+- Final origin/main head: `4d0326b21d248e3f80116125ce564ac24e27e433`.
+- Baseline (verified): `ddce0f2b2f2aed3c60bb8d34746f78ae89023fc1`.
+- Post-merge CI: all 10 hosted checks passed on the exact final head
+  (Ruff Lint, Python Syntax, Pytest, Static Security, Dependency
+  Vulnerability Audit, Secret and Artifact Detection, Privacy and
+  Isolation, Voice Intelligence and Memory, CLI and Platform ubuntu,
+  CLI and Platform macOS).
