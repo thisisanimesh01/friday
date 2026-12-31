@@ -347,5 +347,5 @@ def test_execute_with_confirm_runs_plan(orch):
     orch, calls, register = orch
     register(LIST, VERIFIED)
     register(PREVIEW, VERIFIED)
-    result = approve_and_execute(orch, "s1", objective="prepare my development workspace")
+    approve_and_execute(orch, "s1", objective="prepare my development workspace")
     assert calls == [LIST, PREVIEW]
