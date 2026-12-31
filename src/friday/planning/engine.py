@@ -636,7 +636,37 @@ class PlanningEngine:
             or evidence.get("status") in {"error", "failed", "unsupported", "simulated", "uncertain"}
         ):
             return ExecutionState.UNVERIFIED
+        if not self._postcondition_met(step, evidence):
+            return ExecutionState.UNVERIFIED
         return ExecutionState.VERIFIED_SUCCESS
+
+    def _postcondition_met(self, step: PlanStep, evidence: dict) -> bool:
+        """Action-specific postcondition verification.
+
+        ``verified=True`` is the baseline; the action's own reported outcome
+        must also agree.  Fields are only checked when present, so generic
+        read-only results that carry ``verified=True`` still pass.
+        """
+        data = evidence if isinstance(evidence, dict) else {}
+        action = step.action
+        status = data.get("status")
+        if isinstance(status, str) and status in {"error", "failed", "unsupported", "simulated", "uncertain"}:
+            return False
+        # set_volume: the read-back volume must match the requested level.
+        if action == "set_volume" and "level" in step.args and "volume" in data:
+            if data.get("volume") != step.args.get("level"):
+                return False
+        # launch_app: the activated bundle/app must match the request.
+        if action == "launch_app":
+            requested = step.args.get("app_name") or step.args.get("bundle_id")
+            if requested:
+                reported_app = data.get("app_name")
+                reported_bundle = data.get("bundle_id")
+                app_mismatch = reported_app is not None and reported_app != requested
+                bundle_mismatch = reported_bundle is not None and reported_bundle != requested
+                if app_mismatch or bundle_mismatch:
+                    return False
+        return True
 
     def execution_status(self, session_key: str) -> dict[str, Any]:
         if type(session_key) is not str or not session_key.strip():
