@@ -93,7 +93,7 @@ action dispatches occur during planning.
 - Tracking issue: #463 (closed by PR #464).
 - Pull request: #464 (merged).
 - Merge commit (PR #464): `4d0326b21d248e3f80116125ce564ac24e27e433`.
-- Final origin/main head: `258f6fc1f0a066b030d394cd62b8ba3803068665`.
+- Final origin/main head: `10ef401` (docs follow-up merge of PR #466).
 - Baseline (verified): `ddce0f2b2f2aed3c60bb8d34746f78ae89023fc1`.
 - Post-merge CI: all 10 hosted checks passed on the exact final head
   (Ruff Lint, Python Syntax, Pytest, Static Security, Dependency
