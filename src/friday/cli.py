@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["offline", "online", "hybrid", "private", "auto"],
         default=None,
-        help="Set operating mode. Interactive text and microphone sessions default to automatic hybrid; standalone commands default to offline.",
+        help="Set operating mode (offline, online, hybrid, private, auto). Interactive sessions default to automatic hybrid (auto).",
     )
     parser.add_argument("--hannah", action="store_true", help="Select Groq Hannah for spoken responses.")
     parser.add_argument("--confirm-cloud-tts", action="store_true", help="Consent to sending eligible speech text to Groq.")
@@ -85,7 +85,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--owner-voice",
         action="store_true",
-        default=None,
         help="Enable optional local owner-only speaker verification for acoustic isolation.",
     )
     parser.add_argument(
@@ -144,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--speak",
         action="store_true",
-        help="Enable spoken audio response output using local text-to-speech.",
+        help="Enable spoken audio response output using the production Hannah (Groq Orpheus) speech pipeline.",
     )
     parser.add_argument(
         "--list-voices",
@@ -615,7 +614,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-connectivity",
         action="store_true",
-        help="Check internet connectivity (only permitted in explicit online mode).",
+        help="Check internet connectivity when explicitly authorized in online mode.",
     )
     parser.add_argument(
         "--network-diagnostics",
@@ -901,7 +900,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--benchmark-tts",
         action="store_true",
-        help="Legacy benchmark option. Use the Hannah dry run for mocked verification.",
+        help="Legacy benchmark option; unavailable in production. Use --hannah-check dry-run for mocked verification.",
     )
     parser.add_argument(
         "--test-tts",
@@ -909,7 +908,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         const="Hello! I'm Friday, your personal AI assistant.",
         default=None,
-        help="Test authorized Hannah speech with a sample phrase.",
+        help="Test the configured text-to-speech engine with a sample phrase.",
     )
     parser.add_argument(
         "--voice-profile",

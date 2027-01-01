@@ -45,7 +45,7 @@ def run(root, home, out, base):
     t0 = time.perf_counter()
     while time.perf_counter() - t0 < 40:
         _, line = lines.get(timeout=40)
-        if line is None or "friday is online" in line:
+        if line is None or "Friday is ready." in line:
             break
 
     results = []

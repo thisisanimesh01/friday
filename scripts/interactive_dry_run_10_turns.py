@@ -1,10 +1,11 @@
 """Real interactive dry-run execution script for Phase 8.8.1.
 
 Tests real entry point with at least 10 turns:
-1. Startup animation verification ("Starting Friday...", "friday is online!").
-2. Greeting and admin prompt verification.
-3. Conversational turns testing the restored original personality prompt.
-4. Total absence of timestamps, 404 router warnings, HTTP errors, and stack traces.
+1. Startup animation verification ("Starting Friday...", "Friday is ready.").
+2. Truthful startup connectivity indicator verification.
+3. Greeting and admin prompt verification.
+4. Conversational turns testing the restored original personality prompt.
+5. Total absence of timestamps, 404 router warnings, HTTP errors, and stack traces.
 """
 
 import io
@@ -69,7 +70,8 @@ def main():
 
     # 1. Verification of exact animation and status
     assert "Starting Friday..." in output, "Missing 'Starting Friday...' animation!"
-    assert "friday is online!" in output, "Missing 'friday is online!' text!"
+    assert "Friday is ready." in output, "Missing 'Friday is ready.' status text!"
+    assert "[Connectivity:" in output, "Missing truthful '[Connectivity: ...]' startup indicator!"
     assert "FRIDAY v2.1.0" not in output, "Old banner 'FRIDAY v2.1.0' was not removed!"
     assert "[Mode: " not in output, "Mode indicator leaked into startup!"
 
@@ -88,9 +90,10 @@ def main():
     print(f"\nExecution Summary:")
     print(f"  • Turns executed: {len(TEST_CONVERSATION)}")
     print(f"  • Total time: {elapsed:.2f}s")
-    print(f"  • Animation verified: Exact original 'Starting Friday...' + 'friday is online!'")
-    print(f"  • Personality prompt verified: Original human-like friendly Jarvis persona")
-    print(f"  • Technical warnings leaked: NONE (Clean terminal verified)")
+    print("  • Animation verified: Exact original 'Starting Friday...' + 'Friday is ready.'")
+    print("  • Startup connectivity indicator verified: '[Connectivity: ...]' (truthful)")
+    print("  • Personality prompt verified: Original human-like friendly Jarvis persona")
+    print("  • Technical warnings leaked: NONE (Clean terminal verified)")
 
     print("\nComplete Captured Transcript:")
     print("-" * 70)

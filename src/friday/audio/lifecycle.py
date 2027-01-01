@@ -92,6 +92,7 @@ class AudioLifecycle:
         self._recovery_count = 0
         self._streams_opened = 0
         self._streams_closed = 0
+        self._observers: list[Callable[[AudioState], None]] = []
 
     @property
     def state(self) -> AudioState:
@@ -122,7 +123,25 @@ class AudioLifecycle:
                 )
                 return current
             self._state = new_state
-            return new_state
+            observers = list(self._observers)
+        for observer in observers:
+            try:
+                observer(new_state)
+            except Exception:  # observer failures never break the pipeline
+                logger.debug("Audio state observer failed", exc_info=True)
+        return new_state
+
+    def add_observer(self, observer: Callable[[AudioState], None]) -> None:
+        """Register a callback invoked whenever the lifecycle state changes."""
+        with self._lock:
+            if observer not in self._observers:
+                self._observers.append(observer)
+
+    def remove_observer(self, observer: Callable[[AudioState], None]) -> None:
+        """Unregister a previously registered state observer."""
+        with self._lock:
+            if observer in self._observers:
+                self._observers.remove(observer)
 
     def reset_recovery(self) -> None:
         """Clear the per-session recovery counter after a clean capture."""
