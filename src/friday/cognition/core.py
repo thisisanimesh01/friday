@@ -1332,9 +1332,16 @@ class CognitiveCore:
         # health alerts.  Advisory-only: never authorizes or executes actions.
         # Reminders require explicit propose-then-confirm approval.
         # ProactiveTaskStore requires memory persistence; skip when disabled/private.
-        if not _app.is_memory_enabled() or session.mode == "private":
-            pi = None
-        else:
+        # Construct the persistent layer only for proactive requests so ordinary
+        # turns (document inspection, Q&A, etc.) do not create proactive task
+        # stores or workspace artifacts as a side effect.
+        proactive_request = bool(re.search(
+            r"\b(remind me|set a reminder|reminder to|confirm reminder|"
+            r"proactive|suggestions?|what should i do|what can you suggest)\b",
+            lower_input,
+        ))
+        pi = None
+        if proactive_request and _app.is_memory_enabled() and session.mode != "private":
             from friday.proactive.intelligence import get_proactive_intelligence
             pi = get_proactive_intelligence(session.session_key)
 
