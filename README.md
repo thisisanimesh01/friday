@@ -126,6 +126,20 @@ authorization. Session isolation, offline/private behavior and protected paths
 are preserved. See
 [Phase 8 M1 memory intelligence architecture](docs/phase_8_m1_memory_intelligence.md).
 
+Phase 8 M2 (Proactive Intelligence) is implemented on branch
+`intelligence/proactive-assistance`. It adds a ProactiveIntelligence layer that
+coordinates ProactiveManager, ReminderService, ContextEngine, NotificationService
+and MemoryIntelligence: context-aware proactive suggestions (advisory-only),
+user-authorized reminders and task tracking, intelligent follow-ups for
+unfinished objectives, preference-aware workflow recommendations, system-health
+alerts with cooldowns and deduplication, user controls to enable/disable/dismiss
+suggestions, and lightweight scheduling with bounded resource usage. Proactive
+suggestions never authorize actions; reminders require explicit propose-then-confirm
+approval; no automatic physical mutations, surveillance or unauthorized cloud
+requests. Session isolation, private/no-memory behavior and protected paths are
+preserved. See
+[Phase 8 M2 proactive intelligence architecture](docs/phase_8_m2_proactive_intelligence.md).
+
 Phase 5 final live-correction work is isolated on
 `fix/phase5-final-live-acceptance`. It improves generalized application
 resolution, bounded window and settings readback, deterministic system-health

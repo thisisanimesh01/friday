@@ -1327,6 +1327,75 @@ class CognitiveCore:
         if _app.is_suggestion_request(user_input):
             return respond(_app.suggest_productive())
 
+        # ── Proactive Intelligence (Phase 8 M2) ────────────────────────────
+        # Context-aware proactive suggestions, reminders, follow-ups and
+        # health alerts.  Advisory-only: never authorizes or executes actions.
+        # Reminders require explicit propose-then-confirm approval.
+        # ProactiveTaskStore requires memory persistence; skip when disabled/private.
+        # Construct the persistent layer only for proactive requests so ordinary
+        # turns (document inspection, Q&A, etc.) do not create proactive task
+        # stores or workspace artifacts as a side effect.
+        proactive_request = bool(re.search(
+            r"\b(remind me|set a reminder|reminder to|confirm reminder|"
+            r"proactive|suggestions?|what should i do|what can you suggest)\b",
+            lower_input,
+        ))
+        pi = None
+        if proactive_request and _app.is_memory_enabled() and session.mode != "private":
+            from friday.proactive.intelligence import get_proactive_intelligence
+            pi = get_proactive_intelligence(session.session_key)
+
+        if pi is not None:
+            # User-authorized reminder: "remind me to X at Y"
+            if re.search(r"\b(remind me|set a reminder|reminder to)\b", lower_input):
+                proposal = pi.propose_reminder(user_input)
+                if proposal.get("status") == "needs_clarification":
+                    return respond(
+                        proposal.get("clarification_prompt", "Could you specify a date or time?"),
+                    )
+                if proposal.get("status") == "proposed":
+                    return respond(
+                        f"I can remind you: “{proposal.get('message')}” at "
+                        f"{proposal.get('run_at_iso')} ({proposal.get('timezone_name')}). "
+                        f"Say 'confirm reminder' to create it.",
+                    )
+                if proposal.get("status") == "error":
+                    return respond(proposal.get("error", "Reminder error."))
+                if proposal.get("status") == "disabled":
+                    return respond(
+                        "Reminders are disabled. Enable proactive reminders first.",
+                    )
+                return respond("I couldn't parse that reminder. Try 'remind me to call Mom in 30 minutes'.")
+
+            # Explicit reminder confirmation: "confirm reminder"
+            if re.search(r"\bconfirm reminder\b", lower_input):
+                return respond(
+                    "Please repeat your reminder request (e.g. 'remind me to call Mom at 5pm'), "
+                    "then say 'confirm reminder' to create it.",
+                )
+
+            # Proactive suggestions: "what should I do", "give me suggestions"
+            if re.search(r"\b(proactive|suggestions?|what should i do|what can you suggest)\b", lower_input):
+                suggestions = pi.suggest(limit=3)
+                if suggestions:
+                    lines = [f"• {s.title}: {s.detail}" for s in suggestions]
+                    return respond(
+                        "Here are a few suggestions:\n" + "\n".join(lines) +
+                        "\nThese are advisory only — I won't act on them without your approval.",
+                    )
+                return respond(
+                    "No active suggestions right now. Enable proactive suggestions to receive them.",
+                )
+
+            # Follow-ups for unfinished objectives
+            follow_ups = pi.follow_ups(limit=2)
+            if follow_ups:
+                lines = [f"• {f['objective']}" for f in follow_ups]
+                return respond(
+                    "You have unfinished objectives:\n" + "\n".join(lines) +
+                    "\nWould you like to continue any of these?",
+                )
+
         # ── Unified model selection (Phase 1.4) ────────────────────────────
         # Single authoritative model-selector component that evaluates deterministic
         # solvability, privacy classification, connectivity, and resource constraints.
