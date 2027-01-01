@@ -5,16 +5,16 @@ Verifies that optimizations do not break existing functionality.
 """
 
 import os
+import resource
 import sys
 import time
-import resource
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 
+from friday.audio.tts import TTSEngine
 from friday.cli import main
 from friday.core.router import UnifiedCapabilityRouter
-from friday.audio.tts import TTSEngine
-from friday.runtime_mode import get_mode, set_mode, is_strict_offline
+from friday.runtime_mode import get_mode, is_strict_offline, set_mode
 
 
 def test_startup_help_mode_fast():
