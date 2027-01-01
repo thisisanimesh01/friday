@@ -36,11 +36,20 @@ if [ ! -d "${FRIDAY_VENV}" ]; then
     echo "✓  Virtual environment created."
 fi
 
-# ── 2. Install project dependencies ─────────────────────────────────────────
+# ── 2. Install project dependencies (core deps + audio extra) ───────────────
 echo "→  Installing dependencies..."
-"${FRIDAY_VENV}/bin/pip" install --quiet -e "${FRIDAY_ROOT}"
-"${FRIDAY_VENV}/bin/python3" -c "import requests, bs4; print('✓  Core runtime dependencies verified (requests, beautifulsoup4).')"
+"${FRIDAY_VENV}/bin/pip" install --quiet -e "${FRIDAY_ROOT}[audio]"
+"${FRIDAY_VENV}/bin/python3" -c "import requests, bs4, dotenv, psutil, groq; print('✓  Core runtime dependencies verified (requests, beautifulsoup4, python-dotenv, psutil, groq).')"
 echo "✓  Dependencies installed."
+
+# ── 2b. First-run onboarding: create .env from the template if missing.
+if [ ! -f "${FRIDAY_ROOT}/.env" ] && [ -f "${FRIDAY_ROOT}/.env.example" ]; then
+    cp "${FRIDAY_ROOT}/.env.example" "${FRIDAY_ROOT}/.env"
+    chmod 600 "${FRIDAY_ROOT}/.env"
+    echo "✓  Created .env from .env.example (fill in your API keys)."
+else
+    echo "  .env already present; leaving it unchanged."
+fi
 
 # ── 3. Write the global shim ─────────────────────────────────────────────────
 SHIM_CONTENT="#!/bin/bash

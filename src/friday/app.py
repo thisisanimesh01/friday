@@ -7,7 +7,7 @@ import time
 import warnings
 from collections import deque
 from contextlib import ExitStack, closing, contextmanager, nullcontext
-from typing import Optional
+from typing import Callable, Optional
 
 warnings.filterwarnings("ignore")
 
@@ -132,6 +132,44 @@ _EDUCATIONAL_SECURITY_RE = re.compile(
     r"explain|define|describe|tell\s+me\s+about|why\s+(?:do|are))\b",
     re.IGNORECASE,
 )
+
+
+_AUDIO_STATE_TERMINAL_LABELS: dict[AudioState, str] = {
+    AudioState.IDLE: "Idle",
+    AudioState.STANDBY: "Standby",
+    AudioState.LISTENING: "Listening",
+    AudioState.TRANSCRIBING: "Transcribing",
+    AudioState.THINKING: "Thinking",
+    AudioState.SPEAKING: "Speaking",
+    AudioState.RECOVERING: "Recovering",
+    AudioState.INTERRUPTED: "Interrupted",
+    AudioState.STOPPED: "Stopped",
+}
+
+
+def make_audio_state_observer() -> Callable[[AudioState], None]:
+    """Build a lifecycle observer that surfaces audio pipeline states on the terminal."""
+
+    def observe(state: AudioState) -> None:
+        print(f"[{_AUDIO_STATE_TERMINAL_LABELS.get(state, state.value)}]", flush=True)
+
+    return observe
+
+
+def startup_connectivity_indicator(status: ConnectivityStatus) -> str:
+    """Return a truthful, terminal-readable connectivity indicator line.
+
+    The indicator is derived from the assessed startup connectivity status
+    and never claims online/offline without evidence.
+    """
+    labels = {
+        ConnectivityStatus.AVAILABLE: "online",
+        ConnectivityStatus.PROVIDERS_UNAVAILABLE: "degraded (local inference only)",
+        ConnectivityStatus.UNAVAILABLE: "offline",
+        ConnectivityStatus.UNCERTAIN: "unknown",
+        ConnectivityStatus.STRICT_OFFLINE: "offline (strict offline)",
+    }
+    return f"[Connectivity: {labels.get(status, 'unknown')}]"
 
 
 def is_sensitive(text: str) -> bool:
@@ -845,9 +883,11 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
         print("\r\033[2K", end="", flush=True)
         print("Friday is ready.", flush=True)
+        print(startup_connectivity_indicator(_connectivity_status), flush=True)
         print("Good day! What would you like to work on today?\n", flush=True)
     else:
         print("Friday is ready.\n", flush=True)
+        print(startup_connectivity_indicator(_connectivity_status), flush=True)
 
     speech_requested = voice_mode or speak
     voice_active = speech_requested
@@ -855,6 +895,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     # Single authoritative audio lifecycle (state + stream ownership + recovery).
     lifecycle = AudioLifecycle()
+    lifecycle.add_observer(make_audio_state_observer())
     if cleanup is not None:
         cleanup.callback(lifecycle.stop)
 
@@ -1331,7 +1372,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
                         raise EOFError
                     continue
                 if waiting_for_stt:
-                    print("\n[Cloud transcription available. Listening.]", flush=True)
+                    print("\n[Cloud transcription available. Awaiting speech.]", flush=True)
                     waiting_for_stt = False
                 if capture_review is not None and time.monotonic() >= capture_review["expires"]:
                     if duplex is not None:
@@ -1761,7 +1802,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             # Capture/device stage, recovery budget exhausted: truthful per-turn
             # keyboard fallback. The microphone is never permanently abandoned.
             _logger.warning("Microphone unavailable after recovery: %s", detail)
-            print("\n[Microphone temporarily unavailable; type for now. It will retry next turn.]", flush=True)
+            print("\n[Microphone unavailable for this turn; type to continue.]", flush=True)
             return input("admin: ").strip()
 
     user_input = ""

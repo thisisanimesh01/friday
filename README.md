@@ -163,6 +163,10 @@ source .venv/bin/activate
 pip install -e ".[audio]"
 ```
 
+Alternatively, run `bash scripts/install.sh` to create the project virtual
+environment and install a global `friday` command at `/usr/local/bin/friday`
+(with a sudo fallback).
+
 Use `.env.example` to configure the project-local `.env`. Keep the file
 private with `chmod 600 .env`. Configure `GROQ_API`, `GEMINI_API`,
 `DEEPSEEK_API` (set `DEEPSEEK_PAID_AUTHORIZED=1` only when paid DeepSeek is
@@ -179,8 +183,9 @@ friday --mode online --speak --confirm-cloud-tts --confirm-free-tier
 friday --voice-info
 ```
 
-The CLI starts in text mode. `--speak` enables voice output for a text session
-and automatically selects Hannah. `--hannah` is an equivalent explicit
+The CLI defaults to automatic hybrid mode for interactive sessions.
+`--speak` enables spoken audio response output using the production Hannah
+(Groq Orpheus) speech pipeline. `--hannah` is an equivalent explicit
 selection. Microphone input requires a separate input option. The two
 confirmation flags authorize cloud speech and attest to free-tier eligibility
 for the invocation. Production speech requires online mode and working Groq
