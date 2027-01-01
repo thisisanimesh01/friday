@@ -23,6 +23,28 @@ os.environ.setdefault("CT2_VERBOSE", "0")
 
 # ruff: noqa: E402 - imports after env setup for log silencing
 from friday import runtime_mode
+from friday.adaptive_policy import record_feedback  # noqa: F401
+from friday.audio.lifecycle import AudioLifecycle, AudioState
+from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
+from friday.cognition import SessionContext, TurnKind, get_core
+from friday.cognition.contextual_interpretation import repair_spoken_conversation
+from friday.cognition.contracts import ModelStrategy
+from friday.commands import execute_command, extract_filename  # noqa: F401
+from friday.core.router import get_capability_router  # noqa: F401
+from friday.diagnostics import get_collector, is_diagnostics_enabled
+from friday.logger import get_logger
+from friday.macos.registry import default_registry  # noqa: F401
+from friday.macos.router import format_action_result, format_resource_result, route_macos_intent  # noqa: F401
+from friday.memory.intelligence import parse_memory_command  # noqa: F401
+from friday.memory.memory_manager import (
+    forget_memory,  # noqa: F401
+    handle_explicit_memory,  # noqa: F401
+    is_memory_enabled,
+    store_memory,  # noqa: F401
+)
+from friday.personality import get_personality_config, sanitize_terminal_text
+from friday.plugin_loader import handle_plugin, load_plugins  # noqa: F401
+from friday.plugins.framework import SafeCalculator  # noqa: F401
 from friday.runtime_mode import (
     VALID_MODES,
     ConnectivityState,
@@ -31,11 +53,10 @@ from friday.runtime_mode import (
     set_mode,
     startup_connectivity_assessment,
 )
-from friday.brain import PROVIDER_UNAVAILABLE, ask_friday_stream
-from friday.cognition import SessionContext, TurnKind, get_core
-from friday.core.router import get_capability_router
-from friday.logger import get_logger
-from friday.plugin_loader import handle_plugin, load_plugins  # noqa: F401
+from friday.sandbox.file_manager import delete_file, delete_folder, empty_trash  # noqa: F401
+from friday.security.permission_manager import confirm_action  # noqa: F401
+from friday.security.privacy_guard import references_protected_location
+from friday.time_date import answer_calendar_question  # noqa: F401
 
 
 def describe_audio_error(exc: BaseException) -> str:
