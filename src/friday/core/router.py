@@ -134,18 +134,10 @@ class UnifiedCapabilityRouter:
         self.registry = registry or default_registry
         self.plugin_manager = plugin_manager or default_plugin_manager
         self.cache = get_public_cache()
-        self._route_cache: dict[str, RoutingDecision] = {}
-        self._route_cache_max: int = 200
         self.connectivity = get_connectivity_manager()
 
     def route(self, user_input: str) -> RoutingDecision:
         """Analyze and classify a user request within 10ms deterministic routing latency."""
-        # Check route cache for deterministic replay acceleration
-        cache_key = user_input.strip().lower() if user_input else ""
-        cached = self._route_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
         t0 = time.perf_counter()
         raw = user_input or ""
         cleaned = raw.strip()
