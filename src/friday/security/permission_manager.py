@@ -1,4 +1,9 @@
-def require_confirmation(action: str, action_type: str = None, target: str = None) -> dict:
+from typing import Any
+
+
+def require_confirmation(
+    action: str, action_type: str | None = None, target: str | None = None
+) -> dict[str, Any]:
     data = {
         "status": "confirmation_required",
         "message": f"Are you sure you want to {action}? (yes/no)"
@@ -48,9 +53,9 @@ def get_browser_for_url(url: str) -> str:
 
     return "brave"
 
-def set_site_browser(site: str, browser: str):
+def set_site_browser(site: str, browser: str) -> None:
     """Allow runtime updates to the site->browser mapping."""
     _site_browser_prefs[site.lower()] = browser.lower()
 
-def get_all_mappings():
+def get_all_mappings() -> dict[str, str]:
     return dict(_site_browser_prefs)

@@ -23,16 +23,17 @@ import re
 __all__ = ["suppress_honorifics", "HonorificStreamFilter"]
 
 # Standalone honorific address term, not part of a longer word ("bossy",
-# "sirloin") and not a possessive that would read oddly ("boss's" -> keep the
-# noun, drop the honorific + possessive marker).
+# "sirloin"). The optional possessive suffix ("boss's") is removed together
+# with the term.
 _HONORIFIC = re.compile(
     r"(?<![A-Za-z])(?:sir|boss)(?:['’]s)?(?![A-Za-z])",
     re.IGNORECASE,
 )
 
 # Protected spans (never modified): fenced blocks, inline code, straight and
-# curly double-quoted spans. Single quotes are intentionally NOT protected so
-# contractions ("I'm", "don't") are never mistaken for quoting.
+# curly double-quoted spans, and paired curly single-quoted spans. Straight
+# single quotes are intentionally NOT protected so contractions ("I'm",
+# "don't") are never mistaken for quoting.
 _PROTECTED = re.compile(
     r"```.*?```"          # fenced code block
     r"|`[^`]*`"           # inline code
