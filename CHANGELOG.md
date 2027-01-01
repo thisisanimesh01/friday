@@ -2,6 +2,16 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10 M1]: Product Polish and Installation Experience
+- **Startup (`src/friday/app.py`):** Added a truthful `[Connectivity: ...]` startup indicator derived from the assessed startup connectivity status; startup output now shows the animation, `Friday is ready.`, and the indicator.
+- **Audio State Surface (`src/friday/audio/lifecycle.py`, `src/friday/app.py`):** Added lifecycle observer support (`add_observer`/`remove_observer`) and surfaced pipeline states (`[Listening]`, `[Transcribing]`, `[Thinking]`, `[Speaking]`, `[Recovering]`, `[Idle]`, `[Standby]`, `[Interrupted]`) on the terminal from real state transitions only.
+- **Mic Fallback Message (`src/friday/app.py`):** Corrected the recovery-budget message to the truthful `[Microphone unavailable for this turn; type to continue.]`.
+- **Help Accuracy (`src/friday/cli.py`):** Corrected `--mode`, `--speak`, `--benchmark-tts`, `--test-tts`, `--check-connectivity`, and `--owner-voice` help texts.
+- **Install/Dependency Sync:** `pyproject.toml` now declares `faster-whisper` and `sherpa-onnx`; `scripts/install.sh` installs the `audio` extra and creates `.env` from `.env.example` on first run.
+- **Docs:** Added `docs/TROUBLESHOOTING.md` and `docs/phase_10_m1_product_polish_runbook.md`.
+- **Dry-Run Fix:** `scripts/interactive_dry_run_10_turns.py` and `scripts/benchmark_phase02.py` now assert the current truthful startup output and connectivity indicator.
+- **Tests:** Added `tests/test_phase10_m1_polish.py`.
+
 ## [Maintenance]: Speech Recognition, Response Latency & Startup Animation (PR #138)
 - **STT Error Propagation (`src/friday/audio/stt.py`):** Added `error: Optional[str] = None` to `TranscriptionResult` and returned `text=""` with `error` set when no local STT engine is configured, preventing diagnostic strings from being treated as user speech.
 - **Voice Speech Buffering & Startup Animation (`src/friday/app.py`):** Accumulated active speech chunks into `speech_buffer` so `transcribe_pcm16` receives the full utterance, handled `res.error` cleanly, and cleared `Starting Friday...` with `\r\033[2K` before printing `friday is online!`.
