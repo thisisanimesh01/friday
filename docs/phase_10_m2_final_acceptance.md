@@ -210,6 +210,34 @@ on the MacBook Air M1, spoken Hannah replies on the built-in speaker,
 interruption latency on real audio, continuous listening behaviour on real
 hardware, and macOS window/app/system-control mutations.
 
+Operator-controlled commands (to be run on the physical MacBook Air M1;
+none were executed). Read-only device and speech smoke checks:
+
+```bash
+friday --list-mics
+friday --test-mic
+friday --test-stt
+friday --test-tts
+friday --benchmark-tts
+```
+
+Hannah speech with the explicit consent flags (spoken replies on the built-in
+speaker; without the consent flags the response stays in text):
+
+```bash
+friday --speak --hannah --confirm-cloud-tts --confirm-free-tier
+```
+
+Interactive-session voice controls (supervised physical): `start listening`
+activates listening; `stop listening` pauses it; press Enter while Hannah is
+speaking to interrupt; Ctrl-C interrupts a turn and shuts the session down
+cleanly.
+
+macOS system control: list the allowlisted macOS system control actions first
+(`friday --list-actions`), then execute only explicitly authorized,
+allowlisted actions. The full macOS retest command lists live in the
+Phase 5, Phase 6, and Phase 7 M1 operator runbooks referenced above.
+
 ## 5. VoiceOS comparison
 
 VOICEOS was inspected read-only from its public repository
