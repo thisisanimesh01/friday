@@ -39,8 +39,8 @@ with the project Python 3.11 virtual environment. Focused suites were run accord
 
 | Check | Command (representative) | Result |
 |---|---|---|
-| Full regression (with coverage) | `bash .github/ci/offline-test.sh <python> -m pytest -ra --durations=10 --cov=friday --cov-branch --cov-report=term-missing` | 6041 collected; 6022 passed; 19 skipped; 0 failed; 0 errors; 200.84 s |
-| Coverage totals | `python -m coverage json` + `.github/ci/coverage_summary.py` | lines 78.30% (28236/36061); branches 68.75% (9683/14084) |
+| Full regression (with coverage) | `bash .github/ci/offline-test.sh <python> -m pytest -ra --durations=10 --cov=friday --cov-branch --cov-report=term-missing` | 6041 collected; 6022 passed; 19 skipped; 0 failed; 0 errors; 205.68 s |
+| Coverage totals | `python -m coverage json` + `.github/ci/coverage_summary.py` | lines 78.30% (28237/36061); branches 68.75% (9683/14084) |
 | Acceptance focused (repair CLI + candidate voice entry) | `pytest -q tests/test_repair_cli_acceptance.py tests/test_candidate_voice_entry.py` | 43 passed |
 | Isolation + conversation adherence | `pytest -q tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_phase_2_4_1_conversation.py` | 189 passed |
 | Privacy and Isolation matrix (CI focused check) | `pytest -q tests/test_privacy_guard.py tests/test_privacy_boundaries_end_to_end.py tests/test_memory_privacy.py tests/test_vision_privacy_redaction.py tests/test_network_gateway.py tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_ci_publication.py tests/test_ci_provider_consent.py tests/test_ci_security_blockers.py` | 210 passed |
@@ -65,6 +65,7 @@ Notes:
   for a missing live local Ollama server (in
   `tests/test_phase_2_3_final_correction.py` and
   `tests/test_repair_cli_acceptance.py`).
+- Critical module coverage (coverage summary): Privacy lines 655/785 (83.44%), branches 229/294 (77.89%); Intelligence lines 3423/4081 (83.88%), branches 1362/1820 (74.84%); Persistent memory lines 2064/2575 (80.16%), branches 660/956 (69.04%); Audio lifecycle and speech lines 762/995 (76.58%), branches 191/294 (64.97%).
 - The dry runs are offline/synthetic: they mock stdin and assert startup
   animation, the truthful `[Connectivity: ...]` indicator, scripted turns,
   and clean shutdown.
@@ -280,7 +281,7 @@ offline mode and ask `2 to the power of 10?`; the expected answer is `1024`.
 
 ## 8. Final evidence
 
-- Full offline regression: 6022 passed, 19 skipped, 0 failed (6041 collected), 200.84 s.
+- Full offline regression: 6022 passed, 19 skipped, 0 failed (6041 collected), 205.68 s.
 - Coverage: 78.30% lines, 68.75% branches.
 - Focused suites: acceptance 43 passed; isolation + conversation 189 passed;
   privacy/isolation matrix 210 passed; voice/intelligence matrix 178 passed.
