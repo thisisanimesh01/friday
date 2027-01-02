@@ -238,6 +238,15 @@ macOS system control: list the allowlisted macOS system control actions first
 allowlisted actions. The full macOS retest command lists live in the
 Phase 5, Phase 6, and Phase 7 M1 operator runbooks referenced above.
 
+Release-blocker repair retest (supervised, physical): after the offline
+run (`pytest tests/test_release_blocker_repairs.py`), re-run the repaired
+paths on the physical MacBook Air M1 using the commands above: long
+Hannah responses (longer than the `MAX_INPUT_CHARS=200` engine input
+limit) must be spoken as multiple ordered segments, each engine request
+must stay within the 200-character input limit, request budgets must not
+be reset or increased by segmentation, and no standalone "Sir"/"Boss"
+may appear in the displayed output, stored history, or authorized speech.
+
 ## 5. VoiceOS comparison
 
 VOICEOS was inspected read-only from its public repository
