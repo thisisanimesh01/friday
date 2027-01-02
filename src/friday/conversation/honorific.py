@@ -53,10 +53,93 @@ def _tidy(text: str) -> str:
     return text
 
 
+def _has_meaningful_content(text: str) -> bool:
+    """True when ``text`` has any character outside whitespace and punctuation."""
+    return any(ch not in " \t,.;:!?" for ch in text)
+
+
+def _trailing_separator_run(text: str) -> int | None:
+    """Index where the trailing separator run starts, or None."""
+    i = len(text)
+    while i > 0 and text[i - 1] in " \t":
+        i -= 1
+    j = i
+    while j > 0 and text[j - 1] in ",.;:!?":
+        j -= 1
+    if j < i:
+        return j
+    return None
+
+
+def _leading_separator_run(text: str) -> int | None:
+    """Index where the leading separator run ends, or None."""
+    i = 0
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    j = i
+    while j < len(text) and text[j] in ",.;:!?":
+        j += 1
+    if j > i:
+        return j
+    return None
+
+
+def _is_sentence_tail(text: str) -> bool:
+    """True when ``text`` holds only sentence punctuation and whitespace."""
+    stripped = text.strip(" \t")
+    if not stripped:
+        return True
+    return stripped[0] in "!?." or stripped[0] == "\n"
+
+
+def _ends_with_list_separator(text: str) -> bool:
+    """True when ``text`` ends with a list separator (``",;:"``), not with a
+    sentence terminator (``"!.??"``). Only list separators were introduced
+    by an address term; a sentence terminator belongs to the sentence."""
+    stripped = text.rstrip()
+    return bool(stripped) and stripped[-1] in ",;:"
+
+
 def _strip_segment(segment: str) -> str:
+    """Remove standalone honorifics without leaving orphaned separators.
+
+    A removed honorific that was the only thing after a separator (for
+    example ``"Sure thing, Sir!"``) also removes the separator that
+    introduced it, so the result is ``"Sure thing!"`` rather than the
+    broken ``"Sure thing,!"``. Symmetrically, a removed honorific that
+    was the only thing before a separator (for example ``"Sir! Hello"``)
+    removes the following separator run, so the result is ``"Hello"``.
+    """
     if not segment:
         return segment
-    return _tidy(_HONORIFIC.sub("", segment))
+    if not _HONORIFIC.search(segment):
+        return segment
+    matches = list(_HONORIFIC.finditer(segment))
+    tail = segment[matches[-1].end():] if matches else segment
+    pieces: list[str] = []
+    pos = 0
+    drop_leading = False
+    for index, match in enumerate(matches):
+        start, end = match.span()
+        pre = segment[pos:start]
+        post = tail if index == len(matches) - 1 else segment[end:]
+        last = index == len(matches) - 1
+        if last and _is_sentence_tail(post) and _ends_with_list_separator(pre):
+            cut = _trailing_separator_run(pre)
+            if cut is not None:
+                pre = pre[:cut]
+        if index == 0 and not _has_meaningful_content(pre) and _leading_separator_run(post) is not None:
+            cut = _leading_separator_run(post)
+            tail = tail[cut:]
+            drop_leading = True
+        pieces.append(pre)
+        pos = end
+    pieces.append(tail)
+    stripped = _tidy("".join(pieces))
+    if drop_leading:
+        stripped = stripped.lstrip()
+        stripped = re.sub(r"^[ \t]*(?:[,.;:!?][ \t]*)+", "", stripped, count=1)
+    return _tidy(stripped)
 
 
 def suppress_honorifics(text: str) -> str:

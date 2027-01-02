@@ -445,6 +445,24 @@ def explain_quoted(text: str) -> str | None:
     )
 
 
+def _honorific_filter_for_preferences(text: str) -> str:
+    """Apply the session-local honorific suppression preference to output text.
+
+    When the user suppressed "Sir"/"Boss", no standalone honorific may appear
+    in the displayed output, the stored history, or the authorized speech
+    text. Filtering happens before display, so characters are never altered
+    after being shown.
+    """
+    try:
+        from friday.conversation import get_preferences, suppress_honorifics
+
+        if get_preferences().honorific == "suppress":
+            return suppress_honorifics(text)
+    except Exception:
+        pass
+    return text
+
+
 def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> str:
     """Format bounded, non-sensitive conversational reference data."""
     from friday.cognition.contextual_interpretation import select_context
@@ -1246,7 +1264,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
     def display_response(text: str, speak: bool = False, *, local_only: bool = False,
                          public_speech: str | None = None, retain_response: bool = True):
-        clean_text = sanitize_terminal_text(str(text))
+        clean_text = _honorific_filter_for_preferences(sanitize_terminal_text(str(text)))
         try:
             prefix = f"{CYAN}friday:{RESET}" if use_color else "friday:"
             print(f"\n{prefix} {clean_text}\n", flush=True)
@@ -2030,7 +2048,8 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
             detected_language = getattr(lang_hint, "language", lang_hint)
             language_code = getattr(detected_language, "value", detected_language)
             if hannah_selected and response and language_code in (None, "en"):
-                speak_response(postprocess_model_response(response))
+                speech_text = _honorific_filter_for_preferences(postprocess_model_response(response))
+                speak_response(speech_text)
         except KeyboardInterrupt:
             print("\n[Response interrupted by user]")
             break
@@ -2051,7 +2070,7 @@ def _run_session(voice_mode: bool, persist_turn, wake_engine, session_timeout, l
 
             previous_verification = Verification(Requirement.PROVIDER, EvidenceState.UNAVAILABLE)
         if response and PROVIDER_UNAVAILABLE not in response and "[Response interrupted" not in response:
-            record_turn(postprocess_model_response(response))
+            record_turn(_honorific_filter_for_preferences(postprocess_model_response(response)))
 
         # Collect diagnostics with actual LLM provider/model used
         if diagnostics_enabled:

@@ -8,7 +8,7 @@ class SpeechSegmenter:
 
     _sentence_ending = re.compile(r"[.!?।\n]+")
 
-    def __init__(self, min_chars: int = 25, max_chars: int = 250, *,
+    def __init__(self, min_chars: int = 25, max_chars: int = 200, *,
                  first_min_chars: int | None = None):
         self.min_chars = min_chars
         self.first_min_chars = first_min_chars or min_chars
