@@ -39,7 +39,7 @@ with the project Python 3.11 virtual environment. Focused suites were run accord
 
 | Check | Command (representative) | Result |
 |---|---|---|
-| Full regression (with coverage) | `bash .github/ci/offline-test.sh <python> -m pytest -ra --durations=10 --cov=friday --cov-branch --cov-report=term-missing` | 6041 collected; 6022 passed; 19 skipped; 0 failed; 0 errors; 205.68 s |
+| Full regression (with coverage) | `bash .github/ci/offline-test.sh <python> -m pytest -ra --durations=10 --cov=friday --cov-branch --cov-report=term-missing` | 6062 collected; 6044 passed; 18 skipped; 0 failed; 0 errors |
 | Coverage totals | `python -m coverage json` + `.github/ci/coverage_summary.py` | lines 78.30% (28237/36061); branches 68.75% (9683/14084) |
 | Acceptance focused (repair CLI + candidate voice entry) | `pytest -q tests/test_repair_cli_acceptance.py tests/test_candidate_voice_entry.py` | 43 passed |
 | Isolation + conversation adherence | `pytest -q tests/test_isolation_enforcement.py tests/test_isolation_regression.py tests/test_phase_2_4_1_conversation.py` | 189 passed |
@@ -318,7 +318,7 @@ offline mode and ask `2 to the power of 10?`; the expected answer is `1024`.
 
 ## 8. Final evidence
 
-- Full offline regression: 6022 passed, 19 skipped, 0 failed (6041 collected), 205.68 s.
+- Full offline regression: 6044 passed, 18 skipped, 0 failed (6062 collected).
 - Coverage: 78.30% lines, 68.75% branches.
 - Focused suites: acceptance 43 passed; isolation + conversation 189 passed;
   privacy/isolation matrix 210 passed; voice/intelligence matrix 178 passed.

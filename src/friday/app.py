@@ -477,17 +477,19 @@ def _conversation_context(user_input: str, history: list[tuple[str, str]]) -> st
 
 def _topic_label(text: str) -> str:
     """Reduce a user turn to a short, grounded topic label (no invented content)."""
-    t = re.sub(r"[^\w\s]", " ", text.casefold())
-    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"[^\w\s]", " ", str(text or "").replace("'", "").replace('"', ""))
+    t = re.sub(r"\s+", " ", t.casefold()).strip()
     filler = re.compile(
         r"^(?:please\s+|can\s+you\s+|could\s+you\s+|would\s+you\s+|i\s+want\s+to\s+|"
-        r"i\s+need\s+to\s+|i\s+would\s+like\s+to\s+|tell\s+me\s+about\s+|what\s+is\s+|"
-        r"what's\s+|whats\s+|how\s+do\s+i\s+|how\s+do\s+you\s+|do\s+you\s+)"
+        r"i\s+need\s+to\s+|i\s+would\s+like\s+to\s+|tell\s+me\s+about\s+|"
+        r"what\s+is\s+|what's\s+|whats\s+|how\s+do\s+i\s+|how\s+do\s+you\s+|"
+        r"do\s+you\s+)"
     )
     prev = None
     while prev != t:
         prev = t
         t = filler.sub("", t).strip()
+    t = re.sub(r"^(?:the|a|an)\s+", "", t).strip()
     words = t.split()[:6]
     return " ".join(words)
 

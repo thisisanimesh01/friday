@@ -17,7 +17,7 @@ import pytest
 from friday.audio.engines.groq_orpheus import MAX_INPUT_CHARS, segment_text
 from friday.audio.speech_segmenter import SpeechSegmenter
 from friday.audio.tts import TTSEngine
-from friday.cognition.entity_facts import resolve_entity_followup, resolve_entity_query
+from friday.cognition.entity_facts import resolve_entity_query
 from friday.conversation import apply_turn, reset_preferences, suppress_honorifics
 
 # ── Honorific removal must not leave broken separators ──────────────────────
@@ -104,21 +104,15 @@ def test_tts_engine_speak_short_response_single_call():
     assert engine.synthesized == ["Short reply."]
 
 
-# ── Same-schema entity follow-up resolution ────────────────────────────────
-
-
-def test_entity_followup_requires_previous_schema_question():
-    history = [("What is the capital of Japan?", "Tokyo.")]
-    assert resolve_entity_followup("And what about India?", history) == (
-        "The capital of India is New Delhi."
-    )
-    assert resolve_entity_followup("And what about India?", []) is None
-    assert resolve_entity_followup("And what about Mars?", history) is None
+# ── Bounded entity queries ─────────────────────────────────────────────
 
 
 def test_entity_query_resolves_known_capital():
     assert resolve_entity_query("What is the capital of Japan?") == (
         "The capital of Japan is Tokyo."
+    )
+    assert resolve_entity_query("What is the capital of USA?") == (
+        "The capital of USA is Washington, D.C."
     )
     assert resolve_entity_query("What is the capital of Mars?") is None
 
@@ -163,3 +157,52 @@ def test_tts_engine_speak_stops_when_playback_is_cancelled():
     text = "One. " + "word " * 60 + ". Two."
     assert engine.speak(text) is False
     assert len(engine.synthesized) >= 1
+
+
+# ── Previous calculation recall ────────────────────────────────────────────
+
+
+def _calculation_context(value, expires_in=60.0):
+    import time as _time
+
+    from friday.cognition.reasoning_contracts import CalculationContext
+
+    return CalculationContext(value, None, _time.monotonic() + expires_in)
+
+
+def test_previous_calculation_recall_reuses_remembered_value():
+    from friday.cognition.reasoning import get_reasoner
+
+    reasoner = get_reasoner()
+    context = _calculation_context(4)
+    result = reasoner.reason_explicit("what is 4?", context=context)
+    assert result is not None and result.answer == "4"
+    assert reasoner.reason_explicit("that", context=context).answer == "4"
+    assert reasoner.reason_explicit("the result", context=context).answer == "4"
+    assert reasoner.reason_explicit("it", context=context).answer == "4"
+    assert reasoner.reason_explicit("what is 5?", context=context) is None
+
+
+# ── Conversation summary labels ────────────────────────────────────────────
+
+
+def test_topic_label_strips_contractions_and_fillers():
+    from friday.app import _topic_label
+
+    assert _topic_label("What is the capital of Japan?") == "capital of japan"
+    assert _topic_label("What's the capital of France?") == "capital of france"
+    assert _topic_label("What is 2 + 2?") == "2 2"
+
+
+def test_summarize_conversation_keeps_grounded_labels():
+    from friday.app import summarize_conversation
+
+    history = [
+        ("Hello", "Hi there."),
+        ("What is the capital of France?", "Paris."),
+        ("Why did the chicken cross the road?", "To get to the other side."),
+    ]
+    summary = summarize_conversation(history)
+    assert "capital of france" in summary
+    assert "Why did the chicken cross the road?" not in summary
+    assert "\n" not in summary

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 import statistics
+import time
 from dataclasses import replace
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -410,6 +411,35 @@ def _is_exact_request(text: str) -> bool:
     return bool(_CALC_REQUEST.match(text) or _FOLLOW_CUE.search(text))
 
 
+_RECALL_REFERENCES = {"that", "the result", "it", "the answer", "the value"}
+
+
+def _recall_previous_result(text: str, context: CalculationContext) -> Optional[str]:
+    """Return the remembered result when ``text`` asks for it.
+
+    General recall of a previous calculation: "that", "the result",
+    "it", or a whole-turn request such as "what is 4?" (when the
+    remembered result is 4) all resolve to the remembered value.
+    Any other request is left to the existing bounded reasoning rules.
+    """
+    if time.monotonic() > context.expires_at:
+        return None
+    lower = " ".join(text.strip().rstrip("!?").split()).casefold()
+    if lower in _RECALL_REFERENCES:
+        return str(context.value)
+    whole = re.fullmatch(r"(?:what is|what's|calculate|compute)\s+([0-9]+(?:\.[0-9]+)?)", lower)
+    if whole is None:
+        whole = re.fullmatch(r"and what about\s+([0-9]+(?:\.[0-9]+)?)", lower)
+    if whole is None:
+        return None
+    try:
+        if Fraction(whole.group(1)) == context.value:
+            return str(context.value)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return None
+
+
 class Reasoner:
     """Deterministic-first, bounded reasoner. Stateless and reused."""
 
@@ -425,6 +455,8 @@ class Reasoner:
         raw = raw.rstrip(".") if raw.endswith(".") else raw
         if not raw:
             return None
+        if context is not None and (recall := _recall_previous_result(raw, context)) is not None:
+            return _reply(ResultQuality.EXACT, recall, ProblemCategory.ARITHMETIC)
         lower = raw.casefold()
         if (rate := _RATE_ONLY.fullmatch(lower)) and all(unit in _CURRENCIES for unit in rate.groups()):
             return _reply(ResultQuality.EXTERNAL_EVIDENCE, "A currency conversion needs a current exchange rate.", ProblemCategory.UNIT_CONVERSION)
