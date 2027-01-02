@@ -1,9 +1,10 @@
-"""Disabled-by-default authenticated TCP companion server for D.U.M.-E."""
+"""Disabled-by-default authenticated TLS/loopback companion server for D.U.M.-E."""
 
 from __future__ import annotations
 
 import os
 import socket
+import ssl
 import struct
 import threading
 from dataclasses import dataclass
@@ -25,6 +26,8 @@ from friday.companion.protocol import (
     encode_frame,
 )
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
 
 @dataclass
 class CompanionConfig:
@@ -33,10 +36,15 @@ class CompanionConfig:
     port: int = 0
     max_utterance_frames: int = 313  # ~5.0s @ 16ms/frame
     socket_timeout_s: float = 5.0
+    tls_enabled: bool = False
+    tls_cert_path: str | None = None
+    tls_key_path: str | None = None
+    tls_ca_path: str | None = None  # Optional client CA for mTLS
+    allow_plaintext_loopback: bool = True
 
 
 class CompanionServer:
-    """Authenticated local TCP server bridging D.U.M.-E. to FRIDAY STT/Chat/Hannah."""
+    """Authenticated TLS/loopback server bridging D.U.M.-E. to FRIDAY STT/Chat/Hannah."""
 
     def __init__(
         self,
@@ -56,6 +64,7 @@ class CompanionServer:
         self._policy = policy or RemoteActionPolicy()
 
         self._sock: socket.socket | None = None
+        self._ssl_ctx: ssl.SSLContext | None = None
         self._thread: threading.Thread | None = None
         self._stop_evt = threading.Event()
         self._bound_port = 0
@@ -65,9 +74,28 @@ class CompanionServer:
     def port(self) -> int:
         return self._bound_port
 
+    def _build_ssl_context(self) -> ssl.SSLContext:
+        if not self._cfg.tls_cert_path or not self._cfg.tls_key_path:
+            raise ValueError("tls_cert_path and tls_key_path are required when tls_enabled=True")
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(certfile=self._cfg.tls_cert_path, keyfile=self._cfg.tls_key_path)
+        if self._cfg.tls_ca_path:
+            ctx.verify_mode = ssl.CERT_REQUIRED
+            ctx.load_verify_locations(cafile=self._cfg.tls_ca_path)
+        return ctx
+
     def start(self) -> bool:
         if not self._cfg.enabled:
             return False
+        is_loopback = self._cfg.host in _LOOPBACK_HOSTS
+        if not self._cfg.tls_enabled:
+            if not is_loopback or not self._cfg.allow_plaintext_loopback:
+                return False
+            self._ssl_ctx = None
+        else:
+            self._ssl_ctx = self._build_ssl_context()
+
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((self._cfg.host, self._cfg.port))
@@ -103,17 +131,30 @@ class CompanionServer:
             t = threading.Thread(target=self._handle_client, args=(conn,), daemon=True)
             t.start()
 
-    def _handle_client(self, conn: socket.socket) -> None:
+    def _handle_client(self, raw_conn: socket.socket) -> None:
+        conn: socket.socket = raw_conn
+        if self._ssl_ctx is not None:
+            try:
+                raw_conn.settimeout(self._cfg.socket_timeout_s)
+                conn = self._ssl_ctx.wrap_socket(raw_conn, server_side=True)
+            except (ssl.SSLError, OSError):
+                try:
+                    raw_conn.close()
+                except OSError:
+                    pass
+                return
+
         conn.settimeout(self._cfg.socket_timeout_s)
         rx_buf = bytearray()
         tx_seq = 1
         rx_last_seq = 0
         has_rx_seq = False
         authenticated = False
+        session_key: bytes | None = None
         device_id = ""
         session_id = self._next_session_id
         self._next_session_id += 1
-        challenge_nonce = os.urandom(16)
+        server_nonce = os.urandom(16)
         audio_chunks: list[bytes] = []
         cancelled = False
 
@@ -121,7 +162,7 @@ class CompanionServer:
             nonlocal tx_seq
             frame = ProtoFrame(msg_type=msg_type, seq=tx_seq, session_id=session_id, payload=payload)
             tx_seq += 1
-            conn.sendall(encode_frame(frame))
+            conn.sendall(encode_frame(frame, session_key=session_key if authenticated else None))
 
         try:
             while not self._stop_evt.is_set():
@@ -137,7 +178,10 @@ class CompanionServer:
                 rx_buf.extend(data)
 
                 while True:
-                    frame, consumed, err = decode_frame(rx_buf)
+                    frame, consumed, err = decode_frame(
+                        rx_buf,
+                        session_key=session_key if authenticated else None,
+                    )
                     if err != ProtoErrorCode.NONE:
                         send(ProtoMsgType.ERROR, bytes([int(err), 0]))
                         return
@@ -161,28 +205,48 @@ class CompanionServer:
                                 send(ProtoMsgType.ERROR, bytes([ProtoErrorCode.MALFORMED_FRAME, 0]))
                                 return
                             device_id = frame.payload[1 : 1 + id_len].decode("utf-8", errors="replace")
-                            send(ProtoMsgType.AUTH_CHALLENGE, challenge_nonce)
+                            send(ProtoMsgType.AUTH_CHALLENGE, server_nonce)
                         elif frame.msg_type == ProtoMsgType.AUTH_RESPONSE:
-                            if len(frame.payload) < 34:
+                            # Payload: idLen(1) + deviceId(idLen) + clientNonce(16) + clientMac(32)
+                            if len(frame.payload) < 50:
                                 send(ProtoMsgType.AUTH_FAIL)
                                 return
                             id_len = frame.payload[0]
-                            if id_len == 0 or id_len > 32 or len(frame.payload) != 1 + id_len + 32:
+                            if id_len == 0 or id_len > 32 or len(frame.payload) != 1 + id_len + 16 + 32:
                                 send(ProtoMsgType.AUTH_FAIL)
                                 return
                             resp_id = frame.payload[1 : 1 + id_len].decode("utf-8", errors="replace")
-                            mac = frame.payload[1 + id_len :]
-                            if resp_id != device_id or not self._registry.verify_auth(
-                                device_id, challenge_nonce, session_id, mac
-                            ):
+                            client_nonce = frame.payload[1 + id_len : 1 + id_len + 16]
+                            client_mac = frame.payload[1 + id_len + 16 :]
+                            if resp_id != device_id:
                                 send(ProtoMsgType.AUTH_FAIL)
                                 return
+                            auth_res = self._registry.verify_and_derive_session(
+                                device_id, server_nonce, client_nonce, session_id, client_mac
+                            )
+                            if auth_res is None:
+                                send(ProtoMsgType.AUTH_FAIL)
+                                return
+                            server_mac, session_key = auth_res
+                            # Send AUTH_OK with server_mac before switching tx to authenticated
+                            ok_frame = ProtoFrame(
+                                msg_type=ProtoMsgType.AUTH_OK,
+                                seq=tx_seq,
+                                session_id=session_id,
+                                payload=server_mac,
+                            )
+                            tx_seq += 1
+                            conn.sendall(encode_frame(ok_frame, session_key=None))
                             authenticated = True
-                            send(ProtoMsgType.AUTH_OK)
                         else:
                             send(ProtoMsgType.AUTH_FAIL)
                             return
                         continue
+
+                    # Mid-session revocation check
+                    if not self._registry.is_paired(device_id):
+                        send(ProtoMsgType.AUTH_FAIL)
+                        return
 
                     # Authenticated messages
                     if frame.msg_type == ProtoMsgType.HEARTBEAT:

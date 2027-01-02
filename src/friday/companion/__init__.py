@@ -10,8 +10,9 @@ from friday.companion.protocol import (
     ProtoErrorCode,
     ProtoFrame,
     ProtoMsgType,
-    compute_auth_mac,
+    compute_mutual_auth_mac,
     decode_frame,
+    derive_session_key,
     encode_frame,
 )
 from friday.companion.server import CompanionConfig, CompanionServer
@@ -30,7 +31,8 @@ __all__ = [
     "ProtoMsgType",
     "RemoteActionPolicy",
     "RemoteRiskTier",
-    "compute_auth_mac",
+    "compute_mutual_auth_mac",
     "decode_frame",
+    "derive_session_key",
     "encode_frame",
 ]
