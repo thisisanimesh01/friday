@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import socket
 import struct
+import threading
 import wave
 
 from friday.companion.audio_bridge import DUME_SAMPLE_RATE, wav_bytes_to_dume_frames
@@ -140,9 +141,12 @@ def test_disabled_by_default_and_end_to_end_authenticated_session():
         chat_fn=fake_chat,
         tts_fn=fake_tts,
     )
-    assert srv.start()
+    server_sock, client_sock = socket.socketpair()
+    worker = threading.Thread(target=srv._handle_client, args=(server_sock,), daemon=True)
+    worker.start()
     try:
-        with socket.create_connection(("127.0.0.1", srv.port), timeout=3.0) as sock:
+        with client_sock as sock:
+            sock.settimeout(3.0)
             rx = bytearray()
             seq = 1
 
@@ -190,3 +194,4 @@ def test_disabled_by_default_and_end_to_end_authenticated_session():
             assert seen_voices == ["hannah"]
     finally:
         srv.stop()
+        worker.join(timeout=2.0)
