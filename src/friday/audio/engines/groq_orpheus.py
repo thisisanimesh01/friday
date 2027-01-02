@@ -345,6 +345,36 @@ class RequestBudget:
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+def _natural_cut(text: str, limit: int) -> int:
+    """Cut index at or before ``limit`` that prefers clause/space boundaries."""
+    window = text[:limit]
+    best = -1
+    for mark in (",", ";", ":", "\n"):
+        idx = window.rfind(mark)
+        if idx > best:
+            best = idx
+    idx = window.rfind(" ")
+    if idx > best:
+        best = idx
+    if best <= 0:
+        return limit
+    return best + 1
+
+
+def _split_long_segment(text: str, limit: int) -> list[str]:
+    """Split an unbounded segment into natural, ordered pieces of <= limit."""
+    out: list[str] = []
+    while len(text) > limit:
+        cut = _natural_cut(text, limit)
+        piece = text[:cut].strip()
+        if piece:
+            out.append(piece)
+        text = text[cut:].strip()
+    if text:
+        out.append(text)
+    return out
+
+
 def segment_text(text: str) -> list[str]:
     """Split text into ordered sentence segments (bounded)."""
     parts = re.split(r"(?<=[.!?])\s+", text.strip())
@@ -353,11 +383,9 @@ def segment_text(text: str) -> list[str]:
         p = p.strip()
         if not p:
             continue
-        # bound each segment to MAX_INPUT_CHARS by hard split
-        while len(p) > MAX_INPUT_CHARS:
-            out.append(p[:MAX_INPUT_CHARS])
-            p = p[MAX_INPUT_CHARS:]
-        if p:
+        if len(p) > MAX_INPUT_CHARS:
+            out.extend(_split_long_segment(p, MAX_INPUT_CHARS))
+        else:
             out.append(p)
     return out or ([text.strip()] if text.strip() else [])
 

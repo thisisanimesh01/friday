@@ -7,6 +7,8 @@ import threading
 
 import numpy as np
 
+from friday.audio.engines.groq_orpheus import MAX_INPUT_CHARS, segment_text
+
 try:
     import sounddevice as sd
 except (ImportError, OSError):
@@ -161,10 +163,33 @@ class TTSEngine:
 
     def speak(self, text: str, voice: str | None = None, rate: int | None = None) -> bool:
         cleaned = prepare_speech_text(text)
-        if not cleaned:
+        if not cleaned or self._playback_cancelled.is_set():
             return False
+        if len(cleaned) > MAX_INPUT_CHARS:
+            # Complete response longer than the engine input limit: the engine
+            # rejects any single call above MAX_INPUT_CHARS, so send the
+            # bounded, ordered segments instead of dropping the whole
+            # response. Each segment is synthesized and played in order;
+            # no artificial delay is inserted between segments.
+            segments = segment_text(cleaned)
+            if not segments:
+                return False
+            for segment in segments:
+                if self._playback_cancelled.is_set():
+                    return False
+                audio = self.synthesize_hannah(segment)
+                if audio is None:
+                    return False
+                if self._playback_cancelled.is_set():
+                    return False
+                if not self.play_segment(audio[1], self._playback_cancelled):
+                    self.hannah_diagnostic["category"] = "playback_failure"
+                    return False
+            return True
         audio = self.synthesize_hannah(cleaned)
         if audio is None:
+            return False
+        if self._playback_cancelled.is_set():
             return False
         if not self.play_segment(audio[1], self._playback_cancelled):
             self.hannah_diagnostic["category"] = "playback_failure"

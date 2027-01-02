@@ -2,6 +2,10 @@
 
 All notable changes to **Friday** are documented in this file.
 
+## [Phase 10 M2]: Final Product Acceptance
+- **Docs:** Added `docs/phase_10_m2_final_acceptance.md` with the automated verification matrix, area-by-area verification (natural conversation/contextual memory, Hannah speech quality/latency/interruption/continuous listening, desktop automation/workflows/OCR/document intelligence, autonomous planning/execution/proactive assistance, offline recovery/quotas/confirmations/privacy, installation/startup/shutdown/extended-session stability), the operator-controlled physical acceptance procedure (pending), the VoiceOS comparison (unverified where not executed), release notes, installation instructions, and final evidence.
+- **Validation:** Full offline regression 6022 passed / 19 skipped / 0 failed (6041 collected, 205.68 s); focused suites 43 (acceptance), 189 (isolation + conversation), 210 (privacy and isolation), 178 (voice intelligence and memory) passed; ruff, ruff delta, compileall, bandit, publication scan, and pip-audit clean.
+
 ## [Phase 10 M1]: Product Polish and Installation Experience
 - **Startup (`src/friday/app.py`):** Added a truthful `[Connectivity: ...]` startup indicator derived from the assessed startup connectivity status; startup output now shows the animation, `Friday is ready.`, and the indicator.
 - **Audio State Surface (`src/friday/audio/lifecycle.py`, `src/friday/app.py`):** Added lifecycle observer support (`add_observer`/`remove_observer`) and surfaced pipeline states (`[Listening]`, `[Transcribing]`, `[Thinking]`, `[Speaking]`, `[Recovering]`, `[Idle]`, `[Standby]`, `[Interrupted]`) on the terminal from real state transitions only.

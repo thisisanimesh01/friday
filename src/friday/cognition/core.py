@@ -246,6 +246,12 @@ class CognitiveCore:
             effects.retain_response = False
             return respond(plan_response)
 
+        from friday.cognition.entity_facts import resolve_entity_query
+
+        _entity_answer = resolve_entity_query(lower_input)
+        if _entity_answer is not None:
+            return respond(_entity_answer)
+
         def perform_lookup(plan, *, automatic=False):
             from friday.network.lookup import render, retrieve, spoken
 
